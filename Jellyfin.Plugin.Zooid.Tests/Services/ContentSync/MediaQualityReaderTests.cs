@@ -22,10 +22,13 @@ public class MediaQualityReaderTests
     [Fact]
     public void Read_FullStreams()
     {
-        var quality = MediaQualityReader.Read(Item(
-            new MediaStream { Type = MediaStream_Type.Video, Height = 2160, BitRate = 40_000_000, VideoRangeType = MediaStream_VideoRangeType.DOVIWithHDR10 },
-            new MediaStream { Type = MediaStream_Type.Audio, Channels = 2, Codec = "aac" },
-            new MediaStream { Type = MediaStream_Type.Audio, Channels = 8, Codec = "truehd" }));
+        var json = "{\"MediaSources\":[{\"MediaStreams\":[" +
+            "{\"Type\":\"Video\",\"Height\":2160,\"BitRate\":40000000,\"VideoRangeType\":\"DOVIWithHDR10\"}," +
+            "{\"Type\":\"Audio\",\"Channels\":2,\"Codec\":\"aac\"}," +
+            "{\"Type\":\"Audio\",\"Channels\":8,\"Codec\":\"truehd\"}]}]}";
+        var item = Jellyfin.Plugin.Zooid.Services.Clients.JellyfinJson.Object(System.Text.Encoding.UTF8.GetBytes(json), BaseItemDto.CreateFromDiscriminatorValue)!;
+
+        var quality = MediaQualityReader.Read(item);
 
         Assert.Equal(new MediaQuality(2160, HdrKind.DolbyVision, 40_000_000, 8, true), quality);
     }
