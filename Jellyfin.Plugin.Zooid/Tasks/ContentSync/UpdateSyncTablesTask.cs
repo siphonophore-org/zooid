@@ -146,8 +146,6 @@ public class UpdateSyncTablesTask
     /// <param name="identity">Gives this server's ID, which origins are compared with.</param>
     /// <param name="rehomer">Points links at another server, or null when linking is not available.</param>
     /// <param name="statistics">Keeps what each scan found for the Statistics page, or null to keep nothing.</param>
-    /// <param name="userManager">Finds the local users the watched filter names, or null to skip the filter.</param>
-    /// <param name="userData">Reads whether those users played a file, or null to skip the filter.</param>
     /// <param name="paths">Places split titles, or null to translate paths as they are.</param>
     /// <param name="deletions">Holds files deleted here by hand, or null to bring everything back.</param>
     /// <param name="sessions">Says which files play now, which are never replaced, or null to treat none as playing.</param>
@@ -162,16 +160,12 @@ public class UpdateSyncTablesTask
         Services.Connections.IdentityStore? identity = null,
         LinkRehomer? rehomer = null,
         SyncStatisticsStore? statistics = null,
-        IUserManager? userManager = null,
-        IUserDataManager? userData = null,
         MappingPaths? paths = null,
         HandDeletionStore? deletions = null,
         MediaBrowser.Controller.Session.ISessionManager? sessions = null)
         : base(logger, manager, clientFactory, configManager, watermarks, statistics)
     {
         _libraryManager = libraryManager;
-        _userManager = userManager;
-        _userData = userData;
         _linkFiles = linkFiles;
         _localServerId = identity?.ServerId();
         _paths = paths;
@@ -183,8 +177,6 @@ public class UpdateSyncTablesTask
     private readonly MediaBrowser.Controller.Session.ISessionManager? _sessions;
 
     private readonly LinkRehomer? _rehomer;
-    private readonly IUserManager? _userManager;
-    private readonly IUserDataManager? _userData;
 
     /// <summary>
     /// Says whether a file this server already had is never replaced by the other server's.
@@ -608,8 +600,6 @@ public class UpdateSyncTablesTask
             var config = ConfigManager.Configuration;
             return System.Text.Json.JsonSerializer.Serialize(new
             {
-                config.SkipWatchedByAllUsers,
-                config.WatchedFilterUserIds,
                 config.DownloadNewContentMode,
                 config.ReplaceExistingContentMode,
                 config.DeletionApproval,
@@ -705,8 +695,6 @@ public class UpdateSyncTablesTask
         }
 
         progress.Report(totalExpected > 0 ? 1 : 50);
-
-        var watchedFilterUsers = LocalWatched.FilterUsers(config.SkipWatchedByAllUsers, config.WatchedFilterUserIds, _userManager);
 
         var work = new List<ContentRefreshWork>();
         var fetched = 0;
@@ -805,9 +793,8 @@ public class UpdateSyncTablesTask
                             continue;
                         }
 
-                        var hitWatched = WatchedHere(mapping, item, watchedFilterUsers);
-                        work.Add(new ContentRefreshWork(source, mapping, item, hitWatched));
-                        AddOtherVersions(work, source, mapping, item, hitWatched);
+                        work.Add(new ContentRefreshWork(source, mapping, item));
+                        AddOtherVersions(work, source, mapping, item);
                         collected++;
                         fetched++;
                         if (totalExpected > 0)
@@ -911,9 +898,8 @@ public class UpdateSyncTablesTask
                         return Task.FromResult(false);
                     }
 
-                    var hitWatched = WatchedHere(mapping, item, watchedFilterUsers);
-                    work.Add(new ContentRefreshWork(source, mapping, item, hitWatched));
-                    AddOtherVersions(work, source, mapping, item, hitWatched);
+                    work.Add(new ContentRefreshWork(source, mapping, item));
+                    AddOtherVersions(work, source, mapping, item);
                     return Task.FromResult(true);
                 },
                 libraryName: mapping.SourceLibraryName,
@@ -1002,28 +988,6 @@ public class UpdateSyncTablesTask
         {
             Logger.LogDebug("Skipped {Path}: its id is already tracked for another server at {LocalPath}", FormatUtilities.SanitizeForLog(sourcePath), FormatUtilities.SanitizeForLog(existingItem.LocalPath));
             return Task.FromResult<SyncItem?>(null);
-        }
-
-        // Watched by all wins over the approval settings.
-        if (source.WatchedByAll)
-        {
-            var watched = BuildWatchedFiltered(source.Mapping, source.SourceItem, sourceItemId, sourceSize, sourceCreateDate, localPath, existingItem);
-
-            // A link stays at its .strm, so the row never names a missing copy.
-            if (existingItem is not null && watched is not null && existingItem.StorageMode.IsLink() && LinkPaths.LinkPathFor(localPath) is { } existingLink)
-            {
-                watched.LocalPath = existingLink;
-            }
-
-            // A file new to a Link mapping is recorded as a link.
-            if (existingItem is null && watched is not null && _linkFiles is not null
-                && storage == StorageMode.Link && LinkPaths.CanLink(source.SourceItem) && LinkPaths.LinkPathFor(localPath) is { } watchedLink)
-            {
-                watched.StorageMode = StorageMode.Link;
-                watched.LocalPath = watchedLink;
-            }
-
-            return Task.FromResult(Stamp(watched, source));
         }
 
         var config = ConfigManager.Configuration;
@@ -1207,8 +1171,7 @@ public class UpdateSyncTablesTask
     /// <param name="source">The server the item came from.</param>
     /// <param name="mapping">The library mapping the item belongs to.</param>
     /// <param name="item">The film as the source reports it.</param>
-    /// <param name="watchedByAll">Whether every user picked for the watched filter has played the film.</param>
-    internal static void AddOtherVersions(List<ContentRefreshWork> work, ScanSource source, LibraryMapping mapping, BaseItemDto item, bool watchedByAll)
+    internal static void AddOtherVersions(List<ContentRefreshWork> work, ScanSource source, LibraryMapping mapping, BaseItemDto item)
     {
         if (mapping.StorageMode != StorageMode.Link)
         {
@@ -1223,7 +1186,7 @@ public class UpdateSyncTablesTask
                 && (mapping.FilterMode != LibraryFilterMode.Blacklist
                     || !PathUtilities.IsItemFiltered(version.Path, mapping.SourceRootPath ?? string.Empty, mapping.FilterMode, mapping.FilteredItems)))
             {
-                work.Add(new ContentRefreshWork(source, mapping, version, watchedByAll));
+                work.Add(new ContentRefreshWork(source, mapping, version));
             }
         }
     }
@@ -1774,14 +1737,6 @@ public class UpdateSyncTablesTask
     }
 
     /// <summary>
-    /// Says whether every picked local user has played this server's copy or link of a source file.
-    /// </summary>
-    private bool WatchedHere(LibraryMapping mapping, BaseItemDto item, IReadOnlyList<Guid>? users)
-        => users is not null
-            && !string.IsNullOrEmpty(item.Path)
-            && MappingPaths.CandidatePaths(mapping, item.Path).Any(path => LocalWatched.ByAll(path, users, _libraryManager, _userManager, _userData));
-
-    /// <summary>
     /// The reason a row shows for a file deleted here by hand.
     /// </summary>
     public const string HandDeletedReason = "Deleted here by hand";
@@ -1830,41 +1785,6 @@ public class UpdateSyncTablesTask
         item.PendingType = null;
         item.Reason = reason;
         item.StatusDate = existing?.Status == SyncStatus.Ignored ? existing.StatusDate : DateTime.UtcNow;
-        return item;
-    }
-
-    /// <summary>
-    /// Builds an Ignored row for an item every selected user has played.
-    /// A row already Synced or Ignored is left alone.
-    /// </summary>
-    private static SyncItem? BuildWatchedFiltered(
-        LibraryMapping mapping,
-        BaseItemDto sourceItem,
-        string sourceItemId,
-        long sourceSize,
-        DateTime sourceCreateDate,
-        string localPath,
-        SyncItem? existing)
-    {
-        if (existing != null && (existing.Status == SyncStatus.Ignored || existing.Status == SyncStatus.Synced))
-        {
-            return existing;
-        }
-
-        var item = existing ?? new SyncItem
-        {
-            SourceLibraryId = mapping.SourceLibraryId,
-            LocalLibraryId = mapping.LocalLibraryId,
-            SourceItemId = sourceItemId
-        };
-
-        item.SourcePath = sourceItem.Path!;
-        item.SourceSize = sourceSize;
-        item.SourceCreateDate = sourceCreateDate;
-        item.LocalPath = localPath;
-        item.Status = SyncStatus.Ignored;
-        item.PendingType = null;
-        item.StatusDate = DateTime.UtcNow;
         return item;
     }
 

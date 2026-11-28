@@ -93,7 +93,7 @@ public sealed class UpdateSyncTablesTaskNoRoomTests : IDisposable
         var json = "{\"Id\":\"" + Guid.NewGuid().ToString("N") + "\",\"Type\":\"Movie\",\"Path\":\"/src/Film (2020)/Film.mkv\",\"MediaSources\":[{\"Size\":1048576}]}";
         var item = JellyfinJson.Object(Encoding.UTF8.GetBytes(json), BaseItemDto.CreateFromDiscriminatorValue)!;
         var source = new ScanSource(_server, new TaskClientFactory().ClientFor(_server), 0);
-        return new ContentRefreshWork(source, _mapping, item, false);
+        return new ContentRefreshWork(source, _mapping, item);
     }
 
     private sealed class Probe : UpdateSyncTablesTask

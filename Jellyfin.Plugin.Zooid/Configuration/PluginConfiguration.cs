@@ -335,18 +335,6 @@ public class PluginConfiguration : BasePluginConfiguration
     public int MaxRetryCount { get; set; } = 3;
 
     /// <summary>
-    /// Gets or sets a value indicating whether items watched by every user in <see cref="WatchedFilterUserIds"/> are skipped by Content.
-    /// It is on exactly while any user is picked.
-    /// </summary>
-    public bool SkipWatchedByAllUsers { get; set; }
-
-    /// <summary>
-    /// Source-server user IDs whose watched status decides whether an item is skipped. Empty skips
-    /// nothing.
-    /// </summary>
-    public List<string> WatchedFilterUserIds { get; set; } = new();
-
-    /// <summary>
     /// Enable metadata synchronization between servers.
     /// </summary>
     public bool EnableMetadataSync { get; set; }
@@ -562,18 +550,9 @@ public class PluginConfiguration : BasePluginConfiguration
             server.LinkScheduledStreamSpeedMbps = Math.Clamp(server.LinkScheduledStreamSpeedMbps, 0, 100_000);
         }
         LastRunFailures ??= new List<SyncRunFailure>();
-        WatchedFilterUserIds ??= new List<string>();
 
         MaxDownloadSpeed = Math.Max(0, MaxDownloadSpeed);
         ScheduledDownloadSpeed = Math.Max(0, ScheduledDownloadSpeed);
-
-        // Skipping watched items is on exactly while users are picked.
-        if (!SkipWatchedByAllUsers)
-        {
-            WatchedFilterUserIds.Clear();
-        }
-
-        SkipWatchedByAllUsers = WatchedFilterUserIds.Count > 0;
 
         MissingContentAction = EffectiveMissingContentAction;
         DeleteMissingContentMode = MissingContentAction switch

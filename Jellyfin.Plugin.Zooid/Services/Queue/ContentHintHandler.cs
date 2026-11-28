@@ -161,7 +161,6 @@ public sealed class ContentHintHandler
         }
 
         var localPath = LocalPathOf(origin, mapping, dto);
-        var watchedByAll = IsWatchedByAll(localPath, config);
         var scanServers = config.GetPullServers();
         var originIndex = scanServers.FindIndex(s => string.Equals(s.Key, origin.Key, StringComparison.OrdinalIgnoreCase));
         if (HigherPriorityServer(scanServers, originIndex, origin, localPath) is { } owner)
@@ -194,7 +193,7 @@ public sealed class ContentHintHandler
             _services.GetService<Links.LinkCache>()?.Invalidate(key);
         }
 
-        var record = await refresh.RefreshOneAsync(new ContentRefreshWork(source, mapping, dto, watchedByAll), cancellationToken).ConfigureAwait(false);
+        var record = await refresh.RefreshOneAsync(new ContentRefreshWork(source, mapping, dto), cancellationToken).ConfigureAwait(false);
 
         // A link follows every change on its source, so its .strm and .nfo are written again.
         if (existing is not null && record is { Status: SyncStatus.Synced } && StorageModes.IsLink(record.StorageMode))
@@ -219,7 +218,7 @@ public sealed class ContentHintHandler
         }
 
         var others = new List<ContentRefreshWork>();
-        UpdateSyncTablesTask.AddOtherVersions(others, source, mapping, dto, watchedByAll);
+        UpdateSyncTablesTask.AddOtherVersions(others, source, mapping, dto);
         var records = new List<SyncItem?> { record };
         foreach (var item in others)
         {
@@ -381,14 +380,4 @@ public sealed class ContentHintHandler
     private string LocalPathOf(SourceServer origin, LibraryMapping mapping, Jellyfin.Sdk.Generated.Models.BaseItemDto dto)
         => _services.GetService<ContentSync.MappingPaths>()?.LocalPathFor(origin, mapping, dto.Path!, MediaItemUtilities.GetItemSize(dto))
             ?? PathUtilities.TranslatePath(dto.Path!, mapping.SourceRootPath, mapping.LocalRootPath);
-
-    /// <summary>
-    /// Whether every local user the content filter names has played this server's copy or link of the file, which the scan records as Ignored.
-    /// </summary>
-    private bool IsWatchedByAll(string localPath, PluginConfiguration config)
-    {
-        var users = _services.GetService<IUserManager>();
-        var picked = ContentSync.LocalWatched.FilterUsers(config.SkipWatchedByAllUsers, config.WatchedFilterUserIds, users);
-        return ContentSync.LocalWatched.ByAll(localPath, picked, _libraryManager, users, _services.GetService<IUserDataManager>());
-    }
 }

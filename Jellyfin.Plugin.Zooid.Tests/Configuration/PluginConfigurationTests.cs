@@ -193,23 +193,6 @@ public class PluginConfigurationTests
     }
 
     /// <summary>
-    /// Skipping watched items follows the user list, and the old switch, when off, clears a list kept
-    /// with it so nothing starts skipping on the update.
-    /// </summary>
-    [Fact]
-    public void SanitizeValues_SkipWatchedFollowsTheList()
-    {
-        var off = new PluginConfiguration { SkipWatchedByAllUsers = false, WatchedFilterUserIds = new() { "a" } };
-        off.SanitizeValues();
-        Assert.Empty(off.WatchedFilterUserIds);
-        Assert.False(off.SkipWatchedByAllUsers);
-
-        var on = new PluginConfiguration { SkipWatchedByAllUsers = true, WatchedFilterUserIds = new() { "a" } };
-        on.SanitizeValues();
-        Assert.True(on.SkipWatchedByAllUsers);
-    }
-
-    /// <summary>
     /// A server entry with no identity, left from paired servers, is dropped, and one with an identity stays.
     /// True: an upgrade leaves only real connections in the config.
     /// False: old entries would linger with no way to reach them.

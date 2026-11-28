@@ -11,5 +11,4 @@ namespace Jellyfin.Plugin.Zooid.Tasks.ContentSync;
 /// <param name="Source">The server the item came from.</param>
 /// <param name="Mapping">The library mapping the item belongs to.</param>
 /// <param name="SourceItem">The item as the source reports it.</param>
-/// <param name="WatchedByAll">Whether every user picked for the watched filter has played the item, so its row is <see cref="SyncStatus.Ignored"/>.</param>
-public sealed record ContentRefreshWork(ScanSource Source, LibraryMapping Mapping, BaseItemDto SourceItem, bool WatchedByAll);
+public sealed record ContentRefreshWork(ScanSource Source, LibraryMapping Mapping, BaseItemDto SourceItem);

@@ -12,7 +12,6 @@ Under **Settings > Synchronization > Content**:
 * **Detect updated files** checks each synced file on disk against the source's size on a full scan, and downloads it again when it is missing or its size differs. A size difference the source reports is always picked up and follows **Changed files**.
 * **Mirror synced collections** recreates the collections whitelisted in a library filter, with their synced items. See [Collection Syncing](#collection-syncing).
 * **Include companion files** also downloads each file's external subtitles. Other companions, such as NFO files, local artwork, and external audio tracks, are not copied.
-* **Skip items watched by** lists this server's users. A file every picked user has played here, as a copy or a link, is marked Ignored instead of being downloaded again. Picking no one syncs everything. A file already synced is never deleted because someone watched it.
 * **Approvals** sets an action for each kind of change. **New files** download on their own with **Enabled**, wait for approval with **Require approval**, or are left alone with **Disabled**. **Changed files** replace the copy here the same three ways. A file already at the path a file would take is kept as the synced copy when it is the source's size. Any other file there follows **Changed files**.
 * **Removed files** decides what happens to a local file once its item is gone from the source. **Keep** leaves it. **Delete** deletes it on the next **Sync Content** run, and still asks first whenever Zooid cannot be sure the file is its own. **Delete after approval** holds every deletion as Pending deletion until you approve it. **Ignore** keeps the files and, once everything in a title folder is gone from the source, writes an empty `.ignore` file in that folder so Jellyfin hides it on its next scan. A season is never hidden on its own, and a folder that already has a `.ignore` is left alone. A hidden title shows again when it comes back on the source, or when **Removed files** is set to anything else. Switching away from **Delete** cancels the deletions that were still waiting. A link is not a local file and does not follow this setting. See [Links](Links.md#when-the-file-is-gone).
 * **Enable recycling bin** moves deleted and replaced files to a folder instead of deleting them. **Recycling bin path** is that folder.
@@ -138,7 +137,6 @@ A filter applies to one mapping. Blacklisting a collection in one mapping has no
 
 ### Skip Items Watched By
 
-**Skip items watched by** works with every filter mode. A blacklisted collection is applied first, so an item it leaves out is never tracked. A file every picked user has played here is marked Ignored, and an Ignored row stays Ignored until it is queued again in the **Content** table.
 
 ## Live Changes Between Servers
 

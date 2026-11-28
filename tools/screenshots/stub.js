@@ -103,7 +103,7 @@ var config = {
     MaxConcurrentDownloads: 2, MaxDownloadSpeed: 200, DownloadSpeedUnit: 'Mbps', DownloadNewContentMode: 'Enabled', ReplaceExistingContentMode: 'Enabled', DeleteMissingContentMode: 'Disabled',
     MissingContentAction: 'Keep', DetectUpdatedFiles: true, EnableBandwidthScheduling: true, ScheduledStartHour: 1, ScheduledEndHour: 7, ScheduledDownloadSpeed: 0, ScheduledDownloadSpeedUnit: 'Mbps',
     MinimumFreeDiskSpaceGb: 50, LastSyncStartTime: ago(52), LastSyncEndTime: ago(47), EnableRecyclingBin: true, RecyclingBinPath: '/media/.recycle', RecyclingBinRetentionDays: 7,
-    RemoveEmptyFoldersOnDelete: true, MaxRetryCount: 3, SkipWatchedByAllUsers: false, WatchedFilterUserIds: [],
+    RemoveEmptyFoldersOnDelete: true, MaxRetryCount: 3,
     EnableMetadataSync: true, MetadataSyncPrecedence: 'Newest', MetadataSyncMetadata: true, MetadataSyncGenres: true, MetadataSyncTags: true, MetadataSyncStudios: true, MetadataSyncPeople: true,
     MetadataSyncImages: true, MetadataSyncFolderItems: true, MetadataSyncProvider: true, MetadataSyncSegmentProvider: true, MetadataSyncReplaceSegments: false, MetadataSyncRemoveSegments: true,
     MetadataSyncConsolidateIntros: true, MetadataSyncConsolidateOutros: false, MetadataSyncConsolidateOtherSegments: false, LastMetadataSyncTime: ago(46),

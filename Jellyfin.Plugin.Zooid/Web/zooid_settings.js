@@ -91,74 +91,6 @@ export default function (view) {
         });
     }
 
-    // The watched by all filter lists this server's own users.
-    var watchedFilterUsers = [];
-
-    function fetchWatchedFilterUsers() {
-        return ApiClient.fetch({ url: ApiClient.getUrl('Users'), type: 'GET', dataType: 'json' }).then(function (users) {
-            watchedFilterUsers = (users || []).map(function (u) { return { Id: u.Id, Name: u.Name }; });
-        }).catch(function () {
-            watchedFilterUsers = [];
-        }).then(function () {
-            renderWatchedFilterUsers(getCurrentWatchedFilterUserIds());
-        });
-    }
-
-    // The Checkbox List that holds the users, or null before the first draw.
-    var watchedFilterList = null;
-
-    // getCurrentWatchedFilterUserIds
-    // Reads the picked users from the list, or from the config while the list has none.
-    //
-    // Output
-    // [string[]]: The picked user ids.
-    function getCurrentWatchedFilterUserIds() {
-        var rendered = collectWatchedFilterUsers();
-        if (rendered.length > 0) {
-            return rendered;
-        }
-
-        return (currentConfig && currentConfig.WatchedFilterUserIds) || [];
-    }
-
-    // renderWatchedFilterUsers
-    // Draws this server's users as a Checkbox List.
-    //
-    // Inputs
-    // selectedIds [string[]]: The users to draw as picked.
-    function renderWatchedFilterUsers(selectedIds) {
-        var container = view.querySelector('#watchedFilterUsersList');
-        if (!container) return;
-
-        if (watchedFilterList) watchedFilterList.destroy();
-        container.innerHTML = '';
-
-        watchedFilterList = zooidModule.createCheckboxList({
-            items: watchedFilterUsers,
-            idKey: 'Id',
-            value: selectedIds || [],
-            searchKeys: ['Name'],
-            placeholder: ZooidShared.t.tr('PlaceholderSearchUsers'),
-            emptyMessage: ZooidShared.t.tr('EmptyLocalUsers'),
-            renderRow: function (user) {
-                return { label: user.Name || '' };
-            }
-        });
-        container.appendChild(watchedFilterList.element);
-    }
-
-    // collectWatchedFilterUsers
-    // Reads the picked users that are on screen.
-    //
-    // Output
-    // [string[]]: The picked ids of the users the list shows.
-    function collectWatchedFilterUsers() {
-        if (!watchedFilterList) return [];
-        var shown = {};
-        watchedFilterUsers.forEach(function (u) { shown[u.Id] = true; });
-        return watchedFilterList.getValue().filter(function (id) { return shown[id]; });
-    }
-
     function loadContentSettings(config) {
         setChecked('chkEnableContentSync', config.EnableContentSync || false);
         setChecked('chkDetectUpdatedFiles', config.DetectUpdatedFiles !== false);
@@ -194,7 +126,6 @@ export default function (view) {
         setValue('txtPoolFillSpeedMbps', config.PoolFillSpeedMbps || 0);
         setValue('txtMonthlyDataGb', config.MonthlyDataGb || 0);
         loadLinkCacheStatus();
-        renderWatchedFilterUsers(config.WatchedFilterUserIds || []);
         setValue('selDownloadNewContentMode', config.DownloadNewContentMode || 'Enabled');
         setValue('selReplaceExistingContentMode', config.ReplaceExistingContentMode || 'Enabled');
         setValue('selMissingContent', config.MissingContentAction || 'Keep');
@@ -367,14 +298,6 @@ export default function (view) {
                 speed: getValue('txtPoolFillSpeedMbps'),
                 data: getValue('txtMonthlyDataGb')
             }));
-            // Only the users on screen can be judged. A saved id whose server did not answer this time is
-            // kept as it was, so a failed user list never clears the filter and lets watched files back in.
-            var shown = {};
-            watchedFilterUsers.forEach(function (u) { shown[u.Id] = true; });
-            var unseen = (config.WatchedFilterUserIds || []).filter(function (id) { return !shown[id]; });
-            config.WatchedFilterUserIds = collectWatchedFilterUsers().concat(unseen);
-            // Skipping is on exactly while users are picked.
-            config.SkipWatchedByAllUsers = config.WatchedFilterUserIds.length > 0;
             config.DownloadNewContentMode = getValue('selDownloadNewContentMode', 'Enabled');
             config.ReplaceExistingContentMode = getValue('selReplaceExistingContentMode', 'Enabled');
             var missing = getValue('selMissingContent', 'Keep');
@@ -584,7 +507,6 @@ export default function (view) {
             });
             reflectLinkCacheActions();
             paintSwitchTiles();
-            fetchWatchedFilterUsers();
             saveBars.clean();
         }).catch(function() {
             ZooidShared.setStatus('settingsStatus', ZooidShared.t.tr('ErrorLoadSettings'), true, { timeout: 0 });

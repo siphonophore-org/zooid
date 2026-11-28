@@ -10,7 +10,7 @@ globalThis.setTimeout = function () { return 1; };
 globalThis.clearTimeout = function () {};
 globalThis.setInterval = function () { return 1; };
 
-var IDS = ['settingsStatus', 'bandwidthConfigContent', 'linkTakeRows', 'linkCacheStatus', 'bandwidthTable', 'watchedFilterUsersList', 'contentSyncSettingsContent'];
+var IDS = ['settingsStatus', 'bandwidthConfigContent', 'linkTakeRows', 'linkCacheStatus', 'bandwidthTable', 'contentSyncSettingsContent'];
 var BUTTONS = ['btnClearLinkCache'];
 
 // openPage
@@ -197,25 +197,17 @@ function usersAnswer(options) {
 
 var SCAN = { Key: 'a', Name: 'source-a', Url: 'http://source-a:8096', Identity: { Accepted: true }, Mode: 'Pull', IsEnabled: true };
 
-test('Skip items watched by lists each of this server\'s users in a Checkbox List, with the saved users picked', async function () {
-    var opened = await openPage({ config: { Servers: [SCAN], WatchedFilterUserIds: ['u2'] }, answer: usersAnswer });
+test('the Content settings name no user of this server and save no user list', async function () {
+    var opened = await openPage({ config: { Servers: [SCAN] }, answer: usersAnswer });
     await settle(20);
-    var list = opened.view.querySelector('#watchedFilterUsersList');
-    assert.equal(list.querySelectorAll('.stolon-check-row').length, 2);
-    assert.match(list.textContent, /<i>Ann<\/i>/);
-    assert.match(list.textContent, /Ben/);
-    assert.equal(list.querySelector('i'), null);
-});
-
-test('saving Content keeps the picked users, keeps a saved user the list does not show, and turns skipping on', async function () {
-    var opened = await openPage({ config: { Servers: [SCAN], WatchedFilterUserIds: ['u2', 'gone'] }, answer: usersAnswer });
-    await settle(20);
+    assert.equal(opened.view.querySelector('#watchedFilterUsersList'), null);
     var saved = null;
     globalThis.ApiClient.updatePluginConfiguration = function (id, config) { saved = config; return Promise.resolve(); };
     saveButton(opened.view, 'contentSyncSettingsContent').click();
     await settle(20);
-    assert.deepEqual(saved.WatchedFilterUserIds, ['u2', 'gone']);
-    assert.equal(saved.SkipWatchedByAllUsers, true);
+    assert.ok(saved, 'the Content section saves');
+    assert.equal('WatchedFilterUserIds' in saved, false);
+    assert.equal('SkipWatchedByAllUsers' in saved, false);
 });
 
 test('the two media segment switches show off when never saved, and the Metadata save keeps what they show', async function () {

@@ -38,7 +38,7 @@ public sealed class UpdateSyncTablesTaskFilmFoldersTests : IDisposable
         var json = "{\"Id\":\"" + Guid.NewGuid().ToString("N") + "\",\"Type\":\"Movie\",\"Path\":\"/src/" + folder + "/" + file + "\",\"ProviderIds\":{\"Tmdb\":\"438631\"}," +
             "\"MediaSources\":[{\"MediaStreams\":[{\"Type\":\"Video\",\"Height\":" + height + "}]}]}";
         var item = JellyfinJson.Object(Encoding.UTF8.GetBytes(json), BaseItemDto.CreateFromDiscriminatorValue)!;
-        return new ContentRefreshWork(source, new LibraryMapping { LocalLibraryId = "films", SourceRootPath = "/src", LocalRootPath = "/films", VersionsPerTitle = versions }, item, false);
+        return new ContentRefreshWork(source, new LibraryMapping { LocalLibraryId = "films", SourceRootPath = "/src", LocalRootPath = "/films", VersionsPerTitle = versions }, item);
     }
 
     /// <summary>
