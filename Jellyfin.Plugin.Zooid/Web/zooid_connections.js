@@ -911,31 +911,38 @@ export default function (view) {
         mappingsSection.content.appendChild(mappingsNote);
         var mappings = null;
         var theirs = [];
-        var ready = apiRequest('GetSourceLibraries', 'POST', shared.requestFor(server)).then(function (libraries) {
-            theirs = (libraries || []).map(function (l) { return { Id: l.Id, Name: l.Name, Locations: l.Locations || [] }; });
-            mappingsNote.remove();
-            mappings = zooidModule.createRepeater({
-                layout: 'card',
-                titleText: '{SourceLibraryId}',
-                addText: tr('ButtonAddLibraryMapping'),
-                emptyText: tr('EmptyLibraryMappings'),
-                value: mappingRows(server.LibraryMappings),
-                newItem: function () { return { IsEnabled: true, SplitRootPaths: [], SplitRule: 'Balanced', VersionRule: 'HighestQuality', VersionsPerTitle: '0', FilterMode: 'AllowAll', FilteredItems: [] }; },
-                fields: [
-                    { key: 'SourceLibraryId', label: tr('LabelTheirLibrary'), type: 'select', required: true, options: theirs.map(function (l) { return { value: l.Id, label: l.Name }; }) },
-                    { key: 'LocalLibraryId', label: tr('LabelLocalLibrary'), type: 'select', required: true, options: localLibraries.map(function (l) { return { value: l.Id, label: l.Name }; }) },
-                    { key: 'LocalRootPath', label: tr('LabelLocalRootPath'), type: 'text', placeholder: tr('Default') },
-                    { key: 'SplitRootPaths', label: tr('LabelSplitPaths'), type: 'tags' },
-                    { key: 'SplitRule', label: tr('LabelSplitRule'), type: 'select', options: choices(SPLIT_RULES, ['SplitRuleBalanced', 'SplitRuleFillInOrder']), visible: function (item) { return (item.SplitRootPaths || []).length > 0; } },
-                    { key: 'VersionRule', label: tr('LabelVersionRule'), type: 'select', options: choices(VERSION_RULES, ['VersionRuleHighestQuality', 'VersionRuleSmallest', 'OptionNewest', 'OptionRanked', 'VersionRuleKeepWhatIHave']) },
-                    { key: 'VersionsPerTitle', label: tr('LabelVersionsPerTitle'), type: 'select', options: [{ value: '0', label: tr('VersionsAsTheyCame') }].concat([1, 2, 3, 4, 5].map(function (n) { return { value: String(n), label: String(n) }; })) },
-                    { key: 'IsEnabled', label: tr('OptionEnabled'), type: 'toggle' }
-                ]
+        // A failed read offers a retry, so a connection that was slow to answer does not need the editor reopened.
+        var retry = actionButton(tr('ButtonTryAgain'), function () { retry.element.remove(); mappingsNote.textContent = tr('StatusLoadingLibraries'); loadLibraries(); });
+        function loadLibraries() {
+            return apiRequest('GetSourceLibraries', 'POST', shared.requestFor(server)).then(function (libraries) {
+                theirs = (libraries || []).map(function (l) { return { Id: l.Id, Name: l.Name, Locations: l.Locations || [] }; });
+                mappingsNote.remove();
+                retry.element.remove();
+                mappings = zooidModule.createRepeater({
+                    layout: 'card',
+                    titleText: '{SourceLibraryId}',
+                    addText: tr('ButtonAddLibraryMapping'),
+                    emptyText: tr('EmptyLibraryMappings'),
+                    value: mappingRows(server.LibraryMappings),
+                    newItem: function () { return { IsEnabled: true, SplitRootPaths: [], SplitRule: 'Balanced', VersionRule: 'HighestQuality', VersionsPerTitle: '0', FilterMode: 'AllowAll', FilteredItems: [] }; },
+                    fields: [
+                        { key: 'SourceLibraryId', label: tr('LabelTheirLibrary'), type: 'select', required: true, options: theirs.map(function (l) { return { value: l.Id, label: l.Name }; }) },
+                        { key: 'LocalLibraryId', label: tr('LabelLocalLibrary'), type: 'select', required: true, options: localLibraries.map(function (l) { return { value: l.Id, label: l.Name }; }) },
+                        { key: 'LocalRootPath', label: tr('LabelLocalRootPath'), type: 'text', placeholder: tr('Default') },
+                        { key: 'SplitRootPaths', label: tr('LabelSplitPaths'), type: 'tags' },
+                        { key: 'SplitRule', label: tr('LabelSplitRule'), type: 'select', options: choices(SPLIT_RULES, ['SplitRuleBalanced', 'SplitRuleFillInOrder']), visible: function (item) { return (item.SplitRootPaths || []).length > 0; } },
+                        { key: 'VersionRule', label: tr('LabelVersionRule'), type: 'select', options: choices(VERSION_RULES, ['VersionRuleHighestQuality', 'VersionRuleSmallest', 'OptionNewest', 'OptionRanked', 'VersionRuleKeepWhatIHave']) },
+                        { key: 'VersionsPerTitle', label: tr('LabelVersionsPerTitle'), type: 'select', options: [{ value: '0', label: tr('VersionsAsTheyCame') }].concat([1, 2, 3, 4, 5].map(function (n) { return { value: String(n), label: String(n) }; })) },
+                        { key: 'IsEnabled', label: tr('OptionEnabled'), type: 'toggle' }
+                    ]
+                });
+                mappingsSection.content.appendChild(mappings.element);
+            }, function () {
+                mappingsNote.textContent = tr('ErrorLoadTheirLibraries');
+                mappingsSection.content.appendChild(retry.element);
             });
-            mappingsSection.content.appendChild(mappings.element);
-        }, function () {
-            mappingsNote.textContent = tr('ErrorLoadTheirLibraries');
-        });
+        }
+        var ready = loadLibraries();
 
         // Introduce, to every other connection.
         var others = conns.filter(function (c) { return c !== server; });

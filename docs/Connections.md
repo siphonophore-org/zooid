@@ -142,7 +142,7 @@ A connection that joins starts as **Sync** and **Enabled**, takes the other serv
 
 **Library mappings** maps that server's offered libraries to libraries and paths here. Each mapping has **Their library**, **Local library**, **Local root path**, **Split paths**, **Split rule**, **Version rule**, **Versions per title**, and **Enabled**. See [Content](Content.md#how-files-match). **Storage**, **Always keep**, and the library filter are on the **Storage** page.
 
-When that server cannot be read, the section says "Could not read that server's libraries. Its library mappings stay as they are."
+When that server cannot be read, the section says "Could not read that server's libraries. Its library mappings stay as they are." **Try again** reads them again.
 
 ### Cut and Block
 

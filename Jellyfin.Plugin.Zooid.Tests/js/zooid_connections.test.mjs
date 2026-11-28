@@ -381,6 +381,27 @@ test('editing a connection saves its settings and its library mappings, leaving 
     assert.equal(statusText(opened.view.querySelector('#connectionsStatus')), 'Connection saved.');
 });
 
+test('a failed read of their libraries offers to try again, and a retry draws the mappings', async function () {
+    var calls = 0;
+    var opened = await openPage({
+        routes: {
+            'POST Zooid/GetSourceLibraries': function () {
+                calls++;
+                return calls === 1 ? Promise.reject(new Error('down')) : [{ Id: 'their1', Name: 'Movies', Locations: ['/srv/movies'] }];
+            }
+        }
+    });
+    var editor = await openEditor(opened, 'Den');
+    assert.match(editor.textContent, /Could not read that server's libraries/);
+    assert.equal(field(editor, 'Their library'), null);
+    button(editor, 'Try again').click();
+    await settle(30);
+    assert.equal(calls, 2);
+    assert.doesNotMatch(editor.textContent, /Could not read that server's libraries/);
+    assert.equal(button(editor, 'Try again'), undefined);
+    assert.ok(field(editor, 'Their library'), 'the mappings are drawn');
+});
+
 test('cutting a connection asks first, then cuts it', async function () {
     var opened = await openPage();
     var editor = await openEditor(opened, 'Den');
