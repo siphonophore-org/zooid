@@ -1149,6 +1149,52 @@ public class UpdateSyncTablesTask
         return string.IsNullOrEmpty(path) ? null : LocalPathOf(source, path);
     }
 
+    /// <summary>
+    /// Settles two connections offering a file for the same place here by the mapping's version rule, not rank alone.
+    /// The file this server holds stays unless an offer is strictly better and the held one may go.
+    /// </summary>
+    /// <inheritdoc />
+    protected override Task<IReadOnlyDictionary<string, ContentRefreshWork>> ContestAsync(IReadOnlyDictionary<string, IReadOnlyList<ContentRefreshWork>> contested, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(contested);
+        var now = DateTime.UtcNow;
+        var winners = new Dictionary<string, ContentRefreshWork>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (localPath, offers) in contested)
+        {
+            var held = (Manager as ContentSyncTableManager)?.GetByLocalPath(localPath);
+            var candidates = offers.Select((offer, rank) => Candidate(offer, rank, held, now)).ToList();
+            var keep = VersionChooser.Choose(offers[0].Mapping.VersionRule, candidates, 1, now);
+            var winner = keep.Count == 0 ? null : offers.FirstOrDefault(o => CandidateId(o) == keep[0]);
+            if (winner is not null)
+            {
+                winners[localPath] = winner;
+            }
+        }
+
+        return Task.FromResult<IReadOnlyDictionary<string, ContentRefreshWork>>(winners);
+    }
+
+    private static string CandidateId(ContentRefreshWork offer) => offer.Source.Key + ":" + offer.SourceItem.Id?.ToString("N", CultureInfo.InvariantCulture);
+
+    private static VersionCandidate Candidate(ContentRefreshWork offer, int rank, SyncItem? held, DateTime now)
+    {
+        var isHeld = held is not null
+            && held.Status == SyncStatus.Synced
+            && string.Equals(held.ServerKey, offer.Source.Key, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(held.SourceItemId, offer.SourceItem.Id?.ToString("N", CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase);
+        return new VersionCandidate(
+            CandidateId(offer),
+            MediaItemUtilities.GetItemSize(offer.SourceItem),
+            MediaQualityReader.Read(offer.SourceItem),
+            offer.SourceItem.DateCreated?.UtcDateTime ?? now,
+            rank,
+            isHeld,
+            isHeld ? held!.LastSyncTime ?? held.StatusDate : null,
+            false,
+            false,
+            false);
+    }
+
     /// <inheritdoc />
     protected override string? PriorityKeyOf(SyncItem record)
     {
