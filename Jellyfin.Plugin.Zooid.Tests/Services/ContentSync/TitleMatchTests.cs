@@ -5,55 +5,31 @@ using Xunit;
 namespace Jellyfin.Plugin.Zooid.Tests.Services.ContentSync;
 
 /// <summary>
-/// Title matching must join titles named differently on two servers and keep apart titles that only look alike.
+/// A film's key must be the same for every connection that knows its provider IDs, whatever the folder is called.
 /// </summary>
 public class TitleMatchTests
 {
-    private static Dictionary<string, string> P(params (string Key, string Value)[] pairs)
-    {
-        var map = new Dictionary<string, string>();
-        foreach (var (key, value) in pairs)
-        {
-            map[key] = value;
-        }
-
-        return map;
-    }
-
     /// <summary>
-    /// A shared provider ID matches whatever the folders are called.
-    /// True: one film named two ways is one title.
+    /// TMDb comes first, then IMDb, and case does not matter.
+    /// True: one film from two connections gets one key.
     /// False: the same film would be kept twice.
     /// </summary>
     [Fact]
-    public void Same_SharedProvider_Matches()
+    public void FilmKey_OrderAndCase()
     {
-        Assert.True(TitleMatch.Same(P(("Tmdb", "11")), "Star Wars (1977)", P(("tmdb", "11")), "Star Wars Episode IV"));
+        Assert.Equal("tmdb:11", TitleMatch.FilmKey(new Dictionary<string, string> { ["Imdb"] = "tt0076759", ["tmdb"] = "11" }));
+        Assert.Equal("imdb:tt0076759", TitleMatch.FilmKey(new Dictionary<string, string> { ["IMDB"] = "TT0076759" }));
     }
 
     /// <summary>
-    /// A shared provider with different IDs does not match, even with the same folder name.
-    /// True: two remakes with one name stay apart.
-    /// False: a remake could replace the original.
+    /// A film with no known provider ID has no key.
+    /// True: an unidentified film is never merged on a guess.
+    /// False: unrelated films could be merged.
     /// </summary>
     [Fact]
-    public void Same_SharedProviderDifferentIds_NoMatch()
+    public void FilmKey_None_Null()
     {
-        Assert.False(TitleMatch.Same(P(("Tmdb", "1")), "Dune", P(("Tmdb", "2")), "Dune"));
-    }
-
-    /// <summary>
-    /// With no provider in common, folder names match without provider tags.
-    /// True: naming schemes with tags still match.
-    /// False: tagged and plain folders would be two titles.
-    /// </summary>
-    [Theory]
-    [InlineData("Star Wars (1977)", "Star Wars (1977) [tmdbid-11]", true)]
-    [InlineData("Star  Wars (1977)", "star wars (1977) {imdb-tt0076759}", true)]
-    [InlineData("Star Wars (1977)", "Star Wars (1997)", false)]
-    [InlineData("", "", false)]
-    public void Same_ByFolder(string a, string b, bool expected)
-    {
-        Assert.Equal(expected, TitleMatch.Same(null, a, P(("Imdb", "x")), b));
+        Assert.Null(TitleMatch.FilmKey(new Dictionary<string, string> { ["Tmdb"] = " " }));
+        Assert.Null(TitleMatch.FilmKey(null));
     }
 }

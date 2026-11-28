@@ -423,8 +423,69 @@ public class UpdateSyncTablesTask
             Logger.LogDebug("{Task}: {Count} file(s) offered by a server that was given them were left to the server they first came from", Name, items.Count - kept.Count);
         }
 
-        return kept;
+        return KeepOneFolderPerFilm(kept);
     }
+
+    /// <summary>
+    /// Keeps one folder of a film that two connections offer under different folder names, picked by the mapping's version rule.
+    /// </summary>
+    private List<ContentRefreshWork> KeepOneFolderPerFilm(List<ContentRefreshWork> offers)
+    {
+        var dropped = FilmFoldersToDrop(offers, offer => LocalPathOf(offer, offer.SourceItem.Path!) is { } here ? (Manager as ContentSyncTableManager)?.GetByLocalPath(here) : null, DateTime.UtcNow);
+        if (dropped.Count > 0)
+        {
+            Logger.LogDebug("{Task}: {Count} file(s) of films another connection offers under another folder name were left out by the version rule", Name, dropped.Count);
+        }
+
+        return dropped.Count == 0 ? offers : offers.Where(o => !dropped.Contains(o)).ToList();
+    }
+
+    /// <summary>
+    /// Finds the offers of films that two connections offer under different folder names and that lose to the mapping's version rule.
+    /// A film matches by its provider IDs, so <c>Dune (2021)</c> and <c>Dune (2021) [tmdbid-438631]</c> are one film here.
+    /// </summary>
+    /// <param name="offers">Every offer, highest ranked connection first.</param>
+    /// <param name="heldAt">Finds the row this server holds where an offer would land, or null.</param>
+    /// <param name="now">The current time.</param>
+    /// <returns>The offers to leave out.</returns>
+    public static HashSet<ContentRefreshWork> FilmFoldersToDrop(IReadOnlyList<ContentRefreshWork> offers, Func<ContentRefreshWork, SyncItem?> heldAt, DateTime now)
+    {
+        ArgumentNullException.ThrowIfNull(offers);
+        ArgumentNullException.ThrowIfNull(heldAt);
+        var dropped = new HashSet<ContentRefreshWork>();
+        var films = offers
+            .Where(o => o.SourceItem.Type == BaseItemDto_Type.Movie && !string.IsNullOrEmpty(o.SourceItem.Path))
+            .Select(o => (Offer: o, Key: TitleMatch.FilmKey(ProviderIds(o.SourceItem)), Folder: PathPlacement.TitleFolder(o.Mapping.SourceRootPath, o.SourceItem.Path!)))
+            .Where(x => x.Key is not null && x.Folder is not null)
+            .GroupBy(x => x.Offer.Mapping.LocalLibraryId + "|" + x.Key, StringComparer.OrdinalIgnoreCase);
+        foreach (var film in films)
+        {
+            var byFolder = film.GroupBy(x => x.Offer.Source.Key + "|" + x.Folder, StringComparer.OrdinalIgnoreCase).ToList();
+            if (byFolder.Select(f => f.First().Offer.Source.Key).Distinct(StringComparer.OrdinalIgnoreCase).Count() < 2)
+            {
+                continue;
+            }
+
+            var offered = film.Select(x => x.Offer).ToList();
+            var keep = VersionChooser.Choose(offered[0].Mapping.VersionRule, offered.Select((offer, rank) => Candidate(offer, rank, heldAt(offer), now)).ToList(), 1, now);
+            var winner = keep.Count == 0 ? null : offered.FirstOrDefault(o => CandidateId(o) == keep[0]);
+            if (winner is null)
+            {
+                continue;
+            }
+
+            var winningFolder = byFolder.First(f => f.Any(x => ReferenceEquals(x.Offer, winner))).Key;
+            foreach (var x in byFolder.Where(f => !string.Equals(f.Key, winningFolder, StringComparison.OrdinalIgnoreCase)).SelectMany(f => f))
+            {
+                dropped.Add(x.Offer);
+            }
+        }
+
+        return dropped;
+    }
+
+    private static Dictionary<string, string>? ProviderIds(BaseItemDto item) =>
+        item.ProviderIds?.AdditionalData.Where(p => p.Value is string).ToDictionary(p => p.Key, p => (string)p.Value, StringComparer.OrdinalIgnoreCase);
 
     private readonly LinkFiles? _linkFiles;
 
