@@ -142,7 +142,7 @@ class Api:
         auth = f'MediaBrowser Client="ZooidIT", Device="runner", DeviceId="{self.device}", Version="1.0"'
         if self.token:
             auth += f', Token="{self.token}"'
-        return {"Authorization": auth, "Content-Type": "application/json", "Accept": "application/json", "X-Sync-Version": self.version, "X-Sync-Protocol": self.protocol, "X-Sync-Min-Protocol": self.protocol}
+        return {"Authorization": auth, "Content-Type": "application/json", "Accept": "application/json", "X-Zooid-Version": self.version, "X-Zooid-Protocol": self.protocol, "X-Zooid-Min-Protocol": self.protocol}
 
     def call(self, method, path, body=None, expect=None, raw=False):
         """Sends a request and returns the status and parsed body, retrying a dropped connection."""
@@ -379,7 +379,7 @@ def join(apis, host, joiner, accept_on_use=True):
     _, made = apis[host].post("/Zooid/Connections/Codes", {"Url": SERVERS[host]["internal"], "AcceptOnUse": accept_on_use}, expect=200)
     assert made["Status"] == 200, f"{host} could not make a join code: {made['Message']}"
     _, joined = apis[joiner].post("/Zooid/Connections/Join", {"Code": made["Message"], "AllowPrivateNetwork": True}, expect=200)
-    return joined
+    return dict(joined, Code=made["Message"])
 
 
 def connect_pool(creds, apis, names):
@@ -1098,7 +1098,7 @@ def scenario_peer_endpoint_auth(creds, apis):
         wrong = [w for w in wrong if not w.endswith(" 403")]
         expect(not wrong, f"every peer route refuses an unsigned call with {label} ({wrong[:3]})")
     forged = dict(local._headers(), **{"X-Zooid-From": creds["servers"]["source-a"]["zooidId"], "X-Zooid-To": creds["servers"]["local"]["zooidId"],
-                                      "X-Zooid-Counter": "0", "X-Zooid-Nonce": uuid.uuid4().hex, "X-Zooid-Time": str(int(time.time())), "X-Zooid-Sig": "AAAA"})
+                                      "X-Zooid-Nonce": uuid.uuid4().hex, "X-Zooid-Time": str(int(time.time())), "X-Zooid-Sig": "AAAA"})
     status, _, _ = http(local, "GET", "/Zooid/Peer/Capabilities", forged)
     expect(status == 403, f"a call that names a connected server with a forged signature is refused ({status})")
     status, removed = local.call("DELETE", "/Zooid/Servers/no-such-key/Rows")
@@ -3475,9 +3475,9 @@ def scenario_connections_join_introduce(creds, apis):
         expect(not connected(a, creds, "source-b") and not connected(b, creds, "source-a"), "nothing connects before the admin accepts")
         _, accepted = a.post(f"/Zooid/Connections/Pending/Join/{idb}/Accept", None, expect=200)
         expect(accepted["Status"] == 200 and not pending(a, "Join", idb), f"accepting clears the held join ({accepted})")
-        code = next((o["Code"] for o in overview_of(b)["Outgoing"] if o["ServerId"] == ida), None)
-        expect(code is not None, "source-b keeps the code it used, so it can ask again")
-        _, again = b.post("/Zooid/Connections/Join", {"Code": code, "AllowPrivateNetwork": True}, expect=200)
+        code = joined["Code"]
+        expect(any(o["ServerId"] == ida for o in overview_of(b)["Outgoing"]), "source-b keeps the join waiting, so it can ask again")
+        _, again = b.post(f"/Zooid/Connections/Outgoing/{ida}/Retry", None, expect=200)
         expect(again["Status"] == 200, f"asking again once accepted connects ({again})")
         expect(connected(a, creds, "source-b") and connected(b, creds, "source-a"), "both sides list each other")
         rows = {c["ServerId"]: c for c in overview_of(a)["Connections"]}
