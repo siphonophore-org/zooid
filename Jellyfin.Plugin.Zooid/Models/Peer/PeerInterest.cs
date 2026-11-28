@@ -39,14 +39,14 @@ public class PeerInterest
         {
             Kinds = HintProtocol.AcceptedKinds(config).Where(entry.Takes).ToList(),
             Libraries = entry.GetEnabledLibraryMappings()
-                .Where(m => !string.IsNullOrWhiteSpace(m.SourceRootPath))
-                .Select(m => new PeerInterestLibrary
+                .SelectMany(m => m.SourceRoots().Select(root => (m, Root: root)))
+                .Select(pair => new PeerInterestLibrary
                 {
-                    Root = m.SourceRootPath,
-                    FilterMode = m.FilterMode,
-                    Filtered = m.FilterMode == LibraryFilterMode.AllowAll
+                    Root = pair.Root,
+                    FilterMode = pair.m.FilterMode,
+                    Filtered = pair.m.FilterMode == LibraryFilterMode.AllowAll
                         ? new List<string>()
-                        : (m.FilteredItems ?? new List<FilteredItem>()).Select(f => f.Path).Where(p => !string.IsNullOrWhiteSpace(p)).OrderBy(p => p, StringComparer.Ordinal).ToList()
+                        : (pair.m.FilteredItems ?? new List<FilteredItem>()).Select(f => f.Path).Where(p => !string.IsNullOrWhiteSpace(p)).OrderBy(p => p, StringComparer.Ordinal).ToList()
                 })
                 .OrderBy(l => l.Root, StringComparer.Ordinal)
                 .ToList()

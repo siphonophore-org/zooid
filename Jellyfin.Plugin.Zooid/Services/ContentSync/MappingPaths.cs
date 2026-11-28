@@ -78,13 +78,13 @@ public sealed class MappingPaths
         var roots = mapping.LocalRoots();
         if (roots.Count <= 1)
         {
-            return PathUtilities.TranslatePath(sourcePath, mapping.SourceRootPath, mapping.LocalRootPath);
+            return PathUtilities.TranslatePath(sourcePath, mapping.SourceRootFor(sourcePath), mapping.LocalRootPath);
         }
 
-        var folder = PathPlacement.TitleFolder(mapping.SourceRootPath, sourcePath);
+        var folder = PathPlacement.TitleFolder(mapping.SourceRootFor(sourcePath), sourcePath);
         if (folder is null)
         {
-            return PathUtilities.TranslatePath(sourcePath, mapping.SourceRootPath, mapping.LocalRootPath);
+            return PathUtilities.TranslatePath(sourcePath, mapping.SourceRootFor(sourcePath), mapping.LocalRootPath);
         }
 
         var key = KeyOf(server, mapping);
@@ -93,7 +93,7 @@ public sealed class MappingPaths
         {
             if (known.TryGetValue(folder, out var root) && roots.Contains(root, StringComparer.Ordinal))
             {
-                return PathUtilities.TranslatePath(sourcePath, mapping.SourceRootPath, root);
+                return PathUtilities.TranslatePath(sourcePath, mapping.SourceRootFor(sourcePath), root);
             }
 
             var pick = PathPlacement.PickNew(mapping.SplitRule, Rooms(roots), incomingBytes);
@@ -104,7 +104,7 @@ public sealed class MappingPaths
 
             _placements.Set(key, folder, pick, null);
             known[folder] = pick;
-            return PathUtilities.TranslatePath(sourcePath, mapping.SourceRootPath, pick);
+            return PathUtilities.TranslatePath(sourcePath, mapping.SourceRootFor(sourcePath), pick);
         }
     }
 
@@ -123,33 +123,44 @@ public sealed class MappingPaths
     {
         ArgumentNullException.ThrowIfNull(mapping);
         ArgumentNullException.ThrowIfNull(sourcePath);
-        return mapping.LocalRoots().Select(root => PathUtilities.TranslatePath(sourcePath, mapping.SourceRootPath, root));
+        return mapping.LocalRoots().Select(root => PathUtilities.TranslatePath(sourcePath, mapping.SourceRootFor(sourcePath), root));
     }
 
     /// <summary>
-    /// Gets the path a local file has on the connection, from whichever of the mapping's paths it sits under, in the connection's separators.
+    /// Gets the path a local file has on the connection, from whichever of the mapping's paths it sits under, in the
+    /// connection's separators, under the mapping's first folder there.
     /// </summary>
     /// <param name="mapping">The library mapping.</param>
     /// <param name="localPath">The file's path here.</param>
     /// <returns>The path on the connection, or null when the file is under none of the mapping's paths.</returns>
     public static string? SourcePathFor(LibraryMapping mapping, string? localPath)
     {
+        var paths = SourcePathsFor(mapping, localPath);
+        return paths.Count > 0 ? paths[0] : null;
+    }
+
+    /// <summary>
+    /// Gets every path a local file could have on the connection: one under each folder there the mapping takes, the
+    /// first folder first, in the connection's separators. A file here does not say which of them it came from.
+    /// </summary>
+    /// <param name="mapping">The library mapping.</param>
+    /// <param name="localPath">The file's path here.</param>
+    /// <returns>The paths on the connection, none when the file is under none of the mapping's paths.</returns>
+    public static IReadOnlyList<string> SourcePathsFor(LibraryMapping mapping, string? localPath)
+    {
         ArgumentNullException.ThrowIfNull(mapping);
-        if (string.IsNullOrEmpty(localPath))
+        if (string.IsNullOrEmpty(localPath) || RootOf(mapping, localPath) is not { } root)
         {
-            return null;
+            return Array.Empty<string>();
         }
 
-        var root = RootOf(mapping, localPath);
-        if (root is null)
+        return mapping.SourceRoots().Select(sourceRoot =>
         {
-            return null;
-        }
-
-        // The connection looks the file up by its own separators.
-        var path = PathUtilities.TranslatePath(localPath, root, mapping.SourceRootPath);
-        var backslashed = mapping.SourceRootPath.Contains('\\', StringComparison.Ordinal) && !mapping.SourceRootPath.Contains('/', StringComparison.Ordinal);
-        return backslashed ? path.Replace('/', '\\') : path.Replace('\\', '/');
+            // The connection looks the file up by its own separators.
+            var path = PathUtilities.TranslatePath(localPath, root, sourceRoot);
+            var backslashed = sourceRoot.Contains('\\', StringComparison.Ordinal) && !sourceRoot.Contains('/', StringComparison.Ordinal);
+            return backslashed ? path.Replace('/', '\\') : path.Replace('\\', '/');
+        }).ToList();
     }
 
     /// <summary>

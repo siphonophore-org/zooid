@@ -328,7 +328,7 @@ public class UpdateSyncTablesTask
     /// <returns>The path here, or null when no path of a split has room.</returns>
     private string? LocalPathOf(ContentRefreshWork source, string sourcePath)
         => _paths is null
-            ? PathUtilities.TranslatePath(sourcePath, source.Mapping.SourceRootPath, source.Mapping.LocalRootPath)
+            ? PathUtilities.TranslatePath(sourcePath, source.Mapping.SourceRootFor(sourcePath), source.Mapping.LocalRootPath)
             : _paths.LocalPathFor(source.Source.Server, source.Mapping, sourcePath, MediaItemUtilities.GetItemSize(source.SourceItem));
 
     /// <summary>
@@ -460,7 +460,7 @@ public class UpdateSyncTablesTask
         var dropped = new HashSet<ContentRefreshWork>();
         var films = offers
             .Where(o => o.SourceItem.Type == BaseItemDto_Type.Movie && !string.IsNullOrEmpty(o.SourceItem.Path))
-            .Select(o => (Offer: o, Key: TitleMatch.FilmKey(ProviderIds(o.SourceItem)), Folder: PathPlacement.TitleFolder(o.Mapping.SourceRootPath, o.SourceItem.Path!)))
+            .Select(o => (Offer: o, Key: TitleMatch.FilmKey(ProviderIds(o.SourceItem)), Folder: PathPlacement.TitleFolder(o.Mapping.SourceRootFor(o.SourceItem.Path!), o.SourceItem.Path!)))
             .Where(x => x.Key is not null && x.Folder is not null)
             .GroupBy(x => x.Offer.Mapping.LocalLibraryId + "|" + x.Key, StringComparer.OrdinalIgnoreCase);
         foreach (var film in films)
@@ -505,7 +505,7 @@ public class UpdateSyncTablesTask
         var dropped = new HashSet<ContentRefreshWork>();
         var titles = offers
             .Where(o => o.Mapping.VersionsPerTitle > 0 && o.SourceItem.Type == BaseItemDto_Type.Movie && !string.IsNullOrEmpty(o.SourceItem.Path))
-            .Select(o => (Offer: o, Folder: PathPlacement.TitleFolder(o.Mapping.SourceRootPath, o.SourceItem.Path!)))
+            .Select(o => (Offer: o, Folder: PathPlacement.TitleFolder(o.Mapping.SourceRootFor(o.SourceItem.Path!), o.SourceItem.Path!)))
             .Where(x => x.Folder is not null)
             .GroupBy(x => x.Offer.Mapping.LocalLibraryId + "|" + x.Folder, StringComparer.OrdinalIgnoreCase);
         foreach (var title in titles)
@@ -746,7 +746,6 @@ public class UpdateSyncTablesTask
                 var collected = 0;
                 var pathless = 0;
                 var outsideRoot = 0;
-                var sourceRoot = (mapping.SourceRootPath ?? string.Empty).TrimEnd('/', '\\');
                 foreach (var whitelistedId in ids)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -780,8 +779,7 @@ public class UpdateSyncTablesTask
                         }
 
                         // A collection can hold items from other libraries, which belong to another mapping.
-                        if (sourceRoot.Length > 0
-                            && !item.Path.Replace('\\', '/').StartsWith(sourceRoot.Replace('\\', '/') + "/", StringComparison.OrdinalIgnoreCase))
+                        if (mapping.SourceRoots().Count > 0 && !mapping.HoldsSourcePath(item.Path))
                         {
                             outsideRoot++;
                             continue;
@@ -898,12 +896,18 @@ public class UpdateSyncTablesTask
                         return Task.FromResult(false);
                     }
 
+                    // A mapping that names its folders takes only the files in them.
+                    if (mapping.SourceRootPaths is { Count: > 0 } && !mapping.HoldsSourcePath(item.Path))
+                    {
+                        return Task.FromResult(false);
+                    }
+
                     work.Add(new ContentRefreshWork(source, mapping, item));
                     AddOtherVersions(work, source, mapping, item);
                     return Task.FromResult(true);
                 },
                 libraryName: mapping.SourceLibraryName,
-                sourceRootPath: mapping.SourceRootPath,
+                sourceRootFor: mapping.SourceRootFor,
                 filterMode: mapping.FilterMode,
                 filteredItems: mapping.FilteredItems,
                 logger: Logger,
@@ -956,7 +960,7 @@ public class UpdateSyncTablesTask
         if (localPath is null)
         {
             Logger.LogInformation("No path of the split for {Library} has room for {Path}. It waits until one does", FormatUtilities.SanitizeForLog(source.Mapping.LocalLibraryName), FormatUtilities.SanitizeForLog(sourcePath));
-            var waitAt = existingItem?.LocalPath ?? PathUtilities.TranslatePath(sourcePath, source.Mapping.SourceRootPath, source.Mapping.LocalRootPath);
+            var waitAt = existingItem?.LocalPath ?? PathUtilities.TranslatePath(sourcePath, source.Mapping.SourceRootFor(sourcePath), source.Mapping.LocalRootPath);
             return Task.FromResult<SyncItem?>(existingItem?.Status == SyncStatus.Synced
                 ? existingItem
                 : BuildWaiting(source.Mapping, source.SourceItem, sourceItemId, sourceSize, sourceCreateDate, waitAt, existingItem, NoRoomReason));
@@ -1178,13 +1182,12 @@ public class UpdateSyncTablesTask
             return;
         }
 
-        var root = (mapping.SourceRootPath ?? string.Empty).Replace('\\', '/').TrimEnd('/') + "/";
         foreach (var version in LinkPaths.OtherVersions(item))
         {
             // A whitelist admits the film with its versions, and a blacklist checks each path.
-            if (version.Path!.Replace('\\', '/').StartsWith(root, StringComparison.OrdinalIgnoreCase)
+            if (mapping.HoldsSourcePath(version.Path)
                 && (mapping.FilterMode != LibraryFilterMode.Blacklist
-                    || !PathUtilities.IsItemFiltered(version.Path, mapping.SourceRootPath ?? string.Empty, mapping.FilterMode, mapping.FilteredItems)))
+                    || !PathUtilities.IsItemFiltered(version.Path!, mapping.SourceRootFor(version.Path), mapping.FilterMode, mapping.FilteredItems)))
             {
                 work.Add(new ContentRefreshWork(source, mapping, version));
             }
@@ -1379,7 +1382,7 @@ public class UpdateSyncTablesTask
         => IsBlacklistExcluded(row.ServerKey, row.SourceLibraryId, row.SourceItemId)
             || (MappingOf(row, mappingById) is { } mapping
                 && ((mapping.FilterMode == LibraryFilterMode.Blacklist
-                        && PathUtilities.IsItemFiltered(row.SourcePath, mapping.SourceRootPath ?? string.Empty, mapping.FilterMode, mapping.FilteredItems))
+                        && PathUtilities.IsItemFiltered(row.SourcePath, mapping.SourceRootFor(row.SourcePath), mapping.FilterMode, mapping.FilteredItems))
                     || (mapping.FilterMode == LibraryFilterMode.Whitelist && HasContainerEntry(mapping))));
 
     private static bool IsHiddenTitle(SyncItem row)

@@ -62,12 +62,12 @@ public static class PoolTitles
             }
 
             var mapping = server.LibraryMappings.FirstOrDefault(m => string.Equals(m.SourceLibraryId, row.SourceLibraryId, StringComparison.OrdinalIgnoreCase));
-            if (mapping is null || string.IsNullOrEmpty(mapping.SourceRootPath))
+            if (mapping is null || mapping.SourceRoots().Count == 0)
             {
                 continue;
             }
 
-            var titlePath = TitlePath(mapping.SourceRootPath, row.SourcePath);
+            var titlePath = TitlePath(mapping.SourceRootFor(row.SourcePath), row.SourcePath);
             var key = TitleKey(server.PeerId, titlePath);
             if (!groups.TryGetValue(key, out var group))
             {

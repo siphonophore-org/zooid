@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json.Serialization;
 
 namespace Jellyfin.Plugin.Zooid.Models.Configuration;
@@ -19,9 +20,16 @@ public class LibraryMapping
     public string SourceLibraryName { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets or sets the library's root folder on the source.
+    /// Gets or sets the library's first folder on the source that this mapping takes.
     /// </summary>
     public string SourceRootPath { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets every folder of the library on the source that this mapping takes, the first one first. Empty or
+    /// null takes only <see cref="SourceRootPath"/>. A file's path here is its path under whichever of them holds it.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? SourceRootPaths { get; set; }
 
     /// <summary>
     /// Gets or sets the library's ID on this server.
@@ -96,6 +104,60 @@ public class LibraryMapping
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int VersionsPerTitle { get; set; }
+
+    /// <summary>
+    /// Gets every folder on the source this mapping takes, the first one first.
+    /// </summary>
+    /// <returns>The folders.</returns>
+    public IReadOnlyList<string> SourceRoots()
+    {
+        var roots = new List<string>();
+        foreach (var root in (SourceRootPaths is { Count: > 0 } ? SourceRootPaths : new List<string> { SourceRootPath }))
+        {
+            if (!string.IsNullOrWhiteSpace(root) && !roots.Contains(root, System.StringComparer.OrdinalIgnoreCase))
+            {
+                roots.Add(root);
+            }
+        }
+
+        return roots;
+    }
+
+    /// <summary>
+    /// Gets the folder on the source that holds a path, the deepest when folders nest, or <see cref="SourceRootPath"/>
+    /// when none holds it.
+    /// </summary>
+    /// <param name="sourcePath">A path on the source.</param>
+    /// <returns>The folder.</returns>
+    public string SourceRootFor(string? sourcePath)
+    {
+        if (!string.IsNullOrEmpty(sourcePath))
+        {
+            var holder = SourceRoots().Where(root => Holds(root, sourcePath)).OrderByDescending(root => root.Length).FirstOrDefault();
+            if (holder is not null)
+            {
+                return holder;
+            }
+        }
+
+        return SourceRootPath ?? string.Empty;
+    }
+
+    /// <summary>
+    /// Says whether any folder on the source this mapping takes holds a path.
+    /// </summary>
+    /// <param name="sourcePath">A path on the source.</param>
+    /// <returns><c>true</c> when a folder holds it.</returns>
+    public bool HoldsSourcePath(string? sourcePath)
+        => !string.IsNullOrEmpty(sourcePath) && SourceRoots().Any(root => Holds(root, sourcePath));
+
+    // A folder holds a path when the path starts with it and a separator, in either kind of separator and any case.
+    private static bool Holds(string root, string path)
+    {
+        var r = root.Replace('\\', '/').TrimEnd('/') + "/";
+        var p = path.Replace('\\', '/');
+        return p.StartsWith(r, System.StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>
     /// Gets every path on this server the library fills, the main one first.

@@ -53,7 +53,7 @@ public static class PaginatedFetchUtility
     /// <param name="fetchPage">Fetches one page of items.</param>
     /// <param name="processItem">Handles one item.</param>
     /// <param name="libraryName">The library's name, for log entries.</param>
-    /// <param name="sourceRootPath">The library's root folder on the source.</param>
+    /// <param name="sourceRootFor">Gives the folder on the source that holds an item's path, which the Library filter reads paths under.</param>
     /// <param name="filterMode">The Library filter mode.</param>
     /// <param name="filteredItems">The paths the Library filter lists, or null.</param>
     /// <param name="logger">Writes log entries.</param>
@@ -64,7 +64,7 @@ public static class PaginatedFetchUtility
         FetchPageAsync fetchPage,
         ProcessItemAsync processItem,
         string libraryName,
-        string? sourceRootPath,
+        Func<string, string>? sourceRootFor,
         LibraryFilterMode filterMode,
         List<FilteredItem>? filteredItems,
         ILogger logger,
@@ -79,7 +79,7 @@ public static class PaginatedFetchUtility
         var completedFully = false;
         for (var pass = 1; pass <= MaxEnumerationPasses; pass++)
         {
-            var result = await RunPassAsync(fetchPage, processItem, libraryName, sourceRootPath, filterMode, filteredItems, logger, state, onItemProcessed, cancellationToken).ConfigureAwait(false);
+            var result = await RunPassAsync(fetchPage, processItem, libraryName, sourceRootFor, filterMode, filteredItems, logger, state, onItemProcessed, cancellationToken).ConfigureAwait(false);
             completedFully = result == PassResult.Complete;
             if (result != PassResult.Shifted)
             {
@@ -145,7 +145,7 @@ public static class PaginatedFetchUtility
         FetchPageAsync fetchPage,
         ProcessItemAsync processItem,
         string libraryName,
-        string? sourceRootPath,
+        Func<string, string>? sourceRootFor,
         LibraryFilterMode filterMode,
         List<FilteredItem>? filteredItems,
         ILogger logger,
@@ -273,7 +273,7 @@ public static class PaginatedFetchUtility
                     continue;
                 }
 
-                if (PathUtilities.IsItemFiltered(item.Path, sourceRootPath ?? string.Empty, filterMode, filteredItems))
+                if (PathUtilities.IsItemFiltered(item.Path, sourceRootFor?.Invoke(item.Path) ?? string.Empty, filterMode, filteredItems))
                 {
                     state.Handled.Add(id);
                     continue;

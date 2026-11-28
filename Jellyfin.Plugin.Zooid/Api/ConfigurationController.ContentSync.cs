@@ -434,7 +434,7 @@ public partial class ConfigurationController
             var row = manager.GetById(id);
             var mapping = row is null ? null : config.FindServer(row.ServerKey ?? string.Empty)?.LibraryMappings?
                 .Where(m => string.Equals(m.SourceLibraryId, row.SourceLibraryId, StringComparison.OrdinalIgnoreCase))
-                .OrderByDescending(m => UnderRoot(row.SourcePath, m.SourceRootPath))
+                .OrderByDescending(m => m.HoldsSourcePath(row.SourcePath))
                 .FirstOrDefault();
             string? reason = row is null ? Text(TranslationKeys.SkipRowGone)
                 : row.StorageMode != Models.ContentSync.StorageMode.Copy ? Text(TranslationKeys.SkipNotCopy)
@@ -467,12 +467,6 @@ public partial class ConfigurationController
 
         return Ok(new { Queued = queued, Skipped = skipped });
     }
-
-    /// <summary>Whether a path lies under a root folder, on either kind of separator.</summary>
-    private static bool UnderRoot(string? path, string? root)
-        => !string.IsNullOrEmpty(path) && !string.IsNullOrEmpty(root)
-            && path.Replace('\\', '/').StartsWith(root.Replace('\\', '/').TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase);
-
 
     /// <summary>
     /// Marks rows as Synced after checking each local file exists, to settle rows stuck in Queued or Errored.

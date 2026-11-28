@@ -69,7 +69,7 @@ public sealed class HintTriage
             return null;
         }
 
-        var localPath = PathUtilities.TranslatePath(originPath!, mapping.SourceRootPath, mapping.LocalRootPath);
+        var localPath = PathUtilities.TranslatePath(originPath!, mapping.SourceRootFor(originPath!), mapping.LocalRootPath);
         return _local.FindByPath(localPath) is null ? PathParkKey(localPath) : null;
     }
 
@@ -93,7 +93,7 @@ public sealed class HintTriage
         return !string.IsNullOrEmpty(path)
             && mapping.FilterMode != LibraryFilterMode.AllowAll
             && mapping.FilteredItems?.Count > 0
-            && PathUtilities.IsItemFiltered(path, mapping.SourceRootPath, mapping.FilterMode, mapping.FilteredItems);
+            && PathUtilities.IsItemFiltered(path, mapping.SourceRootFor(path), mapping.FilterMode, mapping.FilteredItems);
     }
 
     /// <summary>The longest id, type or user name a hint may carry.</summary>
@@ -202,7 +202,7 @@ public sealed class HintTriage
             return new(HintCode.Queued, null);
         }
 
-        var localPath = PathUtilities.TranslatePath(hint.ItemPath!, mapping.SourceRootPath, mapping.LocalRootPath);
+        var localPath = PathUtilities.TranslatePath(hint.ItemPath!, mapping.SourceRootFor(hint.ItemPath!), mapping.LocalRootPath);
         var local = _local.FindByPath(localPath);
         if (local is null)
         {

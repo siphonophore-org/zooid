@@ -249,6 +249,27 @@ public class PluginConfigurationTests
     }
 
     /// <summary>
+    /// A mapping's source folders are trimmed and kept once each, the first becomes its main folder, and an empty list is dropped.
+    /// True: a mapping always has a main folder that is one of its folders, and a blank folder never matches every path.
+    /// False: the main folder could point at a folder the mapping no longer takes, or a blank entry would take the whole server.
+    /// </summary>
+    [Fact]
+    public void SanitizeValues_SourceFolders_FirstIsTheMainOne()
+    {
+        var config = new PluginConfiguration();
+        var several = new LibraryMapping { SourceRootPath = "/old", SourceRootPaths = new() { " /src/b ", "", "/SRC/B", "/src/a" } };
+        var none = new LibraryMapping { SourceRootPath = "/src/one", SourceRootPaths = new() };
+        config.Servers.Add(new SourceServer { Key = "s", Identity = new ConnectionIdentity { ServerId = "s" }, LibraryMappings = new() { several, none } });
+
+        config.SanitizeValues();
+
+        Assert.Equal(new[] { "/src/b", "/src/a" }, several.SourceRootPaths);
+        Assert.Equal("/src/b", several.SourceRootPath);
+        Assert.Null(none.SourceRootPaths);
+        Assert.Equal("/src/one", none.SourceRootPath);
+    }
+
+    /// <summary>
     /// The pool settings start off, hold to their ranges on save, and the marker is trimmed and never null.
     /// True: a pool share above 100 or holders past 5 can never be saved.
     /// False: a typed value out of range would size the pool past Cache size, or ask for more holders than can exist.

@@ -25,7 +25,7 @@ public static class AlwaysKeep
         ArgumentNullException.ThrowIfNull(mapping);
         return mapping is { StorageMode: StorageMode.Link, PermanentItems.Count: > 0 }
             && !string.IsNullOrEmpty(sourcePath)
-            && (PathUtilities.IsItemFiltered(sourcePath, mapping.SourceRootPath ?? string.Empty, LibraryFilterMode.Blacklist, mapping.PermanentItems)
+            && (PathUtilities.IsItemFiltered(sourcePath, mapping.SourceRootFor(sourcePath), LibraryFilterMode.Blacklist, mapping.PermanentItems)
                 || mapping.PermanentItems.Any(pick => SameFilm(pick.Path, sourcePath)));
     }
 

@@ -61,6 +61,23 @@ public class LinkFallbackTests
     }
 
     /// <summary>
+    /// A server whose mapping takes two folders there gives the path under each, the first folder first.
+    /// True: a film in either folder on that server can stand in for the link.
+    /// False: a film in the second folder could never stand in, since only the first folder was asked.
+    /// </summary>
+    [Fact]
+    public void Alternates_TwoSourceFolders_GiveAPathUnderEach()
+    {
+        var two = Server("b", "/src/b1");
+        two.LibraryMappings[0].SourceRootPaths = new List<string> { "/src/b1", "/src/b2" };
+
+        var alternates = LinkFallback.Alternates(Config(Server("a", "/src/a"), two), Link).ToList();
+
+        Assert.Equal(new[] { "/src/b1/Film (2024)/Film (2024).mkv", "/src/b2/Film (2024)/Film (2024).mkv" }, alternates.Select(a => a.SourcePath));
+        Assert.All(alternates, a => Assert.Equal("b", a.Server.Key));
+    }
+
+    /// <summary>
     /// A link outside every path of a mapping has no alternate on that server.
     /// True: fallback asks only servers that sync the link's folder here.
     /// False: a server would be asked for a path made from a folder it does not map.

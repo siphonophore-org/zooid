@@ -230,13 +230,13 @@ public class MetadataSyncTableService
         // A filtered item returns null so the scan prunes any row it had.
         if (libraryMapping.FilterMode != LibraryFilterMode.AllowAll
             && libraryMapping.FilteredItems?.Count > 0
-            && PathUtilities.IsItemFiltered(sourcePath, libraryMapping.SourceRootPath, libraryMapping.FilterMode, libraryMapping.FilteredItems))
+            && PathUtilities.IsItemFiltered(sourcePath, libraryMapping.SourceRootFor(sourcePath), libraryMapping.FilterMode, libraryMapping.FilteredItems))
         {
             return null;
         }
 
         var sourceItemId = sourceItem.Id!.Value.ToString("N", CultureInfo.InvariantCulture);
-        var localPath = PathUtilities.TranslatePath(sourcePath, libraryMapping.SourceRootPath, libraryMapping.LocalRootPath);
+        var localPath = PathUtilities.TranslatePath(sourcePath, libraryMapping.SourceRootFor(sourcePath), libraryMapping.LocalRootPath);
 
         // A scan already holds every local item by path, so the library is asked only for one it does not hold.
         var localItem = knownLocalItem?.Invoke(localPath, isFolder) ?? _localItems.FindByPath(localPath, isFolder: isFolder);

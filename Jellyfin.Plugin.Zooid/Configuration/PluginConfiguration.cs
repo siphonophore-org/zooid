@@ -588,6 +588,18 @@ public class PluginConfiguration : BasePluginConfiguration
             foreach (var mapping in server.LibraryMappings)
             {
                 mapping.LocalRootPath = NormalizePathOrNull(mapping.LocalRootPath) ?? string.Empty;
+
+                // The source's folders are its own paths, so they are only trimmed. The first is the mapping's main folder.
+                var sourceRoots = (mapping.SourceRootPaths ?? new List<string>())
+                    .Where(root => !string.IsNullOrWhiteSpace(root))
+                    .Select(root => root.Trim())
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                mapping.SourceRootPaths = sourceRoots.Count > 0 ? sourceRoots : null;
+                if (sourceRoots.Count > 0)
+                {
+                    mapping.SourceRootPath = sourceRoots[0];
+                }
             }
         }
 

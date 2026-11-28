@@ -238,14 +238,12 @@ public class SyncCollectionsTask : IScheduledTask, IConfigurableScheduledTask
 
             foreach (var mapping in mappings)
             {
-                var sourceRoot = (mapping.SourceRootPath ?? string.Empty).TrimEnd('/', '\\');
-                if (sourceRoot.Length == 0
-                    || !leaf.Path.Replace('\\', '/').StartsWith(sourceRoot.Replace('\\', '/') + "/", StringComparison.OrdinalIgnoreCase))
+                if (!mapping.HoldsSourcePath(leaf.Path))
                 {
                     continue;
                 }
 
-                var localPath = PathUtilities.TranslatePath(leaf.Path, mapping.SourceRootPath!, mapping.LocalRootPath);
+                var localPath = PathUtilities.TranslatePath(leaf.Path, mapping.SourceRootFor(leaf.Path), mapping.LocalRootPath);
                 var localItem = _localItems.FindByPath(localPath, isFolder: false);
                 if (localItem != null)
                 {

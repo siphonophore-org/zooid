@@ -49,10 +49,14 @@ public static class LinkFallback
                 continue;
             }
 
-            var path = server.GetEnabledLibraryMappings()
-                .Select(m => MappingPaths.SourcePathFor(m, link.CopiedPath))
-                .FirstOrDefault(p => p is not null);
-            if (path is not null)
+            // A mapping that takes several folders there gives a path under each, since a copy here does not say which holds it.
+            var mapping = server.GetEnabledLibraryMappings().FirstOrDefault(m => MappingPaths.SourcePathsFor(m, link.CopiedPath).Count > 0);
+            if (mapping is null)
+            {
+                continue;
+            }
+
+            foreach (var path in MappingPaths.SourcePathsFor(mapping, link.CopiedPath))
             {
                 yield return new LinkAlternate(server, path);
             }

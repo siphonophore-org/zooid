@@ -579,13 +579,13 @@ public class RefreshMetadataSyncTableTask
 
                 if (mapping.FilterMode != LibraryFilterMode.AllowAll
                     && mapping.FilteredItems?.Count > 0
-                    && PathUtilities.IsItemFiltered(item.Path, mapping.SourceRootPath, mapping.FilterMode, mapping.FilteredItems))
+                    && PathUtilities.IsItemFiltered(item.Path, mapping.SourceRootFor(item.Path), mapping.FilterMode, mapping.FilteredItems))
                 {
                     continue;
                 }
 
                 // A higher ranked server already described this file, so it is not fetched again.
-                var localPath = PathUtilities.TranslatePath(item.Path, mapping.SourceRootPath, mapping.LocalRootPath);
+                var localPath = PathUtilities.TranslatePath(item.Path, mapping.SourceRootFor(item.Path), mapping.LocalRootPath);
                 if (localPaths.ContainsKey(localPath) && !ClaimedByHigherServer(localPath))
                 {
                     matchedIds.Add(item.Id.Value);
@@ -798,7 +798,7 @@ public class RefreshMetadataSyncTableTask
     {
         ArgumentNullException.ThrowIfNull(source);
         var path = source.SourceItem.Path;
-        return string.IsNullOrEmpty(path) ? null : PathUtilities.TranslatePath(path, source.LibraryMapping.SourceRootPath, source.LibraryMapping.LocalRootPath);
+        return string.IsNullOrEmpty(path) ? null : PathUtilities.TranslatePath(path, source.LibraryMapping.SourceRootFor(path), source.LibraryMapping.LocalRootPath);
     }
 
     /// <inheritdoc />

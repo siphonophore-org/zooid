@@ -147,7 +147,7 @@ public sealed class ContentHintHandler
         }
 
         // A filtered file that arrived by hint would be removed by the next scan.
-        if (PathUtilities.IsItemFiltered(dto.Path, mapping.SourceRootPath, mapping.FilterMode, mapping.FilteredItems))
+        if (PathUtilities.IsItemFiltered(dto.Path, mapping.SourceRootFor(dto.Path), mapping.FilterMode, mapping.FilteredItems))
         {
             return HintApplyResult.Dropped(HintCode.Filtered, mapping.FilterMode == LibraryFilterMode.Whitelist
                 ? "the file is not on the library mapping's allow list"
@@ -379,5 +379,5 @@ public sealed class ContentHintHandler
     /// </summary>
     private string LocalPathOf(SourceServer origin, LibraryMapping mapping, Jellyfin.Sdk.Generated.Models.BaseItemDto dto)
         => _services.GetService<ContentSync.MappingPaths>()?.LocalPathFor(origin, mapping, dto.Path!, MediaItemUtilities.GetItemSize(dto))
-            ?? PathUtilities.TranslatePath(dto.Path!, mapping.SourceRootPath, mapping.LocalRootPath);
+            ?? PathUtilities.TranslatePath(dto.Path!, mapping.SourceRootFor(dto.Path!), mapping.LocalRootPath);
 }
