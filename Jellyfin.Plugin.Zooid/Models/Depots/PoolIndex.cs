@@ -1,0 +1,15 @@
+using System.Collections.Generic;
+
+namespace Jellyfin.Plugin.Zooid.Models.Depots;
+
+/// <summary>
+/// The pool cache's index file.
+/// </summary>
+public sealed class PoolIndex
+{
+    /// <summary>Gets or sets the drive marker this index belongs to.</summary>
+    public string Marker { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the files.</summary>
+    public List<PoolEntry> Entries { get; set; } = new();
+}
