@@ -35,7 +35,7 @@ jobs:
           dotnet-version: 10.0.x
 
       - name: Setup Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'
 
@@ -45,6 +45,7 @@ jobs:
           set -euo pipefail
           NAME="${GITHUB_REPOSITORY#*/}"
           VERSION=$(sed -n 's/.*PackageReference Include="Siphonophore.Stolon" Version="\([^"]*\)".*/\1/p' "Jellyfin.Plugin.${NAME^}/Jellyfin.Plugin.${NAME^}.csproj")
+          test -n "$VERSION" || { echo "::error::No Siphonophore.Stolon version in the project file."; exit 1; }
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Checkout Stolon

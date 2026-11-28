@@ -48,7 +48,10 @@ jobs:
 
           # The unstable builds that count: published pre-releases with a zip.
           jq '[.[] | select(.prerelease and (.draft | not) and ([.assets[] | select(.name | endswith(".zip"))] | length > 0))]' /tmp/releases.json > /tmp/built.json
-          LAST=$(jq -r --arg p "$PREFIX" '[.[] | .tag_name | select(startswith($p)) | ltrimstr($p) | select(test("^[0-9]+$")) | tonumber] | max // 0' /tmp/built.json)
+          # Every tag and release counts, since an immutable release keeps its tag even once deleted.
+          git fetch --tags --quiet origin
+          LAST=$( { jq -r '.[].tag_name' /tmp/releases.json; git tag -l "${PREFIX}*"; } | sed -n "s/^${PREFIX//./\\.}\([0-9]\{1,\}\)$/\1/p" | sort -n | tail -1)
+          LAST=${LAST:-0}
           NEWEST=$(jq -r 'sort_by(.published_at) | last | .tag_name // ""' /tmp/built.json)
           HEAD=$(git rev-parse HEAD)
 
@@ -62,7 +65,7 @@ jobs:
           TAG="v${VERSION}"
           STATE=$(jq -r --arg t "$TAG" '[.[] | select(.tag_name == $t)][0] | if . == null then "missing" elif .draft then "draft" else "published" end' /tmp/releases.json)
           if [ "$STATE" = "published" ]; then
-            echo "::error::${TAG} is already published without a zip, and a published release cannot change. Delete it, then run again."
+            echo "::error::${TAG} is already published without a zip, and a published release cannot change. Run again to take the next number."
             exit 1
           fi
           echo "skipped=false" >> "$GITHUB_OUTPUT"
