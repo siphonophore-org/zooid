@@ -10,6 +10,7 @@ using Jellyfin.Plugin.Zooid.Models.Common;
 using Jellyfin.Plugin.Zooid.Models.ContentSync;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
+using Jellyfin.Plugin.Zooid.Services.ContentSync;
 using Jellyfin.Plugin.Zooid.Services.Database;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Cleanup;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Downloads;
@@ -74,6 +75,9 @@ public class SyncMissingContentTask
     /// <param name="linkCache">Holds local copies of links that were played, or null when linking is not available.</param>
     /// <param name="origins">Records where each copy came from, or null to record nothing.</param>
     /// <param name="pieces">Keeps each copy's piece list, or null to keep none.</param>
+    /// <param name="paths">Reads the room on each path of a split, or null when splits never move.</param>
+    /// <param name="placements">Says where each title of a split is, or null when splits never move.</param>
+    /// <param name="mover">Moves a title folder that no longer fits, or null when splits never move.</param>
     public SyncMissingContentTask(
         ILogger<SyncMissingContentTask> logger,
         ILibraryManager libraryManager,
@@ -87,12 +91,18 @@ public class SyncMissingContentTask
         LinkCacheFiller? linkCacheFiller = null,
         LinkCache? linkCache = null,
         FileOriginStore? origins = null,
-        PieceListStore? pieces = null)
+        PieceListStore? pieces = null,
+        MappingPaths? paths = null,
+        TitlePlacementStore? placements = null,
+        FolderMover? mover = null)
         : base(logger, manager, clientFactory, configManager)
     {
         _linkCache = linkCache;
         _origins = origins;
         _pieces = pieces;
+        _paths = paths;
+        _placements = placements;
+        _mover = mover;
         _libraryManager = libraryManager;
         _libraryMonitor = libraryMonitor;
         _downloadService = downloadService;
@@ -107,6 +117,10 @@ public class SyncMissingContentTask
     private readonly LinkCache? _linkCache;
     private readonly FileOriginStore? _origins;
     private readonly PieceListStore? _pieces;
+    private readonly MappingPaths? _paths;
+    private readonly TitlePlacementStore? _placements;
+    private readonly FolderMover? _mover;
+    private readonly ConcurrentDictionary<string, byte> _movedToToday = new(StringComparer.Ordinal);
 
     /// <inheritdoc />
     public override string Name => "Copy Content";
@@ -664,6 +678,7 @@ public class SyncMissingContentTask
 
         // Held until the download ends, so parallel downloads cannot overfill the disk together.
         using var spaceHold = await DiskSpaceService.ReserveForFileAsync(record.LocalPath, record.SourceSize, config.MinimumFreeDiskSpaceGb, cancellationToken).ConfigureAwait(false)
+            ?? await MoveAndReserveAsync(record, source, config.MinimumFreeDiskSpaceGb, cancellationToken).ConfigureAwait(false)
             ?? throw new IOException($"Insufficient disk space for {fileName} ({fileSize}). Required: {fileSize} + {config.MinimumFreeDiskSpaceGb} GB reserve");
 
         var (isValid, validationError) = DownloadService.ValidateForDownload(record, config, TypedManager);
@@ -787,6 +802,42 @@ public class SyncMissingContentTask
                 Logger.LogDebug("{Old} was replaced on '{Server}' by {New}, so the old copy follows Removed files now", FormatUtilities.SanitizeForLog(Path.GetFileName(old.LocalPath)), source.Name, FormatUtilities.SanitizeForLog(Path.GetFileName(record.LocalPath)));
             }
         }
+    }
+
+    /// <summary>
+    /// Moves the title folder of a split mapping that no longer fits its path to one that has room, then holds the space there.
+    /// A folder moves at most once a month, and each path takes one moved folder a run.
+    /// </summary>
+    /// <returns>The space held on the new path, or null when the folder cannot move.</returns>
+    private async Task<IDisposable?> MoveAndReserveAsync(SyncItem record, ScanSource source, int minimumFreeGb, CancellationToken cancellationToken)
+    {
+        var mapping = source.Server.LibraryMappings.FirstOrDefault(m => m.SourceLibraryId == record.SourceLibraryId && m.LocalLibraryId == record.LocalLibraryId);
+        if (_paths is null || _placements is null || _mover is null || mapping is null || mapping.LocalRoots().Count < 2 || string.IsNullOrEmpty(record.LocalPath))
+        {
+            return null;
+        }
+
+        var root = MappingPaths.RootOf(mapping, record.LocalPath);
+        var title = root is null ? null : PathPlacement.TitleFolder(root, record.LocalPath);
+        if (root is null || title is null)
+        {
+            return null;
+        }
+
+        var key = MappingPaths.KeyOf(source.Server, mapping);
+        var folder = Path.Combine(root, title);
+        var folderBytes = Directory.Exists(folder) ? Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length) : 0;
+        var target = PathPlacement.PickMove(root, _paths.Rooms(mapping.LocalRoots()), folderBytes, record.SourceSize, _placements.Get(key, title)?.MovedAt, _movedToToday.Keys.ToHashSet(StringComparer.Ordinal), DateTime.UtcNow);
+        if (target is null || !await _mover.MoveAsync(key, title, root, target, cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        _movedToToday[target] = 0;
+        record.LocalPath = Path.Combine(target, Path.GetRelativePath(root, record.LocalPath));
+        _changedFiles.Enqueue(Path.Combine(root, title));
+        _changedFiles.Enqueue(record.LocalPath);
+        return await DiskSpaceService.ReserveForFileAsync(record.LocalPath, record.SourceSize, minimumFreeGb, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

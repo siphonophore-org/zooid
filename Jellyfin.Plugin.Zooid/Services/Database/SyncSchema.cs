@@ -325,6 +325,7 @@ public static class SyncSchema
     /// Creates the tables the connection model adds. TitlePlacements remembers which path of a split each title folder is on.
     /// PieceLists holds the piece hashes of files this server serves or holds, by path, size, and time.
     /// FileOrigins records, for each local file, its File ID, the connection it came through, and the server it was first added on.
+    /// MovedUserData holds each user's watch state for files in a title folder that moved, until Jellyfin lists the files at their new path.
     /// HandDeletions holds titles a user deleted by hand, so no connection brings them back.
     /// </summary>
     private static void CreateConnectionTables(SqliteConnection connection)
@@ -358,6 +359,17 @@ public static class SyncSchema
                 HeldSince TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS IX_FileOrigins_FileId ON FileOrigins(FileId);
+
+            CREATE TABLE IF NOT EXISTS MovedUserData (
+                LocalPath TEXT NOT NULL,
+                UserId TEXT NOT NULL,
+                Played INTEGER NOT NULL,
+                PositionTicks INTEGER NOT NULL,
+                PlayCount INTEGER NOT NULL,
+                LastPlayed TEXT,
+                Favorite INTEGER NOT NULL,
+                PRIMARY KEY(LocalPath, UserId)
+            );
 
             CREATE TABLE IF NOT EXISTS HandDeletions (
                 LocalRoot TEXT NOT NULL,

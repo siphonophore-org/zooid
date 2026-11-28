@@ -205,6 +205,32 @@ public sealed class ContentSyncTableManager : SyncTableManagerBase<SyncItem, str
         fallback: Array.Empty<SyncItem>());
 
     /// <summary>
+    /// Points every row whose local file sits under a folder at the same file under another folder, after the folder moved.
+    /// </summary>
+    /// <param name="fromFolder">The folder the files were in.</param>
+    /// <param name="toFolder">The folder they are in now.</param>
+    /// <returns>How many rows moved.</returns>
+    public int MoveLocalFolder(string fromFolder, string toFolder)
+    {
+        ArgumentNullException.ThrowIfNull(fromFolder);
+        ArgumentNullException.ThrowIfNull(toFolder);
+        var from = fromFolder.TrimEnd('/', '\\');
+        var to = toFolder.TrimEnd('/', '\\');
+        var moved = 0;
+        ExecuteWrite(conn =>
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "UPDATE SyncItems SET LocalPath = @to || substr(LocalPath, @length + 1) WHERE substr(LocalPath, 1, @length + 1) IN (@slash, @backslash)";
+            cmd.Parameters.AddWithValue("@to", to);
+            cmd.Parameters.AddWithValue("@length", from.Length);
+            cmd.Parameters.AddWithValue("@slash", from + "/");
+            cmd.Parameters.AddWithValue("@backslash", from + "\\");
+            moved = cmd.ExecuteNonQuery();
+        });
+        return moved;
+    }
+
+    /// <summary>
     /// Moves a row to a new source item, as when a file was renamed or given a new container on the source, which gives it a new id there.
     /// </summary>
     /// <param name="oldSourceItemId">The source item the row tracked.</param>

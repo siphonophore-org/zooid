@@ -130,8 +130,21 @@ public sealed class MappingPaths
             return null;
         }
 
-        var root = PathContainment.FirstRootUnder(localPath, mapping.LocalRoots());
+        var root = RootOf(mapping, localPath);
         return root is null ? null : PathUtilities.TranslatePath(localPath, root, mapping.SourceRootPath);
+    }
+
+    /// <summary>
+    /// Gets which of a mapping's paths a local file sits under.
+    /// </summary>
+    /// <param name="mapping">The library mapping.</param>
+    /// <param name="localPath">The file's path here.</param>
+    /// <returns>The path, or null when the file is under none of them.</returns>
+    public static string? RootOf(LibraryMapping mapping, string localPath)
+    {
+        ArgumentNullException.ThrowIfNull(mapping);
+        ArgumentNullException.ThrowIfNull(localPath);
+        return PathContainment.FirstRootUnder(localPath, mapping.LocalRoots());
     }
 
     /// <summary>
