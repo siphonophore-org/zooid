@@ -651,7 +651,8 @@ def scenario_content_priority(creds, apis):
     expect(files["Shared Movie (2020).mp4"] == size_a, "the shared file is A's copy")
     run_task(local, "ZooidUpdateTables")
     rows = content_rows(local)
-    expect(all(r["Status"] == "Synced" for r in rows.values()), "a second refresh leaves every row Synced")
+    # A reused pool may carry rows other scenarios left, such as a film deleted here by hand, so only the seeded rows count.
+    expect(all(rows[name]["Status"] == "Synced" for name in expected), f"a second refresh leaves every seeded row Synced ({[(n, rows[n]['Status']) for n in expected if rows[n]['Status'] != 'Synced']})")
     wait_items(local, "Movie", 3)
     wait_items(local, "Episode", 2)
     expect(local.get("/Items?IncludeItemTypes=Series&Recursive=true")["TotalRecordCount"] == 1, "local recognizes the series")
