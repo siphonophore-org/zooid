@@ -45,6 +45,7 @@ nav:
   - Getting Started:
       - Installation: Installation.md
       - Setup: Setup.md
+      - Examples: Examples.md
   - Sync Types:
       - Overview: SyncTypes.md
       - Content: Content.md
