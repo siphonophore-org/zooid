@@ -312,21 +312,6 @@ public sealed class ConfigurationControllerContentSyncTests : IDisposable
     }
 
     /// <summary>
-    /// Disk space is an empty list when no library is mapped.
-    /// True: a server with no mappings shows no disks.
-    /// False: the Content tool would fail before any library is mapped.
-    /// </summary>
-    [Fact]
-    public void GetDiskSpace_NoMappings_AnswersAnEmptyList()
-    {
-        _harness.Config.Configuration.Servers.Clear();
-
-        var result = _harness.Configuration().GetDiskSpace();
-
-        Assert.Empty(Assert.IsType<List<DiskSpaceInfo>>(Assert.IsType<OkObjectResult>(result.Result).Value));
-    }
-
-    /// <summary>
     /// Retry with no rows named queues every errored row and no other, and with rows named queues exactly those.
     /// True: Retry All reaches every failure, and a selection reaches only itself.
     /// False: a retry would requeue synced rows, or miss errored ones.
@@ -479,51 +464,6 @@ public sealed class ConfigurationControllerContentSyncTests : IDisposable
 
         Assert.Equal((1, fromCache), (Read<int>(result, "Promoted"), Read<int>(result, "FromCache")));
         Assert.Equal(runsQueued, _harness.TaskManagerStub.Calls.Count(c => c.Name == nameof(ITaskManager.QueueScheduledTask)));
-    }
-
-    /// <summary>
-    /// Kept copies are listed for one entry's Link libraries only, and a copy with no recorded reason reads as Unknown.
-    /// True: the Storage page lists the copies that could go back to links, each with why it is a copy.
-    /// False: copies in a Copy library, links, or another server's rows would be offered to turn back.
-    /// </summary>
-    [Fact]
-    public void GetKeptCopies_LinkLibrary_ListsItsCopiesWithTheirReason()
-    {
-        Mapping().StorageMode = StorageMode.Link;
-        _harness.Config.Configuration.Servers[0].LibraryMappings.Add(new LibraryMapping { SourceLibraryId = "copies", StorageMode = StorageMode.Copy });
-        _harness.AddContent("picked", change: r => r.Kept = KeptReason.Pick);
-        _harness.AddContent("plain");
-        _harness.AddContent("link", change: r => r.StorageMode = StorageMode.Link);
-        _harness.AddContent("pending", SyncStatus.Pending);
-        _harness.AddContent("copy-library", change: r => r.SourceLibraryId = "copies");
-        _harness.AddContent("other-server", serverKey: "other");
-
-        var page = Page(_harness.Configuration().GetKeptCopies(_harness.Content, "PEER"));
-
-        var kept = page.Items.ToDictionary(i => i.SourceItemId, i => i.Kept, StringComparer.Ordinal);
-        Assert.Equal(2, page.TotalCount);
-        Assert.Equal(("Pick", "Unknown"), (kept["picked"], kept["plain"]));
-        Assert.All(page.Items, i => Assert.Equal(("Source Films", "Films", "Peer"), (i.SourceLibraryName, i.LocalLibraryName, i.ServerName)));
-    }
-
-    /// <summary>
-    /// Kept copies are an empty page when no entry is named, the entry is unknown, or it has no Link library.
-    /// True: the Storage page shows nothing to turn back.
-    /// False: the tab would list every copy on the server, or fail without an entry.
-    /// </summary>
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("no-such-entry")]
-    [InlineData("peer")]
-    public void GetKeptCopies_NoEntryOrNoLinkLibrary_AnswersAnEmptyPage(string? serverKey)
-    {
-        _harness.AddContent("a");
-
-        var page = Page(_harness.Configuration().GetKeptCopies(_harness.Content, serverKey));
-
-        Assert.Empty(page.Items);
-        Assert.Equal(0, page.TotalCount);
     }
 
     /// <summary>
@@ -694,7 +634,6 @@ public sealed class ConfigurationControllerContentSyncTests : IDisposable
     [InlineData(nameof(ConfigurationController.GetSyncItems), "GET", "Items")]
     [InlineData(nameof(ConfigurationController.GetSyncStatus), "GET", "Status")]
     [InlineData(nameof(ConfigurationController.GetPendingSize), "GET", "PendingSize")]
-    [InlineData(nameof(ConfigurationController.GetDiskSpace), "GET", "DiskSpace")]
     [InlineData(nameof(ConfigurationController.RetryErroredItems), "POST", "RetryErroredItems")]
     [InlineData(nameof(ConfigurationController.IgnoreItems), "POST", "IgnoreItems")]
     [InlineData(nameof(ConfigurationController.QueueItems), "POST", "QueueItems")]
@@ -703,7 +642,6 @@ public sealed class ConfigurationControllerContentSyncTests : IDisposable
     [InlineData(nameof(ConfigurationController.RemoveCachedLinks), "POST", "LinkCache/Remove")]
     [InlineData(nameof(ConfigurationController.PromoteItems), "POST", "PromoteItems")]
     [InlineData(nameof(ConfigurationController.GetLibraryStorage), "GET", "LibraryStorage")]
-    [InlineData(nameof(ConfigurationController.GetKeptCopies), "GET", "KeptCopies")]
     [InlineData(nameof(ConfigurationController.UnkeepCopies), "POST", "KeptCopies/Unkeep")]
     [InlineData(nameof(ConfigurationController.MarkSynced), "POST", "MarkSynced")]
     [InlineData(nameof(ConfigurationController.DeleteLocalItems), "POST", "DeleteLocalItems")]

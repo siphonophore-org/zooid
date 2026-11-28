@@ -1657,18 +1657,6 @@ Sums the bytes waiting to sync, which is downloads plus replacements plus queued
 | :--- | :--- |
 | `200` | The total with each part |
 
-#### GET /Zooid/DiskSpace
-
-Reads the disk space of each mapped library folder.
-
-```json
-[ { "FreeBytes": 512000000000, "TotalBytes": 2000000000000, "RequiredBytes": 1482039210, "IsSufficient": true, "Path": "/data/Movies" } ]
-```
-
-| Status | Meaning |
-| :--- | :--- |
-| `200` | One entry per folder |
-
 #### POST /Zooid/RetryErroredItems
 
 Queues the named Content rows again, or every Errored row when the body names none. Each row gets its full retry allowance back.
@@ -1733,14 +1721,6 @@ Counts what each library mapping of one server holds here, for the **Storage** p
 | Status | Meaning |
 | :--- | :--- |
 | `200` | One entry for each pair of libraries that has rows |
-
-#### GET /Zooid/KeptCopies?serverKey={key}&search={text}&skip={n}&take={n}
-
-Lists the permanent copies one server's Link libraries hold, for the **Storage** page, with why each is a copy. Copies already on the way back to links are listed too. Rows have the shape of `GET /Zooid/Items`, and `Kept` is `Unknown` when no reason was recorded.
-
-| Status | Meaning |
-| :--- | :--- |
-| `200` | One page of rows |
 
 #### POST /Zooid/KeptCopies/Unkeep
 

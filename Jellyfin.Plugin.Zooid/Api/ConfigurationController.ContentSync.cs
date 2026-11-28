@@ -177,17 +177,6 @@ public partial class ConfigurationController
     }
 
     /// <summary>
-    /// Reads the disk space of each mapped library's folder.
-    /// </summary>
-    /// <returns>The disk space of each folder.</returns>
-    [HttpGet("DiskSpace")]
-    [ProducesResponseType(StatusCodes.Status200OK)]
-    public ActionResult<List<DiskSpaceInfo>> GetDiskSpace()
-    {
-        return Ok(DiskSpaceService.GetDiskSpaceInfo(_configManager.Configuration));
-    }
-
-    /// <summary>
     /// Queues errored rows again, which gives each its full retry allowance back.
     /// </summary>
     /// <param name="manager">Reads and writes the Content sync table.</param>
@@ -435,71 +424,6 @@ public partial class ConfigurationController
         var cache = HttpContext?.RequestServices?.GetService(typeof(Services.Links.LinkCache)) as Services.Links.LinkCache;
         var cachedIds = cache?.List().Select(e => e.LinkId).ToList() ?? new List<string>();
         return Ok(manager.CountLibraryStorage(server.Key, cachedIds));
-    }
-
-    /// <summary>
-    /// Lists the permanent copies one server's Link libraries hold, for the Storage page, with why each is a copy.
-    /// Copies already going back to links are listed too.
-    /// </summary>
-    /// <param name="manager">Reads and writes the Content sync table.</param>
-    /// <param name="serverKey">The key of the server entry whose copies are listed.</param>
-    /// <param name="search">Narrows the list to paths that match, when given.</param>
-    /// <param name="skip">How many rows to pass over before the page starts.</param>
-    /// <param name="take">The most rows the page holds, clamped to 200.</param>
-    /// <returns>A page of rows with the total count.</returns>
-    [HttpGet("KeptCopies")]
-    [ProducesResponseType(StatusCodes.Status200OK)]
-    public ActionResult<PagedResult<SyncItemDto>> GetKeptCopies(
-        [FromServices] ContentSyncTableManager manager,
-        [FromQuery] string? serverKey = null,
-        [FromQuery] string? search = null,
-        [FromQuery] int skip = 0,
-        [FromQuery] int take = 50)
-    {
-        ArgumentNullException.ThrowIfNull(manager);
-        take = Math.Clamp(take, 1, 200);
-        skip = Math.Max(0, skip);
-        var server = string.IsNullOrEmpty(serverKey) ? null : _configManager.Configuration.FindServer(serverKey);
-        var libraries = server?.LibraryMappings?
-            .Where(m => m.StorageMode == Models.ContentSync.StorageMode.Link && !string.IsNullOrEmpty(m.SourceLibraryId))
-            .Select(m => m.SourceLibraryId)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList() ?? new List<string>();
-        var (items, total) = server is null ? (Array.Empty<SyncItem>(), 0) : manager.SearchKeptCopies(server.Key, libraries, search, skip, take);
-        var names = (server?.LibraryMappings ?? new List<Models.Configuration.LibraryMapping>())
-            .GroupBy(m => m.SourceLibraryId, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
-        return Ok(new PagedResult<SyncItemDto>(
-            items.Select(i =>
-            {
-                names.TryGetValue(i.SourceLibraryId, out var mapping);
-                return new SyncItemDto
-                {
-                    Id = i.Id,
-                    SourceItemId = i.SourceItemId,
-                    SourceLibraryId = i.SourceLibraryId,
-                    SourceLibraryName = mapping?.SourceLibraryName,
-                    LocalLibraryId = i.LocalLibraryId,
-                    LocalLibraryName = mapping?.LocalLibraryName,
-                    SourcePath = i.SourcePath,
-                    LocalPath = i.LocalPath,
-                    SourceSize = i.SourceSize,
-                    SourceSizeFormatted = FormatUtilities.FormatBytes(i.SourceSize),
-                    SourceCreateDate = i.SourceCreateDate,
-                    LocalItemId = i.LocalItemId,
-                    Status = i.Status.ToString(),
-                    StatusDate = i.StatusDate,
-                    LastSyncTime = i.LastSyncTime,
-                    ErrorMessage = i.Reason,
-                    ServerKey = i.ServerKey,
-                    ServerName = server?.DisplayName,
-                    StorageMode = i.StorageMode.ToString(),
-                    Kept = i.Kept == Models.ContentSync.KeptReason.None ? "Unknown" : i.Kept.ToString()
-                };
-            }).ToList(),
-            total,
-            skip,
-            take));
     }
 
     /// <summary>

@@ -517,67 +517,6 @@ public sealed class ContentSyncTableManagerTests : IDisposable
     }
 
     /// <summary>
-    /// Kept copies are the copies of one server's given libraries that are synced, queued, or errored.
-    /// True: the Permanent list shows what this server really holds for those Link libraries.
-    /// False: another server's rows, links, or rows awaiting deletion would be listed as kept.
-    /// </summary>
-    [Fact]
-    public void SearchKeptCopies_MixedRows_ReturnsThatServersHeldCopies()
-    {
-        Add("synced", "/local/b.mkv", SyncStatus.Synced);
-        Add("queued", "/local/a.mkv", SyncStatus.Queued);
-        Add("errored", "/local/c.mkv", SyncStatus.Errored);
-        Add("unkeeping", "/local/d.mkv", SyncStatus.Synced, StorageMode.Unkeeping);
-        Add("pending", "/local/e.mkv", SyncStatus.Pending, pending: PendingType.Download);
-        Add("ignored", "/local/f.mkv", SyncStatus.Ignored);
-        Add("deleting", "/local/g.mkv", SyncStatus.Deleting);
-        Add("link", "/local/h.strm", storage: StorageMode.Link);
-        Add("other-server", "/local/i.mkv", serverKey: "other");
-        Add("other-library", "/local/j.mkv", library: "lib2");
-
-        var (items, total) = _table.SearchKeptCopies("server", new[] { "lib", "lib-unused" }, null, 0, 50);
-
-        Assert.Equal(new[] { "queued", "synced", "errored", "unkeeping" }, items.Select(i => i.SourceItemId).ToArray());
-        Assert.Equal(4, total);
-    }
-
-    /// <summary>
-    /// A search and a page narrow the kept copies while the total counts every match of the search.
-    /// True: the Permanent list can be searched and paged.
-    /// False: a search would return every copy, or the pager would miscount.
-    /// </summary>
-    [Fact]
-    public void SearchKeptCopies_SearchAndPage_NarrowTheList()
-    {
-        Add("one", "/local/show-1.mkv");
-        Add("two", "/local/show-2.mkv");
-        Add("three", "/local/show-3.mkv");
-        Add("film", "/local/film.mkv");
-
-        var (items, total) = _table.SearchKeptCopies("server", new[] { "lib" }, "show", 1, 1);
-
-        Assert.Equal(new[] { "two" }, items.Select(i => i.SourceItemId).ToArray());
-        Assert.Equal(3, total);
-    }
-
-    /// <summary>
-    /// No libraries gives no rows, and a missing list is refused.
-    /// True: a server with no Link library has no Permanent list, at no cost.
-    /// False: an empty list would build broken SQL and fail the page.
-    /// </summary>
-    [Fact]
-    public void SearchKeptCopies_NoLibraries_ReturnsNothing()
-    {
-        Add("a", "/local/a.mkv");
-
-        var (items, total) = _table.SearchKeptCopies("server", Array.Empty<string>(), null, 0, 50);
-
-        Assert.Empty(items);
-        Assert.Equal(0, total);
-        Assert.Throws<ArgumentNullException>(() => _table.SearchKeptCopies("server", null!, null, 0, 50));
-    }
-
-    /// <summary>
     /// A page below 1 reads as the first page, and a page size outside 1 to 200 is pulled into that range.
     /// True: a bad request still gets a sane page.
     /// False: a page of 0 would give a negative offset, and a huge page size would load the whole table.

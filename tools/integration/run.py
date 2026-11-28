@@ -2005,10 +2005,6 @@ def scenario_link_cache_rules(creds, apis):
         expect(sum(f.endswith(".mp4") for f in files) == 3 and not any(f.endswith(".strm") for f in files),
                f"the episodes are files in the library, with no links left ({files})")
         expect(all(r.get("Kept") == "Pick" for r in rows), f"each copy is recorded as kept by the pick ({[r.get('Kept') for r in rows]})")
-        key = next(e["Key"] for e in plugin_config(local)["Servers"] if e["Name"] == "source-b")
-        listed = local.get(f"/Zooid/KeptCopies?serverKey={key}&take=200")["Items"]
-        expect(sorted(r["Id"] for r in listed if needle in r["SourcePath"]) == sorted(r["Id"] for r in rows) and all(r["Kept"] == "Pick" for r in listed if needle in r["SourcePath"]),
-               "the Storage tab lists the three copies as kept by the pick")
         status, body = local.post("/Zooid/KeptCopies/Unkeep", {"Ids": [rows[0]["Id"]]}, expect=200)
         expect(body["Queued"] == 0 and "Always keep pick" in (body["Skipped"][0]["Reason"] if body["Skipped"] else ""),
                "a copy the pick still covers is not turned back by hand, and says to remove the pick")

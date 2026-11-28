@@ -368,11 +368,6 @@ function route(path, q, method, body) {
     if (path === 'LinkCache') return { Enabled: true, LimitBytes: 500e9, UsedBytes: 318e9 };
     if (path === 'Tables') return { Content: 1248, Metadata: 860, People: 412 };
     if (path === 'LibraryStorage') return LIBRARY_STORAGE[serverKeyName(q.get('serverKey'))] || [];
-    if (path === 'KeptCopies') return page([
-        { Id: 1, SourceItemId: id(0x94001), ServerKey: SERVERS[0].Key, LocalPath: '/media/tv/The Lighthouse Keepers/Season 01/The Lighthouse Keepers S01E01.mkv', Kept: 'Pick', SourceSizeFormatted: '2.1 GB', Status: 'Synced' },
-        { Id: 2, SourceItemId: id(0x94002), ServerKey: SERVERS[0].Key, LocalPath: '/media/tv/Garden Detectives/Season 02/Garden Detectives S02E07.mkv', Kept: 'Hand', SourceSizeFormatted: '1.4 GB', Status: 'Synced' },
-        { Id: 3, SourceItemId: id(0x94003), ServerKey: SERVERS[0].Key, LocalPath: '/media/tv/Small Town Bakers/Season 01/Small Town Bakers S01E02.mkv', Kept: 'Own', SourceSizeFormatted: '980 MB', Status: 'Synced' }
-    ], q);
     if (path === 'SourceLibraryItems') return page((SOURCE_ITEMS[q.get('libraryId')] || []).filter(function (i) { return !q.get('search') || i.Name.toLowerCase().indexOf(q.get('search').toLowerCase()) >= 0; }), q);
     if (path === 'PeopleStatus') return { Synced: 734, Queued: 2, Errored: 0, Ignored: 0 };
     window.__unrouted = (window.__unrouted || []).concat(method + ' ' + path);

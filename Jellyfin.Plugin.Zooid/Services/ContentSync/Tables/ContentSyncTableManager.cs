@@ -430,65 +430,6 @@ public sealed class ContentSyncTableManager : SyncTableManagerBase<SyncItem, str
         },
         fallback: (Array.Empty<SyncItem>(), 0));
 
-    /// <summary>
-    /// Returns one page of the permanent copies one server's Link libraries hold, with those turning back into links.
-    /// </summary>
-    /// <param name="serverKey">The server's entry key.</param>
-    /// <param name="sourceLibraryIds">The server's libraries mapped as Link.</param>
-    /// <param name="searchTerm">Text to find in the paths, or null.</param>
-    /// <param name="skip">Rows to skip.</param>
-    /// <param name="take">Rows to return.</param>
-    /// <returns>The page and the total.</returns>
-    public (IList<SyncItem> Items, int TotalCount) SearchKeptCopies(string serverKey, IReadOnlyList<string> sourceLibraryIds, string? searchTerm, int skip, int take)
-    {
-        ArgumentNullException.ThrowIfNull(sourceLibraryIds);
-        if (sourceLibraryIds.Count == 0)
-        {
-            return (Array.Empty<SyncItem>(), 0);
-        }
-
-        return ExecuteRead<(IList<SyncItem> Items, int TotalCount)>(
-            conn =>
-            {
-                var libraries = string.Join(", ", sourceLibraryIds.Select((_, i) => "@lib" + i.ToString(CultureInfo.InvariantCulture)));
-                var where = $"WHERE StorageMode IN (0, 3) AND Status IN (@synced, @queued, @errored) AND ServerKey = @server AND SourceLibraryId IN ({libraries})"
-                    + (string.IsNullOrWhiteSpace(searchTerm) ? string.Empty : " AND (SourcePath LIKE @search OR LocalPath LIKE @search)");
-
-                void Bind(SqliteCommand cmd)
-                {
-                    cmd.Parameters.AddWithValue("@server", serverKey);
-                    cmd.Parameters.AddWithValue("@synced", (int)SyncStatus.Synced);
-                    cmd.Parameters.AddWithValue("@queued", (int)SyncStatus.Queued);
-                    cmd.Parameters.AddWithValue("@errored", (int)SyncStatus.Errored);
-                    for (var i = 0; i < sourceLibraryIds.Count; i++)
-                    {
-                        cmd.Parameters.AddWithValue("@lib" + i.ToString(CultureInfo.InvariantCulture), sourceLibraryIds[i]);
-                    }
-
-                    if (!string.IsNullOrWhiteSpace(searchTerm))
-                    {
-                        cmd.Parameters.AddWithValue("@search", "%" + searchTerm + "%");
-                    }
-                }
-
-                int total;
-                using (var count = conn.CreateCommand())
-                {
-                    count.CommandText = $"SELECT COUNT(*) FROM SyncItems {where}";
-                    Bind(count);
-                    total = Convert.ToInt32(count.ExecuteScalar(), CultureInfo.InvariantCulture);
-                }
-
-                using var data = conn.CreateCommand();
-                data.CommandText = PageQuery("SyncItems", where, "LocalPath ASC, Id ASC");
-                Bind(data);
-                data.Parameters.AddWithValue("@take", take);
-                data.Parameters.AddWithValue("@skip", skip);
-                return (ReadAll(data), total);
-            },
-            fallback: (Array.Empty<SyncItem>(), 0));
-    }
-
     /// <inheritdoc />
     public override PagedResult<SyncItem> Paginate(PaginationRequest request)
     {

@@ -307,7 +307,7 @@ A link is a `.strm` holding an address on the linking server itself, `/Zooid/Lin
 | Keep played links locally | `LinkCache`, `LinkCacheFiller` |
 | Check each link still streams | `LinkVerifier` through `POST /Zooid/Peer/Links/Describe`, during **Sync Content** |
 | Move a link to another holder | `LinkRehomer` |
-| Hold a title as a copy | `AlwaysKeep`, `KeptCopies` routes |
+| Hold a title as a copy | `AlwaysKeep`, `KeptCopies/Unkeep` |
 
 `SyncItems.StorageMode` is `Copy`, `Link`, `Promoting` for a link becoming a copy, or `Unkeeping` for a copy going back to a link.
 
