@@ -55,6 +55,25 @@ public sealed class JoinServiceTests : IDisposable
     }
 
     /// <summary>
+    /// A server with no address of its own cannot join, and asks nothing of the other server.
+    /// True: no connection is made that the other server could never call back.
+    /// False: the host would keep a connection with no address.
+    /// </summary>
+    [Fact]
+    public async Task Join_NoOwnAddress_Refused()
+    {
+        var a = _network.Add("a");
+        var b = _network.Add("b");
+        b.Config.Configuration.OwnUrls.Clear();
+
+        var outcome = await b.Joins.JoinAsync(a.Joins.MakeCode(null, acceptOnUse: true).Encode(), false, CancellationToken.None);
+
+        Assert.Equal(403, outcome.Status);
+        Assert.Contains("Settings", outcome.Reason, System.StringComparison.Ordinal);
+        Assert.Null(a.Book.Find(b.ServerId));
+    }
+
+    /// <summary>
     /// A code works for one server only.
     /// True: a leaked code cannot connect a second server.
     /// False: anyone holding an old code could join.

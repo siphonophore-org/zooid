@@ -48,6 +48,8 @@ Making a code needs an address. Without a **Server URL** on the form or under **
 
 **Use a code** opens a sidecar that connects to the server that made a code.
 
+This server needs an address of its own under **Settings > This server > Server URLs** first, since the other server calls it back there.
+
 1. Paste the code into **Join code**.
 2. Turn on **Allow private network address** when the code's address is a loopback or LAN address.
 3. Select **Join**.
@@ -60,6 +62,7 @@ Making a code needs an address. Without a **Server URL** on the form or under **
 | That is not a join code. | The text pasted is not a code |
 | That join code has run out. Ask for a new one. | The code is older than 24 hours |
 | That join code is this server's own. | The code was made on this server |
+| Set this server's address under Settings first. | This server has no **Server URLs**, so the other server could not call it back |
 | The other server refused the join. | The code was withdrawn, used by another server, or did not match, or this server is blocked there |
 | The server that answered is not the one that made the code. | The server at the code's address has another server ID |
 | The server that answered could not prove it made the code. | The answer did not prove it knows the code's secret |

@@ -196,6 +196,13 @@ public sealed class JoinService
         }
 
         var config = _config.Configuration;
+
+        // The other server calls back at these addresses, so a join without one would leave it unable to reach this server.
+        if (config.OwnUrls.Count == 0)
+        {
+            return JoinOutcome.Refused("Set this server's address under Settings first.");
+        }
+
         var request = new JoinRequest
         {
             CodeId = CodeIdOf(code.Secret),

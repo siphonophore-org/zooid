@@ -256,6 +256,11 @@ public sealed class IntroductionService
         var identity = _identity.Get();
         var me = PublicIdentity.Of(identity);
         var config = _config.Configuration;
+        if (config.OwnUrls.Count == 0)
+        {
+            throw new InvalidOperationException("Set this server's address under Settings first.");
+        }
+
         var join = new TicketJoin
         {
             Ticket = ticket,
