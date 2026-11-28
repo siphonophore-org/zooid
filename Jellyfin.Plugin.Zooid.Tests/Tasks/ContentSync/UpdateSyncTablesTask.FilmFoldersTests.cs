@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using Jellyfin.Plugin.Zooid.Models.Common;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
+using Jellyfin.Plugin.Zooid.Models.ContentSync;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Tasks.Common;
 using Jellyfin.Plugin.Zooid.Tasks.ContentSync;
@@ -53,6 +55,23 @@ public sealed class UpdateSyncTablesTaskFilmFoldersTests : IDisposable
         var dropped = UpdateSyncTablesTask.FilmFoldersToDrop(new[] { hd, uhd }, _ => null, DateTime.UtcNow);
 
         Assert.Equal(new[] { hd }, dropped.ToArray());
+    }
+
+    /// <summary>
+    /// A held film that plays now keeps its folder, even when the other connection offers a better version.
+    /// True: a viewer is never cut off by a version swap.
+    /// False: a scan during playback would replace the file being watched.
+    /// </summary>
+    [Fact]
+    public void FilmFoldersToDrop_HeldAndPlaying_Stays()
+    {
+        var hd = Offer("a", 0, "Dune (2021)", 1080);
+        var uhd = Offer("b", 1, "Dune (2021) [tmdbid-438631]", 2160);
+        var held = new SyncItem { ServerKey = "a", SourceItemId = hd.SourceItem.Id!.Value.ToString("N"), Status = SyncStatus.Synced, LocalPath = "/films/Dune (2021)/film.mkv", StatusDate = DateTime.UtcNow };
+
+        var dropped = UpdateSyncTablesTask.FilmFoldersToDrop(new[] { hd, uhd }, o => o == hd ? held : null, DateTime.UtcNow, new HashSet<string> { held.LocalPath });
+
+        Assert.Equal(new[] { uhd }, dropped.ToArray());
     }
 
     /// <summary>

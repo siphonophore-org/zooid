@@ -12,8 +12,8 @@ public class VersionChooserTests
 {
     private static readonly DateTime Now = new(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
 
-    private static VersionCandidate V(string id, int height = 1080, long size = 1000, bool held = false, int days = 30, int rank = 0, HdrKind hdr = HdrKind.Sdr, long bitrate = 10_000_000, bool self = false, bool edited = false, bool playing = false, int addedDaysAgo = 100) =>
-        new(id, size, new MediaQuality(height, hdr, bitrate, 6, false), Now.AddDays(-addedDaysAgo), rank, held, held ? Now.AddDays(-days) : null, self, edited, playing);
+    private static VersionCandidate V(string id, int height = 1080, long size = 1000, bool held = false, int days = 30, int rank = 0, HdrKind hdr = HdrKind.Sdr, long bitrate = 10_000_000, bool playing = false, int addedDaysAgo = 100) =>
+        new(id, size, new MediaQuality(height, hdr, bitrate, 6, false), Now.AddDays(-addedDaysAgo), rank, held, held ? Now.AddDays(-days) : null, playing);
 
     /// <summary>
     /// Highest quality takes the 4K offer over a held 1080p that has stayed a week.
@@ -67,29 +67,14 @@ public class VersionChooserTests
     }
 
     /// <summary>
-    /// A playing or hand-edited file is never replaced.
-    /// True: a viewer is never cut off and a user's file is never overwritten.
-    /// False: playback would break or edits would be lost.
-    /// </summary>
-    [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public void Choose_PlayingOrEdited_Stays(bool playing, bool edited)
-    {
-        var keep = VersionChooser.Choose(VersionRule.HighestQuality, new[] { V("held", held: true, playing: playing, edited: edited), V("uhd", height: 2160) }, 1, Now);
-
-        Assert.Equal(new[] { "held" }, keep);
-    }
-
-    /// <summary>
-    /// A version that came from this server is never taken back.
-    /// True: no loop brings a file home.
-    /// False: a file could circle back.
+    /// A playing file is never replaced.
+    /// True: a viewer is never cut off.
+    /// False: playback would break when a better version arrives.
     /// </summary>
     [Fact]
-    public void Choose_CameFromHere_Skipped()
+    public void Choose_Playing_Stays()
     {
-        var keep = VersionChooser.Choose(VersionRule.HighestQuality, new[] { V("held", held: true), V("mine", height: 2160, self: true) }, 1, Now);
+        var keep = VersionChooser.Choose(VersionRule.HighestQuality, new[] { V("held", held: true, playing: true), V("uhd", height: 2160) }, 1, Now);
 
         Assert.Equal(new[] { "held" }, keep);
     }

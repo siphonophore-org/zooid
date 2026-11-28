@@ -84,7 +84,7 @@ The rule applies in three places:
 * Two connections offer the same film under different folder names, such as `Film (2021)` and `Film (2021) [tmdbid-11]`. Zooid matches the film by its provider ID, first TMDb, then IMDb, then TVDB, and keeps one folder per film in each local library. The files of the losing folder are left out.
 * **Versions per title** is set to a number. A film's title folder keeps at most that many versions, the best by the rule. **As they came** keeps every version. **Versions per title** applies to films only.
 
-A file this server holds is replaced only by one the rule ranks strictly higher, and never within seven days of arriving, so two connections cannot trade a title back and forth. A tie keeps the file this server holds.
+A file this server holds is replaced only by one the rule ranks strictly higher, and never within seven days of arriving, so two connections cannot trade a title back and forth. A file that plays during the scan is never replaced in that scan. A tie keeps the file this server holds.
 
 ## Piece Lists
 

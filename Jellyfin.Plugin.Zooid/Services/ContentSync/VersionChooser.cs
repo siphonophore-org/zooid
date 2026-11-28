@@ -27,7 +27,7 @@ public static class VersionChooser
         ArgumentNullException.ThrowIfNull(candidates);
         ArgumentOutOfRangeException.ThrowIfLessThan(slots, 1);
 
-        var eligible = candidates.Where(c => c.Held || !c.CameFromHere).GroupBy(c => c.FileId, StringComparer.Ordinal).Select(g => g.OrderByDescending(c => c.Held).First()).ToList();
+        var eligible = candidates.GroupBy(c => c.FileId, StringComparer.Ordinal).Select(g => g.OrderByDescending(c => c.Held).First()).ToList();
         var ranked = eligible.OrderBy(c => c, Comparer(rule)).ToList();
 
         // Held versions that may not go take their slots first, so a better offer cannot push them out.
@@ -54,11 +54,11 @@ public static class VersionChooser
     /// </summary>
     /// <param name="held">The held version.</param>
     /// <param name="nowUtc">The current time.</param>
-    /// <returns><c>true</c> when it is not playing, not changed by a user, and has stayed long enough.</returns>
+    /// <returns><c>true</c> when it is not playing and has stayed long enough.</returns>
     public static bool MayGo(VersionCandidate held, DateTime nowUtc)
     {
         ArgumentNullException.ThrowIfNull(held);
-        return !held.Playing && !held.HandEdited && (held.HeldSinceUtc is not { } since || nowUtc - since >= MinimumStay);
+        return !held.Playing && (held.HeldSinceUtc is not { } since || nowUtc - since >= MinimumStay);
     }
 
     /// <summary>

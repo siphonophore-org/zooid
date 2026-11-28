@@ -324,7 +324,6 @@ public static class SyncSchema
     /// <summary>
     /// Creates the tables the connection model adds. TitlePlacements remembers which path of a split each title folder is on.
     /// PieceLists holds the piece hashes of files this server serves or holds, by path, size, and time.
-    /// FileOrigins records, for each local file, its File ID, the connection it came through, and the server it was first added on.
     /// MovedUserData holds each user's watch state for files in a title folder that moved, until Jellyfin lists the files at their new path.
     /// HandDeletions holds titles a user deleted by hand, so no connection brings them back.
     /// </summary>
@@ -349,16 +348,6 @@ public static class SyncSchema
                 MadeAt TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS IX_PieceLists_FileId ON PieceLists(FileId);
-
-            CREATE TABLE IF NOT EXISTS FileOrigins (
-                LocalPath TEXT NOT NULL PRIMARY KEY,
-                FileId TEXT NOT NULL,
-                CameFrom TEXT NOT NULL,
-                OriginServerId TEXT NOT NULL,
-                AddedAtOrigin TEXT,
-                HeldSince TEXT NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS IX_FileOrigins_FileId ON FileOrigins(FileId);
 
             CREATE TABLE IF NOT EXISTS MovedUserData (
                 LocalPath TEXT NOT NULL,

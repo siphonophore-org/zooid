@@ -732,7 +732,7 @@ Lists the IDs of media files that left this server's library since a UTC time, s
 
 ### GET /Zooid/Peer/Copies
 
-Lists the copies this server downloaded from other servers, each with the server ID it came from, so a peer can tell them from this server's own files. The caller's Content scan calls it. A **Plays as** user limits the list to items that user can see. A caller with no **Plays as** user also hears copies that left the library in the last day.
+Lists the copies this server downloaded from other servers, each with the server ID it came from, so a peer can tell them from this server's own files. The caller's Content scan calls it. The list holds only copies in libraries offered to the caller that its **Plays as** user may see. A caller with no **Plays as** user also hears copies that left an offered library in the last day.
 
 ```json
 {

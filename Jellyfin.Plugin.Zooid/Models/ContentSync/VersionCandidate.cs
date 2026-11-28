@@ -12,8 +12,6 @@ namespace Jellyfin.Plugin.Zooid.Models.ContentSync;
 /// <param name="OriginRank">The rank of that server among this server's connections, 0 the highest, or <see cref="int.MaxValue"/> when not connected.</param>
 /// <param name="Held">Whether this server holds it.</param>
 /// <param name="HeldSinceUtc">When this server took it, when held.</param>
-/// <param name="CameFromHere">Whether its path of arrival includes this server, so taking it would be a loop.</param>
-/// <param name="HandEdited">Whether a user changed it here, so it is never replaced.</param>
 /// <param name="Playing">Whether it is playing now, so it is never replaced.</param>
 public sealed record VersionCandidate(
     string FileId,
@@ -23,6 +21,4 @@ public sealed record VersionCandidate(
     int OriginRank,
     bool Held,
     DateTime? HeldSinceUtc,
-    bool CameFromHere,
-    bool HandEdited,
     bool Playing);

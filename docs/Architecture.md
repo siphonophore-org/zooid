@@ -256,7 +256,7 @@ A `LibraryMapping` joins an offered library of a connection to a library and roo
 ### Origins
 
 * `SyncItems.OriginServerId` names the server a copy was first added on. `GET /Zooid/Peer/Copies` lists this server's copies with their origins, so a peer tells them from this server's own files.
-* `FileOriginStore` records the **Came from** of each file this server took, with its File ID, the connection it came through, and the server it was first added on. `SyncMissingContentTask` writes it with the piece list once a copy is in place.
+* A copy's **Came from** is its Content row: `ServerKey` names the connection it came through, and `OriginServerId` the server it was first added on. `SyncMissingContentTask` keeps its piece list, with its File ID, once the copy is in place.
 * `FileDeletionService` notes each copy it deletes in `RemovedItems` with its origin.
 
 ### Deleted Here by Hand
@@ -378,7 +378,6 @@ The media segment provider answers only while `EnableMetadataSync` and `Metadata
 | `SourceMediaSegments` | The media segments a source holds for each local file, with the size and runtime of the source's file | `MediaSegmentStore` |
 | `TitlePlacements` | Which path of a split each title folder is on | `TitlePlacementStore` |
 | `PieceLists` | The piece list of each file this server serves or holds, by path, size, and time | `PieceListStore` |
-| `FileOrigins` | The File ID, connection, and origin of each file this server took | `FileOriginStore` |
 | `MovedUserData` | Each user's watch state for files whose title folder moved | `MovedUserDataStore` |
 | `HandDeletions` | Files and titles a user deleted here by hand | `HandDeletionStore` |
 

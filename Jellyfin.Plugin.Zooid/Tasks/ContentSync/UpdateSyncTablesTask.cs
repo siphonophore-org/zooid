@@ -150,6 +150,7 @@ public class UpdateSyncTablesTask
     /// <param name="userData">Reads whether those users played a file, or null to skip the filter.</param>
     /// <param name="paths">Places split titles, or null to translate paths as they are.</param>
     /// <param name="deletions">Holds files deleted here by hand, or null to bring everything back.</param>
+    /// <param name="sessions">Says which files play now, which are never replaced, or null to treat none as playing.</param>
     public UpdateSyncTablesTask(
         ILogger<UpdateSyncTablesTask> logger,
         IPluginConfigurationManager configManager,
@@ -164,7 +165,8 @@ public class UpdateSyncTablesTask
         IUserManager? userManager = null,
         IUserDataManager? userData = null,
         MappingPaths? paths = null,
-        HandDeletionStore? deletions = null)
+        HandDeletionStore? deletions = null,
+        MediaBrowser.Controller.Session.ISessionManager? sessions = null)
         : base(logger, manager, clientFactory, configManager, watermarks, statistics)
     {
         _libraryManager = libraryManager;
@@ -175,7 +177,10 @@ public class UpdateSyncTablesTask
         _paths = paths;
         _deletions = deletions;
         _rehomer = rehomer;
+        _sessions = sessions;
     }
+
+    private readonly MediaBrowser.Controller.Session.ISessionManager? _sessions;
 
     private readonly LinkRehomer? _rehomer;
     private readonly IUserManager? _userManager;
@@ -433,8 +438,9 @@ public class UpdateSyncTablesTask
     {
         SyncItem? HeldAt(ContentRefreshWork offer) => LocalPathOf(offer, offer.SourceItem.Path!) is { } here ? (Manager as ContentSyncTableManager)?.GetByLocalPath(here) : null;
         var now = DateTime.UtcNow;
-        var dropped = FilmFoldersToDrop(offers, HeldAt, now);
-        dropped.UnionWith(VersionsOverTheLimit(offers.Where(o => !dropped.Contains(o)).ToList(), HeldAt, now));
+        var playing = PlayingPaths();
+        var dropped = FilmFoldersToDrop(offers, HeldAt, now, playing);
+        dropped.UnionWith(VersionsOverTheLimit(offers.Where(o => !dropped.Contains(o)).ToList(), HeldAt, now, playing));
         if (dropped.Count > 0)
         {
             Logger.LogDebug("{Task}: {Count} file(s) of films another connection offers under another folder name were left out by the version rule", Name, dropped.Count);
@@ -450,8 +456,9 @@ public class UpdateSyncTablesTask
     /// <param name="offers">Every offer, highest ranked connection first.</param>
     /// <param name="heldAt">Finds the row this server holds where an offer would land, or null.</param>
     /// <param name="now">The current time.</param>
+    /// <param name="playing">The paths of files that play here now, which are never replaced, or null for none.</param>
     /// <returns>The offers to leave out.</returns>
-    public static HashSet<ContentRefreshWork> FilmFoldersToDrop(IReadOnlyList<ContentRefreshWork> offers, Func<ContentRefreshWork, SyncItem?> heldAt, DateTime now)
+    public static HashSet<ContentRefreshWork> FilmFoldersToDrop(IReadOnlyList<ContentRefreshWork> offers, Func<ContentRefreshWork, SyncItem?> heldAt, DateTime now, IReadOnlySet<string>? playing = null)
     {
         ArgumentNullException.ThrowIfNull(offers);
         ArgumentNullException.ThrowIfNull(heldAt);
@@ -470,7 +477,7 @@ public class UpdateSyncTablesTask
             }
 
             var offered = film.Select(x => x.Offer).ToList();
-            var keep = VersionChooser.Choose(offered[0].Mapping.VersionRule, offered.Select((offer, rank) => Candidate(offer, rank, heldAt(offer), now)).ToList(), 1, now);
+            var keep = VersionChooser.Choose(offered[0].Mapping.VersionRule, offered.Select((offer, rank) => Candidate(offer, rank, heldAt(offer), playing, now)).ToList(), 1, now);
             var winner = keep.Count == 0 ? null : offered.FirstOrDefault(o => CandidateId(o) == keep[0]);
             if (winner is null)
             {
@@ -494,8 +501,9 @@ public class UpdateSyncTablesTask
     /// <param name="offers">Every offer still kept.</param>
     /// <param name="heldAt">Finds the row this server holds where an offer would land, or null.</param>
     /// <param name="now">The current time.</param>
+    /// <param name="playing">The paths of files that play here now, which are never replaced, or null for none.</param>
     /// <returns>The offers to leave out.</returns>
-    public static HashSet<ContentRefreshWork> VersionsOverTheLimit(IReadOnlyList<ContentRefreshWork> offers, Func<ContentRefreshWork, SyncItem?> heldAt, DateTime now)
+    public static HashSet<ContentRefreshWork> VersionsOverTheLimit(IReadOnlyList<ContentRefreshWork> offers, Func<ContentRefreshWork, SyncItem?> heldAt, DateTime now, IReadOnlySet<string>? playing = null)
     {
         ArgumentNullException.ThrowIfNull(offers);
         ArgumentNullException.ThrowIfNull(heldAt);
@@ -514,7 +522,7 @@ public class UpdateSyncTablesTask
                 continue;
             }
 
-            var keep = VersionChooser.Choose(offered[0].Mapping.VersionRule, offered.Select((offer, rank) => Candidate(offer, rank, heldAt(offer), now)).ToList(), slots, now).ToHashSet(StringComparer.Ordinal);
+            var keep = VersionChooser.Choose(offered[0].Mapping.VersionRule, offered.Select((offer, rank) => Candidate(offer, rank, heldAt(offer), playing, now)).ToList(), slots, now).ToHashSet(StringComparer.Ordinal);
             dropped.UnionWith(offered.Where(o => !keep.Contains(CandidateId(o))));
         }
 
@@ -1274,11 +1282,12 @@ public class UpdateSyncTablesTask
     {
         ArgumentNullException.ThrowIfNull(contested);
         var now = DateTime.UtcNow;
+        var playing = PlayingPaths();
         var winners = new Dictionary<string, ContentRefreshWork>(StringComparer.OrdinalIgnoreCase);
         foreach (var (localPath, offers) in contested)
         {
             var held = (Manager as ContentSyncTableManager)?.GetByLocalPath(localPath);
-            var candidates = offers.Select((offer, rank) => Candidate(offer, rank, held, now)).ToList();
+            var candidates = offers.Select((offer, rank) => Candidate(offer, rank, held, playing, now)).ToList();
             var keep = VersionChooser.Choose(offers[0].Mapping.VersionRule, candidates, 1, now);
             var winner = keep.Count == 0 ? null : offers.FirstOrDefault(o => CandidateId(o) == keep[0]);
             if (winner is not null)
@@ -1292,7 +1301,14 @@ public class UpdateSyncTablesTask
 
     private static string CandidateId(ContentRefreshWork offer) => offer.Source.Key + ":" + offer.SourceItem.Id?.ToString("N", CultureInfo.InvariantCulture);
 
-    private static VersionCandidate Candidate(ContentRefreshWork offer, int rank, SyncItem? held, DateTime now)
+    /// <summary>The paths of every file that plays here now, read once per contest.</summary>
+    private HashSet<string> PlayingPaths()
+        => (_sessions?.Sessions ?? Enumerable.Empty<MediaBrowser.Controller.Session.SessionInfo>())
+            .Select(s => s.FullNowPlayingItem?.Path)
+            .OfType<string>()
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    private static VersionCandidate Candidate(ContentRefreshWork offer, int rank, SyncItem? held, IReadOnlySet<string>? playing, DateTime now)
     {
         var isHeld = held is not null
             && held.Status == SyncStatus.Synced
@@ -1306,9 +1322,7 @@ public class UpdateSyncTablesTask
             rank,
             isHeld,
             isHeld ? held!.LastSyncTime ?? held.StatusDate : null,
-            false,
-            false,
-            false);
+            isHeld && held!.LocalPath is { } path && playing?.Contains(path) == true);
     }
 
     /// <inheritdoc />

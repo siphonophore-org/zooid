@@ -73,7 +73,6 @@ public class SyncMissingContentTask
     /// <param name="linkVerifier">Checks that a link still streams, or null when linking is not available.</param>
     /// <param name="linkCacheFiller">Fills the link cache, or null when linking is not available.</param>
     /// <param name="linkCache">Holds local copies of links that were played, or null when linking is not available.</param>
-    /// <param name="origins">Records where each copy came from, or null to record nothing.</param>
     /// <param name="pieces">Keeps each copy's piece list, or null to keep none.</param>
     /// <param name="paths">Reads the room on each path of a split, or null when splits never move.</param>
     /// <param name="placements">Says where each title of a split is, or null when splits never move.</param>
@@ -90,7 +89,6 @@ public class SyncMissingContentTask
         LinkVerifier? linkVerifier = null,
         LinkCacheFiller? linkCacheFiller = null,
         LinkCache? linkCache = null,
-        FileOriginStore? origins = null,
         PieceListStore? pieces = null,
         MappingPaths? paths = null,
         TitlePlacementStore? placements = null,
@@ -98,7 +96,6 @@ public class SyncMissingContentTask
         : base(logger, manager, clientFactory, configManager)
     {
         _linkCache = linkCache;
-        _origins = origins;
         _pieces = pieces;
         _paths = paths;
         _placements = placements;
@@ -115,7 +112,6 @@ public class SyncMissingContentTask
     private readonly LinkVerifier? _linkVerifier;
     private readonly LinkCacheFiller? _linkCacheFiller;
     private readonly LinkCache? _linkCache;
-    private readonly FileOriginStore? _origins;
     private readonly PieceListStore? _pieces;
     private readonly MappingPaths? _paths;
     private readonly TitlePlacementStore? _placements;
@@ -714,7 +710,7 @@ public class SyncMissingContentTask
                 breaker.RecordSuccess();
                 record.CompanionFiles = result.CompanionFiles;
                 record.OriginServerId = await OriginOfDownloadAsync(source, record, cancellationToken).ConfigureAwait(false);
-                Remember(record, source, result);
+                Remember(record, result);
 
                 // The file here is the source's now.
                 if (record.Kept == KeptReason.Own)
@@ -835,24 +831,16 @@ public class SyncMissingContentTask
     }
 
     /// <summary>
-    /// Records a copy's File ID, the connection it came through, and the server it was first added on, and keeps its piece list.
+    /// Keeps a copy's piece list, so this server can serve and check it.
     /// </summary>
-    private void Remember(SyncItem record, ScanSource source, DownloadResult result)
+    private void Remember(SyncItem record, DownloadResult result)
     {
         if (result.Pieces is not { } list || string.IsNullOrEmpty(record.LocalPath) || !File.Exists(record.LocalPath))
         {
             return;
         }
 
-        var now = DateTime.UtcNow;
-        _pieces?.Set(record.LocalPath, File.GetLastWriteTimeUtc(record.LocalPath).Ticks, list, now);
-        _origins?.Set(new FileOrigin(
-            record.LocalPath,
-            list.FileId,
-            source.Server.PeerId,
-            string.IsNullOrEmpty(record.OriginServerId) ? source.Server.PeerId : record.OriginServerId,
-            record.SourceCreateDate,
-            now));
+        _pieces?.Set(record.LocalPath, File.GetLastWriteTimeUtc(record.LocalPath).Ticks, list, DateTime.UtcNow);
     }
 
     /// <summary>
