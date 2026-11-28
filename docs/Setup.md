@@ -48,7 +48,7 @@ A connection starts as **Sync** and **Enabled**, and offers the **Default offere
 
 1. On `source-a`, pick the libraries every connection may map under **Settings > This server > Default offered libraries**. To offer `local` other libraries, open its connection, turn off **Offer the default libraries**, and pick them under **Offered libraries**.
 2. On `local`, open `source-a`'s connection, and set its **Direction**. **Pull** reads from `source-a` on a schedule, **Push** sends changes made here to it as they happen, and **Sync** does both.
-3. On `local`, add a row under **Library mappings** for each offered library to fill here. Pick **Their library** and **Local library**, and leave **Local root path** blank to use the local library's first folder. Both libraries must keep the same folder and file structure under their roots. See [Content](Content.md#how-files-match).
+3. On `local`, add a row under **Library mappings** for each offered library to fill here. Pick **Their library** and **Local library**. Every folder of their library is picked under **Their folders**, and with no **Local folders** the files go under the local library's first folder. Both libraries must keep the same folder and file structure under their roots. See [Content](Content.md#how-files-match).
 4. For links, turn on **Allow linking** under **Linking** on `source-a`'s connection for `local`, which needs **Push** or **Sync** there. See [Links](Links.md#setting-up).
 
 Every connection has a **Rank**, its place in the table. Higher ranked connections win ties. See [A Connection](Connections.md#a-connection) for every field of the editor.

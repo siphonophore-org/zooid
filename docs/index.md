@@ -47,7 +47,7 @@ A pool can be two servers or many. A parent can feed children that copy or strea
 | `/media/Movies/Film (2020)/Film (2020).mkv` | `/data/Movies/Film (2020)/Film (2020).mkv` | Yes, with roots `/media/Movies` and `/data/Movies` |
 | `/media/Movies/Film (2020)/Film (2020).mkv` | `/data/Movies/Film/Film.mkv` | No, the names differ |
 
-* On the source, files match under the first folder of the library.
+* On the source, files match under each folder of the library the mapping takes.
 * A file renamed or given another container on the source follows to its name here when it stays in the same folder. A file moved to another folder is downloaded again, and the old one follows **Removed files**.
 * A download that drops partway resumes on retry.
 * Servers in a pool need compatible Zooid protocols, not the same version. A server whose protocol does not overlap is left alone until it does.

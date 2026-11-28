@@ -438,6 +438,34 @@ test('a connection that takes the default libraries hides its own list and saves
     assert.equal(list.closest('.stolon-hidden'), null);
 });
 
+test('a mapping card lists their folders with the saved ones picked, saves a folder ticked, and picks every folder of a library it moves to', async function () {
+    var opened = await openPage({
+        routes: {
+            'POST Zooid/GetSourceLibraries': [
+                { Id: 'their1', Name: 'Movies', Locations: ['/srv/movies', '/srv/movies2'] },
+                { Id: 'their2', Name: 'Series', Locations: ['/srv/series', '/srv/series2'] }
+            ]
+        }
+    });
+    var editor = await openEditor(opened, 'Den');
+    await settle(30);
+    function folderRows() {
+        return Array.from(editor.querySelectorAll('.stolon-check-row')).filter(function (r) { return /^\/srv\//.test(r.textContent.trim()); });
+    }
+    assert.deepEqual(folderRows().map(function (r) { return [r.textContent.trim(), r.querySelector('input').checked]; }), [['/srv/movies', true], ['/srv/movies2', false]]);
+    var second = folderRows()[1].querySelector('input');
+    second.checked = true;
+    second.dispatchEvent(new Event('change', { bubbles: true }));
+    button(editor, 'Save').click();
+    await settle(30);
+    var mapping = opened.saves[opened.saves.length - 1].Servers.find(function (x) { return x.Key === 'den'; }).LibraryMappings[0];
+    assert.deepEqual(mapping.SourceRootPaths, ['/srv/movies', '/srv/movies2']);
+    var their = field(editor, 'Their library');
+    type(their, 'their2');
+    await settle(30);
+    assert.deepEqual(folderRows().map(function (r) { return [r.textContent.trim(), r.querySelector('input').checked]; }), [['/srv/series', true], ['/srv/series2', true]]);
+});
+
 test('disconnecting asks first, then cuts the connection, and the editor says what Disconnect and Block do', async function () {
     var opened = await openPage();
     var editor = await openEditor(opened, 'Den');
@@ -463,18 +491,39 @@ test('mappingsToSave fills names and paths from the libraries, and a moved row d
     var locals = [{ Id: 'l', Name: 'Films', Locations: ['/media/l'] }];
     var rows = mod.mappingRows([{ SourceLibraryId: 'a', SourceRootPath: '/srv/a', LocalLibraryId: 'l', FilterMode: 'Whitelist', FilteredItems: [{ ItemId: 'x' }], PermanentItems: [{ ItemId: 'y' }], SplitRule: 1, VersionsPerTitle: 2 }]);
     rows[0].SourceLibraryId = 'b';
-    rows[0].SplitRootPaths = [' /media/more ', ''];
+    rows[0].LocalFolders = [' /media/main ', '/media/more', ''];
     var saved = mod.mappingsToSave(rows, theirs, locals)[0];
     assert.equal(saved.SourceLibraryName, 'Series');
     assert.equal(saved.SourceRootPath, '/srv/b');
+    assert.deepEqual(saved.SourceRootPaths, ['/srv/b']);
     assert.equal(saved.LocalLibraryName, 'Films');
-    assert.equal(saved.LocalRootPath, '/media/l');
+    assert.equal(saved.LocalRootPath, '/media/main');
     assert.deepEqual(saved.SplitRootPaths, ['/media/more']);
+    assert.equal('LocalFolders' in saved, false);
+    assert.equal('SourceFolders' in saved, false);
     assert.equal(saved.SplitRule, 'FillInOrder');
     assert.equal(saved.VersionsPerTitle, 2);
     assert.deepEqual(saved.FilteredItems, []);
     assert.equal(saved.PermanentItems, null);
     assert.equal(saved.FilterMode, 'Whitelist');
+});
+
+test('mappingsToSave keeps the picked folders of their library in its order, takes every folder when none is picked, and defaults the local folder', async function () {
+    installPage({});
+    var mod = await loadScript('zooid_connections.js');
+    var theirs = [{ Id: 'a', Name: 'Movies', Locations: ['/srv/a1', '/srv/a2', '/srv/a3'] }];
+    var locals = [{ Id: 'l', Name: 'Films', Locations: ['/media/l'] }];
+    var rows = mod.mappingRows([{ SourceLibraryId: 'a', SourceRootPath: '/srv/a1', SourceRootPaths: ['/srv/a3', '/srv/a1'], LocalLibraryId: 'l' }]);
+    assert.deepEqual(rows[0].SourceFolders, ['/srv/a3', '/srv/a1']);
+    assert.deepEqual(rows[0].LocalFolders, []);
+    var picked = mod.mappingsToSave(rows, theirs, locals)[0];
+    assert.deepEqual(picked.SourceRootPaths, ['/srv/a1', '/srv/a3']);
+    assert.equal(picked.SourceRootPath, '/srv/a1');
+    assert.equal(picked.LocalRootPath, '/media/l');
+    assert.equal(picked.SplitRootPaths, null);
+    rows[0].SourceFolders = [];
+    var all = mod.mappingsToSave(rows, theirs, locals)[0];
+    assert.deepEqual(all.SourceRootPaths, ['/srv/a1', '/srv/a2', '/srv/a3']);
 });
 
 test('applyConnectionEdit moves a connection to its rank and leaves other entries in place', async function () {

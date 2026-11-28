@@ -41,14 +41,14 @@ A library mapping pairs one offered library with a library here. Each mapping in
 
 * **Their library** is the offered library the files come from.
 * **Local library** is the library here that fills.
-* **Local root path** is the folder here the files go under. Leave it blank to use the local library's first folder.
-* **Split paths** are more folders here the library fills. See [Splits](#splits).
-* **Split rule** is **Balanced** or **Fill in order**, and shows once a mapping has a split path.
+* **Their folders** lists the folders of **Their library** on the other server, each with a checkbox. A new mapping takes every folder, and one picked out is left alone. A folder added to their library later shows here unpicked, until it is picked and saved.
+* **Local folders** are the folders here the files go under, the main one first. With none, the files go under the local library's first folder. Two or more split the library across them. See [Splits](#splits).
+* **Split rule** is **Balanced** or **Fill in order**, and shows once a mapping has two local folders or more.
 * **Version rule** is **Highest quality**, **Smallest**, **Newest**, **Ranked**, or **Keep what I have**. See [Versions](#versions).
 * **Versions per title** is **As they came**, or 1 to 5.
 * **Enabled** turns the mapping on or off. A mapping turned off keeps its rows and its files.
 
-Files match by their path under each library's root folder. On the other server that is the first folder of **Their library**, and here it is **Local root path**. Both servers must keep the same folder and file structure under those roots. Picking another library under **Their library** clears the mapping's library filter and **Always keep** picks, which name items of the library it left.
+Files match by their path under each library's root folder. On the other server that is whichever of **Their folders** holds the file, and here it is the main one of **Local folders**. A file at `Film (2020)/Film (2020).mkv` under any of their folders goes to `Film (2020)/Film (2020).mkv` under the local folder, so their folders fill one folder here. Both servers must keep the same folder and file structure under those roots. Keep each title in one of their folders, since a path held by two of them names one file here. Picking another library under **Their library** clears the mapping's library filter and **Always keep** picks, which name items of the library it left.
 
 A `.strm` on the other server is never copied or linked, whether Zooid wrote it or a user made it.
 
@@ -59,7 +59,7 @@ A file renamed or given another container on the source gets another item ID the
 
 ## Splits
 
-A split is a library mapping that fills more than one path here, the **Local root path** first and then each of its **Split paths**. Each path's room is its disk's free space less **Minimum free space (GB)**.
+A split is a library mapping that fills more than one path here, the first of its **Local folders** and then each of the others. Each path's room is its disk's free space less **Minimum free space (GB)**.
 
 * A title folder is the first folder under a mapped path, which holds one show or one film. A title folder is never split, so every file of a show or film stays on one path.
 * A title that no path has room for waits in the **Content** table as Ignored, with the reason "No room". A file already synced stays as it is. The next scan that finds room takes the title under **New files**.
@@ -67,7 +67,7 @@ A split is a library mapping that fills more than one path here, the **Local roo
 * A title folder that outgrows its path moves whole to another path of the split when its next file does not fit. The target is the least full path with room for the folder, the file, and a tenth of the folder's size to spare. Zooid copies the folder, checks each file's size, and only then deletes the old folder. A folder moves at most once in 30 days, and each path takes at most one moved folder in a run. A folder that cannot move leaves the download failed, and it is tried again on the next run.
 * Each user's watch state goes with a moved folder. The played mark, the resume position, the play count, the last played date, and the favorite are kept for every file, and put back when Jellyfin lists the file at its path on the target.
 
-A file that sits directly in a mapped path, outside any title folder, always goes to the **Local root path**.
+A file that sits directly in a mapped path, outside any title folder, always goes to the first of the **Local folders**.
 
 ## Versions
 

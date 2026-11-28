@@ -497,7 +497,6 @@
   "LabelLocalFile": "Local file",
   "LabelLocalLibrary": "Local library",
   "LabelLocalPath": "Local path",
-  "LabelLocalRootPath": "Local root path",
   "LabelLongestWait": "Longest wait",
   "LabelManager": "Manager",
   "LabelMaxTries": "Max tries",
@@ -536,7 +535,6 @@
   "LabelSourceFile": "Source file",
   "LabelSourceLibrary": "Source library",
   "LabelSourcePath": "Source path",
-  "LabelSplitPaths": "Split paths",
   "LabelSplitRule": "Split rule",
   "LabelState": "State",
   "LabelStreamDirectPlay": "Stream direct play of links per user",
@@ -810,5 +808,9 @@
   "HelpDefaultOfferedLibraries": "The libraries offered to every connection that takes the default.",
   "HelpOfferDefaultLibraries": "Offers the default libraries set under Settings, This server. Turn off to pick this connection's own.",
   "LabelDefaultOfferedLibraries": "Default offered libraries",
-  "LabelOfferDefaultLibraries": "Offer the default libraries"
+  "LabelOfferDefaultLibraries": "Offer the default libraries",
+  "EmptyLocalFolders": "Uses the local library's first folder. Add more to split the library across them.",
+  "EmptyTheirFolders": "Pick their library first.",
+  "LabelLocalFolders": "Local folders",
+  "LabelTheirFolders": "Their folders"
 }

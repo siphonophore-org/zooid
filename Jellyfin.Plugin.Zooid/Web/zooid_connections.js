@@ -76,9 +76,12 @@ export function pendingRoute(row, verb, ignored) {
 // [object[]]: The rows. StoredSourceLibraryId remembers the library a row started on.
 export function mappingRows(mappings) {
     return (mappings || []).map(function (m) {
+        var local = [m.LocalRootPath].concat(m.SplitRootPaths || []).map(function (p) { return String(p || '').trim(); }).filter(Boolean);
+        var source = (m.SourceRootPaths && m.SourceRootPaths.length ? m.SourceRootPaths : [m.SourceRootPath]).map(function (p) { return String(p || '').trim(); }).filter(Boolean);
         return Object.assign({}, m, {
             IsEnabled: m.IsEnabled !== false,
-            SplitRootPaths: (m.SplitRootPaths || []).slice(),
+            LocalFolders: local,
+            SourceFolders: source,
             SplitRule: enumName(m.SplitRule, SPLIT_RULES, 'Balanced'),
             VersionRule: enumName(m.VersionRule, VERSION_RULES, 'HighestQuality'),
             VersionsPerTitle: String(m.VersionsPerTitle || 0),
@@ -112,13 +115,21 @@ export function mappingsToSave(rows, theirs, locals) {
         var moved = !!row.StoredSourceLibraryId && idKey(row.StoredSourceLibraryId) !== idKey(row.SourceLibraryId);
         var mapping = Object.assign({}, row);
         delete mapping.StoredSourceLibraryId;
-        var split = (row.SplitRootPaths || []).map(function (p) { return String(p).trim(); }).filter(Boolean);
+        delete mapping.LocalFolders;
+        delete mapping.SourceFolders;
+        var folders = (row.LocalFolders || []).map(function (p) { return String(p).trim(); }).filter(Boolean);
+        var theirFolders = (their && their.Locations) || [];
+        // Their folders the row picked, kept in the library's order. A row with none picked, or one moved to another
+        // library, takes every folder of the library.
+        var picked = moved ? [] : theirFolders.filter(function (f) { return (row.SourceFolders || []).indexOf(f) >= 0; });
+        var source = picked.length ? picked : theirFolders.length ? theirFolders.slice() : (row.SourceFolders || []);
         mapping.IsEnabled = row.IsEnabled !== false;
         mapping.SourceLibraryName = their ? their.Name : (row.SourceLibraryName || '');
-        if (their && (moved || !row.SourceRootPath)) mapping.SourceRootPath = (their.Locations || [])[0] || '';
+        mapping.SourceRootPath = source[0] || row.SourceRootPath || '';
+        mapping.SourceRootPaths = source.length ? source : null;
         mapping.LocalLibraryName = local ? local.Name : (row.LocalLibraryName || '');
-        mapping.LocalRootPath = String(row.LocalRootPath || '').trim() || (local && (local.Locations || [])[0]) || '';
-        mapping.SplitRootPaths = split.length ? split : null;
+        mapping.LocalRootPath = folders[0] || (local && (local.Locations || [])[0]) || '';
+        mapping.SplitRootPaths = folders.length > 1 ? folders.slice(1) : null;
         mapping.SplitRule = enumName(row.SplitRule, SPLIT_RULES, 'Balanced');
         mapping.VersionRule = enumName(row.VersionRule, VERSION_RULES, 'HighestQuality');
         mapping.VersionsPerTitle = Math.min(5, Math.max(0, parseInt(row.VersionsPerTitle, 10) || 0));
@@ -934,19 +945,73 @@ export default function (view) {
                 theirs = (libraries || []).map(function (l) { return { Id: l.Id, Name: l.Name, Locations: l.Locations || [] }; });
                 mappingsNote.remove();
                 retry.element.remove();
+                // Each card's Their folders, in card order, so each follows the library its card picks.
+                var folderPickers = [];
+                function locationsOf(libraryId) {
+                    var lib = findLibrary(theirs, libraryId);
+                    return lib ? (lib.Locations || []) : [];
+                }
+                function sourceFolders(value, change) {
+                    var index = folderPickers.length;
+                    var rows = mappingRows(server.LibraryMappings);
+                    var holder = make('div', null);
+                    var shownFor = null;
+                    var list = null;
+                    var picked = (value || []).slice();
+                    function showFor(libraryId) {
+                        if (shownFor === libraryId && list) return;
+                        var locations = locationsOf(libraryId);
+                        // A new library starts with every folder picked.
+                        if (shownFor !== null) picked = locations.slice();
+                        if (!picked.some(function (f) { return locations.indexOf(f) >= 0; })) picked = locations.slice();
+                        shownFor = libraryId;
+                        if (list) list.destroy();
+                        holder.textContent = '';
+                        list = zooidModule.createCheckboxList({
+                            items: locations.map(function (f) { return { Id: f, Name: f }; }),
+                            idKey: 'Id',
+                            value: picked,
+                            search: false,
+                            emptyMessage: tr('EmptyTheirFolders'),
+                            renderRow: function (f) { return { label: f.Name }; },
+                            onChange: function (ids) { picked = ids; change(); }
+                        });
+                        holder.appendChild(list.element);
+                    }
+                    var picker = {
+                        element: holder,
+                        input: null,
+                        showFor: showFor,
+                        getValue: function () { return picked.slice(); },
+                        setValue: function (v) { picked = (v || []).slice(); if (list) list.setValue(picked); },
+                        destroy: function () {
+                            if (list) list.destroy();
+                            folderPickers = folderPickers.filter(function (p) { return p !== picker; });
+                        }
+                    };
+                    folderPickers.push(picker);
+                    showFor(rows[index] ? rows[index].SourceLibraryId : '');
+                    return picker;
+                }
                 mappings = zooidModule.createRepeater({
+                    onChange: function (items) {
+                        (items || []).forEach(function (item, i) { if (folderPickers[i]) folderPickers[i].showFor(item.SourceLibraryId || ''); });
+                    },
                     layout: 'card',
                     titleText: '{SourceLibraryId}',
                     addText: tr('ButtonAddLibraryMapping'),
                     emptyText: tr('EmptyLibraryMappings'),
                     value: mappingRows(server.LibraryMappings),
-                    newItem: function () { return { IsEnabled: true, SplitRootPaths: [], SplitRule: 'Balanced', VersionRule: 'HighestQuality', VersionsPerTitle: '0', FilterMode: 'AllowAll', FilteredItems: [] }; },
+                    newItem: function () { return { IsEnabled: true, LocalFolders: [], SourceFolders: [], SplitRule: 'Balanced', VersionRule: 'HighestQuality', VersionsPerTitle: '0', FilterMode: 'AllowAll', FilteredItems: [] }; },
                     fields: [
                         { key: 'SourceLibraryId', label: tr('LabelTheirLibrary'), type: 'select', required: true, options: theirs.map(function (l) { return { value: l.Id, label: l.Name }; }) },
                         { key: 'LocalLibraryId', label: tr('LabelLocalLibrary'), type: 'select', required: true, options: localLibraries.map(function (l) { return { value: l.Id, label: l.Name }; }) },
-                        { key: 'LocalRootPath', label: tr('LabelLocalRootPath'), type: 'text', placeholder: tr('Default') },
-                        { key: 'SplitRootPaths', label: tr('LabelSplitPaths'), type: 'tags' },
-                        { key: 'SplitRule', label: tr('LabelSplitRule'), type: 'select', options: choices(SPLIT_RULES, ['SplitRuleBalanced', 'SplitRuleFillInOrder']), visible: function (item) { return (item.SplitRootPaths || []).length > 0; } },
+                        { key: 'SourceFolders', label: tr('LabelTheirFolders'), type: 'custom', render: function (value, change) { return sourceFolders(value, change); } },
+                        { key: 'LocalFolders', label: tr('LabelLocalFolders'), type: 'custom', render: function (value, change) {
+                            var list = zooidModule.createStringList({ value: value || [], reorder: true, placeholder: '/media/movies', inputLabel: tr('LabelLocalFolders'), emptyText: tr('EmptyLocalFolders'), onChange: function () { change(); } });
+                            return { element: list.element, input: null, getValue: list.getValue, setValue: list.setValue, destroy: list.destroy };
+                        } },
+                        { key: 'SplitRule', label: tr('LabelSplitRule'), type: 'select', options: choices(SPLIT_RULES, ['SplitRuleBalanced', 'SplitRuleFillInOrder']), visible: function (item) { return (item.LocalFolders || []).length > 1; } },
                         { key: 'VersionRule', label: tr('LabelVersionRule'), type: 'select', options: choices(VERSION_RULES, ['VersionRuleHighestQuality', 'VersionRuleSmallest', 'OptionNewest', 'OptionRanked', 'VersionRuleKeepWhatIHave']) },
                         { key: 'VersionsPerTitle', label: tr('LabelVersionsPerTitle'), type: 'select', options: [{ value: '0', label: tr('VersionsAsTheyCame') }].concat([1, 2, 3, 4, 5].map(function (n) { return { value: String(n), label: String(n) }; })) },
                         { key: 'IsEnabled', label: '', type: 'custom', render: function (value, change) {
