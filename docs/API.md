@@ -31,8 +31,8 @@ Each server has an identity made of two P-256 keys, one for signing and one for 
 * The server ID is the first 20 bytes of the SHA-256 of the signing public key, in lowercase base32 with no padding. It is 32 characters long.
 * The fingerprint is the first 12 characters of the server ID in upper case, in three groups of four, such as `K7Q2-M4XW-Z5R3`.
 * Two connected servers work out a shared secret from their exchange keys with ECDH.
-* The pair key is 32 bytes from HKDF with SHA-256 over that secret. The salt is the two server IDs in ordinal order, joined with a colon. The info is `zooid/pair/requests/{counter}`.
-* The counter is the connection's rekey counter. Raising it gives the connection a different pair key.
+* The pair key is 32 bytes from HKDF with SHA-256 over that secret. The salt is the two server IDs in ordinal order, joined with a colon. The info is `zooid/pair/requests`.
+* A connection gets a new pair key only when one server makes a new identity, which every connection must accept again.
 
 ### Request Headers
 
@@ -42,7 +42,6 @@ A signed request carries these headers.
 | :--- | :--- |
 | `X-Zooid-From` | The sender's server ID |
 | `X-Zooid-To` | The receiver's server ID |
-| `X-Zooid-Counter` | The connection's rekey counter |
 | `X-Zooid-Nonce` | A one time value, 16 random bytes in base64url from the plugin, at most 64 characters |
 | `X-Zooid-Time` | The sender's time in Unix seconds, in the receiver's clock |
 | `X-Zooid-Sig` | The signature |
@@ -64,7 +63,6 @@ ZOOID-REQ-1
 {body SHA-256}
 {X-Zooid-From}
 {X-Zooid-To}
-{X-Zooid-Counter}
 {X-Zooid-Nonce}
 {X-Zooid-Time}
 ```
@@ -86,7 +84,7 @@ A signed request is checked before the route runs, in this order.
 5. The sender must be an accepted connection.
 6. The connection must be turned on.
 7. The caller's address must be inside the connection's address lock. An empty lock allows any address. Each entry is a single address or a network in CIDR form.
-8. The signature must match under the pair key of the current counter, or of the previous counter while it still holds.
+8. The signature must match under the pair key.
 9. `X-Zooid-Time` must be within 300 seconds of this server's clock, either way. A time outside that window gets `412`.
 10. The nonce must not have been used by that sender in the last 10 minutes.
 

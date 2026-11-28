@@ -139,20 +139,7 @@ public sealed class RequestVerifier
 
     private bool SignatureHolds(ConnectionKeys connection, SignedRequestParts parts, string? signature)
     {
-        foreach (var counter in new[] { connection.Counter, connection.PreviousCounter })
-        {
-            if (counter is not { } value || value != parts.Counter)
-            {
-                continue;
-            }
-
-            var key = _keys.Get(connection.ServerId, connection.ExchangePublicKey, value, PairKeys.Requests);
-            if (key is not null && RequestSignature.Verify(key, RequestSignature.CanonicalRequest(parts), signature))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        var key = _keys.Get(connection.ServerId, connection.ExchangePublicKey, PairKeys.Requests);
+        return key is not null && RequestSignature.Verify(key, RequestSignature.CanonicalRequest(parts), signature);
     }
 }

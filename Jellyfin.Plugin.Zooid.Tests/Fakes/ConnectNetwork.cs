@@ -136,7 +136,6 @@ public sealed class ConnectNetwork : IDisposable
                 RequestSignature.BodyHash(body),
                 H(RequestSignature.FromHeader),
                 H(RequestSignature.ToHeader),
-                int.Parse(H(RequestSignature.CounterHeader), CultureInfo.InvariantCulture),
                 H(RequestSignature.NonceHeader),
                 long.Parse(H(RequestSignature.TimeHeader), CultureInfo.InvariantCulture));
             var check = node.Verifier.Check(parts, H(RequestSignature.SignatureHeader), IPAddress.Loopback);
@@ -149,7 +148,7 @@ public sealed class ConnectNetwork : IDisposable
             var answer = await RouteAsync(node, check.Connection!.ServerId, request.RequestUri.AbsolutePath, body, cancellationToken).ConfigureAwait(false);
             var answerBody = await answer.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
             var connection = check.Connection;
-            var key = node.Keys.Get(connection.ServerId, connection.ExchangePublicKey, connection.Counter, PairKeys.Requests)!;
+            var key = node.Keys.Get(connection.ServerId, connection.ExchangePublicKey, PairKeys.Requests)!;
             var now = _network.Clock.GetUtcNow().ToUnixTimeSeconds();
             var parts2 = new SignedAnswerParts((int)answer.StatusCode, RequestSignature.BodyHash(answerBody), node.ServerId, connection.ServerId, parts.Nonce, now);
             answer.Headers.TryAddWithoutValidation(RequestSignature.TimeHeader, now.ToString(CultureInfo.InvariantCulture));

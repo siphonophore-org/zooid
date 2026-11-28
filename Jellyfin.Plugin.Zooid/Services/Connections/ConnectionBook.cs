@@ -95,7 +95,6 @@ public sealed class ConnectionBook
                 ExchangePublicKey = identity.ExchangePublicKey,
                 InstallMarker = identity.InstallMarker,
                 Role = role,
-                Counter = existing?.Identity?.Counter ?? 0,
                 Accepted = true,
             };
 

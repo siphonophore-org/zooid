@@ -322,7 +322,7 @@ public sealed class OutboundHintWorkerTests : IDisposable
         Queue();
         _factory.Peer("peer").OnStatus(QueuePath, HttpStatusCode.Unauthorized);
         await _worker.DeliverAsync(CancellationToken.None);
-        peer.Identity!.Counter++;
+        peer.Identity!.ExchangePublicKey += "x";
         Answers(_factory.Peer("peer"), HintCode.Queued);
 
         await _worker.DeliverAsync(CancellationToken.None);

@@ -543,7 +543,7 @@ public sealed class HintPipelineTests : IDisposable
                 .AddSingleton(book)
                 .BuildServiceProvider()
         };
-        http.Items[ZooidSignedFilter.ConnectionItem] = new Jellyfin.Plugin.Zooid.Services.Connections.ConnectionKeys(OriginId, string.Empty, string.Empty, string.Empty, 0, null, true, true, Array.Empty<string>());
+        http.Items[ZooidSignedFilter.ConnectionItem] = new Jellyfin.Plugin.Zooid.Services.Connections.ConnectionKeys(OriginId, string.Empty, string.Empty, string.Empty, true, true, Array.Empty<string>());
         return new PeerController(_config, null!, _inbound, _outbound, _versions, inboundWorker, null!, null!, Triage(), null!, NullLogger<PeerController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = http }

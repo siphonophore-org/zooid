@@ -285,7 +285,7 @@ public sealed class ControllerTestHarness : IDisposable
         WithContext(controller, services ?? Services());
         if (signedBy is not null)
         {
-            controller.HttpContext.Items[ZooidSignedFilter.ConnectionItem] = new ConnectionKeys(signedBy, string.Empty, string.Empty, string.Empty, 0, null, true, true, Array.Empty<string>());
+            controller.HttpContext.Items[ZooidSignedFilter.ConnectionItem] = new ConnectionKeys(signedBy, string.Empty, string.Empty, string.Empty, true, true, Array.Empty<string>());
         }
 
         return controller;

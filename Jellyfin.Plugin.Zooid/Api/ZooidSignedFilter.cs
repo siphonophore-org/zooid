@@ -105,7 +105,6 @@ public sealed class ZooidSignedFilter : IAsyncResourceFilter
             RequestSignature.BodyHash(body),
             headers[RequestSignature.FromHeader].FirstOrDefault() ?? string.Empty,
             headers[RequestSignature.ToHeader].FirstOrDefault() ?? string.Empty,
-            ReadInt(headers[RequestSignature.CounterHeader].FirstOrDefault()),
             headers[RequestSignature.NonceHeader].FirstOrDefault() ?? string.Empty,
             ReadLong(headers[RequestSignature.TimeHeader].FirstOrDefault()));
 
@@ -184,10 +183,9 @@ public sealed class ZooidSignedFilter : IAsyncResourceFilter
     private byte[]? KeyFor(string serverId)
     {
         var connection = _connections.Find(serverId);
-        return connection is null || !connection.Accepted ? null : _keys.Get(connection.ServerId, connection.ExchangePublicKey, connection.Counter, PairKeys.Requests);
+        return connection is null || !connection.Accepted ? null : _keys.Get(connection.ServerId, connection.ExchangePublicKey, PairKeys.Requests);
     }
 
-    private static int ReadInt(string? value) => int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ? parsed : -1;
 
     private static long ReadLong(string? value) => long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ? parsed : 0;
 }

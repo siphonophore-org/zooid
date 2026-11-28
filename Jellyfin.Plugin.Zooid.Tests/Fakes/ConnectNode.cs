@@ -29,11 +29,11 @@ public sealed class ConnectNode
         Identity = new IdentityStore(Path.Combine(folder, name, IdentityStore.FileName), secrets, network.Clock, NullLogger<IdentityStore>.Instance);
         Store = new ConnectStore(Path.Combine(folder, name, ConnectStore.FileName), secrets, NullLogger<ConnectStore>.Instance);
         Keys = new PairKeyCache(Identity);
-        Directory = new ConfigConnectionDirectory(Config, network.Clock);
+        Directory = new ConfigConnectionDirectory(Config);
         Book = new ConnectionBook(Config, Keys, NullLogger<ConnectionBook>.Instance);
         Verifier = new RequestVerifier(Identity, Directory, Keys, new NonceCache(network.Clock), network.Clock);
         Signer = new RequestSigner(Identity, Keys, new ClockOffsets(), network.Clock);
-        Peers = new PeerCaller(network.HttpFactoryFor(this), new UrlChooser(network.Clock), network.Clock);
+        Peers = new PeerCaller(network.HttpFactoryFor(this), new UrlChooser(network.Clock));
         Joins = new JoinService(Identity, Store, Book, Config, network.Transport, network.Clock, NullLogger<JoinService>.Instance);
         Introductions = new IntroductionService(Identity, Store, Book, Config, Peers, network.Transport, network.Clock, NullLogger<IntroductionService>.Instance);
     }

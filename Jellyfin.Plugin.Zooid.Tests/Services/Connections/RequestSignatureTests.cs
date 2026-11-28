@@ -11,7 +11,7 @@ public class RequestSignatureTests
     private static readonly byte[] Key = new byte[32];
 
     private static SignedRequestParts Parts() =>
-        new("POST", "/Zooid/Catalog/Items", "b=2&a=1", "bytes=0-9", RequestSignature.BodyHash(new byte[] { 1 }), "from", "to", 0, "nonce", 1000);
+        new("POST", "/Zooid/Catalog/Items", "b=2&a=1", "bytes=0-9", RequestSignature.BodyHash(new byte[] { 1 }), "from", "to", "nonce", 1000);
 
     /// <summary>
     /// A signature checks against the same parts.
@@ -44,7 +44,6 @@ public class RequestSignatureTests
             Parts() with { BodySha256 = RequestSignature.BodyHash(new byte[] { 2 }) },
             Parts() with { From = "other" },
             Parts() with { To = "other" },
-            Parts() with { Counter = 1 },
             Parts() with { Nonce = "other" },
             Parts() with { UnixTime = 1001 },
         };

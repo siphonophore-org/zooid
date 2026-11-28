@@ -29,7 +29,7 @@ public sealed class SourceServerClientFactoryTests
     /// </summary>
     public SourceServerClientFactoryTests()
     {
-        _factory = new SourceServerClientFactory(Handlers(), NullLoggerFactory.Instance, _config, TimeProvider.System);
+        _factory = new SourceServerClientFactory(Handlers(), NullLoggerFactory.Instance, _config);
     }
 
     /// <summary>
@@ -42,10 +42,9 @@ public sealed class SourceServerClientFactoryTests
     {
         var handlers = Handlers();
 
-        Assert.Throws<ArgumentNullException>(() => new SourceServerClientFactory(null!, NullLoggerFactory.Instance, _config, TimeProvider.System));
-        Assert.Throws<ArgumentNullException>(() => new SourceServerClientFactory(handlers, null!, _config, TimeProvider.System));
-        Assert.Throws<ArgumentNullException>(() => new SourceServerClientFactory(handlers, NullLoggerFactory.Instance, null!, TimeProvider.System));
-        Assert.Throws<ArgumentNullException>(() => new SourceServerClientFactory(handlers, NullLoggerFactory.Instance, _config, null!));
+        Assert.Throws<ArgumentNullException>(() => new SourceServerClientFactory(null!, NullLoggerFactory.Instance, _config));
+        Assert.Throws<ArgumentNullException>(() => new SourceServerClientFactory(handlers, null!, _config));
+        Assert.Throws<ArgumentNullException>(() => new SourceServerClientFactory(handlers, NullLoggerFactory.Instance, null!));
         Assert.Throws<ArgumentNullException>(() => _factory.Create(null!));
     }
 

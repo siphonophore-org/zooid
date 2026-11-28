@@ -50,20 +50,19 @@ public sealed class RequestSigner
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(body);
-        var key = _keys.Get(connection.ServerId, connection.ExchangePublicKey, connection.Counter, PairKeys.Requests)
+        var key = _keys.Get(connection.ServerId, connection.ExchangePublicKey, PairKeys.Requests)
             ?? throw new InvalidOperationException("The connection's key cannot be worked out.");
         var me = _identity.ServerId();
         var nonce = RequestSignature.NewNonce();
         var time = _clocks.TheirTime(connection.ServerId, _time.GetUtcNow().ToUnixTimeSeconds());
         var uri = request.RequestUri ?? throw new InvalidOperationException("The request has no address.");
         var range = request.Headers.Range?.ToString();
-        var parts = new SignedRequestParts(request.Method.Method, uri.AbsolutePath, uri.Query, range, RequestSignature.BodyHash(body), me, connection.ServerId, connection.Counter, nonce, time);
+        var parts = new SignedRequestParts(request.Method.Method, uri.AbsolutePath, uri.Query, range, RequestSignature.BodyHash(body), me, connection.ServerId, nonce, time);
         var headers = request.Headers;
         Set(headers, RequestSignature.ProtocolHeader, HintProtocol.ProtocolVersion.ToString(CultureInfo.InvariantCulture));
         Set(headers, RequestSignature.MinProtocolHeader, HintProtocol.MinProtocolVersion.ToString(CultureInfo.InvariantCulture));
         Set(headers, RequestSignature.FromHeader, me);
         Set(headers, RequestSignature.ToHeader, connection.ServerId);
-        Set(headers, RequestSignature.CounterHeader, connection.Counter.ToString(CultureInfo.InvariantCulture));
         Set(headers, RequestSignature.NonceHeader, nonce);
         Set(headers, RequestSignature.TimeHeader, time.ToString(CultureInfo.InvariantCulture));
         Set(headers, RequestSignature.SignatureHeader, RequestSignature.Sign(key, RequestSignature.CanonicalRequest(parts)));
@@ -88,7 +87,7 @@ public sealed class RequestSigner
             return false;
         }
 
-        var key = _keys.Get(connection.ServerId, connection.ExchangePublicKey, connection.Counter, PairKeys.Requests);
+        var key = _keys.Get(connection.ServerId, connection.ExchangePublicKey, PairKeys.Requests);
         var answer = new SignedAnswerParts(RequestVerifier.ClockOff, RequestSignature.BodyHash([]), connection.ServerId, _identity.ServerId(), nonce, theirs);
         if (key is null || !RequestSignature.Verify(key, RequestSignature.CanonicalAnswer(answer), signature))
         {
@@ -120,7 +119,7 @@ public sealed class RequestSigner
             return false;
         }
 
-        var key = _keys.Get(connection.ServerId, connection.ExchangePublicKey, connection.Counter, PairKeys.Requests);
+        var key = _keys.Get(connection.ServerId, connection.ExchangePublicKey, PairKeys.Requests);
         var answer = new SignedAnswerParts((int)response.StatusCode, RequestSignature.BodyHash(body), connection.ServerId, _identity.ServerId(), nonce, theirs);
         if (key is null || !RequestSignature.Verify(key, RequestSignature.CanonicalAnswer(answer), signature))
         {

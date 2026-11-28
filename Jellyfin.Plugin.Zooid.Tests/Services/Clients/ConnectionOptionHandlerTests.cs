@@ -14,7 +14,7 @@ namespace Jellyfin.Plugin.Zooid.Tests.Services.Clients;
 /// </summary>
 public sealed class ConnectionOptionHandlerTests
 {
-    private static readonly ConnectionKeys Keys = new("peer", "sign", "exchange", "marker", 1, null, true, true, Array.Empty<string>());
+    private static readonly ConnectionKeys Keys = new("peer", "sign", "exchange", "marker", true, true, Array.Empty<string>());
 
     /// <summary>
     /// A request that names no connection is given this one.

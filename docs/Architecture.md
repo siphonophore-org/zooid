@@ -129,15 +129,14 @@ The introducer only carries the ticket, so it cannot swap a key or introduce a s
 
 ### Signed Calls
 
-Two connected servers share a key that neither sends. `PairKeyCache` works it out once per connection from `IdentityKeys.SharedSecret`, an ECDH agreement, and `PairKeys.Derive`, an HKDF-SHA256 over both server IDs, the use, and the connection's counter.
+Two connected servers share a key that neither sends. `PairKeyCache` works it out once per connection from `IdentityKeys.SharedSecret`, an ECDH agreement, and `PairKeys.Derive`, an HKDF-SHA256 over both server IDs, and the use.
 
-`RequestSigner` signs a request with HMAC-SHA256 over `RequestSignature.CanonicalRequest`, which covers the method, the path, the sorted query, the range, the SHA-256 of the body, both server IDs, the counter, a nonce, and the time. It sets these headers.
+`RequestSigner` signs a request with HMAC-SHA256 over `RequestSignature.CanonicalRequest`, which covers the method, the path, the sorted query, the range, the SHA-256 of the body, both server IDs, a nonce, and the time. It sets these headers.
 
 | Header | Holds |
 | :--- | :--- |
 | `X-Zooid-Protocol`, `X-Zooid-Min-Protocol` | This server's protocol range |
 | `X-Zooid-From`, `X-Zooid-To` | The two server IDs |
-| `X-Zooid-Counter` | The connection's counter |
 | `X-Zooid-Nonce` | A one time value |
 | `X-Zooid-Time` | The time, in the other server's clock |
 | `X-Zooid-Sig` | The signature |

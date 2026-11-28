@@ -31,8 +31,6 @@ public static class RequestSignature
     /// <summary>The header that carries the sender's time, in Unix seconds.</summary>
     public const string TimeHeader = "X-Zooid-Time";
 
-    /// <summary>The header that carries the connection's rekey counter.</summary>
-    public const string CounterHeader = "X-Zooid-Counter";
 
     /// <summary>The header that carries the signature.</summary>
     public const string SignatureHeader = "X-Zooid-Sig";
@@ -55,7 +53,6 @@ public static class RequestSignature
             request.BodySha256,
             request.From,
             request.To,
-            request.Counter.ToString(CultureInfo.InvariantCulture),
             request.Nonce,
             request.UnixTime.ToString(CultureInfo.InvariantCulture));
     }
