@@ -57,6 +57,7 @@ nav:
       - Metadata Provider: MetadataProvider.md
   - Reference:
       - Connections: Connections.md
+      - Reverse Proxy: ReverseProxy.md
       - API: API.md
       - Versioning: Versioning.md
   - Development:
