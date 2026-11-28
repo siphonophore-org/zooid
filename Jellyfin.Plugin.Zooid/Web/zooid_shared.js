@@ -100,7 +100,9 @@ export var TOOL_VISIBLE = {
         });
     },
     statistics: function (config) {
-        return anyTypeOn(config) || (config.Servers || []).some(function (server) { return server && server.OffersLinks; });
+        return anyTypeOn(config) || (config.Servers || []).some(function (server) {
+            return server && server.IsEnabled !== false && server.AllowLinking && (server.Mode === 'Push' || server.Mode === 'Sync' || server.Mode === 1 || server.Mode === 2);
+        });
     }
 };
 

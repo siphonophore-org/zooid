@@ -139,7 +139,7 @@ export default function (view) {
             value: selectedIds || [],
             searchKeys: ['Name'],
             placeholder: ZooidShared.t.tr('PlaceholderSearchUsers'),
-            emptyMessage: ZooidShared.t.tr('EmptySourceUsers'),
+            emptyMessage: ZooidShared.t.tr('EmptyLocalUsers'),
             renderRow: function (user) {
                 return { label: user.Name || '' };
             }

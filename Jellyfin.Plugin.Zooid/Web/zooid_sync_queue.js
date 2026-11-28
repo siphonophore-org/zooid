@@ -413,7 +413,7 @@ export function createQueueModule(ctx) {
 
         _origin: function(serverId) {
             var servers = (this._config && this._config.Servers) || [];
-            return servers.find(function(s) { return s.ServerId === serverId; }) || null;
+            return servers.find(function(s) { return s.Identity && s.Identity.ServerId === serverId; }) || null;
         },
 
         _what: function(kind) {

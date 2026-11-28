@@ -108,7 +108,7 @@ test('_countdown says when a gathering change is sent', function () {
 });
 
 test('_rows gathers every lane into one list, newest activity first', function () {
-    queue._config = { Servers: [{ ServerId: 'srv-1', Key: 'k1', Name: 'Alpha' }] };
+    queue._config = { Servers: [{ Identity: { ServerId: 'srv-1' }, Key: 'k1', Name: 'Alpha' }] };
     queue._data = {
         Gathering: [{ Kind: 'Metadata', Title: 'Gathering title', EditedAt: '2026-01-10T10:00:00Z', DueAt: '2026-01-10T10:01:00Z' }],
         Outbound: [{ Id: 5, State: 1, Kind: 'Metadata', PeerKey: 'k1', PeerName: 'Alpha', ItemPath: '/m/Film.mkv', SentAt: '2026-01-10T11:00:00Z', CreatedAt: '2026-01-10T09:00:00Z' }],
@@ -218,7 +218,7 @@ test('renderList leaves out the states the cards have turned off', function () {
 });
 
 test('renderList narrows to one server and to one direction', function () {
-    queue._config = { Servers: [{ ServerId: 'srv', Key: 'kin', Name: 'In' }] };
+    queue._config = { Servers: [{ Identity: { ServerId: 'srv' }, Key: 'kin', Name: 'In' }] };
     queue._data = {
         Outbound: [{ Id: 1, State: 0, Kind: 'Metadata', PeerKey: 'kout', PeerName: 'Out', Title: 'OutRow', Attempts: 0 }],
         Inbound: [{ Id: 2, Kind: 'Content', OriginServerId: 'srv', ItemPath: '/in/InRow.mkv' }]

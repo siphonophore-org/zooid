@@ -152,5 +152,5 @@ test('each sync type tool shows for its own type, Storage for the library ones, 
     assert.equal(showing({ EnableContentSync: true, Servers: [Object.assign({}, mapped, { Mode: 'Push' })] }).storage, false);
     assert.equal(showing({ EnableContentSync: true, Servers: [{ Key: 'p', Mode: 'Pull', LibraryMappings: [] }] }).storage, false);
     assert.deepEqual(showing({ EnablePeopleSync: true }), Object.assign({}, off, { people: true, statistics: true }));
-    assert.deepEqual(showing({ Servers: [{ OffersLinks: true }] }), Object.assign({}, off, { statistics: true }));
+    assert.deepEqual(showing({ Servers: [{ AllowLinking: true, Mode: 'Sync' }] }), Object.assign({}, off, { statistics: true }));
 });
