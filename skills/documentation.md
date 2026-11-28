@@ -53,9 +53,9 @@ Leave out compatibility notes for peers the plugin does not support. The plugin 
 
 * Write a label exactly as the page shows it, in bold. **Send changes after (seconds)**.
 * Write a path through the UI with `>` between the steps, in bold. **Dashboard > Plugins > Zooid > Settings**.
-* Write a tab as its label, in bold. **Content**, **Servers**, **Storage**, **Statistics**, **Settings**.
+* Write a tab as its label, in bold. **Content**, **Connections**, **Storage**, **Statistics**, **Settings**.
 * Quote activity log names and on-screen messages in double quotes. "Zooid needs attention".
-* Write routes, files, settings keys, and values in code. `POST /Sync/Tasks/{taskKey}/Run`.
+* Write routes, files, settings keys, and values in code. `POST /Zooid/Tasks/{taskKey}/Run`.
 
 A docs page and the UI must use the same word for the same thing. When a label changes, search `docs/` for the old one and change it everywhere in the same commit.
 
@@ -71,7 +71,7 @@ Keep the nav in this order.
 2. **Getting Started**. Installation and Setup.
 3. **Sync Types**. One page per sync type.
 4. **Features**. One page per feature that spans sync types.
-5. **Reference**. Permissions, API, and Versioning.
+5. **Reference**. Connections, API, and Versioning.
 6. **Development**. [Architecture](../docs/Architecture.md), then building and testing.
 
 Name page files in PascalCase with no spaces, such as `LiveChanges.md`.
@@ -113,7 +113,7 @@ A feature page opens with one sentence on what the feature is, then one section 
 An API route follows this shape.
 
 ````markdown
-### POST /Sync/Example?serverId={id}
+### POST /Zooid/Example?serverId={id}
 
 One sentence on what the route does and who calls it.
 
@@ -148,7 +148,7 @@ Write trouble as a table of what the reader sees and what to do.
 
 | Reason | What to do |
 | :--- | :--- |
-| linking is not allowed for *server* here | Turn on **Allow linking** on the source's entry for the linking server |
+| linking is not allowed for *server* here | Turn on **Allow linking** in the source's editor for the linking server's connection |
 
 Put the exact on-screen text in the first column. Use italics for a placeholder inside it, such as *server*.
 

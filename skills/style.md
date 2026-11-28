@@ -38,7 +38,7 @@ Every string is in sentence case, mirroring Jellyfin, such as "Allow media playb
 
 | Text | Example |
 | :--- | :--- |
-| Tab, one word | Servers |
+| Tab, one word | Connections |
 | Section and collapsible title | Sync parameters |
 | Field label | Scheduled speed |
 | Checkbox label | Sync images |
@@ -49,8 +49,8 @@ Every string is in sentence case, mirroring Jellyfin, such as "Allow media playb
 | Activity log name | Items synced |
 | Description, message, placeholder sentence | Copies played and unplayed marks. |
 
-* Write product names, services, formats, and acronyms as they are written, such as "Zooid", "API Key", and "Mbps". Each one the plugin uses goes in `Localization/casing.json`, per [translations.md](translations.md#casing).
-* Write a choice by its own label inside a sentence, such as "Select Test connection" or "With Allow linking on". A one word choice such as **Pull**, **Copy**, or **Link** keeps its capital.
+* Write product names, services, formats, and acronyms as they are written, such as "Zooid", "URL", and "Mbps". Each one the plugin uses goes in `Localization/casing.json`, per [translations.md](translations.md#casing).
+* Write a choice by its own label inside a sentence, such as "Select Make join code" or "With Allow linking on". A one word choice such as **Pull**, **Copy**, or **Link** keeps its capital.
 * Leave a Jellyfin string as Jellyfin writes it, unless it reads wrong beside its neighbors. Then give it `Case="sentence"`.
 
 ### Words to Use
@@ -73,11 +73,11 @@ Pick the word on the left every time.
 | Select | Pick, Choose, Tick, Click | Any instruction to make a choice |
 | Turn on, Turn off | Enable, Disable, Tick, Untick | An instruction about a checkbox or toggle |
 | Leave blank | Leave empty | An empty field means the default |
-| API Key | Api Key, API key, Token | The Jellyfin key for another server, written as Jellyfin writes it |
+| Join code | Invite, Token | The one time code that starts a connection |
 | Server URL | Address, Host | The base address of a Jellyfin server |
 | Could not | Failed to, Unable to | An error message |
 
-The control names its own result. "Remove server" leaves the server's media alone, so it is Remove. "Delete cached files" frees disk space, so it is Delete.
+The control names its own result. "Cut" ends a connection and leaves the server's media alone, so it is not Delete. "Delete cached files" frees disk space, so it is Delete.
 
 ### Labels
 
@@ -119,7 +119,7 @@ A placeholder shows an example of a valid value. It is never the only place an i
 ### Buttons
 
 * A verb, or a verb and a noun. **Save**, **Add server**, **Run now**.
-* Name the object when the page has more than one of that action. **Add library mapping** and **Add user mapping** sit on the same page.
+* Name the object when the page has more than one of that action. **Add library mapping** and **Add URL** sit in the same editor.
 * A primary Save is **Save**. Use **Save** and a noun only when one page has several saves, such as **Save bandwidth**.
 * An icon only button carries a `title` of one to three words, such as `Remove`, `Move up`, or `Retry`. Never a sentence.
 * A button that runs for a while shows progress in place. See [Progress](#progress).
@@ -136,7 +136,7 @@ A message reports what happened in one sentence that ends with a period.
 | Working | `<Verb>ing…` | Saving… |
 | Could not | `Could not <verb> the <thing>.` | Could not save the bandwidth. |
 | Could not, with a fix | Add one sentence with the fix | Could not load the settings. Reload the page. |
-| Missing input | `Enter <the thing>.` or `Select <the thing>.` | Enter the Server URL and API Key. |
+| Missing input | `Enter <the thing>.` or `Select <the thing>.` | Enter the join code. |
 | Nothing to do | `No <things> to <verb>.` | No items to retry. |
 
 * Use the ellipsis character `…`, never three dots, and only for work in progress.
@@ -156,7 +156,7 @@ confirmDialog('Its mappings and synced rows go with it. Downloaded files stay.',
 });
 ```
 
-* Never repeat the title as a question, such as **Remove server** over "Remove this server?". The message is one or two short sentences on the consequence, such as "The files go from this server. This cannot be undone."
+* Never repeat the title as a question, such as **Cut source-a** over "Cut this connection?". The message is one or two short sentences on the consequence, such as "The files go from this server. This cannot be undone."
 * The title is in sentence case and names its target, such as **Delete 3 items** or **Reset the content sync table**. Never leave the default **Confirm**.
 * A confirm about one item shows it as the context, with `createDialogItem`, such as the poster and file name of a file to delete.
 * The confirm button repeats the action verb, such as **Remove** or **Delete**. Never **OK** or **Yes**.
@@ -169,7 +169,7 @@ confirmDialog('Its mappings and synced rows go with it. Downloaded files stay.',
 | Where | Pattern | Example |
 | :--- | :--- | :--- |
 | Record picker | `No <things> yet. Select New to add one.` | No profiles yet. Select New to add one. |
-| List in a form | `No <things> yet. Add one below.` | No servers yet. Add one below. |
+| List in a form | `No <things> yet. Add one below.` | No Server URLs yet. Add one below. |
 | Live list | `No <things> right now.` | Nothing is moving between servers right now. |
 | Filtered list | `No <things> match.` | No items match. |
 | Feature off | `<Feature> is off. Turn it on above to <result>.` | Live changes are off. Turn them on above to see the queue. |
@@ -189,7 +189,7 @@ Use `ActivitySummary` and `ActivityText` from Stolon, per [logging.md](logging.m
 The API returns text that the page shows as is, so it follows the same rules.
 
 * A full sentence that starts with a capital and ends with a period. "Server source-a is not configured on this server."
-* Say what is wrong and, when it helps, what to do. "The entry for this server is off or has no Server URL and API Key."
+* Say what is wrong and, when it helps, what to do. "Set this server's address under Connections first."
 * Never return an exception message, a stack trace, or a type name.
 
 ## Color
@@ -259,7 +259,7 @@ Every tool page uses Jellyfin's page shell. The tool app takes the page's view o
 * A page has no title of its own. The shell's heading names it, and `setPageTitle` changes the heading when a page needs another.
 * Entry names are short, each with a Material icon.
 * Keep the list in one place, `zooidTools` in the shared module, never copied into each page.
-* Order entries from what is used most to what is set once. Zooid is **Dashboard**, **Queue**, **Content**, **Metadata**, **People**, **Servers**, **Storage**, **Statistics**, **Settings**, **Troubleshooting**.
+* Order entries from what is used most to what is set once. Zooid is **Dashboard**, **Queue**, **Content**, **Metadata**, **People**, **Connections**, **Storage**, **Statistics**, **Settings**, **Troubleshooting**.
 * Each sync type has its own entry, with the icon of its Settings section, `video_library`, `info`, and `recent_actors`. An entry whose feature is off leaves the sidebar, through its `visibleWhen` rule in `TOOL_VISIBLE` in the shared module.
 
 ### Sections

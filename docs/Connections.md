@@ -1,0 +1,178 @@
+# Connections
+
+A connection is two servers that accepted each other. Servers connect with a one time join code, or through an introduction from a server both are connected to. Every call between two connected servers is signed with keys Zooid makes itself, so no Jellyfin API key, password, or user crosses between them.
+
+The **Connections** page holds everything about connections, in this order: **This server**, **Join codes**, **Use a code**, **Waiting**, **Connections**, and **Blocked servers**. [Setup](Setup.md) walks through a first connection.
+
+## This Server
+
+**This server** describes this server to the servers it connects to. Select **Save** on its Save Bar after a change.
+
+* **Fingerprint** is the short form of this server's ID, such as `K7Q2-M4XW-Z5R3`. Compare it with what the other server shows before you accept a join.
+* **Role** is **Server** or **Depot**. A depot has no users. It stores files and ships them.
+* **Server URLs** are the addresses other servers use to reach this one, the main one first. A join code carries the first one unless you name another, and a join or introduction hands all of them to the other server.
+* **Plays as** is the local user that reads, plays, and downloads from other servers show under. Each connection can name its own user instead. See [Plays As](#plays-as).
+* **Manager** is the one connection that may introduce this server without asking. Its introduction requests and introductions are accepted as they arrive. **None** leaves every one to you.
+
+## Server IDs and Fingerprints
+
+Zooid makes this server's identity the first time it needs one. The identity is a signing key, a key exchange key, and a random install marker, kept encrypted in Jellyfin's data folder.
+
+* The server ID is a hash of the signing key. A server cannot claim an ID without holding its key.
+* The fingerprint is the first twelve characters of the server ID. Both sides see the other's fingerprint in **Waiting** and in the **Connections** list.
+* Resetting the sync database never touches the identity.
+
+**Troubleshooting > Identity > Renew** makes a new identity, with a new server ID. Every connection must then accept this server again by hand, through a new join code or introduction.
+
+## Join Codes
+
+**Join codes** makes a code another server uses once to connect to this one.
+
+1. Optionally enter a **Server URL**, where the other server reaches this one. Leave it blank to use the first of **Server URLs**.
+2. Leave **Accept on use** on to connect as soon as the code is used, or turn it off to accept the join by hand in **Waiting**.
+3. Select **Make join code**, and hand the code to the other server's admin.
+
+A code starts with `zooid1.`. It names this server's ID, the address to call, and a one time secret. It works once and runs out after 24 hours.
+
+**Open codes** lists the codes that have not run out, with when each expires, whether it accepts on use, and whether it was used. **Withdraw** a code to stop it working.
+
+Making a code needs an address. Without a **Server URL** on the form or under **Server URLs**, the page shows "Set this server's address under Connections first."
+
+## Use a Code
+
+**Use a code** connects to the server that made a code.
+
+1. Paste the code into **Join code**.
+2. Turn on **Allow private network address** when the code's address is a loopback or LAN address.
+3. Select **Join**.
+
+| Message | What it means |
+| :--- | :--- |
+| Connected to *server*. | Both servers accepted each other |
+| Waiting for the other server's admin to accept. | The code does not accept on use. Select **Join** again with the same code once the other admin accepts |
+| That is not a join code. | The text pasted is not a code |
+| That join code has run out. Ask for a new one. | The code is older than 24 hours |
+| That join code is this server's own. | The code was made on this server |
+| The other server refused the join. | The code was withdrawn, used by another server, or did not match, or this server is blocked there |
+| The server that answered is not the one that made the code. | The server at the code's address has another server ID |
+| The server that answered could not prove it made the code. | The answer did not prove it knows the code's secret |
+
+The join proves both sides hold the code's secret, and covers both servers' keys, so a server in between cannot swap a key. Using the code again from another server is refused.
+
+## Waiting
+
+**Waiting** lists what waits for an answer here, and hides while nothing waits.
+
+| Kind | What waits |
+| :--- | :--- |
+| **Join** | A server used a code made with **Accept on use** off |
+| **Introduction request** | A connection asks this server to agree to meet another of its connections |
+| **Introduction** | A connection carried another server's agreement to meet this one |
+
+Each row shows the server's name and fingerprint, who introduced it, and when it arrived.
+
+* **Accept** connects, or agrees to go on. A join finishes the next time the joining server selects **Join**.
+* **Reject** drops the row.
+* **Ignore** hides the row. Turn on **Show ignored** to see it again, and select **Show again** to bring it back. An ignored row can still be accepted.
+
+## Introductions
+
+A connection can introduce two of its connections to each other, so they connect without a join code. Both must agree, and the introducer only carries their answers.
+
+1. On the introducer, open one of the two connections, select the other under **Introduce to** in its **Introduce** section, and select **Introduce**.
+2. The first server is asked to agree. It agrees at once when the introducer is its **Manager**, and otherwise shows an **Introduction request** in **Waiting**. The introducer then shows "*server* will be asked first."
+3. Once the first server agrees, it signs a ticket that names the second server and the introducer. A ticket lasts 14 days and works once.
+4. The introducer carries the ticket to the second server, which shows an **Introduction** in **Waiting**, or accepts at once when the introducer is its **Manager**.
+5. On accept, the second server joins the first with the ticket, and both add the connection.
+
+The introducer cannot swap a key, since only the first server's signature makes the ticket good. An address an introduction carries may be private only when the second server's own connection to the introducer allows private network addresses.
+
+## The Connections List
+
+**Connections** lists every connection in rank order, with its name, fingerprint, role, Server URL, Direction, and whether it is on. A **Manager** badge marks this server's manager. Select a connection to open its editor in a sidecar, then select **Save**.
+
+A connection that joins starts as **Sync** and **Enabled**, takes the other server's **Server URLs** as its **Server URL** and **Alternative URLs**, and offers it no libraries.
+
+### General
+
+* **Name** names the connection in tables and logs. Empty uses the server's own name.
+* **Enabled** keeps the settings and skips this connection while off. Calls from it are refused while it is off.
+* **Direction** is **Pull**, **Push**, or **Sync**.
+* **Sync types** holds a switch for **Content**, **Metadata**, and **People**. Scans and live changes follow the sync types turned on under **Settings**.
+* **Rank** is the connection's place in the list. Higher ranked connections win ties. See [Several Servers](SyncTypes.md#several-servers).
+* **Reader rating** is **None**, **Low**, **Medium**, or **High**. It sets how gladly this server serves that one. A server reads first from those that rate it highest. See [Choosing a Server](Links.md#choosing-a-server).
+* **Plays as** names the local user this connection's reads, plays, and downloads show under. **Default** uses the one under **This server**.
+
+| Direction | What happens |
+| :--- | :--- |
+| Pull | This server reads from that one on a schedule |
+| Push | Changes made here are sent to that one as they happen |
+| Sync | Both, for equals |
+
+### Offered Libraries
+
+**Offered libraries** lists the libraries here that this connection may map. A library that is not offered is never listed to that server, and no file, image, or item of it is served. A connection offers nothing until you pick libraries here.
+
+### Linking
+
+**Linking** shows for **Push** and **Sync**. **Allow linking** lets that server stream files from here for libraries it maps as **Link**, with **Link streams at once**, **Honor remote bitrate limits**, **Link speed (Mbps)**, and **Scheduled link speed (Mbps)**. See [Links](Links.md#on-the-source).
+
+### Server URLs
+
+* **Server URL** is the main address this server uses to reach that one.
+* **Allow private network address** lets the **Server URL** be a loopback or LAN address. Cloud metadata and link local ranges are always refused.
+* **Alternative URLs** are more addresses for that server, each with its own **Allow private network address**. The calls of an introduction try the **Server URL** first, then each alternative in order, and pass over an address that failed in the last minute. Every other call uses the **Server URL**.
+* **Address lock** lists the addresses or ranges, such as `203.0.113.0/24`, that server may call this one from. A signed call from anywhere else is refused. An empty list accepts any address.
+
+### Library Mappings
+
+**Library mappings** maps that server's offered libraries to libraries and paths here. Each mapping has **Their library**, **Local library**, **Local root path**, **Split paths**, **Split rule**, **Version rule**, **Versions per title**, and **Enabled**. See [Content](Content.md#how-files-match). **Storage**, **Always keep**, and the library filter are on the **Storage** page.
+
+When that server cannot be read, the section says "Could not read that server's libraries. Its library mappings stay as they are."
+
+### Cut and Block
+
+* **Cut** ends the connection, after a dialog titled **Cut** *server* asks first. The two servers stop syncing, and its synced rows, queued hints, and links go. Downloaded files stay.
+* **Block** cuts the connection and refuses every call and join from that server until it is unblocked.
+
+Either one can be undone only with a new join code or introduction.
+
+## Blocked Servers
+
+**Blocked servers** lists the server IDs this server refuses. A blocked server's calls, joins, and introductions are all refused, and what it had waiting is dropped. Select **Unblock** to let it connect again.
+
+## Plays As
+
+Usernames never cross between servers. A connection's reads, plays, and downloads show here under one local user, its **Plays as** user. It is the user set on the connection, or the one under **This server** when the connection says **Default**.
+
+* Catalog reads list only the items that user can see in the offered libraries.
+* A file is served only when that user may download.
+* A link plays only when that user may play the item, and the play shows under that user. See [Who the Source Streams As](Links.md#who-the-source-streams-as).
+* The other server names its viewers only by a viewer ID it makes for this connection, and by the type of client playing.
+
+With no **Plays as** user anywhere, a connection reads everything in the libraries it is offered.
+
+## Signed Calls
+
+Every call between two connected servers is signed, and every answer is signed back.
+
+* The two servers work out a shared key from their key exchange keys. Neither ever sends it.
+* A request is signed over its method, path, query, range, body, both server IDs, a one time value, and the time.
+* A request must come from an accepted, enabled connection that is not blocked, from inside its **Address lock**.
+* A request whose one time value was seen in the last ten minutes is refused, so a request cannot be replayed.
+* A request whose time is more than five minutes from this server's clock is refused with this server's signed time. The caller learns the difference and signs again, so clocks that drift still work.
+* A refused call gets `403` and no reason. The reason goes to the server log.
+* An answer is signed over its status, its body, both server IDs, and the request's one time value, so it fits one request only. File streams are not signed. A copied file is checked against the source's piece list instead. See [Piece Lists](Content.md#piece-lists).
+
+The routes and headers are in [API](API.md#signed-requests).
+
+## Troubleshooting
+
+| What you see | What to do |
+| :--- | :--- |
+| Set this server's address under Connections first. | Add an address under **This server > Server URLs**, or enter a **Server URL** on the join code form |
+| Waiting for the other server's admin to accept. | Ask the other admin to accept the join in **Waiting**, then select **Join** again |
+| The other server refused the join. | Ask for a new join code. Check that this server is not blocked there |
+| The introduced server did not answer. Try again later. | Accept the introduction again once that server is up |
+| A connection shows **Cannot be reached** on the **Dashboard** | Check its **Server URL** and **Allow private network address**, and that its **Address lock** on the other server covers this server's address |
+| Every call to a connection is refused | Check that both servers still accept each other, that neither is blocked or turned off, and that the address lock allows the address |

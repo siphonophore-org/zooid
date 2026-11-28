@@ -235,16 +235,17 @@ export function createSyncTableModule(view, shared) {
 
 ## Security
 
-* Store every credential with `SecretProtector`, built by `AddPluginSecretProtector`. Never write a secret to the config, a file, or a log in plain text.
-* Send a stored secret to the browser only as `SECRET_KEPT`. Read it back with `readSecretField` and resolve it with `SecretProtector.ResolveIncoming`.
+* Store every key and secret with `SecretProtector`, built by `AddPluginSecretProtector`, through Stolon's `ProtectedJsonFileStore` as `IdentityStore` and `ConnectStore` do. Never write a secret to the config, a file, or a log in plain text.
+* Never send this server's private keys or a pair key to the browser or to another server. Two servers work a pair key out with `PairKeyCache`, and neither sends it.
 * Pass every value from a request, a peer, or a file through `FormatUtilities.SanitizeForLog` before logging it.
-* Call another server only through a `SourceServerClient` from `SourceServerClientFactory`. Its named `HttpClient`s carry the SSRF guard, the redirect refusal, and the retry handler.
+* Call a connection only through a `SourceServerClient` from `SourceServerClientFactory`, or through `PeerCaller` for the steps of an introduction. Their named `HttpClient`s carry the SSRF guard, the redirect refusal, the retry handler, and `ZooidSigningHandler`, so every call is signed. Only `HttpJoinTransport` calls a server before the two share a key.
 * Never follow a redirect to another host, and never call an address a peer supplied without the SSRF guard.
 * Check a Server URL with `ConfigurationUtilities.ValidateServerUrlForSsrfAsync`, which refuses plain HTTP to a public address.
 * Compare a secret a caller presents with `SecretCompare.FixedTimeEquals`, never `==`.
 * Write a key or secret file with `AtomicFile` and `ownerOnly: true`, so it is never readable by others, even for a moment.
-* Guard every peer route with `PeerCallerGuardAttribute`, check the sender with `PeerController.Sender`, and add `RequireCompatibleProtocolAttribute` to every route but `Capabilities`. Guard every operator route with `[Authorize(Policy = "RequiresElevation")]`.
-* Check the caller's user mapping before returning or streaming anything for a user.
+* Put `[AllowAnonymous]` and `[ZooidSigned]` on every route another server calls, and read the caller only with `ZooidSignedFilter.ConnectionOf` or `ZooidCaller`, never from a field in the request. Mark a route that streams file bytes with `ZooidStreamAttribute`. Add `RequireCompatibleProtocolAttribute` to every peer route but `Capabilities`. Guard every operator route with `[Authorize(Policy = "RequiresElevation")]`.
+* Answer a connection only from the libraries offered to it, as its Plays as user sees them, with `CatalogService.IsOffered` and `ZooidCaller.PlaysAs`, before returning or streaming anything.
+* Rate limit every route that answers before a signature can be checked, as `ConnectController` does with `JoinRateLimiter`.
 * Record a grant in `LinkGrants` before streaming a link for a user, as a play does. Without one, `LinkGrants.Hold` counts nothing and this server's own stream limits miss the read.
 * Add a field the source must act on, such as `Download`, with an answer field that echoes it. A source on an older build ignores the field, so the caller refuses when the echo is missing.
 * Build SQL with parameters only. Never put a value into SQL text.

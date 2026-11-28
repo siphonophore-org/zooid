@@ -1,108 +1,185 @@
 # Content Syncing
 
-Content syncing mirrors missing or updated media files from a source Jellyfin server onto this server. A library mapping can instead hold them as **links** that stream from the source, set by its **Storage**. See [Links](Links.md). Files are matched by their path under each mapped library's root folder, so both servers must keep the same folder and file structure under that root. A file renamed or given a new container on the source gets a new item id there. When the new file sits in the same folder as the old one and has the same size, or is the same episode, or the same film by a provider id such as its IMDb id and the same version, the row here follows it. A copy is moved to the new name without a download, or replaced under **Changed files** when its bytes changed. A file moved to another folder, or one that cannot be paired, is downloaded again at its new path, and the old copy is handled by **Removed files**. A file replaced by one of the same name in another container, as `Film.mkv` by `Film.mp4`, that cannot be paired is handled the same way but sooner. As soon as the new file is down and the source answers that the old one is gone, the old copy follows **Removed files** on that run instead of waiting for the next full scan. The images and trickplay the two share stay with the new file.
+Content syncing copies the media files of a connection's offered libraries onto this server, through the library mappings set on the **Connections** page. A library mapping can instead hold them as links that stream from the connection, set by its **Storage** on the **Storage** page. See [Links](Links.md).
 
 ## Settings
 
 Under **Settings > Synchronization > Content**:
 
 * **Enable content sync** turns content syncing on.
-* **Detect updated files** checks each synced file on disk against the source's size on a full scan, and downloads it again when it differs or is missing. A size change on the source is always picked up and follows **Changed files**.
-* **Mirror synced collections** recreates collections whitelisted in a library filter, with their synced items. See [Collection Syncing](#collection-syncing).
-* **Include companion files** also downloads external subtitle files with each media file, and beside each link. Other companions, such as NFO files, local artwork, and external audio tracks, have no download route in the Jellyfin API and are skipped. A link gets an `.nfo` of its own, written from the source's details.
-* **Skip items watched by** skips items every user picked there has watched. Picking no one syncs everything.
-* **Approvals** sets an action for each kind of change. **New files** download automatically (Enabled), wait for approval (Require approval), or are left alone (Disabled), and **Changed files** replace the same three ways. A file already in the library at the path a new item would take is kept as the synced copy when it is the source's size. Any other file there is not this plugin's, so replacing it follows **Changed files**.
-* **Removed files** decides what happens to a local file once its item is gone from the source. **Keep** leaves it. **Delete** deletes it on the next **Sync Content** run that does a full scan (**Full scan every (hours)** under Processing, 24 by default), but still asks first whenever the plugin cannot be sure the file should go. **Delete after approval** holds every deletion as Pending deletion until you approve it. **Ignore** keeps the files and, once everything in a movie or show folder is gone from the source, writes an empty `.ignore` file in that folder so Jellyfin hides it on its next scan. A season is never hidden on its own, so a show that still has episodes on the source stays as it is. A folder that already has a `.ignore` is left alone. A hidden title shows again when it comes back on the source, or when Removed files is set to anything else. Switching away from Delete cancels deletions that were still waiting. A link is not a local file and does not follow this setting. It is always removed once no server offers its file. See [Links](Links.md#when-the-file-is-gone).
-* **Enable recycling bin** moves deleted or replaced files to a recycling bin instead of removing them for good. **Recycling bin path** is its folder.
-* **Keep for (days)** sets how many days files stay in the recycling bin before permanent removal. Only files and trickplay folders the plugin put there expire. They carry the time they were recycled in their name, and anything else in the folder is left alone. A file from deep inside a library gets a shortened name, ending in its own file name and that time, so the move never fails on the filesystem's name length limit.
-* **Remove empty folders** deletes the folders a removal leaves holding nothing but files Zooid wrote. A folder that still holds anything else, such as artwork Jellyfin saved, stays. A title deleted by hand from the **Content** tool also takes its artwork and `.nfo` files, as Jellyfin's own delete does.
-* **Downloads at once** limits how many files download at once.
-* **Temporary folder** is where files download before they move into place. Blank uses a `zooid` folder in Jellyfin's cache folder.
-* **Minimum free space (GB)** blocks downloads when free space falls below this many gigabytes. Downloads running at the same time hold space for each other, so several large files cannot together fill a disk that each would fit on alone. A file that only fits once another download finishes waits for it.
-* **Take link images from the source** and **Stream direct play of links per user**, both on by default, and the link cache settings are covered in [Links](Links.md#the-link-cache).
+* **Detect updated files** checks each synced file on disk against the source's size on a full scan, and downloads it again when it is missing or its size differs. A size difference the source reports is always picked up and follows **Changed files**.
+* **Mirror synced collections** recreates the collections whitelisted in a library filter, with their synced items. See [Collection Syncing](#collection-syncing).
+* **Include companion files** also downloads each file's external subtitles. Other companions, such as NFO files, local artwork, and external audio tracks, are not copied.
+* **Skip items watched by** lists this server's users. A file every picked user has played here, as a copy or a link, is marked Ignored instead of being downloaded again. Picking no one syncs everything. A file already synced is never deleted because someone watched it.
+* **Approvals** sets an action for each kind of change. **New files** download on their own with **Enabled**, wait for approval with **Require approval**, or are left alone with **Disabled**. **Changed files** replace the copy here the same three ways. A file already at the path a file would take is kept as the synced copy when it is the source's size. Any other file there follows **Changed files**.
+* **Removed files** decides what happens to a local file once its item is gone from the source. **Keep** leaves it. **Delete** deletes it on the next **Sync Content** run, and still asks first whenever Zooid cannot be sure the file is its own. **Delete after approval** holds every deletion as Pending deletion until you approve it. **Ignore** keeps the files and, once everything in a title folder is gone from the source, writes an empty `.ignore` file in that folder so Jellyfin hides it on its next scan. A season is never hidden on its own, and a folder that already has a `.ignore` is left alone. A hidden title shows again when it comes back on the source, or when **Removed files** is set to anything else. Switching away from **Delete** cancels the deletions that were still waiting. A link is not a local file and does not follow this setting. See [Links](Links.md#when-the-file-is-gone).
+* **Enable recycling bin** moves deleted and replaced files to a folder instead of deleting them. **Recycling bin path** is that folder.
+* **Keep for (days)** sets how long a file stays in the recycling bin, from 1 to 365 days. Only the files and trickplay folders Zooid put there expire. Each carries the time it was moved in its name, and anything else in the folder is left alone. The **Empty Recycling Bin** task clears them once a day.
+* **Remove empty folders** deletes the folders a deletion leaves holding nothing but files Zooid wrote. A folder that still holds anything else, such as artwork Jellyfin saved, stays. A file deleted from the **Content** tool also takes its title's artwork and `.nfo` files, as Jellyfin's own delete does.
+* **Downloads at once** limits how many files download at the same time, from 1 to 10.
+* **Temporary folder** is where files download before they move into place. Leave it blank to use a `zooid` folder in Jellyfin's cache folder.
+* **Minimum free space (GB)** keeps this much space free on a library's disk. Downloads running at the same time hold space for each other, so several large files cannot together fill a disk that each would fit on alone. A file that fits only once another download finishes waits for it.
+* The **Links** and **Link cache** settings are covered in [Links](Links.md#the-link-cache).
 
 Elsewhere:
 
-* **Storage** and **Library filter**, in the side panel of each library mapping on the **Storage** page, which also shows what each library holds. Storage holds the source's files as full **Copy** files, the default, or as **Link** files that stream from the source. See [Links](Links.md). The filter is covered below. Its **Content** table lists every synced file with how it is kept, filtered by **Copied**, **Linked**, or **Cached**, under a bar that shows how much of the link cache is used while a library links. How the synced files are kept, as copies, links, and cached links, is charted under **Usage** in the **Statistics** tool, beside what the last scans of each sync type found.
-* **Downloads** under **Settings > Bandwidth** caps the total rate of every download to this server, in Mbps, where 0 means no limit. With **Scheduled speed** on, the **Scheduled** rate applies during the set hours, in the server's time. A download already running follows the hours as they begin and end. Downloads into the link cache are held to it too.
-* **Failed item retries** under **Settings > Processing** sets how many times a failed download or item is tried within one run. One that still fails is tried again on the next run, and is raised on the Activity page once it has failed for a day. See [When something goes wrong](#when-something-goes-wrong). A retry picks up where the failed attempt stopped when the source supports it, and starts over if the file changed on the source in between.
+* Each connection's editor on the **Connections** page holds its **Offered libraries** and **Library mappings**. See [How Files Match](#how-files-match).
+* The **Storage** page holds each library mapping's **Storage**, **Always keep**, and **Library filter**, and lists every synced file with how it is kept. Its **Content** table filters by **Copied**, **Linked**, or **Cached**.
+* **Downloads** under **Settings > Bandwidth** caps the total rate of every download to this server, in Mbps, where 0 is no limit. With **Scheduled speed** on, the **Scheduled** rate applies during the set **Hours**, on the server's clock.
+* **Failed item retries** under **Settings > Processing** sets how many times a failed download is tried within one run. See [When Something Goes Wrong](#when-something-goes-wrong).
+* **Full scan every (hours)** under **Settings > Processing** sets how often a scan lists everything and checks each synced file on disk. It is 24 by default.
+* The **Statistics** page charts how the synced files are kept, as copies, links, and cached links, under **Usage**, beside what the last scans of each sync type found.
 
 ![Statistics](screenshots/Statistics.png)
 
-A `.strm` on the source is never copied or linked, whether it is one of the source's links or one a user made.
+## How Files Match
+
+A connection reads another server's catalog, never its whole library. The server lists only the libraries it offers to that connection, set under **Offered libraries** in its editor for the reader. It answers as that connection's **Plays as** user when one is set, so only items that user can see are listed, and a file is served only when that user may download.
+
+A library mapping pairs one offered library with a library here. Each mapping in the **Library mappings** list of the connection's editor has these fields:
+
+* **Their library** is the offered library the files come from.
+* **Local library** is the library here that fills.
+* **Local root path** is the folder here the files go under. Leave it blank to use the local library's first folder.
+* **Split paths** are more folders here the library fills. See [Splits](#splits).
+* **Split rule** is **Balanced** or **Fill in order**, and shows once a mapping has a split path.
+* **Version rule** is **Highest quality**, **Smallest**, **Newest**, **Ranked**, or **Keep what I have**. See [Versions](#versions).
+* **Versions per title** is **As they came**, or 1 to 5.
+* **Enabled** turns the mapping on or off. A mapping turned off keeps its rows and its files.
+
+Files match by their path under each library's root folder. On the other server that is the first folder of **Their library**, and here it is **Local root path**. Both servers must keep the same folder and file structure under those roots. Picking another library under **Their library** clears the mapping's library filter and **Always keep** picks, which name items of the library it left.
+
+A `.strm` on the other server is never copied or linked, whether Zooid wrote it or a user made it.
+
+A file renamed or given another container on the source gets another item ID there. When it sits in the same folder as the old file and has the same size, or is the same episode, or is the same film by a provider ID and the same version label, the row here follows it. A copy is moved to the other name without a download, or replaced under **Changed files** when its bytes differ. A file moved to another folder, or one that cannot be paired, downloads again at its path, and the old copy follows **Removed files** as soon as the source answers that the old file is gone.
 
 !!! note "Sizes must match exactly"
-    A local file counts as the source's file only when its size is exactly the source's. Servers on different operating systems or file systems can report a size slightly differently, for example after a file's tags are rewritten, which makes the file download again. If a file keeps downloading between two such servers, compare the sizes each server reports for it.
+    A local file counts as the source's file only when its size is exactly the source's. Servers on different file systems can report a size slightly differently, which makes the file download again. If a file keeps downloading between two servers, compare the sizes each reports for it.
+
+## Splits
+
+A split is a library mapping that fills more than one path here, the **Local root path** first and then each of its **Split paths**. Each path's room is its disk's free space less **Minimum free space (GB)**.
+
+* A title folder is the first folder under a mapped path, which holds one show or one film. A title folder is never split, so every file of a show or film stays on one path.
+* The **Split rule** picks the path for a title folder the first time a file of it arrives. **Balanced** picks the path that is least full by share, so every path fills at the same rate. **Fill in order** picks the first path in the list that has room. Zooid remembers the path, and every later file of that title joins it there.
+* When no path has room for a title folder's first file, the title waits as No room. A scan passes it over and tries again on the next run.
+* A title folder that outgrows its path moves whole to another path of the split when its next file does not fit. The target is the least full path with room for the folder, the file, and a tenth of the folder's size to spare. Zooid copies the folder, checks each file's size, and only then deletes the old folder. A folder moves at most once in 30 days, and each path takes at most one moved folder in a run. A folder that cannot move leaves the download failed, and it is tried again on the next run.
+* Each user's watch state goes with a moved folder. The played mark, the resume position, the play count, the last played date, and the favorite are kept for every file, and put back when Jellyfin lists the file at its path on the target.
+
+A file that sits directly in a mapped path, outside any title folder, always goes to the **Local root path**.
+
+## Versions
+
+The **Version rule** decides which file a mapping keeps when connections offer different files for the same title:
+
+* **Highest quality** ranks by resolution, then dynamic range, with Dolby Vision above HDR10, HLG, and SDR, then video bitrate, then the most audio channels, then lossless audio, then the connection's rank. Bitrates within about a fifth of each other count as equal.
+* **Smallest** keeps the smallest file.
+* **Newest** keeps the file added most recently on the connection that offers it.
+* **Ranked** keeps the file from the highest ranked connection.
+* **Keep what I have** keeps the file this server holds. Between files it does not hold yet, it keeps the one added first.
+
+The rule applies in three places:
+
+* Two connections offer a file for the same path here. This applies to shows and films alike.
+* Two connections offer the same film under different folder names, such as `Film (2021)` and `Film (2021) [tmdbid-11]`. Zooid matches the film by its provider ID, first TMDb, then IMDb, then TVDB, and keeps one folder per film in each local library. The files of the losing folder are left out.
+* **Versions per title** is set to a number. A film's title folder keeps at most that many versions, the best by the rule. **As they came** keeps every version. **Versions per title** applies to films only.
+
+A file this server holds is replaced only by one the rule ranks strictly higher, and never within seven days of arriving, so two connections cannot trade a title back and forth. A tie keeps the file this server holds.
+
+## Piece Lists
+
+A piece list is the SHA-256 of each 1 MiB of a file. A file ID is the file's size and a hash of its piece list, so it is the same on every server for the same bytes.
+
+* A server hashes a file the first time a connection asks for its piece list, one file at a time in the background, and keeps the list until the file's size or modified time differs. A library is never hashed whole.
+* Every copy is checked against the source's piece list before it replaces anything. A copy whose file ID differs is thrown away and the download fails with "The file that arrived does not match the source's piece list". It is tried again like any failed download.
+* A source still making its piece list answers that it is not ready, and that one copy is trusted on its size.
+* This server keeps the piece list of each file it downloads, so it can serve that list to another connection without hashing the file again.
+
+Each copy also records where it came from, the connection it arrived through and the server it was first added on, with its file ID. See [Servers That Sync With Each Other](#servers-that-sync-with-each-other).
+
+## Deleted Here by Hand
+
+A file a user deletes from this server's library, outside Zooid, is deleted here by hand. No connection brings it back on its own.
+
+* This applies to files of mappings whose **Storage** is **Copy**.
+* When the whole title folder is gone, the title is recorded instead of the file, so no version of that show or film comes back either.
+* The row stays in the **Content** table as Ignored, with the reason "Deleted here by hand".
+* Queue the row to bring the file back. Queuing one file clears the record for it and for its title.
+
+Files Zooid deletes itself, such as under **Removed files** or with **Delete local file**, are never recorded as deleted here by hand.
 
 ## Collection Syncing
 
-Each library mapping has a **Library filter** on the **Storage** page. Its **Filter mode** is **Allow all**, or a **Whitelist** or **Blacklist** of files, collections, and playlists. It applies to content and metadata alike.
+Each library mapping has a **Library filter** on the **Storage** page. Its **Filter mode** is **Allow all**, **Whitelist**, or **Blacklist**, and a list picks **Files**, **Collections**, or **Playlists**. It applies to content and metadata alike.
 
-A source collection can be used as a sync list. On the **Storage** page, select a library mapping, set its **Filter mode** to **Whitelist**, select **Collections** above the list, select the collection, and select **Save**. From then on:
+A source collection can be used as a sync list. On the **Storage** page, select a library, set its **Filter mode** to **Whitelist**, select **Collections**, select the collection, and select **Save**. Then:
 
-* Everything in the collection syncs through the normal content pipeline. A series in the collection picks up new episodes automatically, because membership is resolved on every scan.
-* Anyone with collection-management permission on the source can add or remove items from the collection in Jellyfin, with no plugin access needed. Removing an item removes it from the whitelist. Its local copy waits for approval to be deleted when **Removed files** is **Delete** or **Delete after approval**, since a membership change is not a removal from the source.
-* A collection can span libraries, such as movies and shows. Each mapping syncs only the members that live under its own source root. Whitelist the same collection under a mapping for each library it draws from.
-* With **Mirror synced collections** on, which is the default, the last step of **Sync Content** recreates the collection on this server with the local copies of its synced members. Mirrored collections are tagged and their membership tracks the source. A collection that disappears from the source stops being updated but is never emptied automatically.
+* Everything in the collection syncs as any other file does. A show in the collection picks up each episode as it arrives, since membership is read again on every scan.
+* Anyone who manages collections on the source can add or take out items in Jellyfin, with no Zooid access needed. An item taken out of the collection leaves the whitelist. Its copy here waits for approval to be deleted when **Removed files** is **Delete** or **Delete after approval**, since a membership edit is not a deletion on the source.
+* A collection can span libraries, such as films and shows. Each mapping syncs only the members under its own source root. Whitelist the same collection under a mapping for each library it draws from.
+* A source lists only the members in libraries it offers to this connection.
+* With **Mirror synced collections** on, which is the default, the last step of **Sync Content** recreates the collection here with the copies of its synced members. A mirror is tagged with the source collection's ID, and its membership follows the source. An empty local collection of the same name is taken over as the mirror, and one with members of its own is left alone. When a collection is gone from the source, its mirror stays as it is and is never emptied.
+* A whitelist entry that cannot be read during a scan holds back every deletion from that scan, and the other entries are still read. Take a dead entry out of the whitelist to let deletions resume. A whitelist that is empty on purpose still settles as usual.
 
 ### Playlists
 
-Playlists work the same way as collections. Whitelist a playlist to sync its members, or blacklist one to exclude them. Membership is resolved again on every scan. Playlists differ from collections in two ways:
+Playlists work the same way as collections. Whitelist a playlist to sync its members, or blacklist one to leave them out. Membership is read again on every scan. Playlists differ from collections in two ways:
 
-* Playlists belong to a user on the source. Members are resolved with the account from the server entry's **Sign in**, so that user must be able to see the playlist, either by owning it or by having it shared. An entry set up with a pasted **API Key** has no user. Switch it to **Sign in** to give it one.
-* Playlists are not mirrored locally, since a mirror cannot reproduce their owners. Use a collection when the container should appear on this server too.
+* A playlist belongs to a user on the source. The source lists playlists and their members as this connection's **Plays as** user there, so that user must be able to see the playlist.
+* Playlists are not mirrored here, since a mirror cannot carry their owners. Use a collection when the list should appear on this server too.
 
 ### Blacklisting a Collection
 
-In **Blacklist** mode a selected collection excludes its members, so the library syncs everything except what is in the collection. Membership is resolved again on every scan, so adding an item to the collection excludes it on the next run. Items dropped by a blacklist edit wait for approval to be deleted even when **Removed files** is **Delete**, since narrowing the filter is a settings change and not a removal from the source. If the collection cannot be read during a scan, that mapping's discovery is skipped for the run rather than syncing the excluded items.
+In **Blacklist** mode a selected collection leaves out its members, so the library syncs everything except what is in the collection. Membership is read again on every scan, so an item added to the collection is left out on the next run. Items a blacklist edit leaves out wait for approval to be deleted even when **Removed files** is **Delete**, since narrowing the filter is a settings change and not a deletion on the source. If the collection cannot be read during a scan, that mapping is skipped for the run rather than syncing the items it leaves out.
 
-Filters apply to one mapping each. Blacklisting a collection in one library's mapping has no effect on any other mapping, and an item reachable through another enabled mapping still syncs there.
+A filter applies to one mapping. Blacklisting a collection in one mapping has no effect on any other mapping, and an item reachable through another enabled mapping still syncs there.
 
-### Interaction With Skip Items Watched By
+### Skip Items Watched By
 
-**Skip items watched by** works with every filter mode, including collections. Whitelisted collection members that every selected user has played, episodes included, are marked Ignored instead of downloading. A blacklisted collection's exclusions come first, and excluded items are never tracked at all. The setting only prevents future downloads. Items already synced are never removed because someone watched them, and an Ignored row stays Ignored until it is queued again in the sync table.
-
-A collection or any other whitelist entry that no longer exists on the source fails the scan instead of being treated as empty. Remove the dead entry from the whitelist to resume pruning. An intentionally emptied whitelist still reconciles normally.
+**Skip items watched by** works with every filter mode. A blacklisted collection is applied first, so an item it leaves out is never tracked. A file every picked user has played here is marked Ignored, and an Ignored row stays Ignored until it is queued again in the **Content** table.
 
 ## Live Changes Between Servers
 
-When a server entry is set to **Push** or **Sync**, a file that appears here is announced to that server as soon as this server's library has picked it up, and that server downloads it through the same code **Sync Content** uses, respecting its own approval mode and library mappings. When several servers offer the same file, the highest ranked one in that server's list provides it. Downloads run in their own lane so a large file never delays a metadata change arriving at the same time, and the receiving library is asked to refresh that file's folder once the file is in place. A file that leaves this server's library is announced ten minutes later, so the new file of a rename or a new container reaches the other servers first and moves their copies instead of deleting them. A file back at the same path within those ten minutes is not announced as removed. A server that holds a link to it moves the link to another server that holds the file, or removes the link when none does. A server that holds a copy of it applies **Removed files** at once. A file rewritten in place keeps its id, so it is announced by its new file time. A server that holds a copy replaces it under **Changed files** when its size changed, and a server that holds a link writes the link and its `.nfo` again. A `.strm` is never announced, so a link is never passed on to a third server.
+When a connection's direction is **Push** or **Sync**, a file that appears here is announced to that server as soon as this server's library picks it up. That server downloads it the same way **Sync Content** does, with its own approvals, library mappings, and library filter. When a server it ranks higher already provides the file at that path, the announcement is left to that server. Downloads run in their own lane, so a large file never holds up a metadata change arriving at the same time, and the receiving library refreshes that file's folder once the file is in place.
 
-A server also keeps a record of the files that left its library, for 30 days. A server reading it asks for that record on every scan, so a removal is settled on the next scan rather than the next full scan, whether or not the announcement arrived. The full scan remains as the check on both.
+A file that leaves this server's library is announced ten minutes later, so the replacement from a rename or another container reaches the other servers first and moves their copies instead of deleting them. A file back in the library within those ten minutes is not announced as gone. A server that holds a link to it moves the link to another server that holds the file, or deletes the link when none does. A server that holds a copy of it applies **Removed files** at once. A file rewritten in place keeps its ID, so it is announced by its file time. A server that holds a copy replaces it under **Changed files** when its size differs, and a server that holds a link writes the link and its `.nfo` again. A `.strm` is never announced, so a link is never passed on to a third server.
 
-## When Something Goes Wrong
-
-Zooid is meant to be set up and left alone. What fails is tried again without anyone asking, and only what cannot fix itself is brought to an administrator.
-
-* **Every failed item is retried on the next run**, for every sync type, once the tries set by **Failed item retries** are used up. A full disk, a source that was down, or a network that dropped clears on its own.
-* **An item that has failed on every run for a day is raised once** on Jellyfin's **Activity** page, as "Items failed for a day", with how many items of each kind are failing. It goes on being retried. Filter the **Content** tool's table by **Errored** to see each one.
-* **A link that is missing or out of date is written again** at the start of every **Sync Content** run. A link holds nothing, so it is never repaired, only replaced.
-* **A file that was already here is this server's own.** A file on this server before it was matched to another server's is tracked, and stays when that server removes its file, whatever **Removed files** is set to. Only files this server downloaded follow **Removed files**.
-* **When both servers already hold a title as different files, the direction decides.** A **Pull** server is a source to mirror. Its file replaces this server's by **Changed files**, and is from then on a downloaded file like any other. A **Sync** server is an equal. Each keeps its own file, the row is settled and says the two differ, and only what each lacks is filled in. Queue the row in the **Content** tool to take the other server's file by hand. A [Link library](Links.md#versions) keeps this server's own file the same way, whatever the direction.
-* **A copy is kept above all else.** A download interrupted while replacing a file puts the old file, its subtitles, artwork, and `.nfo` back on the next run. A download that does not match the size the source reported never replaces a file that is already here.
-* **A server that does not answer holds only its own files.** Removed files are still cleaned up for the servers that answered. The same goes for a server whose library filter names a collection it no longer has.
-* **A full disk does not stop removals.** Files waiting to be removed are removed before the run gives up for lack of space.
-* **Leftovers are cleared.** A half-copied download left in a library folder by a crash is removed after a day, and removing a server removes the links that pointed at it. Its copies are real files and stay.
+A server also keeps a record of the files that left its library, for 30 days. A server reading it asks for that record on every scan, so a deletion is settled on the next scan rather than the next full scan, whether or not the announcement arrived. A copy another connection still offers waits for the full scan, and so does every deletion from a server that names more than half its files as gone. The full scan remains the check on both. See [Live Changes](LiveChanges.md).
 
 ## Servers That Sync With Each Other
 
-When servers pass files between each other, each copy remembers the server it first came from, its **origin**. A server that downloads a file records the origin its source names for it, or the source itself when the file is the source's own. The rules below apply to files a library copies. A **Link** library works the other way round. A film is there for as long as any server it reads from holds a real copy, so every holder's offer counts and a link is written to it. See [Links](Links.md).
+Each copy remembers where it came from, the connection it arrived through and the server it was first added on, its origin. A server that downloads a file records the origin its source names for it, or the source itself when the file is the source's own. The rules below apply to files a library copies. A **Link** library works the other way round. A film is there for as long as any server it reads from holds a real copy, so every holder's offer counts. See [Links](Links.md).
 
-* A file that first came from this server is this server's to decide about. Another server's copy of it is never downloaded back, so a film removed here stays removed, and the other servers remove their copies under their own **Removed files** setting.
-* A file that first came from another server this one syncs the same folder from is that server's to decide about. A copy of it on a third server is not taken as a file of its own, so once the origin removes the film, its copies on the other servers stop keeping each other in place.
+* A file first added on this server is this server's to decide about. Another server's copy of it is never downloaded back, so a film deleted here stays deleted, and the other servers handle their copies under their own **Removed files**.
+* A file first added on another server that this one syncs the same folder from is that server's to decide about. A copy of it on a third server is not taken as a file of its own, so once the origin deletes the film, its copies on the other servers stop keeping each other in place.
 * Any other offer counts. A file still reaches a server through one in between when that server does not sync from the origin, or when the origin does not answer.
-* Change or replace a file on the server it first came from. A copy changed on another server is that server's local edit, and its next sync puts the origin's file back when **Detect updated files** is on.
+* Edit or replace a file on the server it was first added on. A copy edited on another server is that server's local edit, and its next sync puts the origin's file back when **Detect updated files** is on.
 
-A server goes on naming the origin of a copy for a day after removing it, since Jellyfin lists a removed file until it next scans the folder.
+A server goes on naming the origin of a copy for a day after deleting it, since Jellyfin lists a deleted file until it next scans the folder.
 
-An origin is recorded when a file is downloaded. A file that was already on a server when it was matched to another server's has none recorded, and counts as that server's own. A server without Zooid reports no origins, so it is read as if every file on it were its own.
+An origin is recorded when a file is downloaded. A file that was already on a server when it was matched to another server's has none, and counts as that server's own.
+
+## When Something Goes Wrong
+
+Zooid is meant to be set up and left alone. What fails is tried again without anyone asking, and only what cannot settle itself is brought to an administrator.
+
+* **Every failed item is retried on the next run**, once the tries set by **Failed item retries** are used up. A full disk, a source that was down, or a network that dropped clears on its own. A retry picks up where the failed download stopped, and starts over when the file on the source differs since.
+* **An item that has failed on every run for a day is raised once** on Jellyfin's Activity page, as "Items failed for a day", with how many items of each kind are failing. It goes on being retried. Filter the **Content** table by **Errored** to see each one.
+* **A copy that does not match the source's piece list never lands.** It is thrown away before it replaces anything and tried again.
+* **A file that was already here is this server's own.** A file on this server before it was matched to a connection's file stays when that connection deletes its file, whatever **Removed files** is set to. Only files this server downloaded follow **Removed files**.
+* **When both servers already hold a title as different files, the direction decides.** A **Pull** connection is a source to mirror. Its file replaces this server's under **Changed files**, and from then on is a downloaded file like any other. A **Sync** connection is an equal. Each keeps its own file, the row is settled and says the two differ, and only what each lacks is filled in. Queue the row in the **Content** table to take the other server's file by hand. A [Link library](Links.md#versions) keeps this server's own file the same way, whatever the direction.
+* **A copy is kept above all else.** A download interrupted while replacing a file puts the old file, its subtitles, artwork, and `.nfo` back on the next run. A download that does not match the size the source reported never replaces a file that is already here.
+* **A connection that does not answer holds only its own files.** Deletions are still settled for the connections that answered. The same goes for a connection whose library filter names a collection it does not have.
+* **A scan that would delete most of a large table stops.** A listing that would take out more than half the rows of a table of 50 or more is taken as a cut short answer, and nothing is deleted.
+* **A full disk does not stop deletions.** Files waiting to be deleted are deleted before the run gives up for lack of space.
+* **Leftovers are cleared.** A half copied download left in a library folder is deleted after a day, and the **Clean Temporary Directory** task clears what failed downloads left in the temporary folder.
 
 ## Deleting From the Sync Table
 
-**Delete** in a row's details, or **Delete local file** on the toolbar for the selected rows, removes the file from disk, or moves it to the recycling bin. A small dialog asks first. For one file it is titled **Delete file** and shows the file's poster and name. For several it is titled with the count, such as **Delete 3 items**.
+**Delete** in a row's details, or **Delete local file** on the toolbar for the selected rows, deletes the file from disk, or moves it to the recycling bin when that is on. A dialog asks first. For one file it is titled **Delete file** and shows the file's poster and name. For several it is titled with the count, such as **Delete 3 items**.
 
-The row stays as **Ignored**, so the next run does not download it again. Queue the row to download it again.
+The row stays as Ignored, so the next run does not download it again. Queue the row to download it again.
 
 ## Library Refresh
 
-After a **Sync Content** run that downloaded or removed files, or a hint that downloaded, moved, replaced, linked, or removed a file, Jellyfin is asked to refresh only the folders that changed, the same way its library monitor reports a change it saw. A run that touched many folders, such as a first run that copies a whole library, runs one full library scan instead. So does a run into a library Jellyfin has not scanned since it was empty, since Jellyfin does not record an empty library's folder and would drop the request. A file that arrives through a hint queues a library scan in that case.
+After a **Sync Content** run that downloaded or deleted files, or an announcement that downloaded, moved, replaced, linked, or deleted a file, Jellyfin refreshes only the folders that differ, the same way its library monitor reports a change it saw. A run that touched more than 250 folders, such as a first run that copies a whole library, runs one full library scan instead. So does a run into a library Jellyfin has not scanned since it was empty, since Jellyfin does not record an empty library's folder. A file that arrives through an announcement queues a library scan in that case.

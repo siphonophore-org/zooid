@@ -27,17 +27,17 @@ Each release carries three numbers besides its version.
 
 | Number | 12.4.1.0 | What it decides |
 | :--- | :--- | :--- |
-| Protocol | 1, oldest 1 | Which servers this one exchanges live changes and conflict checks with |
+| Protocol | 1, oldest 1 | Which connections this one exchanges signed calls, live changes, and conflict checks with |
 | Database schema | 1 | The layout of `zooid/sync.db` in the Jellyfin data folder |
 | Minimum reader | 1 | The oldest schema whose code can still use the database |
 
-A release raises the protocol only when a hint, a peer route, or a conflict rule changes in a way another server would misread. It raises the schema when the database layout changes, and the minimum reader only when that change alters or removes something older code relies on. The changelog says when the protocol changes.
+A release raises the protocol only when a hint, a signed route, the way calls are signed, or a conflict rule changes in a way another server would misread. It raises the schema when the database layout changes, and the minimum reader only when that change alters or removes something older code relies on. The changelog says when the protocol changes.
 
 ## Mixing Versions in a Pool
 
-Servers in a pool do not need the same plugin version. Each build speaks a numbered protocol and names the oldest protocol it still speaks. Two servers talk as long as those ranges overlap. Each call between servers carries the `X-Sync-Version`, `X-Sync-Protocol`, and `X-Sync-Min-Protocol` headers so the receiver can tell.
+Servers in a pool do not need the same plugin version. Each build speaks a numbered protocol and names the oldest protocol it still speaks. Two servers talk as long as those ranges overlap. Every signed call carries the `X-Zooid-Protocol` and `X-Zooid-Min-Protocol` headers, and calls to the peer routes also carry the plugin version in `X-Sync-Version`, so the receiver can tell. See [API](API.md#protocol).
 
-When the protocols do not overlap, changes for the other server wait in the queue and **Check link** reports the reason. A server that reports no protocol is compatible only when it runs exactly the same plugin version.
+When the protocols do not overlap, the peer routes answer `426`, and changes for the other server wait in the queue while that server is paused. A caller that reports no protocol is compatible only when it runs exactly the same plugin version.
 
 ## The Database
 
@@ -45,4 +45,4 @@ Zooid's database notes its schema and the oldest schema that can read it. A buil
 
 ## Links and Other Servers
 
-[Links](Links.md) need Zooid on both servers. The source advertises `Link` among its features, and a server with a **Link** mapping waits for a source that does.
+[Links](Links.md) need a source that advertises `Link` among its features in `GET /Zooid/Peer/Capabilities`. A server with a **Link** mapping waits for a source that does.
