@@ -74,7 +74,7 @@ public sealed class JoinService
         var address = string.IsNullOrWhiteSpace(url) ? _config.Configuration.OwnUrls.FirstOrDefault() : url.Trim();
         if (string.IsNullOrWhiteSpace(address))
         {
-            throw new InvalidOperationException("Set this server's address under Connections first.");
+            throw new InvalidOperationException("Set this server's address under Settings first.");
         }
 
         var now = _time.GetUtcNow();

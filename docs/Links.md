@@ -68,12 +68,12 @@ The source never learns who is watching on the linking server. No username cross
 The source checks every play against its own **Plays as** user for the linking server:
 
 1. The **Plays as** user on that connection's editor, when one is set.
-2. Otherwise the **Plays as** user under **This server** on the **Connections** page. Selecting **Default** on a connection uses this one.
+2. Otherwise the **Plays as** user under **Settings > This server**. Selecting **Default** on a connection uses this one.
 
 That user must exist, be enabled, be able to see the item including its parental rating, and be allowed to play media. A download also needs that user's download permission. These are the source's own rules, checked on every play.
 
 !!! warning "No Plays as user"
-    With **Plays as** set to **None** under **This server** and **Default** on the connection, the source checks only that the file is in an offered library. Any viewer on the linking server can stream it, no bitrate limit applies, and playback does not show on the source.
+    With **Plays as** set to **None** under **Settings > This server** and **Default** on the connection, the source checks only that the file is in an offered library. Any viewer on the linking server can stream it, no bitrate limit applies, and playback does not show on the source.
 
 ## Limits
 

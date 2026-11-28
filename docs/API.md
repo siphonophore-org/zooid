@@ -1030,6 +1030,28 @@ Gets this server's identity, its connections, and everything waiting.
 | :--- | :--- |
 | `200` | The overview |
 
+### GET /Zooid/Connections/Rows?skip={n}&take={n}&search={text}&filter={state}
+
+Lists every row of the **Connections** table, one page at a time: the connections in rank order, then the joins and introductions that wait here, the joins this server started, and the blocked servers. `take` is clamped to 200. `search` matches the name, address, or fingerprint. `filter` is `Connected`, `Off`, `Waiting`, `Joining`, or `Blocked`, and `Waiting` also holds the rows the admin ignored.
+
+```json
+{
+  "Items": [
+    { "Id": "connection:k7q2…", "State": "Connected", "ServerId": "k7q2…", "Fingerprint": "K7Q2-M4XW-Z5R3", "Name": "Den", "Role": "Server", "Url": "http://den:8096", "Direction": "Sync", "Rank": 1, "IsManager": false },
+    { "Id": "waiting:Join:c2d3…:", "State": "Waiting", "ServerId": "c2d3…", "Fingerprint": "C2D3-E4F5-G6H7", "Name": "Attic", "PendingKind": "Join", "AtUnix": 1790000000 }
+  ],
+  "TotalCount": 2
+}
+```
+
+* `State` is `Connected`, `Off`, `Waiting`, `Ignored`, `Joining`, or `Blocked`.
+* `Rank` counts from 1 for a connection and is 0 for every other row.
+* `PendingKind`, `IntroducerName`, and `IntroducerId` fill for a row that waits. `LastAnswer` and `ExpiresUnix` fill for a started join.
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | The page of rows |
+
 ### POST /Zooid/Connections/Codes
 
 Makes a join code for another server to use. With `AcceptOnUse` as `false`, a join with the code waits for the admin here. An empty `Url` uses this server's first own Server URL.

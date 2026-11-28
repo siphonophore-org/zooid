@@ -396,10 +396,10 @@ Every call in the table goes to a route under `/Zooid/`, written here without th
 | **Content** | `zooid_content.html` and `zooid_sync_content.js` | `Items`, `Status`, `PendingSize`, `RetryErroredItems`, `IgnoreItems`, `QueueItems`, `PromoteItems`, `MarkSynced`, `DeleteLocalItems`, `Hints/Version`, `Tasks/{taskKey}/Run` |
 | **Metadata** | `zooid_metadata.html` and `zooid_sync_metadata.js` | `MetadataItems`, `MetadataItems/{id}`, `MetadataItems/Queue`, `MetadataItems/Ignore`, `MetadataStatus`, `Hints/Version`, `Tasks/{taskKey}/Run` |
 | **People** | `zooid_people.html` and `zooid_sync_people.js` | `PeopleItems`, `PeopleItems/{id}`, `PeopleItems/Queue`, `PeopleItems/Ignore`, `PeopleStatus`, `Hints/Version`, `Tasks/{taskKey}/Run` |
-| **Connections** | `zooid_connections.html` | `Connections`, `Connections/Codes`, `Connections/Codes/{codeId}`, `Connections/Join`, `Connections/Outgoing/{serverId}`, `Connections/Pending/{kind}/{serverId}/{verb}`, `Connections/Introduce`, `Connections/{serverId}/Cut`, `Connections/{serverId}/Block`, `GetSourceLibraries` |
+| **Connections** | `zooid_connections.html` | `Connections`, `Connections/Rows`, `Connections/Codes`, `Connections/Codes/{codeId}`, `Connections/Join`, `Connections/Outgoing/{serverId}`, `Connections/Pending/{kind}/{serverId}/{verb}`, `Connections/Introduce`, `Connections/{serverId}/Cut`, `Connections/{serverId}/Block`, `GetSourceLibraries` |
 | **Storage** | `zooid_storage.html` | `LibraryStorage`, `Items`, `SourceLibraryItems`, `KeptCopies/Unkeep`, `LinkCache`, `LinkCache/Remove`, `PoolCache`, `PoolCache/Titles` |
 | **Statistics** | `zooid_statistics.html` | `Statistics` |
-| **Settings** | `zooid_settings.html` | `LinkCache`, `LinkCache/Clear` |
+| **Settings** | `zooid_settings.html` | `Connections`, `LinkCache`, `LinkCache/Clear` |
 | **Troubleshooting** | `zooid_troubleshooting.html` | `Tables`, `Reset/{table}`, `Connections/Identity/Renew` |
 
 The **Connections** and **Settings** pages also read Jellyfin's own `Users`, and the **Connections** page reads `Library/VirtualFolders`. Every page reads its strings from `Translations`.

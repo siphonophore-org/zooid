@@ -2,11 +2,13 @@
 
 A connection is two servers that accepted each other. Servers connect with a one time join code, or through an introduction from a server both are connected to. Every call between two connected servers is signed with keys Zooid makes itself, so no Jellyfin API key, password, or user crosses between them.
 
-The **Connections** page holds everything about connections, in this order: **This server**, **Join codes**, **Use a code**, **Waiting**, **Connections**, and **Blocked servers**. [Setup](Setup.md) walks through a first connection.
+The **Connections** page shows count cards for **Connections**, **Waiting**, **Started joins**, **Open codes**, and **Blocked servers**, the **Use a code** and **Make join code** buttons, and one table of every server this one knows of. The table lists the connections in rank order, then what waits here, the joins this server started, and the blocked servers, each with its state: **Connected**, **Disabled**, **Waiting**, **Ignored**, **Joining**, or **Blocked**. Search finds a server by name, address, or fingerprint, and the state filter narrows the table. Select a row to open it in a sidecar. [Setup](Setup.md) walks through a first connection.
+
+While this server has no address of its own, the page says "Add this server's address under Settings, This server, before you make a join code."
 
 ## This Server
 
-**This server** describes this server to the servers it connects to. Select **Save** on its Save Bar after a change.
+**Settings > This server** describes this server to the servers it connects to. Select **Save** on its Save Bar after a change.
 
 * **Fingerprint** is the short form of this server's ID, such as `K7Q2-M4XW-Z5R3`. Compare it with what the other server shows before you accept a join.
 * **Role** is **Server** or **Depot**. A depot has no users. It stores files and ships them. See [Depots](Depots.md).
@@ -19,28 +21,28 @@ The **Connections** page holds everything about connections, in this order: **Th
 Zooid makes this server's identity the first time it needs one. The identity is a signing key, a key exchange key, and a random install marker, kept encrypted in Jellyfin's data folder.
 
 * The server ID is a hash of the signing key. A server cannot claim an ID without holding its key.
-* The fingerprint is the first twelve characters of the server ID. Both sides see the other's fingerprint in **Waiting** and in the **Connections** list.
+* The fingerprint is the first twelve characters of the server ID. Both sides see the other's fingerprint in the table and in each sidecar.
 * Resetting the sync database never touches the identity.
 
 **Troubleshooting > Identity > Renew** makes a new identity, with a new server ID. Every connection must then accept this server again by hand, through a new join code or introduction.
 
 ## Join Codes
 
-**Join codes** makes a code another server uses once to connect to this one.
+**Make join code** opens a sidecar that makes a code another server uses once to connect to this one.
 
 1. Optionally enter a **Server URL**, where the other server reaches this one. Leave it blank to use the first of **Server URLs**.
-2. Leave **Accept on use** on to connect as soon as the code is used, or turn it off to accept the join by hand in **Waiting**.
-3. Select **Make join code**, and hand the code to the other server's admin.
+2. Leave **Accept on use** on to connect as soon as the code is used, or turn it off to accept the join by hand once it waits here.
+3. Select **Make join code**, and hand the code shown to the other server's admin. The sidecar stays open so you can copy it.
 
 A code starts with `zooid1.`. It names this server's ID, the address to call, and a one time secret. It works once and runs out after 24 hours.
 
-**Open codes** lists the codes that have not run out, with when each expires, whether it accepts on use, and whether it was used. **Withdraw** a code to stop it working.
+**Open codes**, in the same sidecar, lists the codes that have not run out, with when each expires, whether it accepts on use, and whether it was used. **Withdraw** a code to stop it working.
 
-Making a code needs an address. Without a **Server URL** on the form or under **Server URLs**, the page shows "Set this server's address under Connections first."
+Making a code needs an address. Without a **Server URL** on the form or under **Server URLs**, the sidecar shows "Set this server's address under Settings first."
 
 ## Use a Code
 
-**Use a code** connects to the server that made a code.
+**Use a code** opens a sidecar that connects to the server that made a code.
 
 1. Paste the code into **Join code**.
 2. Turn on **Allow private network address** when the code's address is a loopback or LAN address.
@@ -60,11 +62,11 @@ Making a code needs an address. Without a **Server URL** on the form or under **
 
 The join proves both sides hold the code's secret, and covers both servers' keys, so a server in between cannot swap a key. Using the code again from another server is refused.
 
-**Started joins** lists the joins that wait on the other server, with the last answer and when the code runs out. This server tries each one again every 5 minutes until it connects or the code runs out. Select **Try again** to ask at once, or **Withdraw** to stop. The code itself stays on this server.
+A join that waits on the other server shows in the table as **Joining**, with the last answer. This server tries each one again every 5 minutes until it connects or the code runs out. Open the row and select **Try again** to ask at once, or **Withdraw** to stop. The code itself stays on this server.
 
 ## Waiting
 
-**Waiting** lists what waits for an answer here, and hides while nothing waits.
+What waits for an answer here shows in the table as **Waiting**.
 
 | Kind | What waits |
 | :--- | :--- |
@@ -72,27 +74,27 @@ The join proves both sides hold the code's secret, and covers both servers' keys
 | **Introduction request** | A connection asks this server to agree to meet another of its connections |
 | **Introduction** | A connection carried another server's agreement to meet this one |
 
-Each row shows the server's name and fingerprint, who introduced it, and when it arrived.
+Each row shows the server's name and fingerprint and, for an introduction, who made it. Open the row to see when it arrived and to answer it.
 
-* **Accept** connects, or agrees to go on. A join finishes the next time the joining server selects **Join**.
+* **Accept** connects, or agrees to go on. A join finishes the next time the joining server asks, within 5 minutes.
 * **Reject** drops the row.
-* **Ignore** hides the row. Turn on **Show ignored** to see it again, and select **Show again** to bring it back. An ignored row can still be accepted.
+* **Ignore** marks the row **Ignored**. Select **Show again** to bring it back. An ignored row can still be accepted, and the **Waiting** filter shows it.
 
 ## Introductions
 
 A connection can introduce two of its connections to each other, so they connect without a join code. Both must agree, and the introducer only carries their answers.
 
 1. On the introducer, open one of the two connections, select the other under **Introduce to** in its **Introduce** section, and select **Introduce**.
-2. The first server is asked to agree. It agrees at once when the introducer is its **Manager**, and otherwise shows an **Introduction request** in **Waiting**. The introducer then shows "*server* will be asked first."
+2. The first server is asked to agree. It agrees at once when the introducer is its **Manager**, and otherwise shows an **Introduction request** that waits. The introducer then shows "*server* will be asked first."
 3. Once the first server agrees, it signs a ticket that names the second server and the introducer. A ticket lasts 14 days and works once.
-4. The introducer carries the ticket to the second server, which shows an **Introduction** in **Waiting**, or accepts at once when the introducer is its **Manager**.
+4. The introducer carries the ticket to the second server, which shows an **Introduction** that waits, or accepts at once when the introducer is its **Manager**.
 5. On accept, the second server joins the first with the ticket, and both add the connection.
 
 The introducer cannot swap a key, since only the first server's signature makes the ticket good. An address an introduction carries may be private only when the second server's own connection to the introducer allows private network addresses.
 
-## The Connections List
+## A Connection
 
-**Connections** lists every connection in rank order, with its name, fingerprint, role, Server URL, Direction, and whether it is on. A **Manager** badge marks this server's manager. Select a connection to open its editor in a sidecar, then select **Save**.
+A connection's row shows its rank, name, fingerprint, and Server URL, with a badge for its Direction, a **Depot** badge for a depot, and a **Manager** badge for this server's manager. Select it to open its editor in a sidecar, then select **Save**.
 
 A connection that joins starts as **Sync** and **Enabled**, takes the other server's **Server URLs** as its **Server URL** and **Alternative URLs**, and offers it no libraries.
 
@@ -142,7 +144,7 @@ Either one can be undone only with a new join code or introduction.
 
 ## Blocked Servers
 
-**Blocked servers** lists the server IDs this server refuses. A blocked server's calls, joins, and introductions are all refused, and what it had waiting is dropped. Select **Unblock** to let it connect again.
+A blocked server shows in the table as **Blocked**. A blocked server's calls, joins, and introductions are all refused, and what it had waiting is dropped. Select its row and confirm **Unblock** to let it connect again.
 
 ## Plays As
 
@@ -173,7 +175,7 @@ The routes and headers are in [API](API.md#signed-requests).
 
 | What you see | What to do |
 | :--- | :--- |
-| Set this server's address under Connections first. | Add an address under **This server > Server URLs**, or enter a **Server URL** on the join code form |
+| Set this server's address under Settings first. | Add an address under **Settings > This server > Server URLs**, or enter a **Server URL** in the **Make join code** sidecar |
 | Waiting for the other server's admin to accept. | Ask the other admin to accept the join in **Waiting**. The join finishes within 5 minutes, or at once with **Try again** |
 | The other server refused the join. | Ask for a new join code. Check that this server is not blocked there |
 | The introduced server did not answer. Try again later. | Accept the introduction again once that server is up |

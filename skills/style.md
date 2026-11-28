@@ -189,7 +189,7 @@ Use `ActivitySummary` and `ActivityText` from Stolon, per [logging.md](logging.m
 The API returns text that the page shows as is, so it follows the same rules.
 
 * A full sentence that starts with a capital and ends with a period. "Server source-a is not configured on this server."
-* Say what is wrong and, when it helps, what to do. "Set this server's address under Connections first."
+* Say what is wrong and, when it helps, what to do. "Set this server's address under Settings first."
 * Never return an exception message, a stack trace, or a type name.
 
 ## Color

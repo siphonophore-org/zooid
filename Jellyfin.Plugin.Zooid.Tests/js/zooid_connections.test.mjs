@@ -227,7 +227,7 @@ test('making a join code posts its address and accept on use, shows the code to 
 });
 
 test('a join code this server cannot make shows the reason in the sidecar', async function () {
-    var opened = await openPage({ routes: { 'POST Zooid/Connections/Codes': { Status: 400, Message: 'Set this server\'s address under Connections first.' } } });
+    var opened = await openPage({ routes: { 'POST Zooid/Connections/Codes': { Status: 400, Message: 'Set this server\'s address under Settings first.' } } });
     opened.view.querySelector('#btnMakeJoinCode').click();
     await settle(30);
     var side = lastSidecar(opened);

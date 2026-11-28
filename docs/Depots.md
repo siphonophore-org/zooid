@@ -9,7 +9,7 @@ A depot is a server with no users that stores files and ships them. A depot, or 
 
 | Term | Meaning |
 | :--- | :--- |
-| Depot | A server whose **Role** under **This server** on the **Connections** page is **Depot**. It has no users |
+| Depot | A server whose **Role** under **Settings > This server** is **Depot**. It has no users |
 | Pool cache | Whole titles a server keeps ahead of time for its connections, inside its link cache's **Cache size** |
 | Holder | A server with a **Pool share (%)** above 0 and a link cache that is on, whatever its role. Also a connection that keeps a file in its pool cache |
 | Holdings | What a holder's pool cache holds, as it answers its connections |

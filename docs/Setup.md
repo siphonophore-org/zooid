@@ -33,12 +33,12 @@ Set **Plays as** while you are there. It is the local user that the other server
 
 ## Connect Two Servers
 
-1. On `source-a`, open **Connections > Join codes** and select **Make join code**. Leave **Accept on use** on to connect as soon as the code is used.
+1. On `source-a`, add its address under **Settings > This server > Server URLs** and save. Then open **Connections**, select **Make join code**, leave **Accept on use** on to connect as soon as the code is used, and select **Make join code** in the sidecar.
 2. Hand the code to `local`'s admin.
-3. On `local`, open **Connections > Use a code**, paste the code into **Join code**, turn on **Allow private network address** when the code's address is a loopback or LAN address, and select **Join**.
-4. Both servers list each other under **Connections**. Compare the **Fingerprint** each shows for the other with the one under **This server** on that server.
+3. On `local`, open **Connections**, select **Use a code**, paste the code into **Join code**, turn on **Allow private network address** when the code's address is a loopback or LAN address, and select **Join**.
+4. Both servers list each other as **Connected** in the **Connections** table. Compare the fingerprint each shows for the other with the one under **Settings > This server** on that server.
 
-With **Accept on use** off, the join waits in **Waiting** on `source-a` until its admin selects **Accept**. The join then finishes on `local` within 5 minutes. A code works once and runs out after 24 hours.
+With **Accept on use** off, the join shows as **Waiting** on `source-a` until its admin opens it and selects **Accept**. The join then finishes on `local` within 5 minutes. A code works once and runs out after 24 hours.
 
 A server connected to both `source-a` and a third server can also introduce the two, so they connect without a code. See [Introductions](Connections.md#introductions).
 
@@ -86,7 +86,7 @@ Select rows for the bulk actions. **Turn back into links** makes the selected pe
 
 The **Dashboard** shows how the connections, the change queue, and each sync type stand.
 
-* The **Connections** card counts the connections that are turned on, out of all of them, and how many are depots. Its bar splits them into **Runs Zooid**, **Answers without Zooid**, **Cannot be reached**, **Turned off**, and **Being checked**. It also says how many introductions wait in **Waiting**.
+* The **Connections** card counts the connections that are turned on, out of all of them, and how many are depots. Its bar splits them into **Runs Zooid**, **Answers without Zooid**, **Cannot be reached**, **Turned off**, and **Being checked**. It also says how many joins and introductions wait on the **Connections** page.
 * The **Queue** card counts the changes gathering, pending, sent, received, and failed.
 * Each sync type has a card with its counts, or "Turn it on under Settings." while it is off.
 
