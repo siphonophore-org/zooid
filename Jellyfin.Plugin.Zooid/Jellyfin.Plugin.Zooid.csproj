@@ -51,6 +51,7 @@
     <JellyfinString Include="Default" />
     <JellyfinString Include="Delete" />
     <JellyfinString Include="Disabled" />
+    <JellyfinString Include="Disconnect" />
     <JellyfinString Include="Download" />
     <JellyfinString Include="DownloadManager" />
     <JellyfinString Include="File" />

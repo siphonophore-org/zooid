@@ -21,7 +21,7 @@ Open **Zooid** from the dashboard menu. Zooid is one page with a sidebar of tool
 
 On a phone the sidebar is hidden. The heading over the tool becomes a title menu that lists every tool.
 
-A sync item's details open in a sidecar that slides in from the trailing edge of the page. Its header and buttons stay in place while its body scrolls. Every confirmation is a small dialog whose title names the action and its target, such as "Cut source-a".
+A sync item's details open in a sidecar that slides in from the trailing edge of the page. Its header and buttons stay in place while its body scrolls. Every confirmation is a small dialog whose title names the action and its target, such as "Disconnect source-a".
 
 ## Give Each Server Its Address
 

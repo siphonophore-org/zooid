@@ -144,10 +144,12 @@ A connection that joins starts as **Sync** and **Enabled**, takes the other serv
 
 When that server cannot be read, the section says "Could not read that server's libraries. Its library mappings stay as they are." **Try again** reads them again.
 
-### Cut and Block
+### Disconnect and Block
 
-* **Cut** ends the connection, after a dialog titled **Cut** *server* asks first. The two servers stop syncing, and its synced rows, queued hints, and links go. Downloaded files stay.
-* **Block** cuts the connection and refuses every call and join from that server until it is unblocked.
+The **End the connection** section at the end of the editor says what each does.
+
+* **Disconnect** ends the connection, after a dialog titled **Disconnect** *server* asks first. The two servers stop syncing, and its synced rows, queued hints, and links go. Downloaded files stay. Either server can connect again with a new join code.
+* **Block** disconnects and refuses every call and join from that server until it is unblocked.
 
 Either one can be undone only with a new join code or introduction.
 

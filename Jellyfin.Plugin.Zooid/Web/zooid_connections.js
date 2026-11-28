@@ -738,7 +738,7 @@ export default function (view) {
             page: made.page,
             ready: built.ready,
             saveText: tr('Save'),
-            deleteText: tr('ButtonCut'),
+            deleteText: tr('Disconnect'),
             serialize: function () { return JSON.stringify([built.read(), built.rank()]); },
             actions: [{ text: tr('ButtonBlock'), icon: 'block', variant: 'destructive', onClick: function (sidecar) { block(server, sidecar); } }],
             onSave: function () {
@@ -769,7 +769,7 @@ export default function (view) {
     // Asks first, then cuts a connection. The server forgets its rows.
     function cut(server, close) {
         var name = shared.serverDisplayName(server);
-        zooidModule.confirmDialog(tr('ConfirmCutDetail'), { title: format('TitleCut', name), confirmText: tr('ButtonCut'), destructive: true }).then(function (confirmed) {
+        zooidModule.confirmDialog(tr('ConfirmCutDetail'), { title: format('TitleCut', name), confirmText: tr('Disconnect'), destructive: true }).then(function (confirmed) {
             if (!confirmed) return;
             return apiRequest('Connections/' + encodeURIComponent(server.Identity.ServerId) + '/Cut', 'POST').then(function () {
                 close();
@@ -980,6 +980,10 @@ export default function (view) {
             var pull = (direction.get() || 'Pull') === 'Pull';
             limits.classList.toggle('stolon-hidden', !holder && (pull || !allowLinking.getValue()));
         }
+
+        // End the connection: what the two buttons at the bottom do.
+        var ending = editorSection(body, tr('HeaderEndConnection'), 'link_off', false);
+        ending.content.appendChild(help(tr('HelpEndConnection')));
 
         reflectDirection();
         reflectLinking();

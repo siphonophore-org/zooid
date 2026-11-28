@@ -419,20 +419,22 @@ test('the Enabled and Sync types switches are large checkboxes, and turning one 
     assert.equal(den.SyncContent, true);
 });
 
-test('cutting a connection asks first, then cuts it', async function () {
+test('disconnecting asks first, then cuts the connection, and the editor says what Disconnect and Block do', async function () {
     var opened = await openPage();
     var editor = await openEditor(opened, 'Den');
-    button(editor, 'Cut').click();
+    assert.match(editor.textContent, /Disconnect stops syncing with this server/);
+    assert.match(editor.textContent, /Block also refuses this server/);
+    button(editor, 'Disconnect').click();
     await settle(30);
     assert.equal(confirmLast(opened.page.dom, 'Cancel'), true);
     await settle(30);
     assert.equal(sent(opened, 'POST', 'Zooid/Connections/' + DEN_ID + '/Cut').length, 0);
-    button(editor, 'Cut').click();
+    button(editor, 'Disconnect').click();
     await settle(30);
-    assert.equal(confirmLast(opened.page.dom, 'Cut'), true);
+    assert.equal(confirmLast(opened.page.dom, 'Disconnect'), true);
     await settle(30);
     assert.equal(sent(opened, 'POST', 'Zooid/Connections/' + DEN_ID + '/Cut').length, 1);
-    assert.equal(statusText(opened.view.querySelector('#connectionsStatus')), 'Cut Den.');
+    assert.equal(statusText(opened.view.querySelector('#connectionsStatus')), 'Disconnected from Den.');
 });
 
 test('mappingsToSave fills names and paths from the libraries, and a moved row drops its picks', async function () {

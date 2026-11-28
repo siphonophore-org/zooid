@@ -182,7 +182,7 @@ Two connected servers share a key that neither sends. `PairKeyCache` works it ou
 
 * **Address lock** is `AddressLock`, a list of addresses and CIDR ranges. `RequestVerifier.AddressAllowed` refuses a signed call from outside it. An empty list allows any address.
 * **Block server** adds the ID to `BlockedServerIds` through `POST /zooid/connections/{serverid}/block`. It cuts the connection and drops what waits from that server. `RequestVerifier`, `JoinService.Answer`, and `IntroductionService` refuse a blocked ID.
-* **Cut** is `POST /zooid/connections/{serverid}/cut`. It calls `ConnectionBook.Cut`, then `ConnectionRows.Forget` deletes the connection's sync rows, the hints owed to it and sent by it, and its links. Blocking a connected server does the same. Copies stay.
+* **Disconnect** is `POST /zooid/connections/{serverid}/cut`. It calls `ConnectionBook.Cut`, then `ConnectionRows.Forget` deletes the connection's sync rows, the hints owed to it and sent by it, and its links. Blocking a connected server does the same. Copies stay.
 * **Manager** is `ManagerServerId`. `ConnectionBook.IsManager` lets an introduction from the manager go ahead without the admin, both the ask and the introduction itself.
 
 ### Alternative URLs

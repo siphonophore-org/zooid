@@ -1163,7 +1163,7 @@ Cuts a connection and deletes every sync row, queued hint, and link that came fr
 
 | Status | Meaning |
 | :--- | :--- |
-| `204` | Cut |
+| `204` | Disconnected |
 | `404` | No connection has that server ID |
 
 ### POST /zooid/connections/{serverid}/block?blocked={bool}
