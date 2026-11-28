@@ -930,7 +930,54 @@ public class UpdateSyncTablesTask
         }
 
         progress.Report(100);
+        foreach (var (kept, dropped) in SameFileInTwoFolders(work))
+        {
+            Logger.LogWarning(
+                "{Path} and {Other} name the same file here, since two folders of the library hold it. Only the first is synced",
+                FormatUtilities.SanitizeForLog(kept.SourceItem.Path),
+                FormatUtilities.SanitizeForLog(dropped.SourceItem.Path));
+            work.Remove(dropped);
+        }
+
         return work;
+    }
+
+    /// <summary>
+    /// Finds the offers of a mapping that takes several folders on the source whose files sit at the same path under two of
+    /// them, which would name one file here. The one under the folder listed first is kept.
+    /// </summary>
+    /// <param name="work">The offers a scan listed.</param>
+    /// <returns>Each pair of the offer kept and the offer left out.</returns>
+    public static IReadOnlyList<(ContentRefreshWork Kept, ContentRefreshWork Dropped)> SameFileInTwoFolders(IReadOnlyList<ContentRefreshWork> work)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        var pairs = new List<(ContentRefreshWork, ContentRefreshWork)>();
+        var seen = new Dictionary<string, (ContentRefreshWork Offer, int Folder)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var offer in work.Where(w => w.Mapping.SourceRoots().Count > 1 && !string.IsNullOrEmpty(w.SourceItem.Path)))
+        {
+            var roots = offer.Mapping.SourceRoots();
+            var root = offer.Mapping.SourceRootFor(offer.SourceItem.Path);
+            var path = offer.SourceItem.Path!.Replace('\\', '/');
+            var trimmed = root.Replace('\\', '/').TrimEnd('/');
+            var relative = path.StartsWith(trimmed, StringComparison.OrdinalIgnoreCase) ? path[trimmed.Length..].TrimStart('/') : path;
+            var key = offer.Source.Key + "|" + offer.Mapping.SourceLibraryId + "|" + offer.Mapping.LocalLibraryId + "|" + relative;
+            var folder = roots.ToList().FindIndex(r => string.Equals(r, root, StringComparison.OrdinalIgnoreCase));
+            if (!seen.TryGetValue(key, out var first))
+            {
+                seen[key] = (offer, folder);
+            }
+            else if (folder < first.Folder)
+            {
+                pairs.Add((offer, first.Offer));
+                seen[key] = (offer, folder);
+            }
+            else
+            {
+                pairs.Add((first.Offer, offer));
+            }
+        }
+
+        return pairs;
     }
 
     /// <inheritdoc />
