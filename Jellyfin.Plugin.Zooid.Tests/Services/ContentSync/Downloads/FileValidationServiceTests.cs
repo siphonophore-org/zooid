@@ -70,6 +70,23 @@ public sealed class FileValidationServiceTests : IDisposable
     }
 
     /// <summary>
+    /// A path under any of a split mapping's paths is inside the library.
+    /// True: a title placed on a second path downloads, and can be removed later.
+    /// False: every title placed on a split path fails as a path traversal.
+    /// </summary>
+    [Fact]
+    public void IsPathWithinLibrary_SplitPath_Accepted()
+    {
+        var first = Path.Combine(_root, "first");
+        var second = Path.Combine(_root, "second");
+        var config = ConfigWithRoots(first);
+        config.Servers[0].LibraryMappings[0].SplitRootPaths = new List<string> { second };
+
+        Assert.True(FileValidationService.IsPathWithinLibrary(Path.Combine(second, "Show", "e1.mkv"), config));
+        Assert.Equal(second, FileValidationService.GetContainingLibraryRoot(Path.Combine(second, "Show", "e1.mkv"), config));
+    }
+
+    /// <summary>
     /// Disabled mappings must not vouch for a path, a file under a disabled
     /// mapping's root is out of bounds for deletion.
     /// </summary>

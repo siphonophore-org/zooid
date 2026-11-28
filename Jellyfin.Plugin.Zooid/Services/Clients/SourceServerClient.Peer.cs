@@ -326,9 +326,10 @@ public partial class SourceServerClient
         using var request = new HttpRequestMessage(head ? HttpMethod.Head : HttpMethod.Get, _serverUrl + path);
         request.Options.Set(StolonRetryHandler.NoRetry, true);
         request.Headers.TryAddWithoutValidation(Services.Queue.HintProtocol.VersionHeader, _pluginVersion);
-        if (!string.IsNullOrEmpty(range))
+        // A range that does not parse is left out, as HTTP ignores it, since the signature covers only one that does.
+        if (System.Net.Http.Headers.RangeHeaderValue.TryParse(range, out var parsed))
         {
-            request.Headers.TryAddWithoutValidation("Range", range);
+            request.Headers.Range = parsed;
         }
 
         return await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);

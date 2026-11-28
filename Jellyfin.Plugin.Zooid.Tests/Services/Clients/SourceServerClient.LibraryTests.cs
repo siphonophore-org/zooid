@@ -358,6 +358,22 @@ public sealed class SourceServerClientLibraryTests
     }
 
     /// <summary>
+    /// A read by IDs asks for image tags.
+    /// True: Metadata sync sees the source's images and copies them.
+    /// False: the source looks as if it had no images, so none ever arrive.
+    /// </summary>
+    [Fact]
+    public async Task GetItemsByIdsAsync_AsksForImages()
+    {
+        var server = new ClientStubServer().On(Items, _ => ClientStubServer.Json(ClientJson.Page(null)));
+        using var client = server.Client();
+
+        await client.GetItemsByIdsAsync(new[] { Guid.NewGuid() }, new[] { ItemFields.Path });
+
+        Assert.True(Assert.Single(server.Seen).Catalog().EnableImages);
+    }
+
+    /// <summary>
     /// A failed batch throws, whatever the cause, and a cancelled read stops before the next batch.
     /// True: the caller never gets a partial answer.
     /// False: the items of the failed batch would look removed from the source.

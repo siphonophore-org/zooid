@@ -13,10 +13,31 @@ public static class WrittenFiles
 {
     private static readonly TimeSpan Remembered = TimeSpan.FromDays(1);
     private static readonly ConcurrentDictionary<string, DateTime> Paths = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, DateTime> Removed = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Notes that a file was written by a sync.</summary>
     /// <param name="path">The file's local path.</param>
-    public static void Mark(string? path)
+    public static void Mark(string? path) => Remember(Paths, path);
+
+    /// <summary>Notes that a sync removed a file or moved it away, which also counts as a file it wrote.</summary>
+    /// <param name="path">The file's local path before it went.</param>
+    public static void MarkRemoved(string? path)
+    {
+        Remember(Paths, path);
+        Remember(Removed, path);
+    }
+
+    /// <summary>Whether a file was written or removed by a sync within the last day.</summary>
+    /// <param name="path">The file's local path.</param>
+    /// <returns><c>true</c> when it was.</returns>
+    public static bool WasWritten(string? path) => Seen(Paths, path);
+
+    /// <summary>Whether a sync removed a file or moved it away within the last day.</summary>
+    /// <param name="path">The file's local path.</param>
+    /// <returns><c>true</c> when it did.</returns>
+    public static bool WasRemoved(string? path) => Seen(Removed, path);
+
+    private static void Remember(ConcurrentDictionary<string, DateTime> paths, string? path)
     {
         if (string.IsNullOrEmpty(path))
         {
@@ -24,22 +45,19 @@ public static class WrittenFiles
         }
 
         var now = DateTime.UtcNow;
-        Paths[Normalize(path)] = now;
-        if (Paths.Count > 5000)
+        paths[Normalize(path)] = now;
+        if (paths.Count > 5000)
         {
-            foreach (var old in Paths.Where(p => now - p.Value > Remembered).Select(p => p.Key).ToList())
+            foreach (var old in paths.Where(p => now - p.Value > Remembered).Select(p => p.Key).ToList())
             {
-                Paths.TryRemove(old, out _);
+                paths.TryRemove(old, out _);
             }
         }
     }
 
-    /// <summary>Whether a file was written by a sync within the last day.</summary>
-    /// <param name="path">The file's local path.</param>
-    /// <returns><c>true</c> when it was.</returns>
-    public static bool WasWritten(string? path)
+    private static bool Seen(ConcurrentDictionary<string, DateTime> paths, string? path)
         => !string.IsNullOrEmpty(path)
-           && Paths.TryGetValue(Normalize(path), out var at)
+           && paths.TryGetValue(Normalize(path), out var at)
            && DateTime.UtcNow - at < Remembered;
 
     /// <summary>Writes a path with forward slashes so both separators compare equal.</summary>

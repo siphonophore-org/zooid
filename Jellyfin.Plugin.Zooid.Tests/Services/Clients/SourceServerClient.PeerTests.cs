@@ -293,6 +293,22 @@ public sealed class SourceServerClientPeerTests
     }
 
     /// <summary>
+    /// A range that does not parse is not forwarded, so the stream answers whole.
+    /// True: a player's malformed Range plays the file, as HTTP says to ignore it.
+    /// False: the raw header reaches the peer outside the signature, and the peer refuses the stream as forged.
+    /// </summary>
+    [Fact]
+    public async Task OpenPeerStreamAsync_MalformedRange_IsLeftOut()
+    {
+        var server = new ClientStubServer().OnStatus("/Zooid/Peer/Stream/abc", HttpStatusCode.OK, "bytes");
+        using var client = server.Client();
+
+        using var response = await client.OpenPeerStreamAsync("abc", new LinkGrant(null, false), null, "bytes=abc", head: false, fill: false);
+
+        Assert.Null(Assert.Single(server.Seen).Header("Range"));
+    }
+
+    /// <summary>
     /// A download's stream request says it is a download.
     /// True: the peer checks its Plays as user's download permission before it sends the file.
     /// False: the peer would send the file to a user it lets play but not download.

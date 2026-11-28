@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using Siphonophore.Stolon;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
@@ -7,13 +8,15 @@ using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Tables;
 using Jellyfin.Plugin.Zooid.Services.Links;
+using MediaBrowser.Controller.Library;
+using MediaBrowser.Model.Entities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.Zooid.Services.Queue;
 
 /// <summary>
-/// Turns one local change into a hint for each peer this server sends to that maps the object.
+/// Turns one local change into a hint for each peer this server sends to that is offered or maps the object.
 /// It also records the stamp the change carries and wakes the delivery worker.
 /// </summary>
 [PluginService(ServiceLifetime.Singleton)]
@@ -27,6 +30,7 @@ public sealed class LocalHintPublisher
     private readonly ILogger<LocalHintPublisher> _logger;
     private readonly ILinkRegistry? _links;
     private readonly ContentSyncTableManager? _content;
+    private readonly ILibraryManager? _library;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="LocalHintPublisher"/> class.
@@ -39,6 +43,7 @@ public sealed class LocalHintPublisher
     /// <param name="logger">Writes a hint that could not be queued or was held.</param>
     /// <param name="links">Gives a link the path its copy would have, or null.</param>
     /// <param name="content">Tells a file synced from a peer from a new one, or null.</param>
+    /// <param name="library">Lists the libraries offered to each peer, or null.</param>
     public LocalHintPublisher(
         IPluginConfigurationManager configManager,
         OutboundHintStore outbound,
@@ -47,9 +52,11 @@ public sealed class LocalHintPublisher
         IdentityStore identity,
         ILogger<LocalHintPublisher> logger,
         ILinkRegistry? links = null,
-        ContentSyncTableManager? content = null)
+        ContentSyncTableManager? content = null,
+        ILibraryManager? library = null)
     {
         _links = links;
+        _library = library;
         _content = content;
         _configManager = configManager;
         _outbound = outbound;
@@ -77,7 +84,7 @@ public sealed class LocalHintPublisher
             key,
             version,
             excludePeerKey,
-            peer => HintMapping.FindByLocalPath(peer, itemPath) is not null,
+            Sends(itemPath),
             () => new OutboundHint { Kind = HintKind.Metadata, Key = key, ItemPath = itemPath, ItemId = key, ItemType = itemType, Recorded = recorded },
             recorded,
             itemPath);
@@ -103,6 +110,13 @@ public sealed class LocalHintPublisher
             _ => true,
             () => new OutboundHint { Kind = HintKind.People, Key = name, ItemId = localPersonId.ToString("N", CultureInfo.InvariantCulture), UserName = name, Recorded = recorded },
             recorded);
+    }
+
+    /// <summary>Decides once per change which peers may hear of an object at a local path.</summary>
+    private Func<SourceServer, bool> Sends(string? itemPath)
+    {
+        var libraries = new Lazy<IReadOnlyList<VirtualFolderInfo>>(() => _library?.GetVirtualFolders() ?? (IReadOnlyList<VirtualFolderInfo>)Array.Empty<VirtualFolderInfo>());
+        return peer => HintMapping.Sends(peer, itemPath, libraries.Value);
     }
 
     /// <summary>Gives a link the path its copy would have, so a peer matches the file it stands in for.</summary>
@@ -152,7 +166,7 @@ public sealed class LocalHintPublisher
             key,
             version,
             excludePeerKey,
-            peer => HintMapping.FindByLocalPath(peer, itemPath) is not null,
+            Sends(itemPath),
             () => new OutboundHint { Kind = HintKind.Content, Key = key, ItemPath = itemPath, ItemId = key, ItemType = removed ? HintProtocol.ContentRemoved : itemType },
             itemPath: itemPath,
             deletion: removed);

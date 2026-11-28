@@ -68,11 +68,26 @@ public sealed class HandDeletionObserverTests : IDisposable
     [Fact]
     public void Note_ZooidRemoval_Ignored()
     {
-        WrittenFiles.Mark("/nowhere-zooid/films/Arrival (2016)/Arrival.mkv");
+        WrittenFiles.MarkRemoved("/nowhere-zooid/films/Arrival (2016)/Arrival.mkv");
 
         _observer.Note("/nowhere-zooid/films/Arrival (2016)/Arrival.mkv");
 
         Assert.False(_store.WasDeleted("/nowhere-zooid/films", "Arrival (2016)/Arrival.mkv"));
+    }
+
+    /// <summary>
+    /// A copy Zooid wrote today and a user then deletes by hand is recorded.
+    /// True: a film deleted soon after it arrived stays away.
+    /// False: every film deleted within a day of its download comes back on the next sync.
+    /// </summary>
+    [Fact]
+    public void Note_HandDeletedFreshCopy_Recorded()
+    {
+        WrittenFiles.Mark("/nowhere-zooid/films/Heat (1995)/Heat.mkv");
+
+        _observer.Note("/nowhere-zooid/films/Heat (1995)/Heat.mkv");
+
+        Assert.True(_store.WasDeleted("/nowhere-zooid/films", "Heat (1995)/Heat.mkv"));
     }
 
     /// <summary>

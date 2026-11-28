@@ -64,7 +64,7 @@ public static class FileDeletionService
         {
             if (File.Exists(filePath))
             {
-                Queue.WrittenFiles.Mark(filePath);
+                Queue.WrittenFiles.MarkRemoved(filePath);
                 File.Delete(filePath);
                 mainDeleted = true;
                 logger.LogDebug("Deleted file: {FileName}", FormatUtilities.SanitizeForLog(Path.GetFileName(filePath)));

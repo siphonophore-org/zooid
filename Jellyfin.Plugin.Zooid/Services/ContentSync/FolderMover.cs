@@ -102,7 +102,7 @@ public sealed class FolderMover
         KeepWatchState(from, to);
         foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
         {
-            WrittenFiles.Mark(file);
+            WrittenFiles.MarkRemoved(file);
         }
 
         Directory.Move(staging, to);

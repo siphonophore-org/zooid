@@ -54,4 +54,22 @@ public sealed class WrittenFilesTests
 
         Assert.False(found);
     }
+
+    /// <summary>
+    /// A file a sync removed counts as written and as removed, and a file it only wrote counts as written alone.
+    /// True: the change observer stays quiet about both, and only a sync's own removals are kept from the hand deletions.
+    /// False: a file deleted by hand soon after its download is taken for a sync's removal and comes back.
+    /// </summary>
+    [Fact]
+    public void MarkRemoved_IsWrittenAndRemoved_MarkIsWrittenOnly()
+    {
+        var removed = "/local/movies/" + Guid.NewGuid().ToString("N") + ".mkv";
+        var written = "/local/movies/" + Guid.NewGuid().ToString("N") + ".mkv";
+
+        WrittenFiles.MarkRemoved(removed);
+        WrittenFiles.Mark(written);
+
+        Assert.Equal((true, true), (WrittenFiles.WasWritten(removed), WrittenFiles.WasRemoved(removed)));
+        Assert.Equal((true, false), (WrittenFiles.WasWritten(written), WrittenFiles.WasRemoved(written)));
+    }
 }

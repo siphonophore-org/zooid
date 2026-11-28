@@ -1,6 +1,7 @@
 using System;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Queue;
+using MediaBrowser.Model.Entities;
 using Xunit;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Queue;
@@ -61,5 +62,44 @@ public class HintMappingTests
     public void IsUnder_MatchesSegments(string path, string root, bool expected)
     {
         Assert.Equal(expected, HintMapping.IsUnder(path, root));
+    }
+
+    /// <summary>
+    /// A change goes to a peer when it lies in a library offered to that peer, with no mapping needed, or under a mapping the peer fills here.
+    /// True: a server that only sends tells the peer about changes in the libraries it offers, and nothing else.
+    /// False: a Push connection, which maps nothing, would never send a change, or a library not offered would be announced.
+    /// </summary>
+    [Theory]
+    [InlineData("/local/Movies/A/A.mp4", "movies", true)]
+    [InlineData("/local/Movies/A/A.mp4", "", false)]
+    [InlineData("/local/Other/A/A.mp4", "movies", false)]
+    [InlineData("", "movies", false)]
+    public void Sends_OfferedLibraryWithoutMapping(string path, string offer, bool expected)
+    {
+        var movies = Guid.NewGuid();
+        var peer = new SourceServer { Mode = ServerMode.Push };
+        if (offer.Length > 0)
+        {
+            peer.OfferedLibraryIds.Add(movies.ToString("N"));
+        }
+
+        var libraries = new[]
+        {
+            new VirtualFolderInfo { ItemId = movies.ToString("N"), Locations = new[] { "/local/Movies" } },
+            new VirtualFolderInfo { ItemId = Guid.NewGuid().ToString("N"), Locations = new[] { "/local/Other" } }
+        };
+
+        Assert.Equal(expected, HintMapping.Sends(peer, path, libraries));
+    }
+
+    /// <summary>
+    /// A peer that maps a library here still hears of its changes when nothing is offered to it.
+    /// True: a Sync connection keeps sending what it maps.
+    /// False: a connection that maps a library would stop hearing of changes to it.
+    /// </summary>
+    [Fact]
+    public void Sends_MappedWithoutOffer()
+    {
+        Assert.True(HintMapping.Sends(Peer(), "/local/Shows/S/S.mp4", Array.Empty<VirtualFolderInfo>()));
     }
 }

@@ -2,7 +2,7 @@
 """Integration tests for Zooid against a three server Jellyfin pool in Docker.
 
 Usage:
-  run.py test        build the plugin, start the pool, seed it, run every scenario
+  run.py test        build the plugin, start the pool, seed it, connect it, run every scenario
   run.py up          build, start, and seed only, leaving the pool running for manual use
   run.py down        stop the pool, keeping its state
   run.py reset       stop the pool and delete all state, media, and credentials
@@ -14,7 +14,6 @@ import json
 import re
 import os
 import shutil
-import sqlite3
 import subprocess
 import sys
 import time
@@ -143,7 +142,7 @@ class Api:
         auth = f'MediaBrowser Client="ZooidIT", Device="runner", DeviceId="{self.device}", Version="1.0"'
         if self.token:
             auth += f', Token="{self.token}"'
-        return {"Authorization": auth, "Content-Type": "application/json", "Accept": "application/json", "X-Sync-Version": self.version, "X-Sync-Protocol": self.protocol, "X-Sync-Min-Protocol": self.protocol}
+        return {"Authorization": auth, "Content-Type": "application/json", "Accept": "application/json", "X-Zooid-Version": self.version, "X-Zooid-Protocol": self.protocol, "X-Zooid-Min-Protocol": self.protocol}
 
     def call(self, method, path, body=None, expect=None, raw=False):
         """Sends a request and returns the status and parsed body, retrying a dropped connection."""
@@ -319,7 +318,7 @@ def connect(name):
 
 
 def setup_pool():
-    """Completes each wizard once, creates the Movies library and an API key, and records everything."""
+    """Completes each wizard once, creates the libraries and the viewer, connects the pool, and records everything."""
     creds = load_creds()
     apis = {}
     for name, spec in SERVERS.items():
@@ -337,7 +336,6 @@ def setup_pool():
         status, auth = api.post("/Users/AuthenticateByName", {"Username": "admin", "Pw": creds["password"]}, expect=200)
         api.token = auth["AccessToken"]
         entry["userId"] = auth["User"]["Id"]
-        entry["serverId"] = info.get("Id") or api.get("/System/Info")["Id"]
         sysconfig = api.get("/System/Configuration")
         if sysconfig.get("ServerName") != name:
             sysconfig["ServerName"] = name
@@ -360,19 +358,50 @@ def setup_pool():
             log(f"== {name}: creating viewer user")
             status, viewer = api.post("/Users/New", {"Name": "viewer"}, expect=200)
         entry["viewerId"] = viewer["Id"]
-        keys = api.get("/Auth/Keys")["Items"]
-        if not keys:
-            api.post("/Auth/Keys?app=ZooidIT", expect=204)
-            keys = api.get("/Auth/Keys")["Items"]
-        entry["apiKey"] = keys[0]["AccessToken"]
         apis[name] = api
     save_creds(creds)
+    connect_pool(creds, apis, list(SERVERS))
     for name, libraries in LIBRARIES.items():
         for library, (kind, files) in libraries.items():
             if files:
                 wait_items(apis[name], "Movie" if kind == "movies" else "Episode", len(files))
     seed_metadata(creds, apis)
     return creds, apis
+
+
+def overview_of(api):
+    """Returns a server's Connections overview."""
+    return api.get("/Zooid/Connections")
+
+
+def join(apis, host, joiner, accept_on_use=True):
+    """Connects two servers: the host makes a join code for its own address and the joiner uses it. Returns the join's answer."""
+    _, made = apis[host].post("/Zooid/Connections/Codes", {"Url": SERVERS[host]["internal"], "AcceptOnUse": accept_on_use}, expect=200)
+    assert made["Status"] == 200, f"{host} could not make a join code: {made['Message']}"
+    _, joined = apis[joiner].post("/Zooid/Connections/Join", {"Code": made["Message"], "AllowPrivateNetwork": True}, expect=200)
+    return dict(joined, Code=made["Message"])
+
+
+def connect_pool(creds, apis, names):
+    """Sets each server's own address and Plays as, then joins every pair that is not connected yet."""
+    for name in names:
+        api = apis[name]
+        config = plugin_config(api)
+        config["OwnUrls"] = [SERVERS[name]["internal"]]
+        config["PlaysAsUserId"] = creds["servers"][name]["userId"]
+        config["BlockedServerIds"] = []
+        api.post(f"/Plugins/{PLUGIN_GUID}/Configuration", config, expect=204)
+        creds["servers"][name]["zooidId"] = overview_of(api)["ServerId"]
+    save_creds(creds)
+    for i, host in enumerate(names):
+        for joiner in names[i + 1:]:
+            if entry_of(plugin_config(apis[host]), creds, joiner) and entry_of(plugin_config(apis[joiner]), creds, host):
+                continue
+            log(f"== joining {joiner} to {host}")
+            joined = join(apis, host, joiner)
+            assert joined["Status"] == 200, f"{joiner} could not join {host}: {joined['Message']}"
+    for name in names:
+        reset_connections(creds, apis[name], name)
 
 
 def wait_items(api, item_type, count, timeout=180):
@@ -452,12 +481,6 @@ def plugin_config(api):
     return api.get(f"/Plugins/{PLUGIN_GUID}/Configuration")
 
 
-# API keys may call the peer routes from anywhere, so the host and servers that do not list each other can.
-def open_grants(creds, name):
-    """Returns Whitelist entries that let API keys and the admin call the peer routes from anywhere."""
-    return [{"UserId": "apikey", "UserName": "API keys", "Locations": []},
-            {"UserId": creds["servers"][name]["userId"], "UserName": "admin", "Locations": []}]
-
 # Every server in the pool once the scenarios run, so a configuration change on one can be announced to the rest.
 POOL_APIS = {}
 
@@ -469,85 +492,81 @@ def save_plugin_config(api, config):
     # that, so every server is asked to re-read now, the way Run now on the dashboard does.
     for other in POOL_APIS.values():
         try:
-            other.post("/Sync/Hints/Run", None, expect=204)
+            other.post("/Zooid/Hints/Run", None, expect=204)
         except Exception:
             pass
 
 
-def server_entry(creds, name, key=None, local="local", mode="Pull"):
-    """Builds the entry one server (local) keeps for a peer (name): internal URL, the key that peer issued, and mappings by library name and username between the two."""
-    e = creds["servers"][name]
-    mine = creds["servers"][local]
-    return {
-        "Key": key or uuid.uuid4().hex,
-        "Name": name,
+def name_of(creds, entry):
+    """Returns the pool name of the server a connection entry stands for, or None."""
+    peer = (entry.get("Identity") or {}).get("ServerId")
+    return next((n for n, e in creds["servers"].items() if e.get("zooidId") and e.get("zooidId") == peer), None)
+
+
+def entry_of(config, creds, name):
+    """Returns the connection entry a configuration keeps for a pool server, or None."""
+    return next((s for s in config.get("Servers", []) if name_of(creds, s) == name), None)
+
+
+def mappings(creds, me, peer):
+    """Maps every library the peer holds onto the library of the same name here, path for path."""
+    theirs, mine = creds["servers"][peer], creds["servers"][me]
+    return [{
+        "SourceLibraryId": lib_id, "SourceLibraryName": library, "SourceRootPath": f"/media/{library}",
+        "LocalLibraryId": mine["libraries"][library], "LocalLibraryName": library, "LocalRootPath": f"/media/{library}",
+        "IsEnabled": True, "FilterMode": "AllowAll", "FilteredItems": [],
+    } for library, lib_id in theirs["libraries"].items() if library in mine["libraries"]]
+
+
+def reset_entry(creds, me, entry, mode, maps):
+    """Puts one connection back to the pool's defaults: every library offered, the given direction and mappings, and no link or Plays as choices."""
+    name = name_of(creds, entry)
+    entry.update({
+        "Name": name, "IsEnabled": True, "Mode": mode, "AllowPrivateNetwork": True, "AlternativeUrls": [], "AddressLock": [],
         "Url": SERVERS[name]["internal"],
-        "ExternalUrl": "",
-        "AllowPrivateNetwork": True,
-        "ApiKey": e["apiKey"],
-        "AuthenticatedUser": "",
-        "AuthenticatedUserId": "",
-        "ServerName": name,
-        "ServerId": e["serverId"],
-        "Mode": mode,
-        "IsEnabled": True,
-        "LibraryMappings": [{
-            "SourceLibraryId": lib_id, "SourceLibraryName": library, "SourceRootPath": f"/media/{library}",
-            "LocalLibraryId": mine["libraries"][library], "LocalLibraryName": library, "LocalRootPath": f"/media/{library}",
-            "IsEnabled": True, "FilterMode": "AllowAll", "FilteredItems": [],
-        } for library, lib_id in e["libraries"].items() if library in mine["libraries"]],
-        "UserMappings": [
-            {"SourceUserId": e["userId"], "SourceUserName": "admin", "LocalUserId": mine["userId"], "LocalUserName": "admin", "IsEnabled": True},
-            {"SourceUserId": e["viewerId"], "SourceUserName": "viewer", "LocalUserId": mine["viewerId"], "LocalUserName": "viewer", "IsEnabled": True},
-        ],
-    }
+        "OfferedLibraryIds": list(creds["servers"][me]["libraries"].values()),
+        "LibraryMappings": mappings(creds, me, name) if maps else [],
+        "AllowLinking": False, "LinkMaxStreams": 0, "LinkTakeMaxStreams": 0, "LinkMaxStreamsPerViewer": 0,
+        "LinkHonorBitrateLimit": False, "LinkStreamSpeedMbps": 0, "LinkScheduledStreamSpeedMbps": 0,
+        "PlaysAsUserId": "", "ReaderRating": "Medium", "SyncContent": True, "SyncMetadata": True, "SyncPeople": True,
+    })
 
 
 def configure_server(creds, api, local, order, modes=None, **flags):
-    """Writes one server's peer list in priority order, keeping stored entries so keys round trip, and sets each peer's mode."""
+    """Sets one server's connections: those in order, ranked in that order, pull or send as modes says; every other one only serves."""
     modes = modes or {}
     config = plugin_config(api)
-    existing = {s["Name"]: s for s in config.get("Servers", [])}
-    servers = []
-    for n in order:
-        # Mappings are rebuilt from the credentials every time; only the entry key is kept so stored keys
-        # and sync rows keep pointing at the same entry.
-        entry = server_entry(creds, n, local=local, key=(existing.get(n) or {}).get("Key"))
-        entry["Mode"] = modes.get(n, "Pull")
-        servers.append(entry)
-    config["Servers"] = servers
+    entries = [s for s in config.get("Servers", []) if name_of(creds, s)]
+    by_name = {name_of(creds, s): s for s in entries}
+    missing = [n for n in order if n not in by_name]
+    assert not missing, f"{local} is not connected to {missing}"
+    for n, entry in by_name.items():
+        mode = modes.get(n, "Pull") if n in order else "Pull"
+        # A connection left out neither pulls nor sends: it pulls with no mappings and still serves its libraries.
+        reset_entry(creds, local, entry, mode, n in order and mode in ("Pull", "Sync"))
+    config["Servers"] = [by_name[n] for n in order] + [s for s in entries if name_of(creds, s) not in order]
     config.update({
         "EnableContentSync": False, "EnableMetadataSync": False, "EnablePeopleSync": False,
         # Changes are sent once an object has gone untouched this long. The pool keeps it short.
         "HintDebounceSeconds": 5,
-        "PeerCallerGrants": open_grants(creds, local),
+        "PlaysAsUserId": creds["servers"][local]["userId"],
     })
     config.update(flags)
     save_plugin_config(api, config)
     stored = plugin_config(api)
-    assert [s["Name"] for s in stored["Servers"]] == list(order), "server order did not persist"
-    assert all(s["ApiKey"] for s in stored["Servers"]), "a server entry lost its key on save"
+    assert [name_of(creds, s) for s in stored["Servers"]][:len(order)] == list(order), "connection order did not persist"
 
 
 def configure_local(creds, api, order, **flags):
-    """Writes the server list in the given priority order, keeping stored entries so keys round trip."""
-    config = plugin_config(api)
-    existing = {s["Name"]: s for s in config.get("Servers", [])}
-    servers = [server_entry(creds, n, key=(existing.get(n) or {}).get("Key")) for n in order]
-    for entry in servers:
-        entry["Mode"] = "Pull"
-    config["Servers"] = servers
-    config.update({
+    """Sets local to pull content from the given servers in rank order."""
+    configure_server(creds, api, "local", order, {n: "Pull" for n in order}, **{
         "EnableContentSync": True, "DownloadNewContentMode": "Enabled", "ReplaceExistingContentMode": "Enabled",
-        "DeleteMissingContentMode": "Disabled", "MinimumFreeDiskSpaceGb": 0,
-        "EnableMetadataSync": False, "EnablePeopleSync": False,
-        "PeerCallerGrants": open_grants(creds, "local"),
-    })
-    config.update(flags)
-    save_plugin_config(api, config)
-    stored = plugin_config(api)
-    assert [s["Name"] for s in stored["Servers"]] == list(order), "server order did not persist"
-    assert all(s["ApiKey"] for s in stored["Servers"]), "a server entry lost its key on save"
+        "DeleteMissingContentMode": "Disabled", "MinimumFreeDiskSpaceGb": 0, **flags})
+
+
+def reset_connections(creds, api, name):
+    """Puts every connection a server keeps back to serving only."""
+    configure_server(creds, api, name, [])
 
 
 def run_task(api, key, timeout=300):
@@ -571,7 +590,7 @@ def all_rows(api):
     """Every content sync row, read a page at a time, since the route answers at most 200 per request and a reused pool can hold more."""
     rows, skip = [], 0
     while True:
-        page = api.get(f"/Sync/Items?skip={skip}&take=200")["Items"]
+        page = api.get(f"/Zooid/Items?skip={skip}&take=200")["Items"]
         rows.extend(page)
         if len(page) < 200:
             return rows
@@ -639,20 +658,20 @@ def scenario_content_priority(creds, apis):
     expect(local.get("/Items?IncludeItemTypes=Episode&Recursive=true")["TotalRecordCount"] == 2, "local recognizes both episodes")
 
 
-def scenario_reorder_rehomes(creds, apis):
-    """Checks that reordering the servers re-homes a shared title to the new first server."""
+def scenario_reorder_keeps_held(creds, apis):
+    """Checks that ranking the other server first keeps the copy already held, since an equal offer never replaces it."""
     local = apis["local"]
+    size_a = os.path.getsize(os.path.join(STATE, "media", "source-a", "Movies", "Shared Movie (2020)", "Shared Movie (2020).mp4"))
     configure_local(creds, local, ["source-b", "source-a"])
     run_task(local, "ZooidUpdateTables")
     rows = content_rows(local)
-    expect(rows["Shared Movie (2020).mp4"]["ServerName"] == "source-b", "shared title re-homed to the new first server")
-    expect(rows["Shared Movie (2020).mp4"]["Status"] in ("Queued", "Pending"), "the different copy is queued for replacement")
+    expect(rows["Shared Movie (2020).mp4"]["ServerName"] == "source-a", "the shared title stays with the server whose copy is held")
+    expect(rows["Shared Movie (2020).mp4"]["Status"] == "Synced", "the held copy is not queued for replacement")
     expect(all(r.get("PendingType") != "Deletion" and r["Status"] != "Deleting" for r in rows.values()), "no row is scheduled for deletion")
     expect(rows["Only A (2021).mp4"]["Status"] == "Synced" and rows["Only B (2022).mp4"]["Status"] == "Synced", "unique titles untouched")
     expect(all(rows[k]["Status"] == "Synced" for k in rows if "Test Show" in k), "episodes untouched")
     run_task(local, "ZooidDownloadContent")
-    size_b = os.path.getsize(os.path.join(STATE, "media", "source-b", "Movies", "Shared Movie (2020)", "Shared Movie (2020).mp4"))
-    expect(local_files()["Shared Movie (2020).mp4"] == size_b, "the shared file is now B's copy")
+    expect(local_files()["Shared Movie (2020).mp4"] == size_a, "the shared file is still A's copy")
     configure_local(creds, local, ["source-a", "source-b"])
 
 
@@ -700,7 +719,7 @@ def scenario_people_sync(creds, apis):
 
 def hints(api):
     """Returns a server's hint overview, with parked inbound rows split out."""
-    overview = api.get("/Sync/Hints")
+    overview = api.get("/Zooid/Hints")
     rows = overview.get("Inbound") or []
     overview["Parked"] = [r for r in rows if r.get("Parked")]
     overview["Inbound"] = [r for r in rows if not r.get("Parked")]
@@ -722,44 +741,6 @@ def wait_until(check, timeout, message):
         time.sleep(1)
     expect(False, message + f" (within {timeout}s)")
     return False
-
-
-def scenario_whitelist(creds, apis):
-    """The peer routes refuse callers the whitelist does not name, with a reason the connection test reports."""
-    api = apis["source-a"]
-
-    def capabilities():
-        """Returns the status of the Capabilities route and its body when the caller is refused."""
-        status, body = api.call("GET", "/Sync/Peer/Capabilities", raw=True)
-        return status, json.loads(body) if status == 403 and body else None
-
-    def grants(value):
-        """Saves the Whitelist the server keeps."""
-        config = plugin_config(api)
-        config["PeerCallerGrants"] = value
-        save_plugin_config(api, config)
-
-    grants([])
-    status, body = capabilities()
-    expect(status == 403 and body and body["Code"] == "IpNotWhitelisted", "an API key from an address not on the Servers tab is refused as an IP not whitelisted")
-
-    admin = creds["servers"]["source-a"]["userId"]
-    grants([{"UserId": admin, "UserName": "admin", "Locations": ["203.0.113.0/24", "example.invalid"]}])
-    status, body = capabilities()
-    expect(status == 403 and body and body["Code"] == "UserNotWhitelistedForIp", "a user listed for other locations is refused for this IP")
-
-    grants([{"UserId": admin, "UserName": "admin", "Locations": []}])
-    status, _ = capabilities()
-    expect(status == 200, "a user with no locations is allowed from anywhere")
-
-    local = apis["local"]
-    entry = next(s for s in plugin_config(local)["Servers"] if s["Name"] == "source-a")
-    grants([])
-    _, t = local.post("/Sync/TestConnection", {"ServerUrl": entry["Url"], "ApiKey": "__JPK_SECRET_KEPT__", "ServerKey": entry["Key"], "AllowPrivateNetwork": True}, expect=200)
-    expect(t.get("SyncAccess") == "IpNotWhitelisted", "Test connection reports that this server is not whitelisted there")
-    grants(open_grants(creds, "source-a"))
-    _, t = local.post("/Sync/TestConnection", {"ServerUrl": entry["Url"], "ApiKey": "__JPK_SECRET_KEPT__", "ServerKey": entry["Key"], "AllowPrivateNetwork": True}, expect=200)
-    expect(t.get("SyncAccess") == "Allowed", "Test connection reports access once whitelisted")
 
 
 INFO_FLAGS = dict(EnableMetadataSync=True, MetadataSyncMetadata=True, MetadataSyncGenres=True, MetadataSyncTags=True,
@@ -798,18 +779,18 @@ def scenario_item_hints(creds, apis):
     wait_until(lambda: overview(apis["local"], "Movie", "Only A") == "Edited on source-a", 60, "a metadata edit on source-a reached local without a scan")
     wait_until(queues_empty, 60, "every queue drained after the metadata edit")
     only_a = find_item(apis["local"], "Movie", "Only A")
-    status, version = apis["local"].call("GET", f"/Sync/Hints/Version?kind=Metadata&localItemId={only_a['Id']}")
-    expect(status == 200 and version and version["ServerId"] == creds["servers"]["source-a"]["serverId"] and not version["IsThisServer"],
+    status, version = apis["local"].call("GET", f"/Zooid/Hints/Version?kind=Metadata&localItemId={only_a['Id']}")
+    expect(status == 200 and version and version["ServerId"] == creds["servers"]["source-a"]["zooidId"] and not version["IsThisServer"],
            "local records source-a as the editor of the hinted overview")
 
     # The newest edit wins everywhere, whichever server made it.
     set_overview(apis["local"], "Movie", "Shared Movie", "First, from local")
     wait_until(lambda: all(overview(apis[n], "Movie", "Shared Movie") == "First, from local" for n in ("source-a", "source-b")), 60, "an edit on local reached both sources")
     shared = find_item(apis["local"], "Movie", "Shared Movie")
-    status, version = apis["local"].call("GET", f"/Sync/Hints/Version?kind=Metadata&localItemId={shared['Id']}")
+    status, version = apis["local"].call("GET", f"/Zooid/Hints/Version?kind=Metadata&localItemId={shared['Id']}")
     expect(status == 200 and version and version["IsThisServer"], "local records itself as the editor of its own overview")
-    status, version = apis["source-a"].call("GET", f"/Sync/Hints/Version?kind=Metadata&localItemId={find_item(apis['source-a'], 'Movie', 'Shared Movie')['Id']}")
-    expect(status == 200 and version and version["ServerId"] == creds["servers"]["local"]["serverId"], "source-a records local as the editor of the copy it pulled")
+    status, version = apis["source-a"].call("GET", f"/Zooid/Hints/Version?kind=Metadata&localItemId={find_item(apis['source-a'], 'Movie', 'Shared Movie')['Id']}")
+    expect(status == 200 and version and version["ServerId"] == creds["servers"]["local"]["zooidId"], "source-a records local as the editor of the copy it pulled")
     wait_until(queues_empty, 60, "every queue drained after the first shared edit")
     set_overview(apis["source-b"], "Movie", "Shared Movie", "Second, from source-b")
     wait_until(lambda: all(overview(apis[n], "Movie", "Shared Movie") == "Second, from source-b" for n in ("source-a", "local")), 60, "a later edit on source-b replaced it on the other two")
@@ -943,7 +924,7 @@ class PoolProbe:
 
     def editor(self, n):
         """Returns the server that last edited the shared film's metadata."""
-        status, version = self.apis[n].call("GET", f"/Sync/Hints/Version?kind=Metadata&localItemId={self.film[n]}")
+        status, version = self.apis[n].call("GET", f"/Zooid/Hints/Version?kind=Metadata&localItemId={self.film[n]}")
         return (version or {}).get("ServerId") if status == 200 else None
 
 
@@ -954,7 +935,7 @@ def scenario_pool_chain(creds, apis):
     wait_until(lambda: pool_quiet(apis), 90, "the chain is quiet before the test")
     pool_scan(apis, POOL_NAMES)
     wait_until(lambda: pool_quiet(apis), 90, "the chain is quiet after a first scan of every server")
-    a_id = creds["servers"]["source-a"]["serverId"]
+    a_id = creds["servers"]["source-a"]["zooidId"]
 
     # Metadata: one hop live, the second by scan, and the editor's name travels with it.
     text = f"{probe.title}, written on source-a"
@@ -1089,139 +1070,90 @@ def restart_container(name, api):
 
 
 def scenario_peer_endpoint_auth(creds, apis):
-    """The peer and operator endpoints sit behind Jellyfin's own authentication: no token is refused, a standard user's token is refused, and an administrator's key is accepted."""
+    """Operator routes sit behind Jellyfin's own authentication and need an administrator, while peer routes take only a call signed by a connected server, whatever token it carries."""
     local = apis["local"]
-    e = creds["servers"]["local"]
     anon = Api("local", SERVERS["local"]["port"], "it-anon")
-    routes = (("GET", "/Sync/Peer/Capabilities"), ("GET", "/Sync/Peer/Link?serverId=x"), ("POST", "/Sync/Peer/Queue"),
-              ("POST", "/Sync/Peer/Complete"), ("GET", "/Sync/Peer/Status"), ("POST", "/Sync/Peer/Versions"),
-              ("GET", "/Sync/Peer/Interest?serverId=x"), ("POST", "/Sync/Peer/Lookup"),
-              ("GET", "/Sync/Hints"), ("POST", "/Sync/Hints/Run"), ("POST", "/Sync/Hints/CheckPeer"),
-              ("GET", "/Sync/Hints/Version?kind=People&name=x"), ("DELETE", "/Sync/Hints/Outbound/1"), ("DELETE", "/Sync/Hints/Inbound/1"),
-              ("DELETE", "/Sync/Servers/x/Rows"),
-              ("GET", "/Sync/Items"), ("GET", "/Sync/ImageProxy?itemId=00000000000000000000000000000000"), ("GET", "/Sync/MetadataItems"),
-              ("GET", "/Sync/PeopleItems"), ("POST", "/Sync/TestConnection"),
-              ("POST", "/Sync/Tasks/ZooidDownloadContent/Run"), ("POST", "/Sync/Reset/All"))
-    refused = 0
-    for method, path in routes:
-        status, _ = anon.call(method, path, {} if method == "POST" else None)
-        if status == 401:
-            refused += 1
-        else:
-            expect(False, f"{method} {path} without a token answered {status} instead of 401")
-    expect(refused == len(routes), f"every route refuses a caller with no token ({refused} of {len(routes)})")
-    status, auth = local.post("/Users/AuthenticateByName", {"Username": "viewer", "Pw": ""}, expect=200)
+    operator = (("GET", "/Zooid/Connections"), ("POST", "/Zooid/Connections/Codes"), ("POST", "/Zooid/Connections/Join"),
+                ("POST", "/Zooid/Connections/Introduce"), ("POST", "/Zooid/Connections/x/Cut"), ("POST", "/Zooid/Connections/Identity/Renew"),
+                ("GET", "/Zooid/Hints"), ("POST", "/Zooid/Hints/Run"), ("POST", "/Zooid/Hints/CheckPeer"),
+                ("GET", "/Zooid/Hints/Version?kind=People&name=x"), ("DELETE", "/Zooid/Hints/Outbound/1"), ("DELETE", "/Zooid/Hints/Inbound/1"),
+                ("DELETE", "/Zooid/Servers/x/Rows"), ("GET", "/Zooid/Items"), ("GET", "/Zooid/ImageProxy?itemId=00000000000000000000000000000000"),
+                ("GET", "/Zooid/MetadataItems"), ("GET", "/Zooid/PeopleItems"), ("POST", "/Zooid/Tasks/ZooidDownloadContent/Run"), ("POST", "/Zooid/Reset/All"))
+    peer = (("GET", "/Zooid/Peer/Capabilities"), ("POST", "/Zooid/Peer/Queue"), ("POST", "/Zooid/Peer/Complete"), ("GET", "/Zooid/Peer/Status"),
+            ("POST", "/Zooid/Peer/Versions"), ("GET", "/Zooid/Peer/Interest"), ("POST", "/Zooid/Peer/Lookup"), ("GET", "/Zooid/Peer/Links"),
+            ("GET", "/Zooid/Peer/Changes"), ("GET", "/Zooid/Catalog/Libraries"), ("POST", "/Zooid/Catalog/Items"),
+            ("GET", "/Zooid/Content/File/00000000000000000000000000000000"), ("GET", "/Zooid/Content/Pieces/00000000000000000000000000000000"),
+            ("GET", "/Zooid/Metadata/Images/00000000000000000000000000000000"), ("POST", "/Zooid/Connect/IntroduceAsk"), ("POST", "/Zooid/Connect/Introduce"))
+    refused = [f"{m} {p} answered {anon.call(m, p, {} if m == 'POST' else None)[0]}" for m, p in operator]
+    refused = [r for r in refused if not r.endswith(" 401")]
+    expect(not refused, f"every operator route refuses a caller with no token ({refused[:3]})")
+    _, auth = local.post("/Users/AuthenticateByName", {"Username": "viewer", "Pw": ""}, expect=200)
     viewer = Api("local", SERVERS["local"]["port"], "it-viewer")
     viewer.token = auth["AccessToken"]
-    for method, path in (("POST", "/Sync/Peer/Queue"), ("GET", "/Sync/Peer/Status"), ("GET", "/Sync/Peer/Capabilities"), ("GET", "/Sync/Hints")):
+    for method, path in (("GET", "/Zooid/Connections"), ("POST", "/Zooid/Connections/Codes"), ("GET", "/Zooid/Hints")):
         status, _ = viewer.call(method, path, {} if method == "POST" else None)
         expect(status == 403, f"{method} {path} with a standard user's token is refused ({status})")
-    admin = Api("local", SERVERS["local"]["port"], "it-key")
-    admin.token = e["apiKey"]
-    status, caps = admin.call("GET", "/Sync/Peer/Capabilities")
-    expect(status == 200, "an administrator's API key reaches the peer endpoints")
-    expect(isinstance(caps.get("Accepts"), list) and "ServerTime" in caps, "capabilities list the kinds this server applies and its clock")
-    expect(admin.call("GET", "/Sync/Hints")[0] == 200, "an administrator's API key reaches the operator endpoint")
-    status, removed = admin.call("DELETE", "/Sync/Servers/no-such-key/Rows")
+    for caller, label in ((anon, "no token"), (local, "an administrator's token")):
+        wrong = [f"{m} {p} {caller.call(m, p, {} if m == 'POST' else None)[0]}" for m, p in peer]
+        wrong = [w for w in wrong if not w.endswith(" 403")]
+        expect(not wrong, f"every peer route refuses an unsigned call with {label} ({wrong[:3]})")
+    forged = dict(local._headers(), **{"X-Zooid-From": creds["servers"]["source-a"]["zooidId"], "X-Zooid-To": creds["servers"]["local"]["zooidId"],
+                                      "X-Zooid-Nonce": uuid.uuid4().hex, "X-Zooid-Time": str(int(time.time())), "X-Zooid-Sig": "AAAA"})
+    status, _, _ = http(local, "GET", "/Zooid/Peer/Capabilities", forged)
+    expect(status == 403, f"a call that names a connected server with a forged signature is refused ({status})")
+    status, removed = local.call("DELETE", "/Zooid/Servers/no-such-key/Rows")
     expect(status == 200 and removed and all(v == 0 for v in removed.values()), "forgetting an unknown server removes nothing and answers with the counts")
-
-    # An administrator's key alone does not make a caller a peer. A request that names a configured
-    # server as its sender must carry the secret that server was issued, so a forged batch and a forged
-    # completion are refused with 428 until the real server pairs.
-    configure_server(creds, local, "local", ["source-a"], {"source-a": "Sync"})
-    a_id = creds["servers"]["source-a"]["serverId"]
-    status, body = admin.call("POST", "/Sync/Peer/Queue", {"SenderServerId": a_id, "Items": []})
-    expect(status == 428, f"a batch naming source-a as sender without its pairing secret is refused with 428 ({status})")
-    status, body = admin.call("POST", "/Sync/Peer/Complete", {"SenderServerId": a_id, "Items": [{"HintId": f"{a_id}:1", "VersionTimestamp": "2999-01-01T00:00:00Z"}]})
-    expect(status == 428, f"a completion naming source-a as sender without its pairing secret is refused with 428 ({status})")
-    status, body = admin.call("POST", "/Sync/Peer/Complete", {"Items": []})
-    expect(status == 400, f"a completion with no sender is malformed ({status})")
-    status, body = admin.call("GET", "/Sync/Peer/Status")
-    expect(status == 400, f"a status read that does not name the asking server is malformed ({status})")
-    other = Api("local", SERVERS["local"]["port"], "it-key")
-    other.token = e["apiKey"]
-    # Since 12.2.9.0 peers are matched by protocol, not plugin version, so the old peer here speaks a
-    # protocol older than this build's oldest.
-    other.version = "0.0.0.0"
-    other.protocol = "0"
-    status, body = other.call("POST", "/Sync/Peer/Queue", {"SenderServerId": a_id, "Items": []})
-    expect(status == 426, f"a peer call speaking an older protocol is refused with 426 ({status})")
-    status, body = other.call("POST", "/Sync/Peer/Pair", {"ServerId": a_id, "Secret": "x"})
-    expect(status == 426, f"a pairing speaking an older protocol is refused with 426 ({status})")
-    other.protocol = "1"
-    status, body = admin.call("GET", f"/Sync/Peer/Interest?serverId={a_id}")
-    expect(status == 428, f"an interest read naming source-a without its pairing secret is refused with 428 ({status})")
-    status, body = admin.call("POST", "/Sync/Peer/Lookup", {"Path": "/no/such/file.mkv"})
-    expect(status == 200 and body and body.get("Found") is False, f"a lookup for a path this server does not hold answers not found ({status})")
-    status, body = admin.call("POST", "/Sync/Peer/Lookup", {})
-    expect(status == 400, f"a lookup with neither a path nor a name is malformed ({status})")
-    status, caps = other.call("GET", "/Sync/Peer/Capabilities")
-    expect(status == 200 and caps.get("PluginVersion") == PLUGIN_VERSION, "capabilities still answer another version, so Check link can name both versions")
-    secret = "A" * 43
-    status, body = admin.call("POST", "/Sync/Peer/Pair", {"ServerId": "not-a-configured-server", "Secret": secret})
-    expect(status == 409, f"a pairing from a server this one does not list is refused ({status})")
-    status, body = admin.call("POST", "/Sync/Peer/Pair", {"ServerId": a_id, "Secret": secret})
-    expect(status == 409, f"a pairing secret this server did not ask source-a for is refused ({status})")
-    status, body = admin.call("POST", "/Sync/Peer/Pair", {"ServerId": a_id, "Secret": "x"})
-    expect(status == 400, f"a malformed pairing secret is refused ({status})")
-
-    # A name is held to the same rule as an address when private networks are disallowed.
-    status, v = admin.call("POST", "/Sync/TestConnection", {"ServerUrl": "https://localhost:8096", "ApiKey": "x", "AllowPrivateNetwork": False})
-    expect(status == 200 and not v["Success"] and "resolves" in v["Message"], "a name that resolves to loopback is refused when private networks are disallowed")
-    status, v = admin.call("POST", "/Sync/TestConnection", {"ServerUrl": "https://source-a:8096", "ApiKey": "x", "AllowPrivateNetwork": False})
-    expect(status == 200 and not v["Success"] and "resolves" in v["Message"], "a pool name that resolves to a private address is refused when private networks are disallowed")
-    status, v = admin.call("POST", "/Sync/TestConnection", {"ServerUrl": "http://source-a:8096", "ApiKey": "x", "AllowPrivateNetwork": True})
-    message = (v or {}).get("Message") or ""
-    expect(status == 200 and "resolves" not in message and "Plain HTTP" not in message, f"the same name over plain HTTP passes the URL check when private networks are allowed ({message})")
+    status, _ = anon.call("POST", "/Zooid/Connect/Join", {"CodeId": "nope", "ServerId": "x"})
+    expect(status == 403, f"a join with a code this server never made is refused ({status})")
+    _, made = local.post("/Zooid/Connections/Join", {"Code": "not a code", "AllowPrivateNetwork": True}, expect=200)
+    expect(made["Status"] != 200 and "not a join code" in made["Message"], f"using text that is not a join code says so ({made})")
 
 
 def scenario_push_responses(creds, apis):
-    """Every answer a peer can give to a push is handled: a peer that does not list the sender pauses with the reason, a refused key pauses, a server without the plugin pauses, a receiver with the module off declines and the sender drops the row, and each pause writes an activity entry."""
+    """Every answer a peer can give to a push is handled: a peer whose side does not pull is sent nothing, a peer that turned the connection off pauses with the reason and an activity entry, and a receiver with the module off declines and the sender drops the row."""
     local = apis["local"]
-    e = creds["servers"]["local"]
-    # 409: source-b wants metadata but does not list local. 403: a bad key for source-a. 404: a path with no plugin behind it.
-    configure_server(creds, apis["source-b"], "source-b", [], **INFO_FLAGS)
+    # Source-b's side of the connection only sends, so it asks for nothing. Source-a turned its side off, so it answers 403.
+    configure_server(creds, apis["source-b"], "source-b", ["local"], {"local": "Push"}, **INFO_FLAGS)
     configure_server(creds, apis["source-a"], "source-a", ["local"], {"local": "Sync"},
                      EnableMetadataSync=False, EnablePeopleSync=True, PeopleSyncImages=True)
     configure_server(creds, local, "local", ["source-a", "source-b"], {"source-a": "Sync", "source-b": "Sync"}, **INFO_FLAGS)
-    config = plugin_config(local)
-    for srv in config["Servers"]:
-        if srv["Name"] == "source-a":
-            srv["ApiKey"] = "not-a-real-key"
-    config["Servers"].append({**server_entry(creds, "source-b", key=uuid.uuid4().hex), "Name": "no-plugin", "Url": "http://source-b:8096/web", "Mode": "Push"})
-    save_plugin_config(local, config)
+    config = plugin_config(apis["source-a"])
+    entry_of(config, creds, "local")["IsEnabled"] = False
+    save_plugin_config(apis["source-a"], config)
 
     set_overview(local, "Movie", "Shared Movie", f"Push response test {time.strftime('%H:%M:%S')}")
-    local.post("/Sync/Hints/Run", None, expect=204)
+    local.post("/Zooid/Hints/Run", None, expect=204)
     time.sleep(8)
-    local.post("/Sync/Hints/Run", None, expect=204)
+    local.post("/Zooid/Hints/Run", None, expect=204)
     h = hints(local)
     peers = {p["Name"]: p for p in h["Peers"]}
-    expect("does not list this server" in (peers.get("source-b", {}).get("Reason") or ""), "a peer that does not list this server pauses with that reason (409)")
-    expect("refused this server's key" in (peers.get("source-a", {}).get("Reason") or ""), "a peer that refuses the key pauses with that reason (401/403)")
-    expect("not installed" in (peers.get("no-plugin", {}).get("Reason") or ""), "a URL with no Zooid behind it pauses as not installed (404)")
-    paused_rows = [r for r in h["Outbound"] if r["PeerName"] in ("source-a", "source-b", "no-plugin")]
+    expect(not [r for r in h["Outbound"] if r["PeerName"] == "source-b"] and not peers.get("source-b", {}).get("Reason"),
+           f"a peer whose side does not pull is sent nothing and is not paused ({peers.get('source-b', {}).get('Reason')})")
+    expect("refused this server's connection" in (peers.get("source-a", {}).get("Reason") or ""), f"a peer that turned the connection off pauses with that reason (403: {peers.get('source-a', {}).get('Reason')})")
+    paused_rows = [r for r in h["Outbound"] if r["PeerName"] == "source-a"]
     expect(paused_rows and all(r["State"] == "Pending" and r["Attempts"] >= 1 for r in paused_rows), "paused rows stay pending with an attempt recorded, nothing is lost")
-    expect(len(activity(local, "changes paused")) >= 3, "each pause wrote an activity entry")
+    expect(activity(local, "changes paused"), "the pause wrote an activity entry")
 
-    # Clear the pauses, give source-a its real key, list local on source-b, and send a metadata hint that
+    # Clear the pauses, turn source-a's side back on, let source-b pull, and send a metadata hint that
     # source-a declines because its metadata module is off while source-b applies it.
     restart_container("local", local)
+    configure_server(creds, apis["source-a"], "source-a", ["local"], {"local": "Sync"},
+                     EnableMetadataSync=False, EnablePeopleSync=True, PeopleSyncImages=True)
     configure_server(creds, apis["source-b"], "source-b", ["local"], {"local": "Sync"}, **INFO_FLAGS)
     configure_server(creds, local, "local", ["source-a", "source-b"], {"source-a": "Sync", "source-b": "Sync"}, **INFO_FLAGS)
     # The rows deferred by the pauses above wait fifteen minutes; discard them so only the new hint counts.
     for r in hints(local)["Outbound"]:
-        local.call("DELETE", f"/Sync/Hints/Outbound/{r['Id']}", expect=204)
+        local.call("DELETE", f"/Zooid/Hints/Outbound/{r['Id']}", expect=204)
     declined = f"Declined test {time.strftime('%H:%M:%S')}"
     set_overview(local, "Movie", "Shared Movie", declined)
     wait_until(lambda: not [r for r in hints(local)["Outbound"] if r["PeerName"] == "source-a"], 60, "a hint for a module the receiver has off is never owed to it, or is dropped once it declines")
     wait_until(lambda: not hints(local)["Outbound"], 60, "the same hint was accepted and completed by the peer whose module is on")
-    time.sleep(35)
-    # Summary entries land in batches up to a minute late, so the overview itself is what shows nothing was applied.
+    wait_until(lambda: overview(apis["source-b"], "Movie", "Shared Movie") == declined, 60, "the peer whose module is on applied it")
+    time.sleep(20)
     expect(overview(apis["source-a"], "Movie", "Shared Movie") != declined, "the declining receiver applied nothing")
 
     for n in ("source-a", "source-b"):
-        configure_server(creds, apis[n], n, [])
+        reset_connections(creds, apis[n], n)
     configure_local(creds, local, ["source-a", "source-b"])
 
 
@@ -1231,11 +1163,11 @@ def scenario_queue_failed_rows(creds, apis):
 
     def failing():
         """Returns how many inbound changes are failing."""
-        return local.get("/Sync/Hints").get("InboundFailingCount", 0)
+        return local.get("/Zooid/Hints").get("InboundFailingCount", 0)
 
     def failed():
         """Returns how many outbound changes failed."""
-        return (local.get("/Sync/Hints").get("OutboundCounts") or {}).get("Failed", 0)
+        return (local.get("/Zooid/Hints").get("OutboundCounts") or {}).get("Failed", 0)
 
     def cut_off(**flags):
         """Forbids private network addresses for source-a on local and sets the given flags."""
@@ -1249,157 +1181,78 @@ def scenario_queue_failed_rows(creds, apis):
     configure_server(creds, a, "source-a", ["local"], {"local": "Sync"}, **INFO_FLAGS)
     configure_server(creds, local, "local", ["source-a"], {"source-a": "Sync"}, **INFO_FLAGS)
     set_overview(a, "Movie", "Shared Movie", f"Queue test one {time.strftime('%H:%M:%S')}")
-    a.post("/Sync/Hints/Run", None, expect=204)
+    a.post("/Zooid/Hints/Run", None, expect=204)
     wait_until(lambda: not hints(a)["Outbound"] and not hints(local)["Inbound"], 90, "a change from source-a is applied while local can reach it")
 
     # Received: local still accepts source-a's changes, and can no longer reach it to pull them.
     cut_off()
     set_overview(a, "Movie", "Shared Movie", f"Queue test two {time.strftime('%H:%M:%S')}")
-    a.post("/Sync/Hints/Run", None, expect=204)
+    a.post("/Zooid/Hints/Run", None, expect=204)
     wait_until(lambda: failing() >= 1, 90, "a received change that cannot be applied is counted as failing")
-    status, body = local.call("POST", "/Sync/Hints/Failed/Retry")
+    status, body = local.call("POST", "/Zooid/Hints/Failed/Retry")
     expect(status == 200 and body and body.get("Inbound", 0) >= 1, f"Retry failed tries the received change again ({status}, {body})")
     wait_until(lambda: failing() >= 1, 60, "the change fails again while the server is still out of reach, and is counted again")
-    status, body = local.call("DELETE", "/Sync/Hints/Failed")
+    status, body = local.call("DELETE", "/Zooid/Hints/Failed")
     expect(status == 200 and body and body.get("Inbound", 0) >= 1, f"Dismiss failed discards the received change ({status}, {body})")
     expect(failing() == 0 and not hints(local)["Inbound"], "no received change is left failing")
 
     # Sent: with one try allowed, a change local cannot deliver is given up on.
     cut_off(HintMaxRetries=1, HintRefusedMaxRetries=1)
     set_overview(local, "Movie", "Shared Movie", f"Queue test three {time.strftime('%H:%M:%S')}")
-    local.post("/Sync/Hints/Run", None, expect=204)
+    local.post("/Zooid/Hints/Run", None, expect=204)
     time.sleep(3)
-    local.post("/Sync/Hints/Run", None, expect=204)
+    local.post("/Zooid/Hints/Run", None, expect=204)
     wait_until(lambda: failed() >= 1, 90, "a sent change out of tries is marked failed")
-    status, body = local.call("POST", "/Sync/Hints/Failed/Retry")
+    status, body = local.call("POST", "/Zooid/Hints/Failed/Retry")
     expect(status == 200 and body and body.get("Outbound", 0) >= 1, f"Retry failed sends the failed change again ({status}, {body})")
     wait_until(lambda: failed() >= 1, 30, "the retry is tried at once, pause or not, and fails again while the server is still out of reach")
-    status, body = local.call("DELETE", "/Sync/Hints/Failed")
+    status, body = local.call("DELETE", "/Zooid/Hints/Failed")
     expect(status == 200 and body and body.get("Outbound", 0) >= 1, f"Dismiss failed discards the failed change ({status}, {body})")
     expect(failed() == 0, "no sent change is left failed")
 
     for r in hints(a)["Outbound"]:
-        a.call("DELETE", f"/Sync/Hints/Outbound/{r['Id']}", expect=204)
+        a.call("DELETE", f"/Zooid/Hints/Outbound/{r['Id']}", expect=204)
     configure_server(creds, a, "source-a", [])
     configure_local(creds, local, ["source-a", "source-b"], HintMaxRetries=0, HintRefusedMaxRetries=0)
 
 
-def scenario_check_link_by_direction(creds, apis):
-    """Check link judges the pairing by the chosen direction: Pull is ready when the source pushes to us and warns when it does not or lacks the plugin, Push needs the destination to list us as Pull or Sync, and Sync needs the peer to list us as Sync."""
-    local = apis["local"]
-    configure_server(creds, local, "local", ["source-a", "source-b"], {"source-a": "Pull", "source-b": "Pull"})
-    entry_a = next(s for s in plugin_config(local)["Servers"] if s["Name"] == "source-a")
-
-    def check(entry, mode):
-        """Asks local to check a server entry in a direction and returns the verdict."""
-        status, r = local.post("/Sync/Hints/CheckPeer", {"ServerUrl": entry["Url"], "ApiKey": "__JPK_SECRET_KEPT__",
-                                                            "ServerKey": entry["Key"], "AllowPrivateNetwork": True, "Mode": mode}, expect=200)
-        return r["Severity"], r["Message"]
-
-    # Every server in the pool runs the plugin, so the "not installed" warning is covered by the unit level
-    # message test rather than here.
-    configure_server(creds, apis["source-a"], "source-a", [])
-    sev, msg = check(entry_a, "Pull")
-    expect(sev == "warn" and "will not arrive as they happen" in msg, "Pull against a server that does not push to us warns, and still pulls")
-    sev, _ = check(entry_a, "Push")
-    expect(sev == "error", "Push against a server that does not list us is an error")
-    configure_server(creds, apis["source-a"], "source-a", ["local"], {"local": "Pull"})
-    sev, msg = check(entry_a, "Push")
-    expect(sev == "ok", "Push is ready once the destination lists us as Pull")
-    sev, _ = check(entry_a, "Sync")
-    expect(sev == "error", "Sync against a peer that lists us only as Pull is an error")
-    configure_server(creds, apis["source-a"], "source-a", ["local"], {"local": "Sync"})
-    sev, msg = check(entry_a, "Sync")
-    expect(sev == "ok", "Sync is ready once the peer lists us as Sync")
-    sev, msg = check(entry_a, "Pull")
-    expect(sev == "ok" and "also arrive as they happen" in msg, "Pull against a server that pushes to us is ready with live changes")
-    _, full = local.post("/Sync/Hints/CheckPeer", {"ServerUrl": entry_a["Url"], "ApiKey": "__JPK_SECRET_KEPT__",
-                                                      "ServerKey": entry_a["Key"], "AllowPrivateNetwork": True, "Mode": "Pull"}, expect=200)
-    expect(abs(full.get("ClockSkewSeconds", 999)) < 30 and "clock" not in full["Message"], "Check link reads the peer's clock and finds it in step")
-    expect(full.get("Paired") is True and "could not pair" not in full["Message"], "Check link pairs the two servers, since the peer lists this one and holds an administrator's key for it")
-    _, moved = local.post("/Sync/Hints/CheckPeer", {"ServerUrl": "http://source-b:8096", "ApiKey": "__JPK_SECRET_KEPT__",
-                                                       "ServerKey": entry_a["Key"], "AllowPrivateNetwork": True, "Mode": "Pull"}, expect=200)
-    expect(not moved.get("Reachable") and "only sent to the address saved" in moved["Message"], "the stored key is never sent to an address other than the one saved on the entry")
-    status, t = local.post("/Sync/TestConnection", {"ServerUrl": "http://source-b:8096", "ApiKey": "__JPK_SECRET_KEPT__", "ServerKey": entry_a["Key"], "AllowPrivateNetwork": True}, expect=200)
-    expect(not t["Success"] and "only sent to the address saved" in (t.get("Message") or ""), "the connection test refuses the stored key for an edited address too")
-    configure_server(creds, apis["source-a"], "source-a", [])
-    configure_local(creds, local, ["source-a", "source-b"])
-
-
-def scenario_non_admin_peer_key(creds, apis):
-    """Local holds source-a with a standard user's token (viewer)."""
+def scenario_check_link(creds, apis):
+    """Check link reads a connected server's capabilities and clock over a signed call, lists what it applies for a sending direction, and reports a refusal once the other side turns the connection off."""
     local, a = apis["local"], apis["source-a"]
-    ea, el = creds["servers"]["source-a"], creds["servers"]["local"]
-    status, auth = a.post("/Users/AuthenticateByName", {"Username": "viewer", "Pw": ""}, expect=200)
-    viewer_token = auth["AccessToken"]
-    configure_server(creds, local, "local", ["source-a"], {"source-a": "Sync"}, EnableContentSync=True, DownloadNewContentMode="Enabled",
-                     ReplaceExistingContentMode="Enabled", DeleteMissingContentMode="Disabled", MinimumFreeDiskSpaceGb=0, **INFO_FLAGS)
-    config = plugin_config(local)
-    entry = next(s for s in config["Servers"] if s["Name"] == "source-a")
-    entry["ApiKey"] = viewer_token
-    entry["AuthenticatedUser"] = "viewer"
-    entry["AuthenticatedUserId"] = ea["viewerId"]
-    entry["UserMappings"] = [{"SourceUserId": ea["viewerId"], "SourceUserName": "viewer", "LocalUserId": el["viewerId"], "LocalUserName": "viewer", "IsEnabled": True}]
-    save_plugin_config(local, config)
+    configure_server(creds, local, "local", ["source-a"], {"source-a": "Sync"}, **INFO_FLAGS)
     configure_server(creds, a, "source-a", ["local"], {"local": "Sync"}, **INFO_FLAGS)
+    key = entry_of(plugin_config(local), creds, "source-a")["Key"]
 
-    status, t = local.post("/Sync/TestConnection", {"ServerUrl": entry["Url"], "ApiKey": "__JPK_SECRET_KEPT__", "ServerKey": entry["Key"], "AllowPrivateNetwork": True}, expect=200)
-    expect(t["Success"] and t.get("IsAdministrator") is False, "the connection test reports the key as a standard user's")
-    expect(t.get("SyncAccess") == "UserNotWhitelisted", "the connection test reports that the viewer is not whitelisted on source-a")
+    def check(mode):
+        """Asks local to check its connection to source-a in a direction."""
+        return local.post("/Zooid/Hints/CheckPeer", {"ServerKey": key, "Mode": mode}, expect=200)[1]
 
+    pull = check("Pull")
+    expect(pull["Severity"] == "ok" and pull.get("HasPlugin") and pull.get("ServerId") == creds["servers"]["source-a"]["zooidId"],
+           f"Pull against a connected server is ready and names its Zooid ID ({pull['Severity']}: {pull['Message']})")
+    expect(abs(pull.get("ClockSkewSeconds", 999)) < 30 and "clock" not in pull["Message"], "Check link reads the peer's clock and finds it in step")
+    sync = check("Sync")
+    expect(sync["Severity"] == "ok" and "Metadata" in (sync.get("Accepts") or []), f"Sync lists the kinds the peer applies ({sync.get('Accepts')})")
     config = plugin_config(a)
-    config["PeerCallerGrants"] = open_grants(creds, "source-a") + [{"UserId": ea["viewerId"], "UserName": "viewer", "Locations": []}]
+    entry_of(config, creds, "local")["IsEnabled"] = False
     save_plugin_config(a, config)
-    status, t = local.post("/Sync/TestConnection", {"ServerUrl": entry["Url"], "ApiKey": "__JPK_SECRET_KEPT__", "ServerKey": entry["Key"], "AllowPrivateNetwork": True}, expect=200)
-    expect(t.get("SyncAccess") == "Allowed", "once source-a whitelists the viewer, the connection test reports access")
-    status, r = local.post("/Sync/Hints/CheckPeer", {"ServerUrl": entry["Url"], "ApiKey": "__JPK_SECRET_KEPT__", "ServerKey": entry["Key"], "AllowPrivateNetwork": True, "Mode": "Sync"}, expect=200)
-    expect(r["Severity"] in ("ok", "warn"), "Check link accepts Sync with a whitelisted standard user's key")
-
-    def queues_empty():
-        """Returns whether local has no inbound hint and source-a has no outbound hint."""
-        h = hints(local)
-        return not h["Inbound"] and not hints(a)["Outbound"]
-
-    # Metadata.
-    wait_until(queues_empty, 60, "queues are quiet before the metadata check")
-    synced_before = synced_count(local, "source-a")
-    stamp = f"Non admin metadata {time.strftime('%H:%M:%S')}"
-    set_overview(a, "Movie", "Only A", stamp)
-    wait_until(lambda: overview(local, "Movie", "Only A") == stamp, 90, "metadata: an edit on source-a reached local with the viewer's key")
-    wait_until(lambda: not hints(local)["Inbound"], 60, "metadata: local finished the hint")
-    wait_until(lambda: not hints(a)["Outbound"], 60, "metadata: local reported completion with the whitelisted viewer's key")
-
-    # People.
-    bio = f"Alice non admin {time.strftime('%H:%M:%S')}"
-    set_overview(a, "Person", "Alice Actor", bio)
-    wait_until(lambda: overview(local, "Person", "Alice Actor") == bio, 90, "people: an edit on source-a reached local with the viewer's key")
-
-    # Content: a new film on source-a, downloaded with the viewer's key.
-    # A fresh title each run, so a reused pool still has to download something.
-    title = f"Only A Three {time.strftime('%H%M%S')} (2025)"
-    folder = os.path.join(STATE, "media", "source-a", "Movies", title)
-    os.makedirs(folder, exist_ok=True)
-    ffmpeg(folder, "-f", "lavfi", "-i", "testsrc=duration=2:size=64x64:rate=10", "-f", "lavfi", "-i", "anullsrc=r=8000:cl=mono",
-           "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", f"/out/{title}.mp4")
-    a.post("/Library/Refresh", None, expect=204)
-    target = os.path.join(STATE, "media", "local", "Movies", title, f"{title}.mp4")
-    wait_until(lambda: os.path.exists(target), 150, "content: a file added on source-a was downloaded by local with the viewer's key")
-    wait_until(lambda: synced_count(local, "source-a") >= synced_before + 3, 90, "local summed the metadata, people, and content changes it applied into summary entries")
-
-    configure_server(creds, a, "source-a", [])
+    refused = check("Pull")
+    expect(refused["Severity"] != "ok" and refused.get("Reachable") and "refused" in refused["Message"].lower(),
+           f"a connection turned off on the other side is reported as refused ({refused['Message']})")
+    status, unknown = local.post("/Zooid/Hints/CheckPeer", {"ServerKey": "no-such-key", "Mode": "Pull"}, expect=200)
+    expect(unknown["Severity"] != "ok" and not unknown.get("Reachable"), "an unknown connection is not checked")
+    reset_connections(creds, a, "source-a")
     configure_local(creds, local, ["source-a", "source-b"])
 
 
 def scenario_dashboard_endpoints(creds, apis):
-    """The dashboard's bulk and status endpoints answer as the pages expect: every module's Retry errors queues errored rows without listing them, an unknown status is refused, a peer reads only its own queue, and the queue overview answers with its parts."""
+    """The dashboard's bulk and status endpoints answer as the pages expect: every module's Retry errors queues errored rows without listing them, an unknown status is refused, and the queue overview answers with its parts."""
     local = apis["local"]
     for route in ("MetadataItems/Queue", "PeopleItems/Queue"):
-        status, body = local.call("POST", f"/Sync/{route}", {"Ids": [], "Status": "Errored"})
+        status, body = local.call("POST", f"/Zooid/{route}", {"Ids": [], "Status": "Errored"})
         expect(status == 200 and isinstance((body or {}).get("Updated"), int), f"{route} queues every errored row from a status alone ({status})")
-        status, _ = local.call("POST", f"/Sync/{route}", {"Ids": [], "Status": "NotAStatus"})
+        status, _ = local.call("POST", f"/Zooid/{route}", {"Ids": [], "Status": "NotAStatus"})
         expect(status == 400, f"{route} refuses a status it does not know ({status})")
-    status, st = local.call("GET", "/Sync/Peer/Status?serverId=no-such-server")
-    expect(status == 409, f"a status read for a server this one does not list is refused ({status})")
     overview = hints(local)
     expect(all(k in overview for k in ("Gathering", "Outbound", "Inbound", "Peers", "OutboundCounts")), "the queue overview answers with gathering, both queues, peers, and counts")
 
@@ -1438,7 +1291,7 @@ def scenario_removed_files_ignore(creds, apis):
 
     run_task(local, "ZooidUpdateTables")
     if (row() or {}).get("Status") != "Queued":
-        local.post("/Sync/QueueItems", {"SourceItemIds": [row()["SourceItemId"]]}, expect=200)
+        local.post("/Zooid/QueueItems", {"SourceItemIds": [row()["SourceItemId"]]}, expect=200)
     run_task(local, "ZooidDownloadContent")
     expect(os.path.exists(os.path.join(copy, file_name)), "local downloaded the film")
 
@@ -1534,6 +1387,15 @@ def set_linking(api, peer, allow):
     save_plugin_config(api, config)
 
 
+def set_plays_as(api, peer, user_id):
+    """Sets the user a connection's links and reads run as on this server, or the plugin's own when empty."""
+    config = plugin_config(api)
+    for entry in config["Servers"]:
+        if entry["Name"] == peer:
+            entry["PlaysAsUserId"] = user_id
+    save_plugin_config(api, config)
+
+
 def set_storage(api, server, library, mode):
     """Sets the Storage of one library mapping on local's entry for a server."""
     config = plugin_config(api)
@@ -1588,7 +1450,7 @@ def scenario_links(creds, apis):
         expect(content_rows(local)["Only A (2021).mp4"]["StorageMode"] == "Copy", "a copy already here stays a copy under a Link mapping")
 
         set_linking(a, "local", True)
-        expect(a.get("/Sync/Peer/Capabilities").get("Features") == ["Link"], "source-a offers Link once linking is allowed")
+        set_plays_as(a, "local", creds["servers"]["source-a"]["viewerId"])
         run_task(local, "ZooidUpdateTables")
         expect((row() or {}).get("StorageMode") == "Link" and (row() or {}).get("Status") == "Queued", "the new film is queued as a link")
         run_task(local, "ZooidDownloadContent")
@@ -1603,7 +1465,7 @@ def scenario_links(creds, apis):
                    "the .nfo carries the source's plot, year, and genre")
         with open(link, encoding="utf-8") as f:
             url = f.read().strip()
-        expect(url.startswith("http://127.0.0.1:8096/Sync/Link/") and "?k=" in url, "the .strm holds a loopback URL with a secret")
+        expect(url.startswith("http://127.0.0.1:8096/Zooid/Link/") and "?k=" in url, "the .strm holds a loopback URL with a secret")
         expect(os.path.exists(os.path.join(STATE, "media", "local", "Movies", "Only A (2021)", "Only A (2021).mp4")), "the copied film is untouched")
 
         wait_until(lambda: find_item(local, "Movie", needle) is not None, 150, "local lists the linked film")
@@ -1624,16 +1486,16 @@ def scenario_links(creds, apis):
 
         # Per user: the source's own rules decide, and a refusal shows at PlaybackInfo.
         details = local.get(f"/Users/{lu}/Items/{item['Id']}")
-        expect(all("/Sync/Link/" not in (m.get("Path") or "") for m in details.get("MediaSources") or []),
+        expect(all("/Zooid/Link/" not in (m.get("Path") or "") for m in details.get("MediaSources") or []),
                "an item's details never show the link's URL")
         wrong = run(["docker", "exec", "zooid-it-local", "curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", url.split("?k=")[0] + "?k=wrong"], capture=True, check=False)
         expect(wrong.stdout.strip() == "403", "the link URL refuses local itself when the secret is wrong")
         proxied = run(["docker", "exec", "zooid-it-local", "curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "-H", "X-Forwarded-For: 203.0.113.9", url], capture=True, check=False)
         expect(proxied.stdout.strip() == "403", "the link URL refuses a request that came through a proxy, even with the right secret")
         status, body = local.call("GET", f"/Items/{item['Id']}/File", raw=True)
-        expect(status == 403 and b"Sync/Link" not in body, f"/Items/{{id}}/File refuses the link and never hands out its secret ({status})")
+        expect(status == 403 and b"Zooid/Link" not in body, f"/Items/{{id}}/File refuses the link and never hands out its secret ({status})")
         status, body = local.call("GET", f"/Items/{item['Id']}/Download", raw=True)
-        expect(status == 200 and b"Sync/Link" not in body, f"/Items/{{id}}/Download sends the file, never the link or its secret ({status})")
+        expect(status == 200 and b"Zooid/Link" not in body, f"/Items/{{id}}/Download sends the file, never the link or its secret ({status})")
         viewer = Api("local-viewer", SERVERS["local"]["port"], "viewer-device")
         _, auth = viewer.post("/Users/AuthenticateByName", {"Username": "viewer", "Pw": ""}, expect=200)
         viewer.token = auth["AccessToken"]
@@ -1644,7 +1506,7 @@ def scenario_links(creds, apis):
         try:
             a.post(f"/Users/{av}/Policy", dict(policy, EnableMediaPlayback=False), expect=204)
             status, body = viewer.call("POST", f"/Items/{item['Id']}/PlaybackInfo?userId={lv}", {}, raw=True)
-            expect(status == 403 and b"may not play media" in body, "a user the source may not let play is refused at PlaybackInfo with the reason")
+            expect(status == 403 and b"may not play media" in body, "a link is refused at PlaybackInfo, with the reason, while the user it plays as may not play")
         finally:
             a.post(f"/Users/{av}/Policy", policy, expect=204)
 
@@ -1674,9 +1536,9 @@ def scenario_links(creds, apis):
             return [x for x in a.get("/Sessions") if x.get("Client") == "Zooid"
                     and (x.get("NowPlayingItem") or {}).get("Id", "").replace("-", "") == source_item["Id"].replace("-", "")]
         wait_until(lambda: len(playing_on_a()) == 1, 30, "playing the link shows on source-a as a Zooid session")
-        expect(all(x.get("UserId", "").replace("-", "") == av.replace("-", "") for x in playing_on_a()), "the session is the source's mapped user")
+        expect(all(x.get("UserId", "").replace("-", "") == av.replace("-", "") for x in playing_on_a()), "the session is the user local plays as on the source")
         expect(all(x.get("SupportsMediaControl") for x in playing_on_a()), "source-a's dashboard can control the session")
-        expect(playing_on_a()[0].get("DeviceName") == "ZooidIT (viewer)", f"the session is named after the viewer's client and user on local ({playing_on_a()[0].get('DeviceName')})")
+        expect(playing_on_a()[0].get("DeviceName") == "local (ZooidIT)", f"the session is named after the connection and the viewer's client ({playing_on_a()[0].get('DeviceName')})")
         # Jellyfin turns a reported transcode with no transcode job behind it into direct play, so the
         # mapping of a real transcode to a direct stream is covered by the unit tests. Here the source
         # must show a direct play or stream, never a transcode it is not running.
@@ -1693,17 +1555,13 @@ def scenario_links(creds, apis):
                "the stopped session stays listed as idle, so source-a's dashboard shows it stop")
         expect(user_data(a, av, source_item["Id"]).get("PlayCount") == 1, "the source counts the play once")
 
-        links = local.get("/Sync/Peer/Links")["Links"]
-        expect(any(l["LinkPath"].endswith(f"{title}.strm") and l["CopiedPath"].endswith(f"{title}.mp4") for l in links),
-               "local lists its link with the path its copy would have")
-
         set_linking(a, "local", False)
         status, _ = local.call("GET", f"/Videos/{item['Id']}/stream?static=true&mediaSourceId={source['Id']}", raw=True)
         expect(status >= 400, "turning linking off on the source stops the stream")
 
         # Promotion: the link becomes a full copy, downloaded the normal way, and then the .strm goes.
         configure_local(creds, local, ["source-a"])
-        _, result = local.post("/Sync/PromoteItems", {"SourceItemIds": [row()["SourceItemId"]]}, expect=200)
+        _, result = local.post("/Zooid/PromoteItems", {"SourceItemIds": [row()["SourceItemId"]]}, expect=200)
         expect(result.get("Promoted") == 1 and row()["StorageMode"] == "Promoting", "the Sync tab marks the link to become a copy")
         copy = os.path.join(folder, f"{title}.mp4")
         run_task(local, "ZooidDownloadContent")
@@ -1888,20 +1746,21 @@ def scenario_link_care(creds, apis):
         status, _, body = http(local, "GET", base, {"Range": "bytes=1000-1999"})
         expect(status == 206 and body == data[1000:2000], f"with a speed limit, a range is still the source's bytes ({status})")
 
-        # Two viewers of one link: each direct play is streamed as the user who asked. The viewer is
-        # the latest to press play and is then barred on the source, which must not stop the admin.
+        # Two viewers of one link both play it, and both stream as the user the connection plays as.
         viewer = Api("local-viewer", SERVERS["local"]["port"], "viewer-device")
         _, auth = viewer.post("/Users/AuthenticateByName", {"Username": "viewer", "Pw": ""}, expect=200)
         viewer.token = auth["AccessToken"]
         film.play_info()
         status, _ = viewer.call("POST", f"/Items/{film.item['Id']}/PlaybackInfo?userId={lv}", {}, raw=True)
         expect(status == 200, f"a second user may play the link too ({status})")
+        status, _, body = http(viewer, "GET", base)
+        expect(status == 200 and body == data, f"the second user's direct play streams the file ({status})")
+        set_plays_as(a, "local", av)
         a.post(f"/Users/{av}/Policy", dict(policy, EnableMediaPlayback=False), expect=204)
-        status, _, body = http(local, "GET", base)
-        expect(status == 200 and body == data, f"the first user's direct play streams as them, though another pressed play last ({status})")
-        status, _, _ = http(viewer, "GET", base)
-        expect(status == 403, f"the barred user's own direct play is refused by the source ({status})")
+        status, _, _ = http(local, "GET", base)
+        expect(status == 403, f"once the user the connection plays as may not play, the source refuses the stream ({status})")
         a.post(f"/Users/{av}/Policy", policy, expect=204)
+        set_plays_as(a, "local", "")
 
         # The content sync checks links against the source: a file that is gone flags the link.
         expect(film.row().get("Status") == "Synced", "the link is settled before its file goes")
@@ -1928,14 +1787,14 @@ def scenario_link_cache(creds, apis):
     film = LinkedFilm(creds, apis, seconds=20, size="320x240", local_flags=dict(LinkCacheSizeGb=1, LinkCacheRetentionDays=0)).setup()
     a, local = film.a, film.local
     try:
-        expect(local.get("/Sync/LinkCache").get("Enabled") is True, "the link cache is on")
+        expect(local.get("/Zooid/LinkCache").get("Enabled") is True, "the link cache is on")
         film.play_info()
         data = film.original()
         base = f"/Videos/{film.item['Id']}/stream?static=true&mediaSourceId={film.source['Id']}"
         play = {"ItemId": film.item["Id"], "MediaSourceId": film.source["Id"], "PlaySessionId": uuid.uuid4().hex, "PositionTicks": 0, "CanSeek": True, "PlayMethod": "DirectPlay"}
         local.post("/Sessions/Playing", play, expect=204)
-        wait_until(lambda: local.get("/Sync/LinkCache").get("Files") == 1, 90, "playing the link caches its file")
-        expect(local.get("/Sync/LinkCache").get("UsedBytes") == len(data), "the cached file is the size of the source's")
+        wait_until(lambda: local.get("/Zooid/LinkCache").get("Files") == 1, 90, "playing the link caches its file")
+        expect(local.get("/Zooid/LinkCache").get("UsedBytes") == len(data), "the cached file is the size of the source's")
         expect((film.row() or {}).get("Cached") is True, "the Sync tab shows the link as cached")
         expect(os.path.exists(film.link) and not os.path.exists(os.path.join(film.folder, f"{film.title}.mp4")), "the link is still a .strm, with no copy in the library")
         local.post("/Sessions/Playing/Stopped", dict(play, PositionTicks=10_000_000), expect=204)
@@ -1962,7 +1821,7 @@ def scenario_link_cache(creds, apis):
         set_linking(a, "local", True)
 
         film.configure(LinkCacheSizeGb=0)
-        expect(local.get("/Sync/LinkCache").get("Enabled") is False, "the cache is off at size 0")
+        expect(local.get("/Zooid/LinkCache").get("Enabled") is False, "the cache is off at size 0")
         leftovers = run(["docker", "exec", "zooid-it-local", "sh", "-c", "ls /cache/zooid-links 2>/dev/null | wc -l"], capture=True, check=False).stdout.strip()
         expect(leftovers == "0", f"switching the cache off empties it ({leftovers} file(s) left)")
         film.play_info()
@@ -1975,18 +1834,18 @@ def scenario_link_cache(creds, apis):
         film.play_info()
         play = dict(play, PlaySessionId=uuid.uuid4().hex, MediaSourceId=film.source["Id"])
         local.post("/Sessions/Playing", play, expect=204)
-        wait_until(lambda: local.get("/Sync/LinkCache").get("Files") == 1, 90, "playing the link caches its file again")
+        wait_until(lambda: local.get("/Zooid/LinkCache").get("Files") == 1, 90, "playing the link caches its file again")
         local.post("/Sessions/Playing/Stopped", dict(play, PositionTicks=10_000_000), expect=204)
-        listed = local.get("/Sync/Items?cached=true&take=200")["Items"]
+        listed = local.get("/Zooid/Items?cached=true&take=200")["Items"]
         expect([r["SourceItemId"] for r in listed] == [film.row()["SourceItemId"]], f"the Cached filter lists the cached link and nothing else ({len(listed)})")
         set_linking(a, "local", False)
-        _, result = local.post("/Sync/PromoteItems", {"SourceItemIds": [film.row()["SourceItemId"]]}, expect=200)
+        _, result = local.post("/Zooid/PromoteItems", {"SourceItemIds": [film.row()["SourceItemId"]]}, expect=200)
         expect(result.get("Promoted") == 1 and result.get("FromCache") == 1, f"keeping the link takes its file from the cache ({result})")
         copy = os.path.join(film.folder, f"{film.title}.mp4")
         wait_until(lambda: os.path.exists(copy) and not os.path.exists(film.link), 120, "the cached file is in the library and the link is gone")
         with open(copy, "rb") as f:
             expect(f.read() == data, "the kept copy is the source's file")
-        expect(local.get("/Sync/LinkCache").get("Files") == 0, "the file left the cache when it moved into the library")
+        expect(local.get("/Zooid/LinkCache").get("Files") == 0, "the file left the cache when it moved into the library")
         wait_until(lambda: (film.row() or {}).get("StorageMode") == "Copy", 60, "the row is a copy")
     finally:
         set_linking(a, "local", True)
@@ -2016,7 +1875,7 @@ def scenario_link_download(creds, apis):
         status, _, body = http(local, "GET", path, {"Range": "bytes=1000-1999"})
         expect(status == 206 and body == data[1000:2000], f"a download resumes from a range ({status})")
         status, _, body = http(local, "GET", f"/Items/{film.item['Id']}/File")
-        expect(status == 403 and b"/Sync/Link/" not in body, f"Jellyfin's file route still refuses a link ({status})")
+        expect(status == 403 and b"/Zooid/Link/" not in body, f"Jellyfin's file route still refuses a link ({status})")
 
         a.post(f"/Users/{au}/Policy", dict(source_policy, EnableContentDownloading=False), expect=204)
         status, _, body = http(local, "GET", path)
@@ -2033,7 +1892,7 @@ def scenario_link_download(creds, apis):
         film.play_info()
         play = {"ItemId": film.item["Id"], "MediaSourceId": film.source["Id"], "PlaySessionId": uuid.uuid4().hex, "PositionTicks": 0, "CanSeek": True, "PlayMethod": "DirectPlay"}
         local.post("/Sessions/Playing", play, expect=204)
-        wait_until(lambda: local.get("/Sync/LinkCache").get("Files") == 1, 90, "playing the link caches its file")
+        wait_until(lambda: local.get("/Zooid/LinkCache").get("Files") == 1, 90, "playing the link caches its file")
         local.post("/Sessions/Playing/Stopped", dict(play, PositionTicks=10_000_000), expect=204)
         status, headers, body = http(local, "GET", path)
         expect(status == 200 and body == data, f"a cached link downloads the file ({status}, {len(body)} bytes)")
@@ -2055,7 +1914,7 @@ def scenario_link_download(creds, apis):
 
 
 def scenario_link_cache_rules(creds, apis):
-    """A user mapping's own stream limit applies to that user, starting an episode caches the next one ahead, a library left out of the cache has its files dropped, a show picked to always keep becomes full copies in the library, removing the pick turns them back into links with each copy moved into the cache, and a copy kept by hand stays until it is turned back from the Storage tab."""
+    """A stream limit per viewer holds each viewer, starting an episode caches the next one ahead, a library left out of the cache has its files dropped, a show picked to always keep becomes full copies in the library, removing the pick turns them back into links with each copy moved into the cache, and a copy kept by hand stays until it is turned back from the Storage tab."""
     local, b = apis["local"], apis["source-b"]
     lu, bu = creds["servers"]["local"]["userId"], creds["servers"]["source-b"]["userId"]
     needle = f"Cache Show {uuid.uuid4().hex[:6]}"
@@ -2077,10 +1936,9 @@ def scenario_link_cache_rules(creds, apis):
         return sorted(re.search(r"S01E0\d", r["SourcePath"]).group(0) for r in all_rows(local) if needle in r["SourcePath"] and r.get("Cached"))
 
     def set_cap(streams):
-        """Sets the user mapping's stream limit on source-b."""
+        """Sets the connection's stream limit per viewer on source-b."""
         config = plugin_config(b)
-        mapping = next(m for e in config["Servers"] if e["Name"] == "local" for m in e["UserMappings"] if m["LocalUserId"] == bu)
-        mapping["LinkMaxStreams"] = streams
+        entry_of(config, creds, "local")["LinkMaxStreamsPerViewer"] = streams or 0
         save_plugin_config(b, config)
 
     def play_info(item):
@@ -2102,16 +1960,16 @@ def scenario_link_cache_rules(creds, apis):
         wait_until(lambda: len(episodes(local)) == 3, 150, "local lists the three episodes as links")
         first, second, third = episodes(local)
 
-        # A stream limit set on one user's mapping holds that user, with no per user limit on the server.
+        # A stream limit per viewer on the connection holds each viewer on local, with no limit on the connection as a whole.
         set_cap(1)
         status, _, source = play_info(first)
-        expect(status == 200, f"the user's first stream is allowed under their own limit of one ({status})")
+        expect(status == 200, f"the viewer's first stream is allowed under a limit of one ({status})")
         http(local, "GET", f"/Videos/{first['Id']}/stream?static=true&mediaSourceId={source['Id']}")
         status, body, _ = play_info(second)
-        expect(status == 403 and b"allows your account 1 stream at once" in body, f"a second stream is refused by the limit on the user's mapping ({status})")
+        expect(status == 403, f"a second stream from the same viewer is refused by the limit per viewer ({status}: {body[:160]!r})")
         set_cap(None)
         status, _, _ = play_info(second)
-        expect(status == 200, f"with the mapping's limit cleared, the server's own applies again ({status})")
+        expect(status == 200, f"with the limit cleared, the second stream is allowed ({status})")
 
         # Starting the first episode caches it, and the one after it.
         configure_local(creds, local, ["source-b"], FullScanIntervalHours=0, LinkCacheSizeGb=1, LinkCachePreCacheEpisodes=1, LinkCacheRetentionDays=0)
@@ -2129,7 +1987,7 @@ def scenario_link_cache_rules(creds, apis):
         mapping["ExcludeFromLinkCache"] = True
         save_plugin_config(local, config)
         run_task(local, "ZooidDownloadContent")
-        expect(cached() == [] and local.get("/Sync/LinkCache").get("Files") == 0, f"a library left out of the cache has its files dropped ({cached()})")
+        expect(cached() == [] and local.get("/Zooid/LinkCache").get("Files") == 0, f"a library left out of the cache has its files dropped ({cached()})")
 
         # Picking the show to always keep turns its links into full copies on the next sync, cache or not.
         series = next(i for i in b.get("/Items?IncludeItemTypes=Series&Recursive=true&Fields=Path")["Items"] if needle in (i.get("Path") or ""))
@@ -2147,10 +2005,10 @@ def scenario_link_cache_rules(creds, apis):
                f"the episodes are files in the library, with no links left ({files})")
         expect(all(r.get("Kept") == "Pick" for r in rows), f"each copy is recorded as kept by the pick ({[r.get('Kept') for r in rows]})")
         key = next(e["Key"] for e in plugin_config(local)["Servers"] if e["Name"] == "source-b")
-        listed = local.get(f"/Sync/KeptCopies?serverKey={key}&take=200")["Items"]
+        listed = local.get(f"/Zooid/KeptCopies?serverKey={key}&take=200")["Items"]
         expect(sorted(r["Id"] for r in listed if needle in r["SourcePath"]) == sorted(r["Id"] for r in rows) and all(r["Kept"] == "Pick" for r in listed if needle in r["SourcePath"]),
                "the Storage tab lists the three copies as kept by the pick")
-        status, body = local.post("/Sync/KeptCopies/Unkeep", {"Ids": [rows[0]["Id"]]}, expect=200)
+        status, body = local.post("/Zooid/KeptCopies/Unkeep", {"Ids": [rows[0]["Id"]]}, expect=200)
         expect(body["Queued"] == 0 and "Always keep pick" in (body["Skipped"][0]["Reason"] if body["Skipped"] else ""),
                "a copy the pick still covers is not turned back by hand, and says to remove the pick")
 
@@ -2175,13 +2033,13 @@ def scenario_link_cache_rules(creds, apis):
         expect(cached() == ["S01E01", "S01E02", "S01E03"], f"each copy moved into the link cache ({cached()})")
 
         # A copy kept by hand stays when no pick covers it, and is turned back by hand from the Storage tab.
-        status, body = local.post("/Sync/PromoteItems", {"SourceItemIds": [rows[0]["SourceItemId"]]}, expect=200)
+        status, body = local.post("/Zooid/PromoteItems", {"SourceItemIds": [rows[0]["SourceItemId"]]}, expect=200)
         run_task(local, "ZooidDownloadContent")
         run_task(local, "ZooidUpdateTables")
         kept = next(r for r in all_rows(local) if r["Id"] == rows[0]["Id"])
         expect(kept["StorageMode"] == "Copy" and kept["Status"] == "Synced" and kept.get("Kept") == "Hand",
                f"Keep Local Copy makes a copy kept by hand, which a refresh leaves alone ({kept['StorageMode']}, {kept['Status']}, {kept.get('Kept')})")
-        status, body = local.post("/Sync/KeptCopies/Unkeep", {"Ids": [kept["Id"]]}, expect=200)
+        status, body = local.post("/Zooid/KeptCopies/Unkeep", {"Ids": [kept["Id"]]}, expect=200)
         expect(body["Queued"] == 1, f"turning it back by hand queues it ({body})")
         run_task(local, "ZooidDownloadContent")
         back = next(r for r in all_rows(local) if r["Id"] == kept["Id"])
@@ -2199,7 +2057,7 @@ def scenario_link_cache_rules(creds, apis):
 
 
 def scenario_link_speed(creds, apis):
-    """A speed set on the server entry, or on one user's mapping, slows that stream and leaves the bytes unchanged, and another user's stream is not slowed by a limit on someone else's mapping."""
+    """A speed set on the connection slows its link streams and leaves the bytes unchanged."""
     local, a = apis["local"], apis["source-a"]
     lu, au, lv = creds["servers"]["local"]["userId"], creds["servers"]["source-a"]["userId"], creds["servers"]["local"]["viewerId"]
     needle = f"Speed {uuid.uuid4().hex[:6]}"
@@ -2211,12 +2069,10 @@ def scenario_link_speed(creds, apis):
     ffmpeg(source_folder, "-f", "lavfi", "-i", "testsrc=duration=20:size=640x480:rate=10", "-f", "lavfi", "-i", "anullsrc=r=8000:cl=mono",
            "-t", "20", "-vf", "noise=alls=60:allf=t", "-c:v", "libx264", "-b:v", "1500k", "-pix_fmt", "yuv420p", "-c:a", "aac", f"/out/{title}.mp4")
 
-    def set_speed(server=0, admin=None):
-        """Sets the speed on the server entry or on the user's mapping."""
+    def set_speed(server=0):
+        """Sets the speed on the connection."""
         config = plugin_config(a)
-        entry = next(e for e in config["Servers"] if e["Name"] == "local")
-        entry["LinkStreamSpeedMbps"] = server
-        next(m for m in entry["UserMappings"] if m["LocalUserId"] == au)["LinkStreamSpeedMbps"] = admin
+        entry_of(config, creds, "local")["LinkStreamSpeedMbps"] = server
         save_plugin_config(a, config)
 
     def timed(api, path):
@@ -2237,9 +2093,6 @@ def scenario_link_speed(creds, apis):
         run_task(local, "ZooidDownloadContent")
         wait_until(lambda: find_item(local, "Movie", needle) is not None, 150, "local lists the film")
         item = find_item(local, "Movie", needle)
-        viewer = Api("local-viewer", SERVERS["local"]["port"], "viewer-device")
-        _, auth = viewer.post("/Users/AuthenticateByName", {"Username": "viewer", "Pw": ""}, expect=200)
-        viewer.token = auth["AccessToken"]
 
         # One megabit is 125 KB a second after the opening burst.
         with open(os.path.join(source_folder, f"{title}.mp4"), "rb") as f:
@@ -2252,15 +2105,12 @@ def scenario_link_speed(creds, apis):
         expect(owed > 8, f"the film is big enough for a speed limit to show ({len(data)} bytes, {owed:.0f}s at 1 Mbps)")
         set_speed(server=1)
         status, body, slow = timed(local, path)
-        expect(status == 200 and body == data and slow > owed * 0.7, f"a speed on the server entry slows the stream and keeps its bytes ({slow:.1f}s, at least {owed * 0.7:.0f}s expected)")
-        set_speed(server=0, admin=1)
-        status, body, slow = timed(local, path)
-        expect(status == 200 and body == data and slow > owed * 0.7, f"a speed on one user's mapping slows that user's stream ({slow:.1f}s)")
-        viewer.call("POST", f"/Items/{item['Id']}/PlaybackInfo?userId={lv}", {}, raw=True)
-        status, body, other = timed(viewer, path)
-        expect(status == 200 and body == data and other < owed * 0.5, f"and leaves another user's stream at full speed ({other:.1f}s)")
+        expect(status == 200 and body == data and slow > owed * 0.7, f"a speed on the connection slows the stream and keeps its bytes ({slow:.1f}s, at least {owed * 0.7:.0f}s expected)")
+        set_speed(server=0)
+        status, body, fast = timed(local, path)
+        expect(status == 200 and body == data and fast < owed * 0.5, f"with the speed cleared the stream is fast again ({fast:.1f}s)")
     finally:
-        set_speed(0, None)
+        set_speed(0)
         configure_server(creds, a, "source-a", [])
         shutil.rmtree(source_folder, ignore_errors=True)
         shutil.rmtree(folder, ignore_errors=True)
@@ -2271,7 +2121,7 @@ def scenario_link_speed(creds, apis):
 
 
 def scenario_link_versions(creds, apis):
-    """A film in two versions has a link for each, and a user the source holds to a bitrate between them is offered, and plays, only the smaller."""
+    """A film in two versions has a link for each, and while the user the connection plays as is held to a bitrate between them, local is offered, and plays, only the smaller."""
     local, a = apis["local"], apis["source-a"]
     lu, au, av, lv = creds["servers"]["local"]["userId"], creds["servers"]["source-a"]["userId"], creds["servers"]["source-a"]["viewerId"], creds["servers"]["local"]["viewerId"]
     needle = f"Versions {uuid.uuid4().hex[:6]}"
@@ -2327,12 +2177,13 @@ def scenario_link_versions(creds, apis):
         source_item = find_item(a, "Movie", needle)
         rates = sorted(m.get("Bitrate") or 0 for m in a.get(f"/Items/{source_item['Id']}?userId={au}").get("MediaSources") or [])
         expect(len(rates) == 2 and rates[0] > 0 and rates[1] > rates[0] * 2, f"source-a knows the two versions' bitrates ({rates})")
+        set_plays_as(a, "local", av)
         a.post(f"/Users/{av}/Policy", dict(policy, RemoteClientBitrateLimit=(rates[0] + rates[-1]) // 2), expect=204)
         honor(True)
         status, body = viewer.call("POST", f"/Items/{item['Id']}/PlaybackInfo?userId={lv}", {}, raw=True)
         offered = json.loads(body)["MediaSources"] if status == 200 else []
         names = [m.get("Name") for m in offered]
-        expect(status == 200 and len(offered) == 1 and "480p" in (names[0] or ""), f"a user over the limit for the large version is offered only the small one ({status}, {names})")
+        expect(status == 200 and len(offered) == 1 and "480p" in (names[0] or ""), f"a viewer is offered only the small version while the user played as is over the limit for the large one ({status}, {names})")
         if offered:
             status, _, small = http(viewer, "GET", f"/Videos/{item['Id']}/stream?static=true&mediaSourceId={offered[0]['Id']}")
             with open(os.path.join(source_folder, f"{title} - 480p.mp4"), "rb") as f:
@@ -2757,16 +2608,16 @@ def scenario_link_hostile(creds, apis):
         film.play_info()
         with open(film.link, encoding="utf-8") as f:
             url = f.read().strip()
-        link_id = url.split("/Sync/Link/")[1].split("?")[0]
+        link_id = url.split("/Zooid/Link/")[1].split("?")[0]
         secret = url.split("?k=")[1]
-        prefix = url.split("/Sync/Link/")[0]
+        prefix = url.split("/Zooid/Link/")[0]
         cases = {
-            "a path climbing out of the route": (prefix + "/Sync/Link/..%2F..%2FSystem%2FInfo?k=" + secret, "403"),
-            "a link id that is not a row": (prefix + "/Sync/Link/" + "0" * 32 + "?k=" + secret, "403"),
-            "a very long link id": (prefix + "/Sync/Link/" + "a" * 3000 + "?k=x", "403"),
-            "no secret": (prefix + "/Sync/Link/" + link_id, "403"),
-            "the secret of another link": (prefix + "/Sync/Link/" + link_id[::-1] + "?k=" + secret, "403"),
-            "an empty secret": (prefix + "/Sync/Link/" + link_id + "?k=", "403"),
+            "a path climbing out of the route": (prefix + "/Zooid/Link/..%2F..%2FSystem%2FInfo?k=" + secret, "403"),
+            "a link id that is not a row": (prefix + "/Zooid/Link/" + "0" * 32 + "?k=" + secret, "403"),
+            "a very long link id": (prefix + "/Zooid/Link/" + "a" * 3000 + "?k=x", "403"),
+            "no secret": (prefix + "/Zooid/Link/" + link_id, "403"),
+            "the secret of another link": (prefix + "/Zooid/Link/" + link_id[::-1] + "?k=" + secret, "403"),
+            "an empty secret": (prefix + "/Zooid/Link/" + link_id + "?k=", "403"),
         }
         for label, (target, code) in cases.items():
             got = in_local(target)
@@ -2780,16 +2631,13 @@ def scenario_link_hostile(creds, apis):
         expect(got in ("200", "206", "416"), f"a malformed Range is answered, not failed ({got})")
         got = in_local("-I", url)
         expect(got in ("200", "206"), f"HEAD on a link with a live grant answers ({got})")
-        status, _, _ = http(film.local, "GET", "/Sync/Link/" + link_id + "?k=" + secret)
+        status, _, _ = http(film.local, "GET", "/Zooid/Link/" + link_id + "?k=" + secret)
         expect(status == 403, f"the right link and secret from outside the server are refused ({status})")
-        status, body = film.local.call("POST", "/Sync/Peer/Stream/Check", {"ServerId": "nobody", "ItemId": link_id})
-        expect(status == 409, f"a stream check from a server not configured here is refused ({status})")
-        status, body = film.local.call("POST", "/Sync/Peer/Playback", None)
-        expect(status in (400, 415), f"an empty playback report is malformed ({status})")
-        status, body = film.local.call("POST", "/Sync/Peer/Control", {"ServerId": film.creds["servers"]["source-a"]["serverId"], "SessionKey": "x" * 300})
-        expect(status in (400, 428), f"a control request with an oversized session is refused ({status})")
+        for route, body in (("Stream/Check", {"ServerId": "nobody", "ItemId": link_id}), ("Playback", None), ("Control", {"SessionKey": "x" * 300})):
+            status, _ = film.local.call("POST", f"/Zooid/Peer/{route}", body)
+            expect(status == 403, f"an unsigned call to Peer/{route} is refused ({status})")
         status, _, body = http(film.local, "GET", f"/Items/{film.item['Id']}/Download")
-        expect(status == 200 and b"/Sync/Link/" not in body, f"downloading a link sends the file, never the .strm ({status})")
+        expect(status == 200 and b"/Zooid/Link/" not in body, f"downloading a link sends the file, never the .strm ({status})")
         logs = run(["docker", "logs", "--since", "3m", "zooid-it-local"], capture=True, check=False)
         errors = [l for l in (logs.stdout + logs.stderr).splitlines() if "[ERR]" in l and ("Link" in l or "Zooid" in l)]
         expect(not errors, f"none of those requests logged an error ({errors[:2]})")
@@ -2841,7 +2689,7 @@ def scenario_link_restarts(creds, apis):
         restart_container("source-a", film.a)
         status, _ = film.play_info()
         status2, _, body = http(film.local, "GET", f"/Videos/{film.item['Id']}/stream?static=true&mediaSourceId={(film.source or {}).get('Id')}")
-        expect(status == 200 and body == film.original(), f"the link plays after source-a restarts, pairing again on its own ({status}, {status2})")
+        expect(status == 200 and body == film.original(), f"the link plays after source-a restarts ({status}, {status2})")
     finally:
         film.teardown()
 
@@ -2971,7 +2819,7 @@ def scenario_link_full_disk(creds, apis):
         # This scenario's rows are copies queued on a full disk, which would hold back the next run.
         ids = [r["SourceItemId"] for r in rows if r["Status"] != "Ignored"]
         if ids:
-            local.post("/Sync/IgnoreItems", {"SourceItemIds": ids}, expect=200)
+            local.post("/Zooid/IgnoreItems", {"SourceItemIds": ids}, expect=200)
 
     set_aside([r for r in all_rows(local) if "/Tiny " in r["SourcePath"]])
     try:
@@ -2990,7 +2838,7 @@ def scenario_link_full_disk(creds, apis):
         mapping.update({"LocalLibraryId": tiny, "LocalLibraryName": "Tiny", "LocalRootPath": "/media-tiny", "StorageMode": "Link"})
         entry["LibraryMappings"] = [mapping]
         save_plugin_config(local, config)
-        disk = [d for d in local.get("/Sync/DiskSpace") if d["Path"] == "/media-tiny"]
+        disk = [d for d in local.get("/Zooid/DiskSpace") if d["Path"] == "/media-tiny"]
         expect(disk and not disk[0]["IsSufficient"], f"the small disk reads as below the 1 GB floor ({disk})")
 
         link = f"/media-tiny/{title}/{title}.strm"
@@ -3180,6 +3028,7 @@ def scenario_link_universal_audio(creds, apis):
         wait_until(lambda: find_track(a) is not None, 150, "source-a lists the track")
         configure_server(creds, a, "source-a", ["local"], {"local": "Pull"})
         set_linking(a, "local", True)
+        offer(creds, a, "local", a_music)
         configure_local(creds, local, ["source-a"], FullScanIntervalHours=0)
         config = plugin_config(local)
         entry = next(e for e in config["Servers"] if e["Name"] == "source-a")
@@ -3204,7 +3053,7 @@ def scenario_link_universal_audio(creds, apis):
         for label, extra in (("with redirection left out", ""), ("with redirection asked for", "&EnableRedirection=true")):
             status, headers, body = http(local, "GET", f"/Audio/{item['Id']}/universal?UserId={lu}&Container=mp3&EnableRemoteMedia=true{extra}")
             location = headers.get("Location") or headers.get("location") or ""
-            expect(status in (200, 206) and body == original and "Sync/Link" not in location,
+            expect(status in (200, 206) and body == original and "Zooid/Link" not in location,
                    f"universal audio {label} plays the track itself ({status}, {len(body)} of {len(original)} bytes)")
     finally:
         configure_server(creds, a, "source-a", [])
@@ -3230,7 +3079,7 @@ def now_stamp():
 def plugin_errors(container, since, allowed=()):
     """Errors a server logged since a point in time, leaving out the browser's expired session and any the scenario causes on purpose."""
     logs = run(["docker", "logs", "--since", since, container], capture=True, check=False)
-    noise = ("Insufficient disk space", "pre-flight aborted", "Invalid token", "Token is required", "whitelist entry", "paused until", *allowed)
+    noise = ("Insufficient disk space", "pre-flight aborted", "Invalid token", "Token is required", "paused until", *allowed)
     return [l for l in (logs.stdout + logs.stderr).splitlines()
             if ("[ERR]" in l or "[FTL]" in l) and not any(n in l for n in noise)]
 
@@ -3302,7 +3151,7 @@ def scenario_chaos_tampered_links(creds, apis):
             row = film.row() or {}
             expect(open(film.link, encoding="utf-8").read() == content, f"a .strm holding {label} is left as it is, since Zooid no longer owns it")
             expect(row.get("Status") == "Errored" and "did not write" in (row.get("ErrorMessage") or ""), f"its row says why ({row.get('Status')})")
-            film.local.post("/Sync/MarkSynced", {"SourceItemIds": [row.get("SourceItemId")]}, expect=200)
+            film.local.post("/Zooid/MarkSynced", {"SourceItemIds": [row.get("SourceItemId")]}, expect=200)
         # A .strm with nothing in it points nowhere, as one cut short by a power loss does, so it is written again.
         with open(film.link, "w", encoding="utf-8") as f:
             f.write("")
@@ -3401,8 +3250,8 @@ def scenario_chaos_fuzz_routes(creds, apis):
     since = now_stamp()
     import random as _random
     rng = _random.Random(99)
-    targets = ["/Sync/Peer/Stream/Check", "/Sync/Peer/Playback", "/Sync/Peer/Control", "/Sync/PromoteItems"]
-    gets = ["/Sync/Peer/Links", "/Sync/Peer/Stream/{g}", "/Sync/Peer/Stream/not-a-guid", "/Sync/Link/{g}", "/Sync/Link/{g}?k={s}", "/Sync/Peer/Stream/{g}?probe=maybe&userId={s}"]
+    targets = ["/Zooid/Peer/Stream/Check", "/Zooid/Peer/Playback", "/Zooid/Peer/Control", "/Zooid/PromoteItems"]
+    gets = ["/Zooid/Peer/Links", "/Zooid/Peer/Stream/{g}", "/Zooid/Peer/Stream/not-a-guid", "/Zooid/Link/{g}", "/Zooid/Link/{g}?k={s}", "/Zooid/Peer/Stream/{g}?probe=maybe&userId={s}"]
     values = [None, 0, -1, 2**63, 1.5, True, "", " ", "x" * 70000, "\u0000‮", "../../etc/passwd", [], {}, [1, "a"], {"a": {"b": {"c": []}}}, "00000000-0000-0000-0000-000000000000"]
     fields = ["ServerId", "ItemId", "UserId", "SourceUserId", "SessionKey", "Event", "PositionTicks", "Command", "SeekPositionTicks", "Text", "Header", "TimeoutMs", "SourceItemIds", "PlayMethod", "IsPaused"]
     statuses = {}
@@ -3591,22 +3440,314 @@ def scenario_link_embedded_subtitles(creds, apis):
         configure_local(creds, local, ["source-a", "source-b"], FullScanIntervalHours=24, MissingContentAction=None)
         run_task(local, "ZooidUpdateTables")
 
+# --------------------------------------------------------------------------------------------------
+# Connections
+# --------------------------------------------------------------------------------------------------
+
+def connected(api, creds, name):
+    """Returns whether a server lists a pool server among its accepted connections."""
+    return any(c["ServerId"] == creds["servers"][name]["zooidId"] for c in overview_of(api)["Connections"])
+
+
+def cut(api, creds, name):
+    """Cuts a server's connection to a pool server and returns the status."""
+    return api.call("POST", f"/Zooid/Connections/{creds['servers'][name]['zooidId']}/Cut")[0]
+
+
+def pending(api, kind, server_id):
+    """Returns the waiting rows of one kind from one server."""
+    return [p for p in overview_of(api)["Pending"] if p["Kind"] == kind and p["ServerId"] == server_id]
+
+
+def scenario_connections_join_introduce(creds, apis):
+    """A join code that waits for the admin connects once accepted and the joiner asks again, a used code serves no one else, and an introduction connects two servers once both agree."""
+    a, b, local = apis["source-a"], apis["source-b"], apis["local"]
+    ida, idb, idl = (creds["servers"][n]["zooidId"] for n in ("source-a", "source-b", "local"))
+    try:
+        expect(cut(a, creds, "source-b") == 204 and cut(b, creds, "source-a") == 204, "both sides cut the connection")
+        expect(not connected(a, creds, "source-b") and not connected(b, creds, "source-a"), "neither side lists the other once cut")
+
+        # A code made to wait: the join is held until source-a's admin accepts it.
+        joined = join(apis, "source-a", "source-b", accept_on_use=False)
+        expect(joined["Status"] == 202 and "accept" in joined["Message"], f"a join on a code that waits says so ({joined})")
+        held = pending(a, "Join", idb)
+        expect(len(held) == 1 and held[0]["Fingerprint"] == overview_of(b)["Fingerprint"], "source-a holds the join with source-b's fingerprint")
+        expect(not connected(a, creds, "source-b") and not connected(b, creds, "source-a"), "nothing connects before the admin accepts")
+        _, accepted = a.post(f"/Zooid/Connections/Pending/Join/{idb}/Accept", None, expect=200)
+        expect(accepted["Status"] == 200 and not pending(a, "Join", idb), f"accepting clears the held join ({accepted})")
+        code = joined["Code"]
+        expect(any(o["ServerId"] == ida for o in overview_of(b)["Outgoing"]), "source-b keeps the join waiting, so it can ask again")
+        _, again = b.post(f"/Zooid/Connections/Outgoing/{ida}/Retry", None, expect=200)
+        expect(again["Status"] == 200, f"asking again once accepted connects ({again})")
+        expect(connected(a, creds, "source-b") and connected(b, creds, "source-a"), "both sides list each other")
+        rows = {c["ServerId"]: c for c in overview_of(a)["Connections"]}
+        expect(rows.get(idb, {}).get("Fingerprint") == overview_of(b)["Fingerprint"], "source-a shows source-b's own fingerprint")
+        _, reused = local.post("/Zooid/Connections/Join", {"Code": code, "AllowPrivateNetwork": True}, expect=200)
+        expect(reused["Status"] != 200, f"a code another server used is refused ({reused})")
+
+        # An introduction: local knows both and introduces them.
+        cut(a, creds, "source-b")
+        cut(b, creds, "source-a")
+        _, introduced = local.post("/Zooid/Connections/Introduce", {"ServerId": ida, "ToServerId": idb}, expect=200)
+        expect(introduced["Status"] == 200 and "asked first" in introduced["Message"], f"the introduction waits for source-a ({introduced})")
+        asked = pending(a, "IntroduceAsk", idb)
+        expect(len(asked) == 1 and asked[0]["IntroducerId"] == idl and asked[0]["IntroducerName"] == "local", "source-a holds the ask, naming local as the introducer")
+        _, agreed = a.post(f"/Zooid/Connections/Pending/IntroduceAsk/{idb}/Accept?introducerId={idl}", None, expect=200)
+        expect(agreed["Status"] == 200, f"source-a agrees ({agreed})")
+        wait_until(lambda: len(pending(b, "Introduction", ida)) == 1, 30, "source-b holds the introduction from source-a")
+        expect(not connected(a, creds, "source-b") and not connected(b, creds, "source-a"), "nothing connects before source-b agrees")
+        _, taken = b.post(f"/Zooid/Connections/Pending/Introduction/{ida}/Accept", None, expect=200)
+        expect(taken["Status"] == 200, f"source-b accepts the introduction ({taken})")
+        expect(connected(a, creds, "source-b") and connected(b, creds, "source-a"), "the introduction connected both sides")
+        key = entry_of(plugin_config(b), creds, "source-a")["Key"]
+        _, checked = b.post("/Zooid/Hints/CheckPeer", {"ServerKey": key, "Mode": "Pull"}, expect=200)
+        expect(checked["Severity"] == "ok", f"a signed call from source-b to source-a passes ({checked['Message']})")
+    finally:
+        connect_pool(creds, apis, POOL_NAMES)
+
+
+def scenario_connections_cut(creds, apis):
+    """A cut connection keeps the copies it made, the other side's signed calls are refused, and a new join settles the copies again without a download."""
+    local, a = apis["local"], apis["source-a"]
+    pool_seed(creds, apis)
+    copy = os.path.join(STATE, "media", "local", "Movies", "Only A (2021)", "Only A (2021).mp4")
+    try:
+        configure_local(creds, local, ["source-a", "source-b"])
+        run_task(local, "ZooidContent")
+        before = os.path.getmtime(copy) if os.path.exists(copy) else 0
+        expect(before > 0, "local holds its copy of Only A")
+        expect(cut(local, creds, "source-a") == 204, "local cuts its connection to source-a")
+        expect(not connected(local, creds, "source-a") and entry_of(plugin_config(local), creds, "source-a") is None, "local no longer keeps source-a")
+        expect(cut(local, creds, "source-a") == 404, "cutting it again finds nothing")
+        # Source-b's films are left out, so its copy of the shared film does not take the place of source-a's.
+        configure_local(creds, local, ["source-b"], MissingContentAction="Delete")
+        config = plugin_config(local)
+        entry_of(config, creds, "source-b")["LibraryMappings"] = [m for m in entry_of(config, creds, "source-b")["LibraryMappings"] if m["SourceLibraryName"] != "Movies"]
+        save_plugin_config(local, config)
+        run_task(local, "ZooidContent")
+        expect(os.path.exists(copy), "a Sync Content run with Removed files set to Delete keeps the copies from the cut connection")
+
+        configure_server(creds, a, "source-a", ["local"], {"local": "Sync"}, **INFO_FLAGS)
+        key = entry_of(plugin_config(a), creds, "local")["Key"]
+        _, checked = a.post("/Zooid/Hints/CheckPeer", {"ServerKey": key, "Mode": "Sync"}, expect=200)
+        expect(checked["Severity"] != "ok" and "refused" in checked["Message"].lower(), f"source-a's signed call to local is refused ({checked['Message']})")
+        set_overview(a, "Movie", "Only A", f"Cut test {time.strftime('%H:%M:%S')}")
+        a.post("/Zooid/Hints/Run", None, expect=204)
+        wait_until(lambda: "refused" in (next((p for p in hints(a)["Peers"] if p["Name"] == "local"), {}).get("Reason") or ""), 60,
+                   "a change source-a sends to local is refused and paused")
+    finally:
+        for r in hints(a)["Outbound"]:
+            a.call("DELETE", f"/Zooid/Hints/Outbound/{r['Id']}", expect=204)
+        reset_connections(creds, a, "source-a")
+        joined = join(apis, "local", "source-a")
+        expect(joined["Status"] == 200, f"a new join connects the two again ({joined['Message']})")
+        connect_pool(creds, apis, POOL_NAMES)
+        # Source-a holds its pause on local in memory for the refused retry time, so it starts afresh.
+        restart_container("source-a", a)
+    configure_local(creds, local, ["source-a", "source-b"])
+    run_task(local, "ZooidContent")
+    row = content_rows(local).get("Only A (2021).mp4") or {}
+    expect(row.get("Status") == "Synced" and row.get("ServerName") == "source-a", f"after the new join the copy is settled with source-a again ({row.get('Status')}, {row.get('ServerName')})")
+    expect(os.path.exists(copy) and os.path.getmtime(copy) == before, "and it was not downloaded again")
+
+
+# --------------------------------------------------------------------------------------------------
+# Placement, hand deletions, and versions
+# --------------------------------------------------------------------------------------------------
+
+def add_library(api, name, kind, paths):
+    """Adds a library over the given paths, unless one by that name exists, and returns its ID."""
+    found = next((f for f in api.get("/Library/VirtualFolders") if f["Name"] == name), None)
+    if found is None:
+        options = json.loads(json.dumps(LIBRARY_OPTIONS))
+        options["LibraryOptions"]["TypeOptions"] = [{"Type": t, "MetadataFetchers": [], "MetadataFetcherOrder": [], "ImageFetchers": [], "ImageFetcherOrder": []} for t in ("Movie", "Series", "Season", "Episode")]
+        query = "&".join("paths=" + urllib.parse.quote(p, safe="") for p in paths)
+        api.post(f"/Library/VirtualFolders?name={name}&collectionType={kind}&refreshLibrary=false&{query}", options, expect=204)
+        found = next(f for f in api.get("/Library/VirtualFolders") if f["Name"] == name)
+    return found["ItemId"]
+
+
+def offer(creds, api, peer, library_id):
+    """Offers one more library of a server to a connection."""
+    config = plugin_config(api)
+    entry_of(config, creds, peer)["OfferedLibraryIds"].append(library_id)
+    save_plugin_config(api, config)
+
+
+def remove_library(api, name):
+    """Removes a library once the server is not scanning."""
+    wait_scans_idle(api)
+    api.call("DELETE", f"/Library/VirtualFolders?name={name}&refreshLibrary=false", raw=True)
+
+
+def fullness(path):
+    """Returns how full the disk under a path in local is, from 0 to 1."""
+    out = run(["docker", "exec", "zooid-it-local", "df", "-k", path], capture=True, check=False).stdout.splitlines()[-1].split()
+    total, used = int(out[1]), int(out[2])
+    return used / total if total else 1.0
+
+
+def scenario_content_split_mapping(creds, apis):
+    """A mapping split over two disks places each new title folder on the least full disk, and a new episode joins its show on the disk the show is on."""
+    local, b = apis["local"], apis["source-b"]
+    tag = uuid.uuid4().hex[:6]
+    one, two = f"Split One {tag} (2024)", f"Split Two {tag} (2024)"
+    source_root = os.path.join(STATE, "media", "source-b", "SplitSrc")
+    first, second = "/media-tiny/Split", "/media-tiny2/Split"
+
+    def episode(show, number):
+        """Writes one episode of a show on source-b."""
+        season = os.path.join(source_root, show, "Season 01")
+        os.makedirs(season, exist_ok=True)
+        ffmpeg(season, "-f", "lavfi", "-i", "testsrc=duration=2:size=64x48:rate=10", "-f", "lavfi", "-i", "anullsrc=r=8000:cl=mono",
+               "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", f"/out/{show} - S01E0{number} - Part {number}.mp4")
+
+    def on(root, show):
+        """Returns the episodes of a show local holds under one of the split paths."""
+        out = run(["docker", "exec", "zooid-it-local", "sh", "-c", f"ls '{root}/{show}/Season 01' 2>/dev/null"], capture=True, check=False).stdout
+        return sorted(f for f in out.split("\n") if f.endswith(".mp4"))
+
+    def listed():
+        """Returns the episodes source-b lists for the tag."""
+        return [i for i in b.get("/Items?IncludeItemTypes=Episode&Recursive=true&Fields=Path")["Items"] if tag in (i.get("Path") or "")]
+
+    def empty_disks():
+        """Empties both small disks and makes the split paths."""
+        run(["docker", "exec", "zooid-it-local", "sh", "-c", "rm -rf /media-tiny/* /media-tiny2/* && mkdir -p /media-tiny/Split /media-tiny2/Split"], check=False)
+
+    try:
+        for api in (local, b):
+            wait_scans_idle(api)
+        empty_disks()
+        episode(one, 1)
+        episode(one, 2)
+        source_library = add_library(b, "SplitSrc", "tvshows", ["/media/SplitSrc"])
+        local_library = add_library(local, "Split", "tvshows", [first, second])
+        offer(creds, b, "local", source_library)
+        b.post("/Library/Refresh", None, expect=204)
+        wait_until(lambda: len(listed()) == 2, 150, "source-b lists the first show's two episodes")
+        configure_local(creds, local, ["source-b"], FullScanIntervalHours=0)
+        config = plugin_config(local)
+        entry_of(config, creds, "source-b")["LibraryMappings"] = [{
+            "SourceLibraryId": source_library, "SourceLibraryName": "SplitSrc", "SourceRootPath": "/media/SplitSrc",
+            "LocalLibraryId": local_library, "LocalLibraryName": "Split", "LocalRootPath": first,
+            "SplitRootPaths": [second], "SplitRule": "Balanced",
+            "IsEnabled": True, "FilterMode": "AllowAll", "FilteredItems": []}]
+        save_plugin_config(local, config)
+        run_task(local, "ZooidContent")
+        expect(len(on(first, one)) == 2 and not on(second, one), f"with both disks as empty, the first show goes whole to the first path ({on(first, one)}, {on(second, one)})")
+
+        # The first disk is filled past the second, so the next new title goes to the second.
+        run(["docker", "exec", "zooid-it-local", "dd", "if=/dev/zero", "of=/media-tiny/pad", "bs=1M", "count=32"], capture=True, check=False)
+        expect(fullness("/media-tiny") > fullness("/media-tiny2"), f"the first disk is now the fuller one ({fullness('/media-tiny'):.2f} against {fullness('/media-tiny2'):.2f})")
+        episode(one, 3)
+        episode(two, 1)
+        episode(two, 2)
+        b.post("/Library/Refresh", None, expect=204)
+        wait_until(lambda: len(listed()) == 5, 150, "source-b lists the new episodes")
+        run_task(local, "ZooidContent")
+        expect(len(on(second, two)) == 2 and not on(first, two), f"a new show goes to the path that is now least full ({on(second, two)}, {on(first, two)})")
+        expect(len(on(first, one)) == 3 and not on(second, one), f"a new episode joins its show on the path it is on ({on(first, one)}, {on(second, one)})")
+    finally:
+        shutil.rmtree(source_root, ignore_errors=True)
+        remove_library(b, "SplitSrc")
+        remove_library(local, "Split")
+        run(["docker", "exec", "zooid-it-local", "sh", "-c", "rm -rf /media-tiny/* /media-tiny2/*"], check=False)
+        reset_connections(creds, b, "source-b")
+        configure_local(creds, local, ["source-a", "source-b"], FullScanIntervalHours=24)
+
+
+def scenario_content_hand_deletion(creds, apis):
+    """A title deleted here by hand stays away after the next Sync Content, with the reason on its row."""
+    local, b = apis["local"], apis["source-b"]
+    needle = f"By Hand {uuid.uuid4().hex[:6]}"
+    title = f"{needle} (2024)"
+    source = os.path.join(STATE, "media", "source-b", "Movies", title)
+    copy = os.path.join(STATE, "media", "local", "Movies", title)
+    try:
+        wait_scans_idle(local)
+        make_film("source-b", title)
+        rescan_until(b, "Movie", needle, True, "source-b lists the film")
+        configure_local(creds, local, ["source-a", "source-b"], FullScanIntervalHours=0)
+        run_task(local, "ZooidContent")
+        expect(os.path.exists(os.path.join(copy, f"{title}.mp4")), "local copied the film")
+        rescan_until(local, "Movie", needle, True, "local lists the copy")
+
+        shutil.rmtree(copy)
+        rescan_until(local, "Movie", needle, False, "local's library no longer lists the film deleted by hand")
+        run_task(local, "ZooidContent")
+        run_task(local, "ZooidContent")
+        expect(not os.path.exists(copy), "two Sync Content runs do not bring the title back")
+        row = content_rows(local).get(f"{title}.mp4") or {}
+        expect(row.get("Status") == "Ignored" and "by hand" in (row.get("ErrorMessage") or row.get("Reason") or ""),
+               f"its row is Ignored and says it was deleted by hand ({row.get('Status')}: {row.get('ErrorMessage') or row.get('Reason')})")
+    finally:
+        shutil.rmtree(source, ignore_errors=True)
+        shutil.rmtree(copy, ignore_errors=True)
+        rescan_until(b, "Movie", needle, False, "source-b no longer lists the film")
+        configure_local(creds, local, ["source-a", "source-b"], FullScanIntervalHours=24)
+
+
+def scenario_content_version_rule(creds, apis):
+    """Two servers offer one title for the same place: Highest quality takes the higher resolution over the higher rank, and the copy held stays when the rule changes."""
+    local, a, b = apis["local"], apis["source-a"], apis["source-b"]
+    needle = f"Two Offers {uuid.uuid4().hex[:6]}"
+    title = f"{needle} (2024)"
+    folders = [os.path.join(STATE, "media", n, "Movies", title) for n in ("source-a", "source-b", "local")]
+
+    def set_rule(rule):
+        """Sets the version rule of local's Movies mappings."""
+        config = plugin_config(local)
+        for entry in config["Servers"]:
+            for mapping in entry.get("LibraryMappings") or []:
+                if mapping["SourceLibraryName"] == "Movies":
+                    mapping["VersionRule"] = rule
+        save_plugin_config(local, config)
+
+    try:
+        wait_scans_idle(local)
+        make_film("source-a", title, size="64x48")
+        make_film("source-b", title, size="320x240")
+        rescan_until(a, "Movie", needle, True, "source-a lists its small version")
+        rescan_until(b, "Movie", needle, True, "source-b lists its large version")
+        configure_local(creds, local, ["source-a", "source-b"], FullScanIntervalHours=0)
+        run_task(local, "ZooidUpdateTables")
+        row = content_rows(local).get(f"{title}.mp4") or {}
+        expect(row.get("ServerName") == "source-b", f"the higher resolution wins over the higher ranked server ({row.get('ServerName')})")
+        run_task(local, "ZooidDownloadContent")
+        held = os.path.join(folders[2], f"{title}.mp4")
+        expect(os.path.exists(held) and os.path.getsize(held) == os.path.getsize(os.path.join(folders[1], f"{title}.mp4")), "local holds source-b's file")
+        set_rule("Smallest")
+        run_task(local, "ZooidUpdateTables")
+        row = content_rows(local).get(f"{title}.mp4") or {}
+        expect(row.get("ServerName") == "source-b" and row.get("Status") == "Synced", f"a copy that just arrived stays when the rule would pick another ({row.get('ServerName')}, {row.get('Status')})")
+    finally:
+        for folder in folders:
+            shutil.rmtree(folder, ignore_errors=True)
+        rescan_until(a, "Movie", needle, False, "source-a no longer lists the film")
+        rescan_until(b, "Movie", needle, False, "source-b no longer lists the film")
+        configure_local(creds, local, ["source-a", "source-b"], FullScanIntervalHours=24)
+
+
 SCENARIOS = [
     ("content priority across two sources, movies and a show", scenario_content_priority),
-    ("reordering re-homes a shared item without deleting", scenario_reorder_rehomes),
+    ("content: ranking another server first keeps the held copy", scenario_reorder_keeps_held),
+    ("connections: a join code that waits, a used code, and an introduction", scenario_connections_join_introduce),
+    ("connections: a cut keeps copies and refuses signed calls", scenario_connections_cut),
+    ("content: a split mapping places title folders and keeps a show on one disk", scenario_content_split_mapping),
+    ("content: a title deleted here by hand stays away", scenario_content_hand_deletion),
+    ("content: the version rule takes the higher resolution", scenario_content_version_rule),
     ("metadata, images, and people carry over by type", scenario_metadata_by_type),
     ("people sync carries bios and images", scenario_people_sync),
     ("metadata and people hints, newest edit wins, scan keeps newer local", scenario_item_hints),
     ("content hints across the pool", scenario_content_hints),
     ("file changes: renames, new containers, rewrites, and removals reach a copy", lambda c, a: scenario_file_changes(c, a, "Copy")),
     ("file changes: renames, new containers, rewrites, and removals reach a link", lambda c, a: scenario_file_changes(c, a, "Link")),
-    ("peer and operator endpoints require Jellyfin authentication", scenario_peer_endpoint_auth),
-    ("check link judges the pairing by direction", scenario_check_link_by_direction),
-    ("push responses: paused peers, declined hints, activity entries", scenario_push_responses),
+    ("auth: operator routes need an administrator and peer routes need a signature", scenario_peer_endpoint_auth),
+    ("hints: check link reads a connected server and a refusal", scenario_check_link),
+    ("hints: push responses, paused peers, declined hints, activity entries", scenario_push_responses),
     ("queue: failed changes are retried or dismissed together", scenario_queue_failed_rows),
-    ("a standard user's key still receives every category", scenario_non_admin_peer_key),
     ("dashboard bulk and status endpoints", scenario_dashboard_endpoints),
-    ("the whitelist guards the peer routes", scenario_whitelist),
     ("removed files set to Ignore hide whole titles only", scenario_removed_files_ignore),
     ("links stream from the source and match across servers", scenario_links),
     ("links: seeking reads exactly the bytes asked for", scenario_link_ranges),
@@ -3663,12 +3804,8 @@ def run_scenarios(creds, apis):
     """Runs every scenario, or only those whose title contains one of the words given after the command."""
     POOL_APIS.clear()
     POOL_APIS.update(apis)
-    # The scenarios call peer routes from the host and between servers that do not list each other, so the
-    # pool starts open. The whitelist scenario locks a server down on its own.
-    for name, api in apis.items():
-        config = plugin_config(api)
-        config["PeerCallerGrants"] = open_grants(creds, name)
-        api.post(f"/Plugins/{PLUGIN_GUID}/Configuration", config, expect=204)
+    # Every scenario starts on a pool whose servers are all connected, the way setup left it.
+    connect_pool(creds, apis, list(apis))
     only = [w.lower() for w in sys.argv[2:]]
     for title, fn in SCENARIOS:
         if only and not any(w in title.lower() for w in only):
@@ -3724,28 +3861,10 @@ def cmd_up():
     return creds, apis
 
 
-def run_api_tests(creds):
-    """Runs the plugin's live API tests against source-a, which the seeding gives an image, a subtitle, and downloadable files."""
-    log("== API tests against source-a")
-    env = dict(os.environ, ZOOID_TEST_SERVER_URL=f"http://127.0.0.1:{SERVERS['source-a']['port']}",
-               ZOOID_TEST_API_KEY=creds["servers"]["source-a"]["apiKey"])
-    result = subprocess.run(["dotnet", "test", os.path.join(REPO, "Jellyfin.Plugin.Zooid.Tests"), "--filter", "FullyQualifiedName~ApiIntegration"],
-                            cwd=REPO, env=env, text=True, capture_output=True, check=False)
-    summary = [line.strip() for line in result.stdout.splitlines() if "Passed!" in line or "Failed!" in line or line.strip().startswith("Failed ")]
-    for line in summary:
-        log(f"   {line}")
-    if result.returncode != 0 or not any("Passed!" in line for line in summary):
-        log(result.stdout[-3000:])
-        return 1
-    return 0
-
-
 def cmd_test():
-    """Starts the pool, runs every scenario, then the API tests."""
+    """Starts the pool and runs every scenario."""
     creds, apis = cmd_up()
-    scenarios = run_scenarios(creds, apis)
-    api = run_api_tests(creds)
-    return scenarios or api
+    return run_scenarios(creds, apis)
 
 
 def cmd_scenarios():

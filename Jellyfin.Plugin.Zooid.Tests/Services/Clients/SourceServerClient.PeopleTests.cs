@@ -18,7 +18,7 @@ public sealed class SourceServerClientPeopleTests
 {
     /// <summary>
     /// Every person the source lists is returned from the paged list, which asks for Person items and the compared fields in a fixed order.
-    /// True: the People scan compares overview, ids, tags, and lock state.
+    /// True: the People scan compares overview, ids, tags, lock state, and images.
     /// False: fields left out of the request would read as blank and overwrite local values.
     /// </summary>
     [Fact]
@@ -38,6 +38,7 @@ public sealed class SourceServerClientPeopleTests
         Assert.Equal(new[] { "SortName", "DateCreated" }, sent.SortBy);
         Assert.Equal((0, SourceServerClient.PersonPageSize), (sent.StartIndex, sent.Limit));
         Assert.Equal(new[] { "Overview", "ProviderIds", "Tags", "OriginalTitle", "SortName", "DateCreated", "ProductionLocations", "Settings" }, sent.Fields);
+        Assert.True(sent.EnableImages);
     }
 
     /// <summary>

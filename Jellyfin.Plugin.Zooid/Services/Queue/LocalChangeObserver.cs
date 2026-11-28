@@ -540,12 +540,13 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
         }
     }
 
-    /// <summary>Whether any Push or Sync server maps the object and takes its kind.</summary>
+    /// <summary>Whether any Push or Sync server is offered or maps the object and takes its kind.</summary>
     private bool AnyPeerAccepts(HintKind kind, string? itemPath = null, string? localKey = null)
     {
+        var libraries = new Lazy<List<MediaBrowser.Model.Entities.VirtualFolderInfo>>(() => _libraryManager.GetVirtualFolders() ?? new List<MediaBrowser.Model.Entities.VirtualFolderInfo>());
         foreach (var server in _configManager.Configuration.Servers)
         {
-            if (server.Pushes && server.Takes(kind) && (itemPath is null || HintMapping.FindByLocalPath(server, itemPath) is not null)
+            if (server.Pushes && server.Takes(kind) && (itemPath is null || HintMapping.Sends(server, itemPath, libraries.Value))
                 && (localKey is null ? _worker.PeerAccepts(server.Key, kind) : _worker.PeerWants(server.Key, kind, itemPath, localKey)))
             {
                 return true;
