@@ -201,6 +201,29 @@ test('the cards count every kind, and the table lists connections in rank order,
     assert.equal(opened.view.querySelector('#connectionsNoUrl').classList.contains('stolon-hidden'), true);
 });
 
+test('the page reads the cards and the table again every 15 seconds while no sidecar is open', async function () {
+    var ticks = [];
+    var before = globalThis.setInterval;
+    globalThis.setInterval = function (fn, ms) { ticks.push({ fn: fn, ms: ms }); return 7; };
+    try {
+        var opened = await openPage();
+        var reads = function () { return sent(opened, 'GET', 'Zooid/Connections/Rows').length; };
+        var tick = ticks.filter(function (t) { return t.ms === 15000; }).pop();
+        assert.ok(tick, 'a 15 second timer runs');
+        var first = reads();
+        tick.fn();
+        await settle(30);
+        assert.equal(reads(), first + 1);
+        opened.view.querySelector('#btnUseCode').click();
+        await settle(30);
+        tick.fn();
+        await settle(30);
+        assert.equal(reads(), first + 1, 'an open sidecar holds the refresh');
+    } finally {
+        globalThis.setInterval = before;
+    }
+});
+
 test('a server with no address of its own shows the warning to add one under Settings', async function () {
     var opened = await openPage({ edit: function (c) { c.OwnUrls = []; } });
     assert.equal(opened.view.querySelector('#connectionsNoUrl').classList.contains('stolon-hidden'), false);

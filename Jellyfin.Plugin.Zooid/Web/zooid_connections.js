@@ -163,7 +163,7 @@ export default function (view) {
     'use strict';
 
     var make = zooidModule.make;
-    var made = zooidModule.createZooidPage(view, { page: 'zooid_connections', bind: function () { bindPage(); }, load: function () { load(); }, onHide: function () { closeEditor(); } });
+    var made = zooidModule.createZooidPage(view, { page: 'zooid_connections', bind: function () { bindPage(); }, load: function () { load(); startRefresh(); }, onHide: function () { stopRefresh(); closeEditor(); } });
     var shared = made.shared;
 
     var config = null;
@@ -623,6 +623,24 @@ export default function (view) {
         }, function () {
             shared.setStatus('connectionsStatus', tr(blocked ? 'ErrorBlock' : 'ErrorUnblock'), true, { timeout: 10000 });
         });
+    }
+
+    // The timer that reads the overview again while the page shows.
+    var refreshTimer = null;
+
+    // startRefresh
+    // Reads the cards and the table again every 15 seconds while the page shows, so a join or an introduction that
+    // arrives shows without a reload. A sidecar that is open is left alone.
+    function startRefresh() {
+        stopRefresh();
+        refreshTimer = setInterval(function () { if (!editor) reload().catch(function () { return null; }); }, 15000);
+    }
+
+    // stopRefresh
+    // Stops reading the page again.
+    function stopRefresh() {
+        if (refreshTimer) clearInterval(refreshTimer);
+        refreshTimer = null;
     }
 
     // reload
