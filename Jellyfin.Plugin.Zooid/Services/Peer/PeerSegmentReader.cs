@@ -31,7 +31,7 @@ public sealed class PeerSegmentReader
     /// Initializes a new instance of the <see cref="PeerSegmentReader"/> class.
     /// </summary>
     /// <param name="libraryManager">Finds each item and its library's settings.</param>
-    /// <param name="userManager">Finds the user a standard caller is held to.</param>
+    /// <param name="userManager">Finds the connection's Plays as user.</param>
     /// <param name="segments">Reads the segments Jellyfin holds for an item.</param>
     /// <param name="store">Names the server an item's copied segments were first made on.</param>
     public PeerSegmentReader(ILibraryManager libraryManager, IUserManager userManager, IMediaSegmentManager segments, MediaSegmentStore store)
@@ -47,10 +47,10 @@ public sealed class PeerSegmentReader
     }
 
     /// <summary>
-    /// Reads the segments of each named item. An item that is not here, is not a video or audio file, or that a standard caller may not see is answered as not found.
+    /// Reads the segments of each named item. An item that is not here, is not a video or audio file, or that the connection's Plays as user may not see is answered as not found.
     /// </summary>
     /// <param name="itemIds">This server's ids of the items.</param>
-    /// <param name="scopedUser">The user a standard caller is held to, or null for an administrator or an API key.</param>
+    /// <param name="scopedUser">The connection's Plays as user, or null when none is set.</param>
     /// <returns>One entry for each id, in order.</returns>
     public async Task<PeerSegmentsResponse> ReadAsync(IReadOnlyList<string> itemIds, Guid? scopedUser)
     {

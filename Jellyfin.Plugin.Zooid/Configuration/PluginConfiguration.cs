@@ -515,16 +515,7 @@ public class PluginConfiguration : BasePluginConfiguration
         {
             server.LinkMaxStreams = Math.Clamp(server.LinkMaxStreams, 0, 1000);
             server.LinkTakeMaxStreams = Math.Clamp(server.LinkTakeMaxStreams, 0, 1000);
-            // The per user limit lives on each user mapping.
-            if (server.LinkMaxStreamsPerUser > 0)
-            {
-                foreach (var mapping in server.UserMappings ?? new List<UserMapping>())
-                {
-                    mapping.LinkMaxStreams ??= Math.Min(server.LinkMaxStreamsPerUser, 1000);
-                }
-
-                server.LinkMaxStreamsPerUser = 0;
-            }
+            server.LinkMaxStreamsPerViewer = Math.Clamp(server.LinkMaxStreamsPerViewer, 0, 1000);
             server.LinkStreamSpeedMbps = Math.Clamp(server.LinkStreamSpeedMbps, 0, 100_000);
             server.LinkScheduledStreamSpeedMbps = Math.Clamp(server.LinkScheduledStreamSpeedMbps, 0, 100_000);
         }
@@ -561,11 +552,8 @@ public class PluginConfiguration : BasePluginConfiguration
 
             server.Name = server.Name?.Trim() ?? string.Empty;
             server.Url = (server.Url ?? string.Empty).Trim().TrimEnd('/');
-            server.ExternalUrl = (server.ExternalUrl ?? string.Empty).Trim().TrimEnd('/');
             server.LibraryMappings ??= new List<LibraryMapping>();
-            server.UserMappings ??= new List<UserMapping>();
             server.LibraryMappings.RemoveAll(entry => entry is null);
-            server.UserMappings.RemoveAll(entry => entry is null);
             foreach (var mapping in server.LibraryMappings)
             {
                 mapping.LocalRootPath = NormalizePathOrNull(mapping.LocalRootPath) ?? string.Empty;

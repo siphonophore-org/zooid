@@ -273,7 +273,7 @@ public sealed class LinkControllerTests : IDisposable
 
     private LinkController Controller(LinkFiles files)
     {
-        var streamer = new LinkStreamer(_harness.Config, _harness.Clients, _harness.Host, null!, _grants, new LinkHealth(), NullLogger<LinkStreamer>.Instance, LinkStreamer.StallTimeout);
+        var streamer = new LinkStreamer(_harness.Config, _harness.Clients, _harness.Identity, null!, _grants, new LinkHealth(), NullLogger<LinkStreamer>.Instance, LinkStreamer.StallTimeout);
         var controller = ControllerTestHarness.WithContext(new LinkController(files, _grants, _harness.Content, streamer, NullLogger<LinkController>.Instance));
         controller.HttpContext.Connection.RemoteIpAddress = IPAddress.Loopback;
         controller.HttpContext.Connection.LocalIpAddress = IPAddress.Loopback;

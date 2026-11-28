@@ -388,12 +388,18 @@ public sealed class HintsControllerTests : IDisposable
     /// False: an edit made here would be credited to another server, or a known server shown as an ID.
     /// </summary>
     [Theory]
-    [InlineData(ControllerTestHarness.ThisServerId, "This server", true)]
-    [InlineData("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "This server", true)]
+    [InlineData("this", "This server", true)]
+    [InlineData("THIS", "This server", true)]
     [InlineData(ControllerTestHarness.PeerId, "Peer", false)]
     [InlineData("ffffffffffffffffffffffffffffffff", "ffffffffffffffffffffffffffffffff", false)]
-    public void GetVersion_Stamp_NamesTheServerThatEdited(string serverId, string serverName, bool isThisServer)
+    public void GetVersion_Stamp_NamesTheServerThatEdited(string named, string serverName, bool isThisServer)
     {
+        var serverId = named switch
+        {
+            "this" => _harness.Identity.ServerId(),
+            "THIS" => _harness.Identity.ServerId().ToUpperInvariant(),
+            _ => named
+        };
         _harness.AddPeer();
         var at = new DateTime(2026, 6, 7, 8, 9, 10, DateTimeKind.Utc);
         _harness.Versions.Set(new ObjectVersion { Kind = HintKind.Metadata, Key = HintProtocol.MetadataKey(ItemId), ServerId = serverId, Timestamp = at });
@@ -578,16 +584,17 @@ public sealed class HintsControllerTests : IDisposable
         var h = _harness;
         var (_, observer) = h.Hints();
 
-        Assert.Throws<ArgumentNullException>(() => new HintsController(null!, h.Inbound, h.OutboundWorker, h.InboundWorker, observer, h.Config, h.Clients, h.Host, h.Versions, h.Library));
-        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, null!, h.OutboundWorker, h.InboundWorker, observer, h.Config, h.Clients, h.Host, h.Versions, h.Library));
-        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, null!, h.InboundWorker, observer, h.Config, h.Clients, h.Host, h.Versions, h.Library));
-        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, h.OutboundWorker, null!, observer, h.Config, h.Clients, h.Host, h.Versions, h.Library));
-        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, h.OutboundWorker, h.InboundWorker, null!, h.Config, h.Clients, h.Host, h.Versions, h.Library));
-        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, h.OutboundWorker, h.InboundWorker, observer, null!, h.Clients, h.Host, h.Versions, h.Library));
-        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, h.OutboundWorker, h.InboundWorker, observer, h.Config, null!, h.Host, h.Versions, h.Library));
-        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, h.OutboundWorker, h.InboundWorker, observer, h.Config, h.Clients, null!, h.Versions, h.Library));
-        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, h.OutboundWorker, h.InboundWorker, observer, h.Config, h.Clients, h.Host, null!, h.Library));
-        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, h.OutboundWorker, h.InboundWorker, observer, h.Config, h.Clients, h.Host, h.Versions, null!));
+        Assert.Throws<ArgumentNullException>(() => new HintsController(null!, h.Inbound, h.OutboundWorker, h.InboundWorker, observer, h.Config, h.Clients, h.Host, h.Identity, h.Versions, h.Library));
+        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, null!, h.OutboundWorker, h.InboundWorker, observer, h.Config, h.Clients, h.Host, h.Identity, h.Versions, h.Library));
+        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, null!, h.InboundWorker, observer, h.Config, h.Clients, h.Host, h.Identity, h.Versions, h.Library));
+        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, h.OutboundWorker, null!, observer, h.Config, h.Clients, h.Host, h.Identity, h.Versions, h.Library));
+        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, h.OutboundWorker, h.InboundWorker, null!, h.Config, h.Clients, h.Host, h.Identity, h.Versions, h.Library));
+        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, h.OutboundWorker, h.InboundWorker, observer, null!, h.Clients, h.Host, h.Identity, h.Versions, h.Library));
+        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, h.OutboundWorker, h.InboundWorker, observer, h.Config, null!, h.Host, h.Identity, h.Versions, h.Library));
+        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, h.OutboundWorker, h.InboundWorker, observer, h.Config, h.Clients, null!, h.Identity, h.Versions, h.Library));
+        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, h.OutboundWorker, h.InboundWorker, observer, h.Config, h.Clients, h.Host, null!, h.Versions, h.Library));
+        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, h.OutboundWorker, h.InboundWorker, observer, h.Config, h.Clients, h.Host, h.Identity, null!, h.Library));
+        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, h.OutboundWorker, h.InboundWorker, observer, h.Config, h.Clients, h.Host, h.Identity, h.Versions, null!));
     }
 
     /// <summary>

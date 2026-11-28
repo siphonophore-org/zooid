@@ -259,7 +259,6 @@ public sealed class IncrementalRefreshTests : IDisposable
             {
                 server.Url,
                 Libraries = server.GetEnabledLibraryMappings(),
-                Users = server.GetEnabledUserMappings(),
                 Settings = string.Empty
             });
             return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(shape)))[..16];

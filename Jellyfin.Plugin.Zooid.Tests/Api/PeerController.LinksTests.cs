@@ -9,6 +9,7 @@ using Jellyfin.Plugin.Zooid.Models.Common;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.ContentSync;
 using Jellyfin.Plugin.Zooid.Models.Peer;
+using Jellyfin.Plugin.Zooid.Services.Catalog;
 using Jellyfin.Plugin.Zooid.Services.Links;
 using Jellyfin.Plugin.Zooid.Services.Queue;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
@@ -54,9 +55,11 @@ public sealed class PeerControllerLinksTests : IDisposable
     {
         _peer = _harness.AddPeer(ServerMode.Sync);
         _peer.AllowLinking = true;
+        _peer.OfferedLibraryIds.Add(ItemId.ToString("N"));
         _file = Path.Combine(_harness.TempDir, "Film.mkv");
         File.WriteAllBytes(_file, new byte[1234]);
         _harness.LibraryStub.Answer(nameof(ILibraryManager.GetItemById), args => args[0] is Guid id && id == ItemId ? new Movie { Id = ItemId, Path = _file, RunTimeTicks = 99 } : null);
+        _harness.LibraryStub.Answer(nameof(ILibraryManager.GetCollectionFolders), _ => new List<Folder>());
 
         (_sessionManager, var sessionStub) = InterfaceStub.Create<ISessionManager>();
         sessionStub.Answer("get_Sessions", _ => Array.Empty<SessionInfo>());
@@ -89,8 +92,8 @@ public sealed class PeerControllerLinksTests : IDisposable
 
         var answers = new[]
         {
-            controller.Stream(ItemId, serverId, null, null, probe: true, fill: false, policy, _sessions, _harness.UserManager),
-            controller.CheckStream(new LinkStreamCheckRequest { ServerId = serverId!, ItemId = ItemId.ToString("N"), Probe = true }, policy, _harness.UserManager, _harness.Library).Result!,
+            controller.Stream(ItemId, serverId, null, probe: true, fill: false, policy, _sessions),
+            controller.CheckStream(new LinkStreamCheckRequest { ServerId = serverId!, ItemId = ItemId.ToString("N"), Probe = true }, policy, _harness.Library).Result!,
             await controller.Playback(new PeerPlaybackReport { ServerId = serverId!, ItemId = ItemId.ToString("N"), SessionKey = "s" }, PlaybackSessions()),
             await controller.Control(new PeerControlRequest { ServerId = serverId!, SessionKey = "s" }, _sessionManager, _harness.Library, Registry(), new LinkGrants()),
             (await controller.DescribeLinks(new PeerLinkDescribeRequest { ServerId = serverId!, ItemIds = { ItemId.ToString("N") } }, _harness.Library, _harness.UserManager, _mediaSources, _chapters, _trickplay)).Result!,
@@ -113,10 +116,10 @@ public sealed class PeerControllerLinksTests : IDisposable
         (_peer.AllowLinking, _peer.Mode) = (allowLinking, mode);
         var controller = _harness.PeerRoutes();
 
-        var stream = controller.Stream(ItemId, PeerId, null, null, probe: true, fill: false, Policy(), _sessions, _harness.UserManager);
+        var stream = controller.Stream(ItemId, PeerId, null, probe: true, fill: false, Policy(), _sessions);
         var described = await controller.DescribeLinks(new PeerLinkDescribeRequest { ServerId = PeerId, ItemIds = { ItemId.ToString("N") } }, _harness.Library, _harness.UserManager, _mediaSources, _chapters, _trickplay);
         var image = await controller.LinkImage(ItemId, "Chapter", 0, PeerId, 0, _harness.Library, _harness.UserManager, _chapters, _trickplay);
-        var check = controller.CheckStream(new LinkStreamCheckRequest { ServerId = PeerId, ItemId = ItemId.ToString("N"), Probe = true }, Policy(), _harness.UserManager, _harness.Library);
+        var check = controller.CheckStream(new LinkStreamCheckRequest { ServerId = PeerId, ItemId = ItemId.ToString("N"), Probe = true }, Policy(), _harness.Library);
 
         Assert.All(new[] { stream, described.Result!, image }, answer =>
         {
@@ -135,7 +138,7 @@ public sealed class PeerControllerLinksTests : IDisposable
     [Fact]
     public void Stream_ProbeOfAFileHere_AnswersTheFileWithRanges()
     {
-        var result = _harness.PeerRoutes().Stream(ItemId, PeerId, null, null, probe: true, fill: false, Policy(), _sessions, _harness.UserManager);
+        var result = _harness.PeerRoutes().Stream(ItemId, PeerId, null, probe: true, fill: false, Policy(), _sessions);
 
         var file = Assert.IsType<FileStreamResult>(result);
         using (file.FileStream)
@@ -148,38 +151,57 @@ public sealed class PeerControllerLinksTests : IDisposable
     }
 
     /// <summary>
-    /// A stream is refused with 403 and the reason when the file is gone, is itself a link, or no user is mapped.
+    /// A stream is refused with 403 and the reason when the file is gone, is itself a link, or names no viewer.
     /// True: the linking server hears why, and can fall back or tell its viewer.
-    /// False: a missing file would surface as a server error, or a stream would start for nobody.
+    /// False: a missing file would surface as a server error, or a stream would start uncounted.
     /// </summary>
     [Theory]
     [InlineData("missing-item", true, Gone)]
     [InlineData("file-deleted", true, Gone)]
     [InlineData("is-a-link", true, "the item is a link on the source, not a file")]
-    [InlineData("here", false, "your account is not mapped to a user on the source")]
+    [InlineData("here", false, "the request names no viewer")]
     public void Stream_FileGoneLinkOrNoUser_Answers403WithTheReason(string scenario, bool probe, string reason)
     {
         var itemId = scenario == "missing-item" ? Guid.NewGuid() : ItemId;
         Arrange(scenario);
 
-        var result = _harness.PeerRoutes().Stream(itemId, PeerId, probe ? null : "not-a-user", null, probe, fill: false, Policy(), _sessions, _harness.UserManager);
+        var result = _harness.PeerRoutes().Stream(itemId, PeerId, null, probe, fill: false, Policy(), _sessions);
 
         var refused = Assert.IsType<ObjectResult>(result);
         Assert.Equal((StatusCodes.Status403Forbidden, reason), (refused.StatusCode, refused.Value));
     }
 
     /// <summary>
-    /// A standard user's key whose user is gone cannot probe a file.
-    /// True: a scoped key reads only what its user can see, and nothing once the user is removed.
-    /// False: a standard user's key could probe every file on this server.
+    /// A connection whose Plays as user is gone cannot probe a file.
+    /// True: a connection reads only what its Plays as user can see, and nothing once that user is removed.
+    /// False: a connection could probe every offered file whatever its Plays as user may see.
     /// </summary>
     [Fact]
-    public void Stream_ScopedCallerWhoseUserIsGone_IsRefused()
+    public void Stream_PlaysAsUserGone_IsRefused()
     {
-        var result = ScopedRoutes().Stream(ItemId, PeerId, null, null, probe: true, fill: false, Policy(), _sessions, _harness.UserManager);
+        var result = ScopedRoutes().Stream(ItemId, PeerId, null, probe: true, fill: false, Policy(), _sessions);
 
         var refused = Assert.IsType<ObjectResult>(result);
-        Assert.Equal((StatusCodes.Status403Forbidden, Gone), (refused.StatusCode, refused.Value));
+        Assert.Equal((StatusCodes.Status403Forbidden, "the account you play as on the source is missing or disabled"), (refused.StatusCode, refused.Value));
+    }
+
+    /// <summary>
+    /// A viewer's stream counts against the connection's per viewer limit, and a second film for that viewer is refused.
+    /// True: one viewer on the linking server is held to the limit set for the connection.
+    /// False: one viewer could take every stream the connection is allowed.
+    /// </summary>
+    [Fact]
+    public void Stream_ViewerAtTheirLimit_IsRefused()
+    {
+        _peer.LinkMaxStreamsPerViewer = 1;
+        using var running = _sessions.Open(_peer.Key, "viewer-1", Guid.NewGuid());
+
+        var mine = _harness.PeerRoutes().Stream(ItemId, PeerId, "viewer-1", probe: false, fill: false, Policy(), _sessions);
+        var theirs = _harness.PeerRoutes().Stream(ItemId, PeerId, "viewer-2", probe: false, fill: false, Policy(), _sessions);
+
+        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<ObjectResult>(mine).StatusCode);
+        Assert.IsType<PhysicalFileResult>(theirs);
+        Assert.True(_sessions.IsActive(_peer.Key, "viewer-2", ItemId));
     }
 
     /// <summary>
@@ -190,7 +212,7 @@ public sealed class PeerControllerLinksTests : IDisposable
     [Fact]
     public void Stream_CacheDownloads_AreHeldToTwoAtOnce()
     {
-        IActionResult Fill() => _harness.PeerRoutes().Stream(ItemId, PeerId, null, null, probe: true, fill: true, Policy(), _sessions, _harness.UserManager);
+        IActionResult Fill() => _harness.PeerRoutes().Stream(ItemId, PeerId, null, probe: true, fill: true, Policy(), _sessions);
 
         var first = Fill();
         var second = Fill();
@@ -223,7 +245,7 @@ public sealed class PeerControllerLinksTests : IDisposable
             _ => new LinkStreamCheckRequest { ServerId = PeerId, ItemId = ItemId.ToString("N"), Path = new string('a', 4097) }
         };
 
-        var result = _harness.PeerRoutes().CheckStream(request!, Policy(), _harness.UserManager, _harness.Library);
+        var result = _harness.PeerRoutes().CheckStream(request!, Policy(), _harness.Library);
 
         Assert.IsType<BadRequestObjectResult>(result.Result);
     }
@@ -240,12 +262,32 @@ public sealed class PeerControllerLinksTests : IDisposable
     public void CheckStream_Allowed_AnswersTheItemItsSizeAndTheLimit(int maxStreams, int expectedLimit)
     {
         _peer.LinkMaxStreams = maxStreams;
-        using var open = _sessions.Open(_peer.Key, Guid.NewGuid(), Guid.NewGuid());
+        using var open = _sessions.Open(_peer.Key, "someone", Guid.NewGuid());
 
-        var result = _harness.PeerRoutes().CheckStream(new LinkStreamCheckRequest { ServerId = PeerId, ItemId = ItemId.ToString("D"), Probe = true }, Policy(), _harness.UserManager, _harness.Library, _sessions);
+        var result = _harness.PeerRoutes().CheckStream(new LinkStreamCheckRequest { ServerId = PeerId, ItemId = ItemId.ToString("D"), Probe = true }, Policy(), _harness.Library, _sessions);
 
         var body = Assert.IsType<LinkStreamCheckResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
         Assert.Equal((true, ItemId.ToString("N"), 1234L, 1, expectedLimit), (body.Allowed, body.ItemId, body.Size, body.StreamsInUse, body.StreamLimit));
+    }
+
+    /// <summary>
+    /// Every check answer carries how this server rates the caller as a reader, allowed or not.
+    /// True: the linking server can prefer the servers that rate it higher.
+    /// False: a server rated None here would keep being picked first for plays.
+    /// </summary>
+    /// <param name="rating">How this server rates the caller.</param>
+    /// <param name="itemId">The item the check names.</param>
+    [Theory]
+    [InlineData(ReaderRating.None, "11111111111111111111111111111111")]
+    [InlineData(ReaderRating.High, "11111111111111111111111111111111")]
+    [InlineData(ReaderRating.Low, "99999999999999999999999999999999")]
+    public void CheckStream_AnswersTheReaderRating(ReaderRating rating, string itemId)
+    {
+        _peer.ReaderRating = rating;
+
+        var result = _harness.PeerRoutes().CheckStream(new LinkStreamCheckRequest { ServerId = PeerId, ItemId = itemId, Probe = true }, Policy(), _harness.Library);
+
+        Assert.Equal(rating, Assert.IsType<LinkStreamCheckResponse>(Assert.IsType<OkObjectResult>(result.Result).Value).ReaderRating);
     }
 
     /// <summary>
@@ -259,7 +301,7 @@ public sealed class PeerControllerLinksTests : IDisposable
     [InlineData(true)]
     public void CheckStream_Download_IsSaidToBeChecked(bool download)
     {
-        var result = _harness.PeerRoutes().CheckStream(new LinkStreamCheckRequest { ServerId = PeerId, ItemId = ItemId.ToString("N"), Probe = true, Download = download }, Policy(), _harness.UserManager, _harness.Library);
+        var result = _harness.PeerRoutes().CheckStream(new LinkStreamCheckRequest { ServerId = PeerId, ItemId = ItemId.ToString("N"), Probe = true, Download = download }, Policy(), _harness.Library);
 
         var body = Assert.IsType<LinkStreamCheckResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
         Assert.Equal((!download, false), (body.Allowed, body.DownloadAllowed));
@@ -277,7 +319,7 @@ public sealed class PeerControllerLinksTests : IDisposable
     {
         _harness.LibraryStub.Answer(nameof(ILibraryManager.FindByPath), _ => held ? new Movie { Id = ItemId, Path = _file } : null);
 
-        var result = _harness.PeerRoutes().CheckStream(new LinkStreamCheckRequest { ServerId = PeerId, Path = "/media/Film.mkv", Probe = true }, Policy(), _harness.UserManager, _harness.Library);
+        var result = _harness.PeerRoutes().CheckStream(new LinkStreamCheckRequest { ServerId = PeerId, Path = "/media/Film.mkv", Probe = true }, Policy(), _harness.Library);
 
         var body = Assert.IsType<LinkStreamCheckResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
         Assert.Equal((held, held ? null : "the file is not on this server", held ? ItemId.ToString("N") : null), (body.Allowed, body.Reason, body.ItemId));
@@ -285,15 +327,15 @@ public sealed class PeerControllerLinksTests : IDisposable
     }
 
     /// <summary>
-    /// A playback report without a body, or with an overlong session key, client name, or user name, is refused with 400.
+    /// A playback report without a body, or with an overlong session key, client type, or viewer ID, is refused with 400.
     /// True: a malformed report creates no session here.
     /// False: an oversized name would be shown on this server's dashboard.
     /// </summary>
     [Theory]
     [InlineData("no-body")]
     [InlineData("session-key")]
-    [InlineData("client-name")]
-    [InlineData("user-name")]
+    [InlineData("client-type")]
+    [InlineData("viewer-id")]
     public async Task Playback_MalformedReport_Answers400(string scenario)
     {
         var tooLong = new string('a', 257);
@@ -301,8 +343,8 @@ public sealed class PeerControllerLinksTests : IDisposable
         {
             "no-body" => null,
             "session-key" => new PeerPlaybackReport { ServerId = PeerId, SessionKey = tooLong },
-            "client-name" => new PeerPlaybackReport { ServerId = PeerId, SessionKey = "s", ClientName = tooLong },
-            _ => new PeerPlaybackReport { ServerId = PeerId, SessionKey = "s", UserName = tooLong }
+            "client-type" => new PeerPlaybackReport { ServerId = PeerId, SessionKey = "s", ClientType = tooLong },
+            _ => new PeerPlaybackReport { ServerId = PeerId, SessionKey = "s", ViewerId = tooLong }
         };
 
         var result = await _harness.PeerRoutes().Playback(report!, PlaybackSessions());
@@ -311,17 +353,17 @@ public sealed class PeerControllerLinksTests : IDisposable
     }
 
     /// <summary>
-    /// A playback report is refused with 403 and the reason when it names no item here, or comes through another user's key.
-    /// True: a report can only show a session for an item this server has, as the user the key belongs to.
-    /// False: a standard user's key could report playback, and move played state, for another user.
+    /// A playback report is refused with 403 and the reason when it names no item here, or the connection's Plays as user is gone.
+    /// True: a report can only show a session for an item this server has, under a user it still has.
+    /// False: a report could move played state for an account that no longer exists.
     /// </summary>
     [Theory]
     [InlineData(false, "not-an-id", "no such item here")]
     [InlineData(false, "99999999999999999999999999999999", "no such item here")]
-    [InlineData(true, "11111111111111111111111111111111", "the source's key for this server belongs to another user")]
-    public async Task Playback_UnknownItemOrAnotherUsersKey_Answers403WithTheReason(bool scoped, string itemId, string reason)
+    [InlineData(true, "11111111111111111111111111111111", "the Plays as user for that server is missing here")]
+    public async Task Playback_UnknownItemOrPlaysAsGone_Answers403WithTheReason(bool scoped, string itemId, string reason)
     {
-        var report = new PeerPlaybackReport { ServerId = PeerId, ItemId = itemId, SessionKey = "s", UserId = Guid.NewGuid().ToString("N") };
+        var report = new PeerPlaybackReport { ServerId = PeerId, ItemId = itemId, SessionKey = "s", ViewerId = "viewer-1" };
 
         var result = await (scoped ? ScopedRoutes() : _harness.PeerRoutes()).Playback(report, PlaybackSessions());
 
@@ -630,10 +672,13 @@ public sealed class PeerControllerLinksTests : IDisposable
 
     private static ILinkRegistry Registry() => InterfaceStub.Create<ILinkRegistry>().Proxy;
 
-    private LinkPolicy Policy() => new(_harness.Library, _harness.UserManager, _sessionManager, _sessions);
+    private LinkPolicy Policy() => new(_harness.Library, _harness.UserManager, Catalog(), _sessions);
+
+    private CatalogService Catalog()
+        => new(_harness.Library, InterfaceStub.Create<MediaBrowser.Controller.Dto.IDtoService>().Proxy, _harness.UserManager, _harness.Config);
 
     private LinkPlaybackSessions PlaybackSessions()
-        => new(_sessionManager, _harness.Library, _harness.UserManager, _harness.Config, _harness.Clients, _harness.Host, NullLogger<LinkSessionController>.Instance);
+        => new(_sessionManager, _harness.Library, _harness.UserManager, Catalog(), _harness.Config, _harness.Clients, _harness.Identity, NullLogger<LinkSessionController>.Instance);
 
     private Task<ActionResult<PeerLinkDescribeResponse>> Describe(PeerLinkDescribeRequest request)
         => _harness.PeerRoutes().DescribeLinks(request, _harness.Library, _harness.UserManager, _mediaSources, _chapters, _trickplay);

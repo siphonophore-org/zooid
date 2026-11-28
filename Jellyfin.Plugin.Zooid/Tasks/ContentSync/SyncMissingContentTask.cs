@@ -200,13 +200,6 @@ public class SyncMissingContentTask
                     continue;
                 }
 
-                if (server.CanDownload == false)
-                {
-                    leftOut.Add(source);
-                    Logger.LogWarning("{Task}: leaving '{Server}' out of this run: the account its key belongs to may not download media there. Allow media downloading for that user on '{Server}', or use an administrator's API key", Name, source.Name, source.Name);
-                    continue;
-                }
-
                 if (!AdmitServer(breaker, out var circuitReason))
                 {
                     leftOut.Add(source);
@@ -788,7 +781,7 @@ public class SyncMissingContentTask
         try
         {
             var named = await source.Client.OriginOfAsync(record.SourcePath, cancellationToken).ConfigureAwait(false);
-            return !string.IsNullOrEmpty(named) ? named : string.IsNullOrEmpty(source.Server.ServerId) ? null : source.Server.ServerId;
+            return !string.IsNullOrEmpty(named) ? named : string.IsNullOrEmpty(source.Server.PeerId) ? null : source.Server.PeerId;
         }
         catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or IOException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {

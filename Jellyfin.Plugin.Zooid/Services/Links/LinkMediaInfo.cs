@@ -11,9 +11,9 @@ using Jellyfin.Plugin.Zooid.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Utilities;
 using Siphonophore.Stolon;
-using MediaBrowser.Controller;
 using MediaBrowser.Controller.Chapters;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.IO;
@@ -48,7 +48,7 @@ public sealed class LinkMediaInfo
     private readonly ILibraryManager _libraryManager;
     private readonly IPluginConfigurationManager _configManager;
     private readonly ISourceServerClientFactory _clientFactory;
-    private readonly IServerApplicationHost _applicationHost;
+    private readonly IdentityStore _identity;
     private readonly ILogger<LinkMediaInfo> _logger;
     private readonly Lazy<Stores?> _stores;
 
@@ -59,27 +59,27 @@ public sealed class LinkMediaInfo
     /// <param name="libraryManager">Reads where a library keeps its trickplay images.</param>
     /// <param name="configManager">Reads the plugin configuration.</param>
     /// <param name="clientFactory">Builds clients for other servers.</param>
-    /// <param name="applicationHost">Names this server.</param>
+    /// <param name="identity">Gives this server's ID.</param>
     /// <param name="logger">Writes log entries.</param>
     public LinkMediaInfo(
         IServiceProvider services,
         ILibraryManager libraryManager,
         IPluginConfigurationManager configManager,
         ISourceServerClientFactory clientFactory,
-        IServerApplicationHost applicationHost,
+        IdentityStore identity,
         ILogger<LinkMediaInfo> logger)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(libraryManager);
         ArgumentNullException.ThrowIfNull(configManager);
         ArgumentNullException.ThrowIfNull(clientFactory);
-        ArgumentNullException.ThrowIfNull(applicationHost);
+        ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(logger);
         _services = services;
         _libraryManager = libraryManager;
         _configManager = configManager;
         _clientFactory = clientFactory;
-        _applicationHost = applicationHost;
+        _identity = identity;
         _logger = logger;
         _stores = new Lazy<Stores?>(FindStores);
     }
@@ -155,7 +155,7 @@ public sealed class LinkMediaInfo
         {
             using var client = _clientFactory.Create(server);
             var answer = await client.DescribeLinksAsync(
-                new PeerLinkDescribeRequest { ServerId = _applicationHost.SystemId, ItemIds = { link.LinkId }, Details = true },
+                new PeerLinkDescribeRequest { ServerId = _identity.ServerId(), ItemIds = { link.LinkId }, Details = true },
                 cancellationToken).ConfigureAwait(false);
             return answer?.Items.FirstOrDefault() is { Exists: true } description
                 && await ApplyAsync(item, description, client, cancellationToken).ConfigureAwait(false);
@@ -312,7 +312,7 @@ public sealed class LinkMediaInfo
         var temp = path + ".zooid-tmp";
         try
         {
-            using var response = await client.OpenLinkImageAsync(sourceItemId, kind, index, width, _applicationHost.SystemId, cancellationToken).ConfigureAwait(false);
+            using var response = await client.OpenLinkImageAsync(sourceItemId, kind, index, width, _identity.ServerId(), cancellationToken).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > MaxImageBytes)
             {
                 return false;

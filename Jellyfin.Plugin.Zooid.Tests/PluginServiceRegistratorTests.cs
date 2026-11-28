@@ -112,44 +112,20 @@ public sealed class PluginServiceRegistratorTests
     }
 
     /// <summary>
-    /// Both named clients to other servers allow thirty minutes, the limit of a request marked as slow to answer.
-    /// True: the list of every person on a large source is not cut off by the client, and the handler holds every other request to five minutes.
-    /// False: a marked request would be cancelled at the client's limit however long the handler allowed.
+    /// Both named clients to other servers give an answer five minutes to start.
+    /// True: a server that never answers frees the caller in a bounded time.
+    /// False: a hung server would hold a sync run or a link check open without end.
     /// </summary>
     [Theory]
     [InlineData(SourceServerClient.HttpClientName)]
     [InlineData(SourceServerClient.PublicHttpClientName)]
-    public void RegisterServices_NamedClient_AllowsTheSlowLimit(string name)
+    public void RegisterServices_NamedClient_UsesTheAnswerLimit(string name)
     {
         using var provider = Provider();
 
         using var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient(name);
 
-        Assert.Equal(TimeSpan.FromMinutes(30), client.Timeout);
-        Assert.Equal(TimeSpan.FromMinutes(5), SlowAnswerHandler.Limit);
-    }
-
-    /// <summary>
-    /// Both named clients read the slow answer mark before the retry sees the request.
-    /// True: a marked request is sent once with the client's whole time limit.
-    /// False: the retry would cut the list of every person off at its attempt limit.
-    /// </summary>
-    [Theory]
-    [InlineData(SourceServerClient.HttpClientName)]
-    [InlineData(SourceServerClient.PublicHttpClientName)]
-    public void RegisterServices_NamedClient_ReadsTheSlowAnswerMarkBeforeTheRetry(string name)
-    {
-        using var provider = Provider();
-
-        var order = new System.Collections.Generic.List<Type>();
-        for (var handler = provider.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler(name); handler is DelegatingHandler outer; handler = outer.InnerHandler)
-        {
-            order.Add(outer.GetType());
-        }
-
-        var slow = order.IndexOf(typeof(SlowAnswerHandler));
-        Assert.True(slow >= 0);
-        Assert.True(slow < order.IndexOf(typeof(Siphonophore.Stolon.StolonRetryHandler)));
+        Assert.Equal(TimeSpan.FromMinutes(5), client.Timeout);
     }
 
     /// <summary>

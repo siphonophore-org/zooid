@@ -10,8 +10,8 @@ using Jellyfin.Plugin.Zooid.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Siphonophore.Stolon;
-using MediaBrowser.Controller;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Session;
 using MediaBrowser.Model.Session;
@@ -40,7 +40,7 @@ public sealed class LinkPlaybackReporter : BackgroundService
     private readonly ILinkRegistry _links;
     private readonly IPluginConfigurationManager _configManager;
     private readonly ISourceServerClientFactory _clientFactory;
-    private readonly IServerApplicationHost _applicationHost;
+    private readonly IdentityStore _identity;
     private readonly ILogger<LinkPlaybackReporter> _logger;
     private readonly LinkGrants _grants;
     private readonly Channel<(LinkEntry Link, LinkRoute Route, PeerPlaybackReport Report, int Attempt)> _queue = Channel.CreateBounded<(LinkEntry, LinkRoute, PeerPlaybackReport, int)>(
@@ -65,7 +65,7 @@ public sealed class LinkPlaybackReporter : BackgroundService
     /// <param name="links">Tells which paths are this server's links.</param>
     /// <param name="configManager">Reads the plugin configuration.</param>
     /// <param name="clientFactory">Builds clients for other servers.</param>
-    /// <param name="applicationHost">Names this server.</param>
+    /// <param name="identity">Gives this server's ID.</param>
     /// <param name="grants">Tells which server each viewer streams from.</param>
     /// <param name="logger">Writes log entries.</param>
     /// <param name="cache">The link cache, whose playback is not reported, or null.</param>
@@ -75,7 +75,7 @@ public sealed class LinkPlaybackReporter : BackgroundService
         ILinkRegistry links,
         IPluginConfigurationManager configManager,
         ISourceServerClientFactory clientFactory,
-        IServerApplicationHost applicationHost,
+        IdentityStore identity,
         LinkGrants grants,
         ILogger<LinkPlaybackReporter> logger,
         LinkCache? cache = null)
@@ -86,7 +86,7 @@ public sealed class LinkPlaybackReporter : BackgroundService
         _links = links;
         _configManager = configManager;
         _clientFactory = clientFactory;
-        _applicationHost = applicationHost;
+        _identity = identity;
         _grants = grants;
         _logger = logger;
     }
@@ -276,22 +276,21 @@ public sealed class LinkPlaybackReporter : BackgroundService
                 _lastProgress.TryRemove(viewer, out _);
             }
 
-            var viewerUser = e.Users?.FirstOrDefault();
-            var userId = viewerUser?.Id;
-            var route = (userId is { } viewerId ? _grants.RouteFor(link.LinkId, viewerId) : null) ?? LinkFallback.PrimaryOf(link);
+            var userId = e.Users?.FirstOrDefault()?.Id;
+            var route = (userId is { } user ? _grants.RouteFor(link.LinkId, user) : null) ?? LinkFallback.PrimaryOf(link);
+            var server = _configManager.Configuration.FindServer(route.ServerKey);
             _queue.Writer.TryWrite((link, route, new PeerPlaybackReport
             {
-                ServerId = _applicationHost.SystemId,
+                ServerId = _identity.ServerId(),
                 Event = kind,
                 ItemId = route.ItemId,
-                UserId = userId?.ToString("N", CultureInfo.InvariantCulture),
+                ViewerId = server is null ? null : LinkViewer.IdFor(server, userId),
                 SessionKey = sessionKey,
                 PlaySessionId = e.PlaySessionId,
                 PositionTicks = e.PlaybackPositionTicks,
                 IsPaused = e.IsPaused,
                 PlayMethod = ReportedMethod(e.Session?.PlayState?.PlayMethod?.ToString()),
-                ClientName = e.ClientName,
-                UserName = viewerUser?.Username
+                ClientType = e.ClientName
             }, 0));
         }
         catch (Exception ex)
@@ -308,7 +307,6 @@ public sealed class LinkPlaybackReporter : BackgroundService
             return;
         }
 
-        report.SourceUserId = Guid.TryParse(report.UserId, out var user) ? LinkAccess.SourceUserFor(server, user) : null;
         try
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

@@ -47,7 +47,7 @@ public sealed class LinkConcurrencyTests : IDisposable
     public async Task TryOpen_NeverPassesTheLimit_UnderRaces()
     {
         var sessions = new LinkSessions();
-        var users = Enumerable.Range(0, 64).Select(_ => Guid.NewGuid()).ToArray();
+        var users = Enumerable.Range(0, 64).Select(i => "viewer-" + i).ToArray();
         var items = Enumerable.Range(0, 8).Select(_ => Guid.NewGuid()).ToArray();
         var peak = 0;
         var violations = 0;
@@ -60,7 +60,7 @@ public sealed class LinkConcurrencyTests : IDisposable
                 start.SignalAndWait();
                 for (var i = 0; i < 1500; i++)
                 {
-                    using var handle = sessions.TryOpen("peer", users[random.Next(users.Length)], items[random.Next(items.Length)], maxForPeer: 5, maxForUser: 0, userElsewhere: 0);
+                    using var handle = sessions.TryOpen("peer", users[random.Next(users.Length)], items[random.Next(items.Length)], maxForPeer: 5, maxForViewer: 0);
                     if (handle is null)
                     {
                         Thread.Yield();

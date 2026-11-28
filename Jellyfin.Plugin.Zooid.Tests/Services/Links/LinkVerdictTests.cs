@@ -23,6 +23,6 @@ public sealed class LinkVerdictTests
         Assert.False(verdict.Allowed);
         Assert.Equal(Reason, verdict.Reason);
         Assert.Null(verdict.Item);
-        Assert.Null(verdict.UserId);
+        Assert.Null(verdict.ViewerId);
     }
 }

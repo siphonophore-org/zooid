@@ -404,7 +404,7 @@ public sealed class PeerMetadataSource
                     continue;
                 }
 
-                var browserBase = string.IsNullOrWhiteSpace(match.Parent.BrowserUrl) ? match.Client.ServerUrl : match.Parent.BrowserUrl.TrimEnd('/');
+                var browserBase = match.Client.ServerUrl;
                 foreach (var image in images ?? new List<ImageInfo>())
                 {
                     if (image.ImageType is null || !Enum.TryParse<MediaBrowser.Model.Entities.ImageType>(image.ImageType.Value.ToString(), out var type))

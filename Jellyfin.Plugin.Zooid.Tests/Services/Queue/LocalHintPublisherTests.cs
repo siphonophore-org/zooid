@@ -4,6 +4,7 @@ using Jellyfin.Plugin.Zooid.Models.Common;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.ContentSync;
 using Jellyfin.Plugin.Zooid.Models.Queue;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Tables;
 using Jellyfin.Plugin.Zooid.Services.Queue;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
@@ -18,7 +19,9 @@ namespace Jellyfin.Plugin.Zooid.Tests.Services.Queue;
 [Collection(QueueStateCollection.Name)]
 public sealed class LocalHintPublisherTests : IDisposable
 {
-    private const string ThisServer = "this-server";
+    private static readonly IdentityStore Identity = TestIdentity.Create();
+
+    private static readonly string ThisServer = Identity.ServerId();
     private static readonly DateTime Edited = new(2026, 10, 3, 12, 0, 0, DateTimeKind.Utc);
 
     private readonly QueueTestDatabase _db = new();
@@ -39,7 +42,7 @@ public sealed class LocalHintPublisherTests : IDisposable
         _outbound = new OutboundHintStore(_db.Provider, NullLogger<OutboundHintStore>.Instance);
         _content = new ContentSyncTableManager(_db.Provider, NullLogger<ContentSyncTableManager>.Instance);
         var worker = new OutboundHintWorker(_outbound, _config, null!, null!, null!, _suppression, null!, NullLogger<OutboundHintWorker>.Instance);
-        _publisher = new LocalHintPublisher(_config, _outbound, _versions, worker, QueueSamples.Host(ThisServer), NullLogger<LocalHintPublisher>.Instance, links: null, content: _content);
+        _publisher = new LocalHintPublisher(_config, _outbound, _versions, worker, Identity, NullLogger<LocalHintPublisher>.Instance, links: null, content: _content);
     }
 
     /// <inheritdoc/>

@@ -60,9 +60,6 @@ public sealed class FakeConfigManager : IPluginConfigurationManager
     public int Saves { get; private set; }
 
     /// <inheritdoc/>
-    public string DecryptApiKey(string protectedKey) => protectedKey;
-
-    /// <inheritdoc/>
     public void SaveConfiguration() => Saves++;
 
     /// <inheritdoc/>

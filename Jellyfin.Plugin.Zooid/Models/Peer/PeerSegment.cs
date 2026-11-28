@@ -17,7 +17,7 @@ public class PeerSegment
     public long EndTicks { get; set; }
 
     /// <summary>
-    /// Gets or sets the Jellyfin id of the server the segment was first made on, or null when it was made on the server that holds it.
+    /// Gets or sets the ID of the server the segment was first made on, or null when it was made on the server that holds it.
     /// A server never takes back a segment it made itself, so a change made on one server flows out without coming back to undo it.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

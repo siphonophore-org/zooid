@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -12,9 +13,9 @@ using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.ContentSync;
 using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Services.Clients;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Services.Links;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
-using MediaBrowser.Controller;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -25,6 +26,8 @@ namespace Jellyfin.Plugin.Zooid.Tests.Services.Links;
 /// </summary>
 public sealed class LinkRehomerTests : IDisposable
 {
+    private static readonly IdentityStore Identity = TestIdentity.Create();
+
     private const string OldId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     private const string NewId = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
     private readonly LinkTestTable _store = new();
@@ -42,7 +45,7 @@ public sealed class LinkRehomerTests : IDisposable
     {
         var config = new FakeConfigManager();
         var factory = new FakeClientFactory();
-        var (host, _) = InterfaceStub.Create<IServerApplicationHost>();
+        var host = Identity;
         var logger = NullLogger<LinkRehomer>.Instance;
 
         Assert.Throws<ArgumentNullException>(() => new LinkRehomer(null!, factory, _store.Table, host, logger));
@@ -97,7 +100,7 @@ public sealed class LinkRehomerTests : IDisposable
 
         using var body = JsonDocument.Parse(Assert.Single(handler.Bodies));
         Assert.Equal("/Zooid/Peer/Stream/Check", sent!.RequestUri!.AbsolutePath);
-        Assert.Equal("this-server", body.RootElement.GetProperty("ServerId").GetString());
+        Assert.Equal(Identity.ServerId(), body.RootElement.GetProperty("ServerId").GetString());
         Assert.Equal("/b/movies/Film.mkv", body.RootElement.GetProperty("Path").GetString());
         Assert.True(body.RootElement.GetProperty("Probe").GetBoolean());
     }
@@ -189,6 +192,31 @@ public sealed class LinkRehomerTests : IDisposable
         Assert.Equal(SyncStatus.Synced, _store.Table.GetBySourceItemId(OldId)!.Status);
     }
 
+    /// <summary>
+    /// A link on a split path of the other server's mapping moves there, under that mapping's library.
+    /// True: a film placed on the second disk of a split keeps playing when its own server drops it.
+    /// False: only links under the mapping's first path could be moved, and the rest would be removed.
+    /// </summary>
+    [Fact]
+    public async Task SettleGoneAsync_LinkOnASplitPath_MovesTheLink()
+    {
+        var row = Link();
+        using var handler = Answers(new LinkStreamCheckResponse { Allowed = true, ItemId = NewId, Size = 9000 });
+        var config = new PluginConfiguration();
+        config.Servers.Add(Server("a", "Server A", "/a/movies", "lib-a"));
+        var split = Server("b", "Server B", "/b/movies", "lib-b");
+        split.LibraryMappings[0].LocalRootPath = Path.Combine(Path.GetTempPath(), "zooid-other-disk");
+        split.LibraryMappings[0].SplitRootPaths = new List<string> { _store.MediaRoot };
+        config.Servers.Add(split);
+        var rehomer = new LinkRehomer(new FakeConfigManager(config), new LinkStubClientFactory(handler), _store.Table, Identity, NullLogger<LinkRehomer>.Instance);
+
+        var movedTo = await rehomer.SettleGoneAsync(row, CancellationToken.None);
+
+        var moved = _store.Table.GetBySourceItemId(NewId)!;
+        Assert.Equal("Server B", movedTo);
+        Assert.Equal(("b", "lib-b", "/b/movies/Film.mkv"), (moved.ServerKey, moved.SourceLibraryId, moved.SourcePath));
+    }
+
     private static HttpResponseMessage Json(object body)
         => new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json") };
 
@@ -215,8 +243,7 @@ public sealed class LinkRehomerTests : IDisposable
             config.Servers.Add(Server("b", "Server B", "/b/movies", "lib-b"));
         }
 
-        var (host, hostStub) = InterfaceStub.Create<IServerApplicationHost>();
-        hostStub.Answer("get_SystemId", _ => "this-server");
+        var host = Identity;
         return new LinkRehomer(new FakeConfigManager(config), factory, _store.Table, host, NullLogger<LinkRehomer>.Instance);
     }
 

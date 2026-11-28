@@ -9,7 +9,6 @@ using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.ContentSync;
 using Jellyfin.Plugin.Zooid.Services.Links;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
-using MediaBrowser.Controller;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
@@ -56,7 +55,7 @@ public sealed class LinkCacheFillerTests : IDisposable
         var configManager = new FakeConfigManager(_config);
         _cache = new LinkCache(configManager, Path.Combine(_store.Folder, "cache"), NullLogger<LinkCache>.Instance, () => new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
         var services = new ServiceCollection().AddSingleton(_store.Table).BuildServiceProvider();
-        var (host, _) = InterfaceStub.Create<IServerApplicationHost>();
+        var host = TestIdentity.Create();
         (var sessions, _sessionStub) = InterfaceStub.Create<ISessionManager>();
         var (library, _) = InterfaceStub.Create<ILibraryManager>();
         _filler = new LinkCacheFiller(_cache, _registry, services, configManager, new FakeClientFactory(), host, sessions, library, NullLogger<LinkCacheFiller>.Instance);
@@ -80,7 +79,7 @@ public sealed class LinkCacheFillerTests : IDisposable
         var services = new ServiceCollection().BuildServiceProvider();
         var config = new FakeConfigManager();
         var factory = new FakeClientFactory();
-        var (host, _) = InterfaceStub.Create<IServerApplicationHost>();
+        var host = TestIdentity.Create();
         var (sessions, _) = InterfaceStub.Create<ISessionManager>();
         var (library, _) = InterfaceStub.Create<ILibraryManager>();
         var logger = NullLogger<LinkCacheFiller>.Instance;
@@ -237,7 +236,7 @@ public sealed class LinkCacheFillerTests : IDisposable
     {
         _config.LinkCacheSizeGb = 0;
         var services = new ServiceCollection().BuildServiceProvider();
-        var (host, _) = InterfaceStub.Create<IServerApplicationHost>();
+        var host = TestIdentity.Create();
         var (sessions, _) = InterfaceStub.Create<ISessionManager>();
         var (library, _) = InterfaceStub.Create<ILibraryManager>();
         using var filler = new LinkCacheFiller(_cache, _registry, services, new FakeConfigManager(_config), new FakeClientFactory(), host, sessions, library, NullLogger<LinkCacheFiller>.Instance);

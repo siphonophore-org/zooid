@@ -51,7 +51,7 @@ public static class HintDelivery
         return (complete, resend);
     }
 
-    /// <summary>Words the reason shown when the peer refused this server's API Key, with the peer's own message when it sent one.</summary>
+    /// <summary>Words the reason shown when the peer refused this server's signed request, with the peer's own message when it sent one.</summary>
     /// <param name="body">The peer's answer body.</param>
     /// <returns>The reason.</returns>
     public static string RefusalReason(string body)
@@ -62,7 +62,7 @@ public static class HintDelivery
             using var doc = JsonDocument.Parse(body);
             if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("Message", out var message) && message.GetString() is { Length: > 0 } text)
             {
-                return "the peer refused this server's key: " + text + ". Add this server or its user to the whitelist there";
+                return "the peer refused this server's connection: " + text + ". Check that the connection is accepted there";
             }
         }
         // A body that is not JSON carries no message, so the plain reason stands.
@@ -70,7 +70,7 @@ public static class HintDelivery
         {
         }
 
-        return "the peer refused this server's key. Add this server or its user to the whitelist there, and check the key on this server entry";
+        return "the peer refused this server's connection. Check that the connection is accepted there";
     }
 
     /// <summary>Words the reason shown for a paused peer, by status.</summary>

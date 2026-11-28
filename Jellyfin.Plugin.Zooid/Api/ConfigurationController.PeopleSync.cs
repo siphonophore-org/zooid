@@ -64,7 +64,7 @@ public partial class ConfigurationController
             }
         }
 
-        return Ok(item.ToDto(BrowserUrlFor(item.ServerKey)));
+        return Ok(item.ToDto(ServerUrlFor(item.ServerKey)));
     }
 
     /// <summary>
@@ -98,7 +98,7 @@ public partial class ConfigurationController
         var result = manager.SearchPaginated(search, statusFilter, skip, take);
 
         return Ok(new PagedResult<PeopleSyncItemDto>(
-            result.Items.Select(i => i.ToDto(BrowserUrlFor(i.ServerKey))).ToList(),
+            result.Items.Select(i => i.ToDto(ServerUrlFor(i.ServerKey))).ToList(),
             result.TotalCount,
             skip,
             take));

@@ -62,7 +62,7 @@ public class SourceServerClientFactory : ISourceServerClientFactory
         // The named chain applies the private network rule again at connect time, when a name resolves.
         var inner = _handlers.CreateHandler(server.AllowPrivateNetwork ? SourceServerClient.HttpClientName : SourceServerClient.PublicHttpClientName);
         var named = new ConnectionOptionHandler(() => ConfigConnectionDirectory.KeysOf(server, _time.GetUtcNow().UtcDateTime)) { InnerHandler = inner };
-        var httpClient = new HttpClient(named, disposeHandler: false) { Timeout = SlowAnswerHandler.SlowLimit };
+        var httpClient = new HttpClient(named, disposeHandler: false) { Timeout = SourceServerClient.AnswerLimit };
         return new SourceServerClient(
             _loggerFactory.CreateLogger<SourceServerClient>(),
             httpClient,

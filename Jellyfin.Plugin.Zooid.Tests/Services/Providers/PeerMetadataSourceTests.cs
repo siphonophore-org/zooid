@@ -397,9 +397,9 @@ public sealed class PeerMetadataSourceTests
     }
 
     /// <summary>
-    /// Each image a source lists is offered with a fetch address on the Server URL and a thumbnail on the External URL.
-    /// True: Jellyfin downloads through the address it can reach, and the browser shows thumbnails through the one it can.
-    /// False: thumbnails would point at an internal address the browser cannot open.
+    /// Each image a source lists is offered with a fetch address and a thumbnail address on the Server URL.
+    /// True: Jellyfin downloads each image from the server that lists it, and the picker shows its thumbnail.
+    /// False: an image would point at a server that does not hold it.
     /// </summary>
     [Fact]
     public async Task GetImagesAsync_ListedImages_AreOfferedWithFetchAndThumbnailAddresses()
@@ -407,7 +407,6 @@ public sealed class PeerMetadataSourceTests
         _harness.AddSource("a", "Attic")
             .OnJson("/Zooid/Peer/Lookup", ProviderTestHarness.FoundItem(ItemOnA))
             .OnJson("/Zooid/Metadata/Images/" + ItemOnA.ToString("N"), "[{\"ImageType\":\"Primary\",\"Width\":100,\"Height\":150},{\"ImageType\":\"Backdrop\",\"ImageIndex\":2},{\"Width\":5}]");
-        _harness.Entry("a").ExternalUrl = "https://public.example/";
 
         var images = (await _harness.Source.GetImagesAsync(new Movie { Path = LocalFilm, Name = "Film" }, CancellationToken.None)).ToList();
 
@@ -416,7 +415,7 @@ public sealed class PeerMetadataSourceTests
         Assert.Equal("Zooid (Attic)", images[0].ProviderName);
         Assert.Equal((100, 150), (images[0].Width, images[0].Height));
         Assert.Equal("https://a.example/Zooid/Metadata/Images/" + ItemOnA.ToString("N") + "/Primary/0", images[0].Url);
-        Assert.Equal("https://public.example/Items/" + ItemOnA.ToString("N") + "/Images/Primary/0?maxHeight=400", images[0].ThumbnailUrl);
+        Assert.Equal("https://a.example/Items/" + ItemOnA.ToString("N") + "/Images/Primary/0?maxHeight=400", images[0].ThumbnailUrl);
         Assert.Equal("https://a.example/Zooid/Metadata/Images/" + ItemOnA.ToString("N") + "/Backdrop/2", images[1].Url);
     }
 

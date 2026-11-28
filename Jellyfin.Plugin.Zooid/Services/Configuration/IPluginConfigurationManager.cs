@@ -3,7 +3,7 @@ using Jellyfin.Plugin.Zooid.Configuration;
 namespace Jellyfin.Plugin.Zooid.Services.Configuration;
 
 /// <summary>
-/// Reads and saves the plugin configuration and resolves the secrets it holds.
+/// Reads and saves the plugin configuration.
 /// </summary>
 public interface IPluginConfigurationManager
 {
@@ -11,14 +11,7 @@ public interface IPluginConfigurationManager
     PluginConfiguration Configuration { get; }
 
     /// <summary>
-    /// Decrypts a stored API key for use. A key stored in plaintext passes through unchanged.
-    /// </summary>
-    /// <param name="protectedKey">The key as stored on a server entry.</param>
-    /// <returns>The usable key.</returns>
-    string DecryptApiKey(string protectedKey);
-
-    /// <summary>
-    /// Saves the current configuration to disk, protecting every API key first.
+    /// Saves the current configuration to disk.
     /// </summary>
     void SaveConfiguration();
 

@@ -21,7 +21,7 @@ public static class HintProtocol
     /// </summary>
     public static readonly TimeSpan CompletionGrace = TimeSpan.FromMinutes(10);
 
-    /// <summary>Gives how long a peer that refused the API Key or lacks the plugin stays paused before another try.</summary>
+    /// <summary>Gives how long a peer that refused this server's connection or lacks the plugin stays paused before another try.</summary>
     /// <param name="config">The configuration, which holds the minutes.</param>
     /// <returns>The pause.</returns>
     public static TimeSpan PeerPause(PluginConfiguration config)

@@ -33,7 +33,6 @@ public sealed class ConfigurationControllerMetadataSyncTests : IDisposable
     public ConfigurationControllerMetadataSyncTests()
     {
         var peer = _harness.AddPeer();
-        peer.ExternalUrl = "https://peer.example";
         peer.LibraryMappings.Add(new LibraryMapping { SourceLibraryId = "lib", SourceLibraryName = "Source Films", LocalLibraryName = "Films" });
     }
 
@@ -73,7 +72,7 @@ public sealed class ConfigurationControllerMetadataSyncTests : IDisposable
 
         var dto = Assert.IsType<MetadataSyncItemDto>(Assert.IsType<OkObjectResult>(result.Result).Value);
         Assert.Equal((row.Id, "one", "Errored"), (dto.Id, dto.SourceItemId, dto.Status));
-        Assert.Equal(("Source Films", "Films", "https://peer.example"), (dto.SourceLibraryName, dto.LocalLibraryName, dto.SourceServerUrl));
+        Assert.Equal(("Source Films", "Films", "http://127.0.0.1:8096"), (dto.SourceLibraryName, dto.LocalLibraryName, dto.SourceServerUrl));
         Assert.Equal("{\"Name\":\"Film\"}", dto.SourceMetadataValue);
     }
 
@@ -148,7 +147,7 @@ public sealed class ConfigurationControllerMetadataSyncTests : IDisposable
         Assert.Equal(expected, page.TotalCount);
         Assert.Equal(expected, page.Items.Count);
         Assert.All(page.Items, i => Assert.Null(i.SourceMetadataValue));
-        Assert.All(page.Items, i => Assert.Equal("https://peer.example", i.SourceServerUrl));
+        Assert.All(page.Items, i => Assert.Equal("http://127.0.0.1:8096", i.SourceServerUrl));
     }
 
     /// <summary>

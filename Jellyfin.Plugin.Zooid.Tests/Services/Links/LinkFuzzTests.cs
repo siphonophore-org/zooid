@@ -109,7 +109,7 @@ public class LinkFuzzTests
     /// Stream counts under random opens, closes, limit checks, and clock jumps match a model, and
     /// TryOpen never lets the count pass a limit.
     /// True: limits hold whatever order requests arrive and end in.
-    /// False: some sequence of seeks and stops lets a server or user past its limit, or counts a stream twice.
+    /// False: some sequence of seeks and stops lets a server or viewer past its limit, or counts a stream twice.
     /// </summary>
     [Theory]
     [InlineData(11)]
@@ -121,10 +121,10 @@ public class LinkFuzzTests
         var now = Start;
         var sessions = new LinkSessions(() => now);
         var peers = new[] { "p1", "p2" };
-        var users = Enumerable.Range(0, 3).Select(_ => Guid.NewGuid()).ToArray();
+        var users = Enumerable.Range(0, 3).Select(i => "viewer-" + i).ToArray();
         var items = Enumerable.Range(0, 3).Select(_ => Guid.NewGuid()).ToArray();
-        var open = new List<((string Peer, Guid User, Guid Item) Key, IDisposable Handle)>();
-        var model = new Dictionary<(string, Guid, Guid), (int Open, DateTime Last)>();
+        var open = new List<((string Peer, string Viewer, Guid Item) Key, IDisposable Handle)>();
+        var model = new Dictionary<(string, string, Guid), (int Open, DateTime Last)>();
 
         void Prune()
         {
@@ -161,13 +161,12 @@ public class LinkFuzzTests
                 {
                     Prune();
                     var maxPeer = random.Next(0, 4);
-                    var maxUser = random.Next(0, 3);
-                    var elsewhere = random.Next(0, 2);
+                    var maxViewer = random.Next(0, 3);
                     var active = model.ContainsKey(key);
                     var allowed = active
                         || ((maxPeer == 0 || model.Keys.Count(k => k.Item1 == key.Item1) < maxPeer)
-                            && (maxUser == 0 || model.Keys.Count(k => k.Item2 == key.Item2) + elsewhere < maxUser));
-                    var handle = sessions.TryOpen(key.Item1, key.Item2, key.Item3, maxPeer, maxUser, elsewhere);
+                            && (maxViewer == 0 || model.Keys.Count(k => k.Item1 == key.Item1 && k.Item2 == key.Item2) < maxViewer));
+                    var handle = sessions.TryOpen(key.Item1, key.Item2, key.Item3, maxPeer, maxViewer);
                     Assert.Equal(allowed, handle is not null);
                     if (handle is not null)
                     {
@@ -182,7 +181,7 @@ public class LinkFuzzTests
                 {
                     Prune();
                     Assert.Equal(model.Keys.Count(k => k.Item1 == key.Item1), sessions.CountForPeer(key.Item1));
-                    Assert.Equal(model.Keys.Count(k => k.Item2 == key.Item2), sessions.CountForUser(key.Item2));
+                    Assert.Equal(model.Keys.Count(k => k.Item1 == key.Item1 && k.Item2 == key.Item2), sessions.CountForViewer(key.Item1, key.Item2));
                     Assert.Equal(model.ContainsKey(key), sessions.IsActive(key.Item1, key.Item2, key.Item3));
                     break;
                 }

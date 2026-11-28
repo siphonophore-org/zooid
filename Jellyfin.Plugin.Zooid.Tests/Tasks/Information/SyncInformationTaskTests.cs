@@ -62,7 +62,7 @@ public sealed class SyncInformationTaskTests : IDisposable
         var resolver = QueueSamples.Resolver(provider, _config);
         var versions = new VersionStore(provider, NullLogger<VersionStore>.Instance);
         var worker = new OutboundHintWorker(new OutboundHintStore(provider, NullLogger<OutboundHintStore>.Instance), _config, null!, null!, null!, new HintSuppression(), null!, NullLogger<OutboundHintWorker>.Instance);
-        var publisher = new LocalHintPublisher(_config, new OutboundHintStore(provider, NullLogger<OutboundHintStore>.Instance), versions, worker, QueueSamples.Host("this-server"), NullLogger<LocalHintPublisher>.Instance);
+        var publisher = new LocalHintPublisher(_config, new OutboundHintStore(provider, NullLogger<OutboundHintStore>.Instance), versions, worker, TestIdentity.Create(), NullLogger<LocalHintPublisher>.Instance);
         _services.SuppliesLoggers = true;
         _services
             .With<IPluginConfigurationManager>(_config)

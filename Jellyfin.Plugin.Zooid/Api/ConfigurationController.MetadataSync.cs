@@ -73,7 +73,7 @@ public partial class ConfigurationController
             }
         }
 
-        return Ok(item.ToDto(config.GetAllLibraryMappings(), BrowserUrlFor(item.ServerKey)));
+        return Ok(item.ToDto(config.GetAllLibraryMappings(), ServerUrlFor(item.ServerKey)));
     }
 
     /// <summary>
@@ -115,7 +115,7 @@ public partial class ConfigurationController
         return Ok(new PagedResult<MetadataSyncItemDto>(
             items.Select(i => i.ToDto(
                 libraryMappings,
-                BrowserUrlFor(i.ServerKey),
+                ServerUrlFor(i.ServerKey),
                 includeBlobs: false)).ToList(),
             totalCount,
             skip,

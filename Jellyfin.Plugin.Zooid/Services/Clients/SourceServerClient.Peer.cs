@@ -203,22 +203,21 @@ public partial class SourceServerClient
     /// Opens a stream of one of the peer's files for a link here, which the caller owns and disposes.
     /// </summary>
     /// <param name="sourceItemId">The peer's id of the item.</param>
-    /// <param name="callerServerId">This server's Jellyfin id.</param>
+    /// <param name="callerServerId">This server's ID.</param>
     /// <param name="grant">Who the stream is for.</param>
-    /// <param name="sourceUserId">The peer's user this server maps the user to, or null.</param>
+    /// <param name="viewerId">The opaque ID the viewer has on that connection, or null for the probe.</param>
     /// <param name="range">The Range header to pass on to the peer, or null.</param>
     /// <param name="head">Whether to ask for the headers only.</param>
     /// <param name="fill">Whether this downloads the file into this server's link cache, rather than playing it.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The peer's answer.</returns>
-    public async Task<HttpResponseMessage> OpenPeerStreamAsync(string sourceItemId, string callerServerId, Links.LinkGrant grant, string? sourceUserId, string? range, bool head, bool fill, CancellationToken cancellationToken = default)
+    public async Task<HttpResponseMessage> OpenPeerStreamAsync(string sourceItemId, string callerServerId, Links.LinkGrant grant, string? viewerId, string? range, bool head, bool fill, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(sourceItemId);
         ArgumentNullException.ThrowIfNull(grant);
         var path = "/Zooid/Peer/Stream/" + Uri.EscapeDataString(sourceItemId)
             + "?serverId=" + Uri.EscapeDataString(callerServerId ?? string.Empty)
-            + (grant.UserId is { } user ? "&userId=" + user.ToString("N", System.Globalization.CultureInfo.InvariantCulture) : string.Empty)
-            + (string.IsNullOrEmpty(sourceUserId) ? string.Empty : "&sourceUserId=" + Uri.EscapeDataString(sourceUserId))
+            + (string.IsNullOrEmpty(viewerId) ? string.Empty : "&viewerId=" + Uri.EscapeDataString(viewerId))
             + (grant.Probe ? "&probe=true" : string.Empty)
             + (grant.Download ? "&download=true" : string.Empty)
             + (fill ? "&fill=true" : string.Empty);
@@ -226,9 +225,9 @@ public partial class SourceServerClient
     }
 
     /// <summary>
-    /// Asks the peer, before playback starts, whether a user here may stream one of its files through a link.
+    /// Asks the peer, before playback starts, whether a viewer here may stream one of its files through a link.
     /// </summary>
-    /// <param name="request">The item and user.</param>
+    /// <param name="request">The item and viewer.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The peer's answer, which carries its reason when it refuses.</returns>
     public async Task<LinkStreamCheckResponse> CheckLinkStreamAsync(LinkStreamCheckRequest request, CancellationToken cancellationToken = default)
@@ -310,7 +309,7 @@ public partial class SourceServerClient
     /// <param name="kind">Chapter or Trickplay.</param>
     /// <param name="index">The chapter's index, or the tile's.</param>
     /// <param name="width">For a trickplay tile, the width of its set.</param>
-    /// <param name="callerServerId">This server's Jellyfin id.</param>
+    /// <param name="callerServerId">This server's ID.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The peer's response.</returns>
     public Task<HttpResponseMessage> OpenLinkImageAsync(string sourceItemId, string kind, int index, int width, string callerServerId, CancellationToken cancellationToken = default)

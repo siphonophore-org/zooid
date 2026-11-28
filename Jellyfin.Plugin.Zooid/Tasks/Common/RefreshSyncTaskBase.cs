@@ -993,14 +993,12 @@ public abstract class RefreshSyncTaskBase<TRecord, TSource, TKey> : IScheduledTa
             {
                 server.Url,
                 Libraries = server.GetEnabledLibraryMappings(),
-                Users = server.GetEnabledUserMappings(),
                 Settings = ScopeSettings
             })
             : JsonSerializer.Serialize(new
             {
                 server.Url,
                 Libraries = server.GetEnabledLibraryMappings(),
-                Users = server.GetEnabledUserMappings(),
                 Settings = ScopeSettings,
                 Extra = extra
             });

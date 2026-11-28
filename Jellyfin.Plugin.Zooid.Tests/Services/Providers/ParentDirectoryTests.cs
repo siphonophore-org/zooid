@@ -7,7 +7,6 @@ using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Providers;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
-using MediaBrowser.Controller;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -28,7 +27,7 @@ public sealed class ParentDirectoryTests
     [Fact]
     public void Constructor_MissingDependency_Throws()
     {
-        var host = InterfaceStub.Create<IServerApplicationHost>().Proxy;
+        var host = TestIdentity.Create();
         var logger = NullLogger<ParentDirectory>.Instance;
 
         Assert.Throws<ArgumentNullException>(() => new ParentDirectory(null!, _harness.Factory, host, logger));
@@ -95,7 +94,7 @@ public sealed class ParentDirectoryTests
             "not-installed" => bad.OnStatus("/Zooid/Peer/Capabilities", HttpStatusCode.NotFound),
             "protocol-too-new" => bad.OnJson("/Zooid/Peer/Capabilities", "{\"ServerId\":\"bad-id\",\"ProtocolVersion\":99,\"MinProtocolVersion\":99}"),
             "another-version-without-a-protocol" => bad.OnJson("/Zooid/Peer/Capabilities", "{\"ServerId\":\"bad-id\",\"PluginVersion\":\"1.0.0.0\"}"),
-            "this-server-itself" => bad.OnJson("/Zooid/Peer/Capabilities", ProviderTestHarness.Capabilities(ProviderTestHarness.ThisServerId.ToUpperInvariant())),
+            "this-server-itself" => bad.OnJson("/Zooid/Peer/Capabilities", ProviderTestHarness.Capabilities(ProviderTestHarness.Identity.ServerId().ToUpperInvariant())),
             "server-error" => bad.OnStatus("/Zooid/Peer/Capabilities", HttpStatusCode.InternalServerError),
             "connection-refused" => bad.OnThrow("/Zooid/Peer/Capabilities", new HttpRequestException("refused")),
             _ => bad

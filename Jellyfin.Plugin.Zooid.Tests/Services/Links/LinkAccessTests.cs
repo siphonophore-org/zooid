@@ -9,19 +9,20 @@ using Jellyfin.Plugin.Zooid.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Services.Clients;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Services.Links;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
-using MediaBrowser.Controller;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Links;
 
 /// <summary>
-/// Link access must ask a link's server as the user this server maps the viewer to, and remember which servers answered.
+/// Link access must ask a link's server for an opaque viewer, never naming the user, and remember which servers answered.
 /// </summary>
 public sealed class LinkAccessTests
 {
+    private static readonly IdentityStore Identity = TestIdentity.Create();
     private static readonly Guid LocalUser = Guid.Parse("11111111111111111111111111111111");
     private static readonly LinkEntry Link = new("/media/Movies/Film.strm", "/media/Movies/Film.mkv", "aaaa", "a", 1000);
 
@@ -35,7 +36,7 @@ public sealed class LinkAccessTests
     {
         var config = new FakeConfigManager();
         var factory = new FakeClientFactory();
-        var (host, _) = InterfaceStub.Create<IServerApplicationHost>();
+        var host = Identity;
         var logger = NullLogger<LinkAccess>.Instance;
         var health = new LinkHealth();
         var access = new LinkAccess(config, factory, host, logger, health);
@@ -45,34 +46,8 @@ public sealed class LinkAccessTests
         Assert.Throws<ArgumentNullException>(() => new LinkAccess(config, factory, null!, logger, health));
         Assert.Throws<ArgumentNullException>(() => new LinkAccess(config, factory, host, null!, health));
         Assert.Throws<ArgumentNullException>(() => new LinkAccess(config, factory, host, logger, null!));
-        Assert.Throws<ArgumentNullException>(() => LinkAccess.SourceUserFor(null!, LocalUser));
         Assert.Throws<ArgumentNullException>(() => access.ServerFor(null!));
         await Assert.ThrowsAsync<ArgumentNullException>(() => access.ChooseAsync(null!, LocalUser, null, CancellationToken.None));
-    }
-
-    /// <summary>
-    /// The user on the source is the one an enabled mapping pairs with the local user, and none for the probe or an unmapped user.
-    /// True: the source is told which of its own users the viewer is, when this server knows.
-    /// False: a disabled mapping would still speak for a user, or the probe would be sent as someone.
-    /// </summary>
-    /// <param name="local">The local user asked about, or null for the probe.</param>
-    /// <param name="mappingEnabled">Whether the mapping is enabled.</param>
-    /// <param name="expected">The user on the source, or null.</param>
-    [Theory]
-    [InlineData("11111111111111111111111111111111", true, "source-user")]
-    [InlineData("11111111-1111-1111-1111-111111111111", true, "source-user")]
-    [InlineData("11111111111111111111111111111111", false, null)]
-    [InlineData("22222222222222222222222222222222", true, null)]
-    [InlineData(null, true, null)]
-    public void SourceUserFor_FollowsTheEnabledMapping(string? local, bool mappingEnabled, string? expected)
-    {
-        var server = Server("a");
-        server.UserMappings.Add(new UserMapping { SourceUserId = "source-user", LocalUserId = LocalUser.ToString("N"), IsEnabled = mappingEnabled });
-        server.UserMappings.Add(new UserMapping { SourceUserId = "broken", LocalUserId = "not-a-guid" });
-
-        var sourceUser = LinkAccess.SourceUserFor(server, local is null ? null : Guid.Parse(local));
-
-        Assert.Equal(expected, sourceUser);
     }
 
     /// <summary>
@@ -82,7 +57,7 @@ public sealed class LinkAccessTests
     /// </summary>
     /// <param name="key">The entry's key.</param>
     /// <param name="enabled">Whether the entry is enabled.</param>
-    /// <param name="apiKey">The entry's API key.</param>
+    /// <param name="apiKey">Any text when the entry's identity is accepted, empty when not.</param>
     /// <param name="found">Whether the link has a server.</param>
     [Theory]
     [InlineData("a", true, "k", true)]
@@ -103,27 +78,27 @@ public sealed class LinkAccessTests
     }
 
     /// <summary>
-    /// A play is asked for by the link's id, as the viewer, naming this server and the viewer's user on the source.
-    /// True: the source decides for the right file and the right one of its users.
-    /// False: the source would decide for the wrong user, or count the play as a probe.
+    /// A play is asked for by the link's id, naming this server by its Zooid ID and the viewer by an opaque ID.
+    /// True: the source decides for the right file and counts the viewer without learning who they are.
+    /// False: the source would learn a user ID from here, or count the play as a probe.
     /// </summary>
     [Fact]
-    public async Task ChooseAsync_UserPlay_AsksAsThatUser()
+    public async Task ChooseAsync_UserPlay_AsksForTheOpaqueViewer()
     {
         using var handler = new StubHandler(_ => Json(new LinkStreamCheckResponse { Allowed = true, ItemId = "aaaa", Size = 1000 }));
         var server = Server("a");
-        server.UserMappings.Add(new UserMapping { SourceUserId = "source-user", LocalUserId = LocalUser.ToString("N") });
 
         var choice = await Access(new LinkStubClientFactory(handler), new LinkHealth(), server).ChooseAsync(Link, LocalUser, null, CancellationToken.None);
 
         using var body = JsonDocument.Parse(Assert.Single(handler.Bodies));
         Assert.Equal(new LinkRoute("a", "aaaa"), choice.Route);
         Assert.Null(choice.Refusal);
-        Assert.Equal("this-server", body.RootElement.GetProperty("ServerId").GetString());
+        Assert.Equal(Identity.ServerId(), body.RootElement.GetProperty("ServerId").GetString());
         Assert.Equal("aaaa", body.RootElement.GetProperty("ItemId").GetString());
         Assert.False(body.RootElement.GetProperty("Probe").GetBoolean());
-        Assert.Equal(LocalUser.ToString("N"), body.RootElement.GetProperty("UserId").GetString());
-        Assert.Equal("source-user", body.RootElement.GetProperty("SourceUserId").GetString());
+        Assert.Equal(LinkViewer.IdFor(server, LocalUser), body.RootElement.GetProperty("ViewerId").GetString());
+        Assert.False(body.RootElement.TryGetProperty("UserId", out _));
+        Assert.DoesNotContain(LocalUser.ToString("N"), body.RootElement.GetRawText(), StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -235,8 +210,6 @@ public sealed class LinkAccessTests
     {
         var config = new PluginConfiguration();
         config.Servers.AddRange(servers);
-        var (host, hostStub) = InterfaceStub.Create<IServerApplicationHost>();
-        hostStub.Answer("get_SystemId", _ => "this-server");
-        return new LinkAccess(new FakeConfigManager(config), factory, host, NullLogger<LinkAccess>.Instance, health, LinkAccess.Hedge);
+        return new LinkAccess(new FakeConfigManager(config), factory, Identity, NullLogger<LinkAccess>.Instance, health, LinkAccess.Hedge);
     }
 }

@@ -23,19 +23,17 @@ public partial class PeerController
 {
     /// <summary>
     /// Streams one of this server's files to a linking server, with range support.
-    /// The caller must be paired and allowed to link here, and the user it streams for must pass this server's checks and limits.
+    /// The caller must be a connection allowed to link here, and the stream must pass this server's checks and limits for it.
     /// </summary>
     /// <param name="itemId">The item's ID on this server.</param>
-    /// <param name="serverId">The Jellyfin ID of the linking server.</param>
-    /// <param name="userId">The user's ID on the linking server, or empty for its media probe.</param>
-    /// <param name="sourceUserId">The user here the linking server maps them to, when it does.</param>
+    /// <param name="serverId">The ID of the linking server.</param>
+    /// <param name="viewerId">The opaque ID the linking server gives its viewer, or empty for its media probe.</param>
     /// <param name="probe">Whether this is the linking server's media probe.</param>
     /// <param name="fill">Whether the linking server is filling its link cache, which is held to the speed limits and not counted as a stream.</param>
-    /// <param name="policy">Decides whether the server and user may stream the file.</param>
+    /// <param name="policy">Decides whether the connection may stream the file.</param>
     /// <param name="sessions">Counts the open link streams against the limits.</param>
-    /// <param name="userManager">Finds the user a standard caller is held to.</param>
     /// <param name="statistics">Counts a stream that starts, for the Statistics page.</param>
-    /// <param name="download">Whether the user is downloading the file, which also needs download permission here.</param>
+    /// <param name="download">Whether the viewer is downloading the file, which also needs the Plays as user's download right.</param>
     /// <returns>The file, or 403 or 429 with the reason.</returns>
     [ZooidStream]
     [HttpGet("Stream/{itemId}")]
@@ -47,13 +45,11 @@ public partial class PeerController
     public IActionResult Stream(
         [FromRoute] Guid itemId,
         [FromQuery] string? serverId,
-        [FromQuery] string? userId,
-        [FromQuery] string? sourceUserId,
+        [FromQuery] string? viewerId,
         [FromQuery] bool probe,
         [FromQuery] bool fill,
         [FromServices] LinkPolicy policy,
         [FromServices] LinkSessions sessions,
-        [FromServices] IUserManager userManager,
         [FromServices] Services.Database.SyncStatisticsStore? statistics = null,
         [FromQuery] bool download = false)
     {
@@ -65,7 +61,7 @@ public partial class PeerController
             return refusal!;
         }
 
-        var verdict = HeldToScopedUser(policy.Check(peer, itemId, userId, sourceUserId, probe, watching: !fill, download: download), userManager);
+        var verdict = policy.Check(peer, itemId, viewerId, probe, watching: !fill, download: download);
         if (!verdict.Allowed || verdict.Item is null)
         {
             _logger.LogWarning("Refused a link stream to '{Server}': {Reason}", Siphonophore.Stolon.FormatUtilities.SanitizeForLog(peer.DisplayName), Siphonophore.Stolon.FormatUtilities.SanitizeForLog(verdict.Reason, 300));
@@ -73,10 +69,10 @@ public partial class PeerController
         }
 
         // A cache download is nobody watching, so it takes no stream from the limits.
-        if (verdict.UserId is { } user && !fill)
+        if (verdict.ViewerId is { } viewer && !fill)
         {
             // The limits are checked again under the lock that opens the stream.
-            var handle = sessions.TryOpen(peer.Key, user, verdict.Item.Id, peer.LinkMaxStreams, peer.GetLinkMaxStreamsFor(user), policy.OwnPlayback(user, peer.LinkCountOwnSessions), out var started);
+            var handle = sessions.TryOpen(peer.Key, viewer, verdict.Item.Id, peer.LinkMaxStreams, peer.LinkMaxStreamsPerViewer, out var started);
             if (handle is null)
             {
                 return StatusCode(StatusCodes.Status403Forbidden, "the source's link stream limit is reached");
@@ -105,12 +101,12 @@ public partial class PeerController
         var mime = MediaBrowser.Model.Net.MimeTypes.GetMimeType(verdict.Item.Path);
 
         // A probe gets an allowance that reads media info but cannot copy the file.
-        if (verdict.UserId is null && !fill)
+        if (verdict.ViewerId is null && !fill)
         {
             var probed = verdict.Item.Id;
             if (!sessions.TakeProbe(peer.Key, probed, 0))
             {
-                return StatusCode(StatusCodes.Status429TooManyRequests, "that server has read as much of this file as a probe may. A stream for a user is not limited this way");
+                return StatusCode(StatusCodes.Status429TooManyRequests, "that server has read as much of this file as a probe may. A stream for a viewer is not limited this way");
             }
 
             var probeFile = new FileStream(verdict.Item.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.Asynchronous | FileOptions.SequentialScan);
@@ -121,14 +117,14 @@ public partial class PeerController
             };
         }
 
-        var speed = peer.GetLinkStreamSpeedBytes(_configManager.Configuration.IsInBandwidthSchedule(), verdict.UserId);
+        var speed = peer.GetLinkStreamSpeedBytes(_configManager.Configuration.IsInBandwidthSchedule());
         if (speed <= 0)
         {
             return PhysicalFile(verdict.Item.Path, mime, enableRangeProcessing: true);
         }
 
         var file = new FileStream(verdict.Item.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        return new FileStreamResult(new Siphonophore.Stolon.ThrottledReadStream(file, sessions.SpeedFor(peer.Key, verdict.UserId, fill, speed)), mime)
+        return new FileStreamResult(new Siphonophore.Stolon.ThrottledReadStream(file, sessions.SpeedFor(peer.Key, verdict.ViewerId, fill, speed)), mime)
         {
             EnableRangeProcessing = true,
             LastModified = System.IO.File.GetLastWriteTimeUtc(verdict.Item.Path)
@@ -151,22 +147,20 @@ public partial class PeerController
     }
 
     /// <summary>
-    /// Answers whether a user on the linking server may stream one of this server's files, with the same checks as the stream.
+    /// Answers whether a viewer on the linking server may stream one of this server's files, with the same checks as the stream.
     /// The file is named by its ID, or by its path when the caller looks for the same file to fall back to.
     /// </summary>
-    /// <param name="request">The file, by ID or path, and the user to check for.</param>
-    /// <param name="policy">Decides whether the server and user may stream the file.</param>
-    /// <param name="userManager">Finds the user a standard caller is held to.</param>
+    /// <param name="request">The file, by ID or path, and the viewer to check for.</param>
+    /// <param name="policy">Decides whether the connection may stream the file.</param>
     /// <param name="libraryManager">Finds a file by its path.</param>
     /// <param name="sessions">Tracks the link streams that are open, or null when none are kept.</param>
-    /// <returns>Whether the stream is allowed, with the item's ID and size when it is.</returns>
+    /// <returns>Whether the stream is allowed, with the item's ID and size when it is, and how this server rates the caller.</returns>
     [HttpPost("Stream/Check")]
     [RequireCompatibleProtocol]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public ActionResult<LinkStreamCheckResponse> CheckStream(
         [FromBody] LinkStreamCheckRequest request,
         [FromServices] LinkPolicy policy,
-        [FromServices] IUserManager userManager,
         [FromServices] ILibraryManager libraryManager,
         [FromServices] LinkSessions? sessions = null)
     {
@@ -190,16 +184,16 @@ public partial class PeerController
             var found = libraryManager.FindByPath(request.Path!, false);
             if (found is null)
             {
-                return Ok(new LinkStreamCheckResponse { Allowed = false, Reason = "the file is not on this server" });
+                return Ok(new LinkStreamCheckResponse { Allowed = false, Reason = "the file is not on this server", ReaderRating = peer.ReaderRating });
             }
 
             itemId = found.Id;
         }
 
-        var verdict = HeldToScopedUser(policy.Check(peer, itemId, request.UserId, request.SourceUserId, request.Probe, download: request.Download), userManager);
+        var verdict = policy.Check(peer, itemId, request.ViewerId, request.Probe, download: request.Download);
         if (!verdict.Allowed || verdict.Item is null)
         {
-            return Ok(new LinkStreamCheckResponse { Allowed = false, Reason = verdict.Reason });
+            return Ok(new LinkStreamCheckResponse { Allowed = false, Reason = verdict.Reason, ReaderRating = peer.ReaderRating });
         }
 
         long size = 0;
@@ -219,12 +213,13 @@ public partial class PeerController
             Size = size,
             StreamsInUse = sessions?.CountForPeer(peer.Key) ?? 0,
             StreamLimit = Math.Max(0, peer.LinkMaxStreams),
-            DownloadAllowed = request.Download
+            DownloadAllowed = request.Download,
+            ReaderRating = peer.ReaderRating
         });
     }
 
     /// <summary>
-    /// Receives playback of a link from the linking server, and shows it here as a session for the user it streams as.
+    /// Receives playback of a link from the linking server, and shows it here as a session under the connection's Plays as user.
     /// </summary>
     /// <param name="report">What the linking server reports about the playback.</param>
     /// <param name="sessions">Applies the report.</param>
@@ -236,7 +231,7 @@ public partial class PeerController
     public async Task<IActionResult> Playback([FromBody] PeerPlaybackReport report, [FromServices] LinkPlaybackSessions sessions)
     {
         ArgumentNullException.ThrowIfNull(sessions);
-        if (report is null || report.SessionKey?.Length > 256 || report.ClientName?.Length > 256 || report.UserName?.Length > 256)
+        if (report is null || report.SessionKey?.Length > 256 || report.ClientType?.Length > 256 || report.ViewerId?.Length > 256)
         {
             return BadRequest("A playback report is required.");
         }
@@ -245,13 +240,6 @@ public partial class PeerController
         if (peer is null)
         {
             return refusal!;
-        }
-
-        // A standard user's key only reports for that user.
-        if (ZooidCaller.PlaysAs(HttpContext) is { } scoped
-            && LinkPolicy.UserFor(peer, report.UserId, report.SourceUserId) != scoped)
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, "the source's key for this server belongs to another user");
         }
 
         var why = await sessions.ApplyAsync(
@@ -332,32 +320,12 @@ public partial class PeerController
     }
 
     /// <summary>
-    /// Holds a standard user's key to that user, so it streams as them and its probe reads only what they can see.
-    /// </summary>
-    private LinkVerdict HeldToScopedUser(LinkVerdict verdict, IUserManager userManager)
-    {
-        if (!verdict.Allowed || ZooidCaller.PlaysAs(HttpContext) is not { } scoped)
-        {
-            return verdict;
-        }
-
-        if (verdict.UserId is { } user)
-        {
-            return user == scoped ? verdict : LinkVerdict.Refuse("the source's key for this server belongs to another user");
-        }
-
-        return userManager.GetUserById(scoped) is { } owner && verdict.Item?.IsVisible(owner) == true
-            ? verdict
-            : LinkVerdict.Refuse("the file is no longer on the source");
-    }
-
-    /// <summary>
     /// Answers for files the linking server holds links to, with whether each is still here, its size, and its media info when asked.
     /// The linking server checks its links against this on every Content run.
     /// </summary>
     /// <param name="request">The item IDs to describe, and whether to include media info.</param>
     /// <param name="libraryManager">Finds each item.</param>
-    /// <param name="userManager">Finds the user a standard caller is held to.</param>
+    /// <param name="userManager">Finds the connection's Plays as user.</param>
     /// <param name="mediaSources">Reads an item's streams and attachments.</param>
     /// <param name="chapters">Reads an item's chapters.</param>
     /// <param name="trickplay">Reads an item's trickplay sets.</param>
@@ -475,10 +443,10 @@ public partial class PeerController
     /// <param name="itemId">The item's ID on this server.</param>
     /// <param name="kind">The kind of image, Chapter or Trickplay.</param>
     /// <param name="index">The index of the chapter or the tile.</param>
-    /// <param name="serverId">The Jellyfin ID of the linking server.</param>
+    /// <param name="serverId">The ID of the linking server.</param>
     /// <param name="width">The width of the trickplay set the tile belongs to.</param>
     /// <param name="libraryManager">Finds the item and its library options.</param>
-    /// <param name="userManager">Finds the user a standard caller is held to.</param>
+    /// <param name="userManager">Finds the connection's Plays as user.</param>
     /// <param name="chapters">Reads an item's chapters.</param>
     /// <param name="trickplay">Finds a trickplay tile.</param>
     /// <returns>The image, or 404 when there is none.</returns>
@@ -542,8 +510,8 @@ public partial class PeerController
     /// Lists this server's links, each with the path its copy would have, so a peer matches a link by the file it stands in for.
     /// </summary>
     /// <param name="table">Reads the Content sync table.</param>
-    /// <param name="userManager">Finds the user a standard caller is held to.</param>
-    /// <param name="libraryManager">Finds the item behind each row, to check a standard user may see it.</param>
+    /// <param name="userManager">Finds the connection's Plays as user.</param>
+    /// <param name="libraryManager">Finds the item behind each row, to check the Plays as user may see it.</param>
     /// <returns>The links, or 503 when the table cannot be read.</returns>
     [HttpGet("Links")]
     [RequireCompatibleProtocol]
@@ -604,8 +572,8 @@ public partial class PeerController
     /// Lists the copies this server downloaded from other servers, each with its origin, so a peer can tell them from this server's own files.
     /// </summary>
     /// <param name="table">Reads the Content sync table.</param>
-    /// <param name="userManager">Finds the user a standard caller is held to.</param>
-    /// <param name="libraryManager">Finds the item behind each row, to check a standard user may see it.</param>
+    /// <param name="userManager">Finds the connection's Plays as user.</param>
+    /// <param name="libraryManager">Finds the item behind each row, to check the Plays as user may see it.</param>
     /// <returns>The copies, or 503 when the table cannot be read.</returns>
     [HttpGet("Copies")]
     [RequireCompatibleProtocol]

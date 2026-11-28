@@ -9,10 +9,10 @@ using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Models.Queue;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Services.Peer;
 using Jellyfin.Plugin.Zooid.Services.Queue;
 using Siphonophore.Stolon;
-using MediaBrowser.Controller;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -32,7 +32,7 @@ namespace Jellyfin.Plugin.Zooid.Api;
 public partial class PeerController : ControllerBase
 {
     private readonly IPluginConfigurationManager _configManager;
-    private readonly IServerApplicationHost _applicationHost;
+    private readonly IdentityStore _identity;
     private readonly InboundHintStore _inbound;
     private readonly VersionStore _versions;
     private readonly InboundHintWorker _inboundWorker;
@@ -51,7 +51,7 @@ public partial class PeerController : ControllerBase
     /// Initializes a new instance of the <see cref="PeerController"/> class.
     /// </summary>
     /// <param name="configManager">Reads and saves the plugin settings.</param>
-    /// <param name="applicationHost">Gives this server's ID and name.</param>
+    /// <param name="identity">Gives this server's ID.</param>
     /// <param name="inbound">Holds the hints peers sent that are not yet applied.</param>
     /// <param name="outbound">Holds the hints owed to peers, which these routes do not read.</param>
     /// <param name="versions">Reads the stamp an object carries.</param>
@@ -63,7 +63,7 @@ public partial class PeerController : ControllerBase
     /// <param name="logger">Writes log entries.</param>
     public PeerController(
         IPluginConfigurationManager configManager,
-        IServerApplicationHost applicationHost,
+        IdentityStore identity,
         InboundHintStore inbound,
         OutboundHintStore outbound,
         VersionStore versions,
@@ -77,7 +77,7 @@ public partial class PeerController : ControllerBase
         _triage = triage;
         _lookup = lookup;
         _configManager = configManager;
-        _applicationHost = applicationHost;
+        _identity = identity;
         _inbound = inbound;
         _versions = versions;
         _inboundWorker = inboundWorker;
@@ -96,7 +96,7 @@ public partial class PeerController : ControllerBase
     {
         return Ok(new PeerCapabilities
         {
-            ServerId = _applicationHost.SystemId,
+            ServerId = _identity.ServerId(),
             PluginVersion = _configManager.PluginVersion,
             ProtocolVersion = HintProtocol.ProtocolVersion,
             MinProtocolVersion = HintProtocol.MinProtocolVersion,
@@ -158,8 +158,13 @@ public partial class PeerController : ControllerBase
             return refusal!;
         }
 
-        // The signature says who sent the batch, so the ID it names is not used.
+        // The signature says who sent the batch, so a batch naming anyone else is refused.
         var senderId = origin.PeerId;
+        if (!string.Equals(request.SenderServerId, senderId, StringComparison.OrdinalIgnoreCase))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, "the batch names a sender other than the connection that signed it");
+        }
+
         if (!origin.Pulls)
         {
             return Conflict($"server {origin.DisplayName} is not configured on this server as a Pull or Sync server, so its changes cannot be pulled");
@@ -252,7 +257,7 @@ public partial class PeerController : ControllerBase
     }
 
     /// <summary>Lists the hints the calling connection sent that this server still holds, and those it finished.</summary>
-    /// <param name="serverId">The Jellyfin ID of the server that asks.</param>
+    /// <param name="serverId">The ID of the server that asks, which the signature stands in for.</param>
     /// <returns>The rows still held and the hints finished recently.</returns>
     [HttpGet("Status")]
     [RequireCompatibleProtocol]
@@ -273,14 +278,14 @@ public partial class PeerController : ControllerBase
             .ToList();
         return Ok(new QueueStatusResponse
         {
-            ServerId = _applicationHost.SystemId,
+            ServerId = _identity.ServerId(),
             Inbound = _inbound.GetForOrigin(peer.PeerId).Select(InboundHintDto.From).ToList(),
             CompletedHints = completed
         });
     }
 
     /// <summary>Says what this server reads from the sender, so the sender announces only what is wanted.</summary>
-    /// <param name="serverId">The Jellyfin ID of the server that asks.</param>
+    /// <param name="serverId">The ID of the server that asks, which the signature stands in for.</param>
     /// <returns>What this server wants announced.</returns>
     [HttpGet("Interest")]
     [RequireCompatibleProtocol]
@@ -300,7 +305,7 @@ public partial class PeerController : ControllerBase
 
     /// <summary>Finds the local item that matches a path, a name, or provider ids.</summary>
     /// <param name="request">The path, name, or provider IDs to match on.</param>
-    /// <param name="userManager">Finds the user a standard caller is held to.</param>
+    /// <param name="userManager">Finds the connection's Plays as user.</param>
     /// <param name="libraryManager">Finds the matched item, to check that user may see it.</param>
     /// <returns>The matching item, when there is one.</returns>
     [HttpPost("Lookup")]

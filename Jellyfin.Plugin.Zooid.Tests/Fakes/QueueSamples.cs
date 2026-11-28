@@ -5,7 +5,7 @@ using Jellyfin.Plugin.Zooid.Models.Queue;
 using Jellyfin.Plugin.Zooid.Utilities;
 using Jellyfin.Plugin.Zooid.Services.Database;
 using Jellyfin.Plugin.Zooid.Services.Queue;
-using MediaBrowser.Controller;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Fakes;
@@ -43,16 +43,11 @@ public static class QueueSamples
         Key = key,
         Name = "Server " + key,
         Url = "http://" + key + ":8096",
-        Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true },
-        ServerId = serverId,
+        Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { ServerId = serverId, Accepted = true },
         Mode = mode,
         LibraryMappings =
         {
             new LibraryMapping { SourceLibraryId = "lib", SourceRootPath = SourceRoot, LocalLibraryId = "local", LocalRootPath = LocalRoot }
-        },
-        UserMappings =
-        {
-            new UserMapping { SourceUserId = UserId.ToString("N"), LocalUserId = LocalUserId.ToString("N") }
         }
     };
 
@@ -102,20 +97,10 @@ public static class QueueSamples
     /// <summary>A real stamp resolver over a test database, for handlers that read a peer's stamps.</summary>
     /// <param name="provider">Opens the test database.</param>
     /// <param name="config">The configuration the resolver reads the plugin version from.</param>
-    /// <param name="systemId">This server's id.</param>
+    /// <param name="identity">This server's identity, or null for a new one.</param>
     /// <returns>The resolver.</returns>
-    public static VersionConflictResolver Resolver(ISyncDatabaseProvider provider, FakeConfigManager config, string systemId = "this-server")
-        => new(new VersionStore(provider, NullLogger<VersionStore>.Instance), Host(systemId), config, NullLogger<VersionConflictResolver>.Instance);
-
-    /// <summary>Builds a stand-in for the application host that answers one server id.</summary>
-    /// <param name="systemId">The id this server answers to.</param>
-    /// <returns>The host.</returns>
-    public static IServerApplicationHost Host(string systemId = "this-server")
-    {
-        var (host, stub) = InterfaceStub.Create<IServerApplicationHost>();
-        stub.Answer("get_SystemId", _ => systemId);
-        return host;
-    }
+    public static VersionConflictResolver Resolver(ISyncDatabaseProvider provider, FakeConfigManager config, IdentityStore? identity = null)
+        => new(new VersionStore(provider, NullLogger<VersionStore>.Instance), identity ?? TestIdentity.Create(), config, NullLogger<VersionConflictResolver>.Instance);
 
     /// <summary>Builds a configuration manager with every sync type on.</summary>
     /// <returns>The manager.</returns>

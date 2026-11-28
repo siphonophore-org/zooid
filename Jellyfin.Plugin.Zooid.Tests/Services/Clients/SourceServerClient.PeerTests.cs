@@ -272,9 +272,9 @@ public sealed class SourceServerClientPeerTests
     }
 
     /// <summary>
-    /// A stream request names the caller, the user, and its purpose, forwards the range, and is never retried.
-    /// True: the peer can check who streams and serve a seek.
-    /// False: the peer could not apply its user limits, a seek would restart the film, or a failed stream would be replayed.
+    /// A stream request names the caller, the opaque viewer, and its purpose, forwards the range, and is never retried.
+    /// True: the peer can count the viewer and serve a seek, without learning who the viewer is.
+    /// False: the peer could not apply its viewer limits, a seek would restart the film, or a failed stream would be replayed.
     /// </summary>
     [Fact]
     public async Task OpenPeerStreamAsync_Request_CarriesCallerUserRangeAndNoRetry()
@@ -283,12 +283,13 @@ public sealed class SourceServerClientPeerTests
         var server = new ClientStubServer().OnStatus("/Zooid/Peer/Stream/item%201", HttpStatusCode.PartialContent, "bytes");
         using var client = server.Client(pluginVersion: "7.7");
 
-        using var response = await client.OpenPeerStreamAsync("item 1", ThisServer, new LinkGrant(user, true), "src user", "bytes=10-", head: false, fill: true);
+        using var response = await client.OpenPeerStreamAsync("item 1", ThisServer, new LinkGrant(user, true), "viewer 1", "bytes=10-", head: false, fill: true);
 
         Assert.Equal(HttpStatusCode.PartialContent, response.StatusCode);
         var sent = Assert.Single(server.Seen);
         Assert.Equal(HttpMethod.Get, sent.Method);
-        Assert.Equal("?serverId=" + ThisServer + "&userId=0123456789abcdef0123456789abcdef&sourceUserId=src user&probe=true&fill=true", sent.Query);
+        Assert.Equal("?serverId=" + ThisServer + "&viewerId=viewer 1&probe=true&fill=true", sent.Query);
+        Assert.DoesNotContain(user.ToString("N"), sent.Query, StringComparison.OrdinalIgnoreCase);
         Assert.Equal("bytes=10-", sent.Header("Range"));
         Assert.Equal("7.7", sent.Header(HintProtocol.VersionHeader));
         Assert.True(sent.NoRetry);
@@ -296,7 +297,7 @@ public sealed class SourceServerClientPeerTests
 
     /// <summary>
     /// A download's stream request says it is a download.
-    /// True: the peer checks the user's download permission before it sends the file.
+    /// True: the peer checks its Plays as user's download permission before it sends the file.
     /// False: the peer would send the file to a user it lets play but not download.
     /// </summary>
     [Fact]
@@ -306,9 +307,9 @@ public sealed class SourceServerClientPeerTests
         var server = new ClientStubServer().OnStatus("/Zooid/Peer/Stream/abc", HttpStatusCode.OK, "bytes");
         using var client = server.Client();
 
-        using var response = await client.OpenPeerStreamAsync("abc", ThisServer, new LinkGrant(user, false, Download: true), null, null, head: false, fill: false);
+        using var response = await client.OpenPeerStreamAsync("abc", ThisServer, new LinkGrant(user, false, Download: true), "viewer-1", null, head: false, fill: false);
 
-        Assert.Equal("?serverId=" + ThisServer + "&userId=0123456789abcdef0123456789abcdef&download=true", Assert.Single(server.Seen).Query);
+        Assert.Equal("?serverId=" + ThisServer + "&viewerId=viewer-1&download=true", Assert.Single(server.Seen).Query);
     }
 
     /// <summary>

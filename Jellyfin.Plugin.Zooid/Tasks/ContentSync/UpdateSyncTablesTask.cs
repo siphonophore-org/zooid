@@ -344,7 +344,7 @@ public class UpdateSyncTablesTask
         foreach (var server in config.GetPullServers())
         {
             if (string.Equals(server.Key, offeringKey, StringComparison.OrdinalIgnoreCase)
-                || !SameServer(originServerId, server.ServerId)
+                || !SameServer(originServerId, server.PeerId)
                 || (answered is not null && !answered(server.Key)))
             {
                 continue;

@@ -5,29 +5,29 @@ using Jellyfin.Data;
 using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Database.Implementations.Enums;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
+using Jellyfin.Plugin.Zooid.Services.Catalog;
 using Jellyfin.Plugin.Zooid.Services.Links;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
+using MediaBrowser.Controller.Dto;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Library;
-using MediaBrowser.Controller.Session;
-using MediaBrowser.Model.Dto;
-using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Links;
 
 /// <summary>
-/// The link policy must allow a stream only for a file this server holds, as a user it maps the caller to, within the limits set for that server.
+/// The link policy must allow a stream only for a file this server holds in a library offered to the connection,
+/// as the connection's Plays as user when it has one, within the limits set for that connection.
 /// </summary>
 public sealed class LinkPolicyTests : IDisposable
 {
-    private static readonly Guid RemoteUser = Guid.Parse("99999999999999999999999999999999");
+    private const string Viewer = "viewer-on-the-linking-server";
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "zooid-linkpolicy-" + Guid.NewGuid().ToString("N"));
     private readonly string _file;
-    private readonly User _user = new("viewer", "Default", "Default");
+    private readonly User _user = new("plays-as", "Default", "Default");
     private readonly LinkSessions _sessions = new();
-    private readonly List<SessionInfo> _ownSessions = new();
+    private readonly FakeConfigManager _config = new();
     private readonly Movie _movie;
     private BaseItem? _item;
     private User? _found;
@@ -59,7 +59,7 @@ public sealed class LinkPolicyTests : IDisposable
     }
 
     /// <summary>
-    /// The policy and its checks refuse missing services and a missing server entry.
+    /// The policy and its check refuse missing services and a missing server entry.
     /// True: the mistake is named where it was made.
     /// False: a stream check with no caller would fail with no hint of the cause.
     /// </summary>
@@ -68,14 +68,13 @@ public sealed class LinkPolicyTests : IDisposable
     {
         var (library, _) = InterfaceStub.Create<ILibraryManager>();
         var (users, _) = InterfaceStub.Create<IUserManager>();
-        var (sessions, _) = InterfaceStub.Create<ISessionManager>();
+        var catalog = Catalog(library, users);
 
-        Assert.Throws<ArgumentNullException>(() => new LinkPolicy(null!, users, sessions, _sessions));
-        Assert.Throws<ArgumentNullException>(() => new LinkPolicy(library, null!, sessions, _sessions));
+        Assert.Throws<ArgumentNullException>(() => new LinkPolicy(null!, users, catalog, _sessions));
+        Assert.Throws<ArgumentNullException>(() => new LinkPolicy(library, null!, catalog, _sessions));
         Assert.Throws<ArgumentNullException>(() => new LinkPolicy(library, users, null!, _sessions));
-        Assert.Throws<ArgumentNullException>(() => new LinkPolicy(library, users, sessions, null!));
-        Assert.Throws<ArgumentNullException>(() => Policy().Check(null!, Guid.NewGuid(), null, null, probe: true));
-        Assert.Throws<ArgumentNullException>(() => LinkPolicy.UserFor(null!, null, null));
+        Assert.Throws<ArgumentNullException>(() => new LinkPolicy(library, users, catalog, null!));
+        Assert.Throws<ArgumentNullException>(() => Policy().Check(null!, Guid.NewGuid(), null, probe: true));
     }
 
     /// <summary>
@@ -99,7 +98,7 @@ public sealed class LinkPolicyTests : IDisposable
             _ => new Movie { Path = Path.Combine(_dir, "Gone.mkv") }
         };
 
-        var verdict = Policy().Check(Peer(), Guid.NewGuid(), null, null, probe: true);
+        var verdict = Policy().Check(Peer(), Guid.NewGuid(), null, probe: true);
 
         Assert.False(verdict.Allowed);
         Assert.Equal("the file is no longer on the source", verdict.Reason);
@@ -107,82 +106,121 @@ public sealed class LinkPolicyTests : IDisposable
     }
 
     /// <summary>
-    /// A probe that names no user is allowed for the item alone, with no user to stream as.
+    /// A file outside every library offered to the connection is refused, for a probe and a play alike.
+    /// True: a connection reads only the libraries this server offers it.
+    /// False: a connection could stream any file here by guessing its ID.
+    /// </summary>
+    /// <param name="probe">Whether the request is the probe.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Check_FileNotOffered_IsRefused(bool probe)
+    {
+        var peer = Peer();
+        peer.OfferedLibraryIds = new List<string> { Guid.NewGuid().ToString("N") };
+
+        var verdict = Policy().Check(peer, _movie.Id, Viewer, probe);
+
+        Assert.False(verdict.Allowed);
+        Assert.Equal("the file is in a library the source does not offer you", verdict.Reason);
+    }
+
+    /// <summary>
+    /// A probe is allowed for the item alone, with no viewer, when the Plays as user can see it.
     /// True: the calling server can read a new link's media info before anyone plays it.
-    /// False: no link could be probed until a mapped user pressed play.
+    /// False: no link could be probed until someone pressed play.
     /// </summary>
     [Fact]
-    public void Check_ProbeWithoutUser_AllowsTheItemOnly()
+    public void Check_Probe_AllowsTheItemOnly()
     {
-        var verdict = Policy().Check(Peer(), _movie.Id, null, null, probe: true);
+        var verdict = Policy().Check(Peer(), _movie.Id, Viewer, probe: true);
 
         Assert.True(verdict.Allowed);
         Assert.Same(_movie, verdict.Item);
-        Assert.Null(verdict.UserId);
+        Assert.Null(verdict.ViewerId);
         Assert.Null(verdict.Reason);
     }
 
     /// <summary>
-    /// A caller's user with no mapping here and no user for unmapped users is refused, whatever user the request claims.
-    /// True: the user a stream runs as is chosen by this server alone.
-    /// False: a peer could name an administrator here and stream as them.
+    /// A play that names no viewer, or a viewer ID longer than any this plugin makes, is refused.
+    /// True: every stream is counted under a viewer.
+    /// False: a stream with no viewer would escape the per viewer limit.
     /// </summary>
-    /// <param name="probe">Whether the request is flagged as a probe.</param>
+    /// <param name="viewer">The viewer the request names.</param>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Check_UnmappedUser_IsRefused(bool probe)
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("0123456789012345678901234567890123456789012345678901234567890123456789")]
+    public void Check_PlayWithoutAViewer_IsRefused(string? viewer)
     {
-        var peer = Peer(mapped: false);
-
-        var verdict = Policy().Check(peer, _movie.Id, RemoteUser.ToString("N"), _user.Id.ToString("N"), probe);
+        var verdict = Policy().Check(Peer(), _movie.Id, viewer, probe: false);
 
         Assert.False(verdict.Allowed);
-        Assert.Equal("your account is not mapped to a user on the source", verdict.Reason);
+        Assert.Equal("the request names no viewer", verdict.Reason);
     }
 
     /// <summary>
-    /// A mapping to a user who no longer exists, or who is disabled, is refused.
-    /// True: disabling an account here stops its link streams.
+    /// A Plays as user who no longer exists, or who is disabled, is refused, probe or not.
+    /// True: disabling the account a connection plays as stops its link streams.
     /// False: a deleted or disabled account could still stream through another server.
     /// </summary>
-    /// <param name="exists">Whether the mapped user still exists.</param>
+    /// <param name="exists">Whether the Plays as user still exists.</param>
+    /// <param name="probe">Whether the request is the probe.</param>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Check_UserMissingOrDisabled_IsRefused(bool exists)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Check_PlaysAsMissingOrDisabled_IsRefused(bool exists, bool probe)
     {
         _user.SetPermission(PermissionKind.IsDisabled, true);
         _found = exists ? _user : null;
 
-        var verdict = Check();
+        var verdict = Policy().Check(Peer(), _movie.Id, Viewer, probe);
 
         Assert.False(verdict.Allowed);
-        Assert.Equal("the account you stream as on the source is missing or disabled", verdict.Reason);
+        Assert.Equal("the account you play as on the source is missing or disabled", verdict.Reason);
     }
 
     /// <summary>
-    /// A user who may not play media here is refused.
-    /// True: the source's own playback permission holds for links.
-    /// False: a user barred from playback could watch everything through another server.
+    /// The connection's own Plays as wins, and the plugin's Plays as stands in when the connection sets none.
+    /// True: one setting covers every connection, and a connection can still play as someone else.
+    /// False: a connection with no Plays as would skip the plugin's user and its rights.
     /// </summary>
     [Fact]
-    public void Check_UserMayNotPlay_IsRefused()
+    public void Check_NoConnectionPlaysAs_UsesThePluginsPlaysAs()
+    {
+        var peer = Peer();
+        peer.PlaysAsUserId = string.Empty;
+        _config.Configuration.PlaysAsUserId = _user.Id.ToString("N");
+        _user.SetPermission(PermissionKind.EnableMediaPlayback, false);
+
+        var verdict = Policy().Check(peer, _movie.Id, Viewer, probe: false);
+
+        Assert.Equal("the account you play as on the source may not play media", verdict.Reason);
+    }
+
+    /// <summary>
+    /// A Plays as user who may not play media is refused.
+    /// True: the source's own playback permission holds for links.
+    /// False: an account barred from playback could watch everything through another server.
+    /// </summary>
+    [Fact]
+    public void Check_PlaysAsMayNotPlay_IsRefused()
     {
         _user.SetPermission(PermissionKind.EnableMediaPlayback, false);
 
         var verdict = Check();
 
         Assert.False(verdict.Allowed);
-        Assert.Equal("the account you stream as on the source may not play media", verdict.Reason);
+        Assert.Equal("the account you play as on the source may not play media", verdict.Reason);
     }
 
     /// <summary>
-    /// A download needs the user's download permission here as well as playback, and a play does not.
+    /// A download needs the Plays as user's download permission as well as playback, and a play does not.
     /// True: the source's own download permission holds for downloads through links.
-    /// False: a user barred from downloading could save files through another server, or be refused playback.
+    /// False: an account barred from downloading could save files through another server, or be refused playback.
     /// </summary>
-    /// <param name="mayDownload">Whether the user may download here.</param>
+    /// <param name="mayDownload">Whether the Plays as user may download here.</param>
     /// <param name="download">Whether the request is a download.</param>
     /// <param name="allowed">Whether it is allowed.</param>
     [Theory]
@@ -193,47 +231,66 @@ public sealed class LinkPolicyTests : IDisposable
     {
         _user.SetPermission(PermissionKind.EnableContentDownloading, mayDownload);
 
-        var verdict = Policy().Check(Peer(), _movie.Id, RemoteUser.ToString("N"), null, probe: false, download: download);
+        var verdict = Policy().Check(Peer(), _movie.Id, Viewer, probe: false, download: download);
 
         Assert.Equal(allowed, verdict.Allowed);
-        Assert.Equal(allowed ? null : "the account you stream as on the source may not download media", verdict.Reason);
+        Assert.Equal(allowed ? null : "the account you play as on the source may not download media", verdict.Reason);
     }
 
     /// <summary>
     /// The media probe cannot download a file.
-    /// True: a download always runs as a user the source checks.
-    /// False: a download asked for as a probe would skip every user check.
+    /// True: a download always runs for a viewer the source counts.
+    /// False: a download asked for as a probe would skip every limit.
     /// </summary>
     [Fact]
     public void Check_ProbeDownload_IsRefused()
     {
-        var verdict = Policy().Check(Peer(), _movie.Id, null, null, probe: true, download: true);
+        var verdict = Policy().Check(Peer(), _movie.Id, null, probe: true, download: true);
 
         Assert.False(verdict.Allowed);
         Assert.Equal("a media probe cannot download a file", verdict.Reason);
     }
 
     /// <summary>
-    /// A mapped user who may play is allowed, and the verdict names the item and the user here.
-    /// True: the stream runs as this server's own user for the caller.
-    /// False: an allowed stream would run with no user, uncounted and unlimited.
+    /// A play the Plays as user may make is allowed, and the verdict names the item and the viewer.
+    /// True: the stream is counted under the viewer the linking server named.
+    /// False: an allowed stream would run with no viewer, uncounted and unlimited.
     /// </summary>
     [Fact]
-    public void Check_MappedUser_IsAllowedAsTheLocalUser()
+    public void Check_PlaysAsMayPlay_IsAllowedForTheViewer()
     {
         var verdict = Check();
 
         Assert.True(verdict.Allowed);
         Assert.Same(_movie, verdict.Item);
-        Assert.Equal(_user.Id, verdict.UserId);
+        Assert.Equal(Viewer, verdict.ViewerId);
     }
 
     /// <summary>
-    /// A file above the user's remote bitrate limit is refused only when the entry honors that limit.
+    /// With no Plays as user anywhere, an offered file is allowed with no user checks, downloads included.
+    /// True: a connection set up without a Plays as user still plays what it is offered.
+    /// False: every link to such a server would be refused, or user rights would apply to nobody.
+    /// </summary>
+    [Fact]
+    public void Check_NoPlaysAs_AllowsOfferedFiles()
+    {
+        var peer = Peer();
+        peer.PlaysAsUserId = string.Empty;
+        _found = null;
+
+        var play = Policy().Check(peer, _movie.Id, Viewer, probe: false);
+        var download = Policy().Check(peer, _movie.Id, Viewer, probe: false, download: true);
+
+        Assert.True(play.Allowed);
+        Assert.True(download.Allowed);
+    }
+
+    /// <summary>
+    /// A file above the Plays as user's remote bitrate limit is refused only when the connection honors that limit.
     /// True: the setting decides whether Jellyfin's own bitrate limit applies to links.
     /// False: the limit would be ignored when on, or enforced when off.
     /// </summary>
-    /// <param name="honor">Whether the entry honors the bitrate limit.</param>
+    /// <param name="honor">Whether the connection honors the bitrate limit.</param>
     /// <param name="bitrate">The file's bitrate.</param>
     /// <param name="allowed">Whether the stream is allowed.</param>
     [Theory]
@@ -247,18 +304,18 @@ public sealed class LinkPolicyTests : IDisposable
         var peer = Peer();
         peer.LinkHonorBitrateLimit = honor;
 
-        var verdict = Policy().Check(peer, _movie.Id, RemoteUser.ToString("N"), null, probe: false);
+        var verdict = Policy().Check(peer, _movie.Id, Viewer, probe: false);
 
         Assert.Equal(allowed, verdict.Allowed);
         Assert.Equal(allowed ? null : "the file's bitrate is above the 8 Mbps the source allows your account", verdict.Reason);
     }
 
     /// <summary>
-    /// A server at its stream limit is refused a new stream, but not a request of one already running, nor a cache download.
+    /// A connection at its stream limit is refused a new stream, but not a request of one already running, nor a cache download.
     /// True: the limit holds for new viewers while seeking and caching carry on.
     /// False: a viewer would be cut off by their own stream, or the limit would not hold at all.
     /// </summary>
-    /// <param name="sameStream">Whether the running stream is this user's stream of this item.</param>
+    /// <param name="sameStream">Whether the running stream is this viewer's stream of this item.</param>
     /// <param name="watching">Whether someone is watching.</param>
     /// <param name="allowed">Whether the stream is allowed.</param>
     [Theory]
@@ -269,9 +326,9 @@ public sealed class LinkPolicyTests : IDisposable
     {
         var peer = Peer();
         peer.LinkMaxStreams = 1;
-        using var running = _sessions.Open(peer.Key, sameStream ? _user.Id : Guid.NewGuid(), _movie.Id);
+        using var running = _sessions.Open(peer.Key, sameStream ? Viewer : "someone-else", _movie.Id);
 
-        var verdict = Policy().Check(peer, _movie.Id, RemoteUser.ToString("N"), null, probe: false, watching);
+        var verdict = Policy().Check(peer, _movie.Id, Viewer, probe: false, watching);
 
         Assert.Equal(allowed, verdict.Allowed);
         if (!allowed)
@@ -281,110 +338,53 @@ public sealed class LinkPolicyTests : IDisposable
     }
 
     /// <summary>
-    /// A user's limit counts their own playback here when the setting says so, and never a Zooid session.
-    /// True: a user watching at home and through a link shares one allowance, and a link stream is not counted twice.
-    /// False: the user's limit would be doubled, or their link session would lock them out of their own stream.
+    /// A viewer at the connection's per viewer limit is refused a new stream, while another viewer is not.
+    /// True: one person on the linking server cannot take every stream the connection is allowed.
+    /// False: the limit would hold for nobody, or stop every viewer once one reached it.
     /// </summary>
-    /// <param name="countOwn">Whether the entry counts the user's own sessions.</param>
-    /// <param name="client">The client of the user's session here.</param>
+    /// <param name="viewer">The viewer asking.</param>
     /// <param name="allowed">Whether the stream is allowed.</param>
     [Theory]
-    [InlineData(true, "Jellyfin Web", false)]
-    [InlineData(false, "Jellyfin Web", true)]
-    [InlineData(true, LinkPolicy.ClientName, true)]
-    public void Check_UserStreamLimit_CountsOwnPlaybackWhenSet(bool countOwn, string client, bool allowed)
+    [InlineData(Viewer, false)]
+    [InlineData("another-viewer", true)]
+    public void Check_ViewerStreamLimit_HoldsEachViewer(string viewer, bool allowed)
     {
         var peer = Peer();
-        peer.UserMappings[0].LinkMaxStreams = 1;
-        peer.LinkCountOwnSessions = countOwn;
-        _ownSessions.Add(Session(_user.Id, client, playing: true));
+        peer.LinkMaxStreamsPerViewer = 1;
+        using var running = _sessions.Open(peer.Key, Viewer, Guid.NewGuid());
 
-        var verdict = Policy().Check(peer, _movie.Id, RemoteUser.ToString("N"), null, probe: false);
+        var verdict = Policy().Check(peer, _movie.Id, viewer, probe: false);
 
         Assert.Equal(allowed, verdict.Allowed);
+        Assert.Equal(allowed ? null : "the source allows each viewer 1 stream at once and all are in use", verdict.Reason);
     }
 
-    /// <summary>
-    /// The local user is the enabled mapping's, else the user set for unmapped users, and never the one the request claims.
-    /// True: a mapping whose local user is unreadable gives no user, not the fallback.
-    /// False: a broken mapping would quietly stream as the fallback account.
-    /// </summary>
-    /// <param name="remote">The user's id on the calling server.</param>
-    /// <param name="mappingEnabled">Whether the mapping is enabled.</param>
-    /// <param name="localId">The mapping's local user id.</param>
-    /// <param name="fallback">The user for unmapped users.</param>
-    /// <param name="expected">The local user's id, or null.</param>
-    [Theory]
-    [InlineData("99999999999999999999999999999999", true, "11111111111111111111111111111111", "", "11111111111111111111111111111111")]
-    [InlineData("99999999-9999-9999-9999-999999999999", true, "11111111111111111111111111111111", "", "11111111111111111111111111111111")]
-    [InlineData("99999999999999999999999999999999", true, "not-a-guid", "22222222222222222222222222222222", null)]
-    [InlineData("99999999999999999999999999999999", false, "11111111111111111111111111111111", "22222222222222222222222222222222", "22222222222222222222222222222222")]
-    [InlineData("88888888888888888888888888888888", true, "11111111111111111111111111111111", "", null)]
-    [InlineData(null, true, "11111111111111111111111111111111", "22222222222222222222222222222222", "22222222222222222222222222222222")]
-    [InlineData("garbage", true, "11111111111111111111111111111111", "also-garbage", null)]
-    public void UserFor_MappingThenFallback(string? remote, bool mappingEnabled, string localId, string fallback, string? expected)
+    private LinkVerdict Check() => Policy().Check(Peer(), _movie.Id, Viewer, probe: false);
+
+    private SourceServer Peer() => new()
     {
-        var peer = new SourceServer
-        {
-            LinkFallbackUserId = fallback,
-            UserMappings = { new UserMapping { SourceUserId = RemoteUser.ToString("N"), LocalUserId = localId, IsEnabled = mappingEnabled } }
-        };
+        Key = "peer",
+        Name = "Peer",
+        IsEnabled = true,
+        Mode = ServerMode.Push,
+        AllowLinking = true,
+        PlaysAsUserId = _user.Id.ToString("N"),
+        OfferedLibraryIds = new List<string> { _movie.Id.ToString("N") }
+    };
 
-        var user = LinkPolicy.UserFor(peer, remote, "33333333333333333333333333333333");
-
-        Assert.Equal(expected is null ? null : Guid.Parse(expected), user);
-    }
-
-    /// <summary>
-    /// Own playback counts the user's sessions that are playing under another client, and is 0 with the setting off.
-    /// True: only real playback by that user here uses up their allowance.
-    /// False: idle sessions, other users, or link sessions would count against them.
-    /// </summary>
-    /// <param name="countOwn">Whether own sessions are counted.</param>
-    /// <param name="expected">The sessions counted.</param>
-    [Theory]
-    [InlineData(true, 2)]
-    [InlineData(false, 0)]
-    public void OwnPlayback_CountsThisUsersPlayingSessions(bool countOwn, int expected)
+    private CatalogService Catalog(ILibraryManager library, IUserManager users)
     {
-        _ownSessions.Add(Session(_user.Id, "Jellyfin Web", playing: true));
-        _ownSessions.Add(Session(_user.Id, "Jellyfin Android", playing: true));
-        _ownSessions.Add(Session(_user.Id, "Jellyfin Web", playing: false));
-        _ownSessions.Add(Session(_user.Id, LinkPolicy.ClientName, playing: true));
-        _ownSessions.Add(Session(Guid.NewGuid(), "Jellyfin Web", playing: true));
-
-        var count = Policy().OwnPlayback(_user.Id, countOwn);
-
-        Assert.Equal(expected, count);
-    }
-
-    private static SessionInfo Session(Guid userId, string client, bool playing)
-    {
-        var (manager, _) = InterfaceStub.Create<ISessionManager>();
-        return new SessionInfo(manager, NullLogger.Instance) { Id = Guid.NewGuid().ToString("N"), UserId = userId, Client = client, NowPlayingItem = playing ? new BaseItemDto() : null };
-    }
-
-    private LinkVerdict Check() => Policy().Check(Peer(), _movie.Id, RemoteUser.ToString("N"), null, probe: false);
-
-    private SourceServer Peer(bool mapped = true)
-    {
-        var peer = new SourceServer { Key = "peer", Name = "Peer", IsEnabled = true, Mode = ServerMode.Push, AllowLinking = true };
-        if (mapped)
-        {
-            peer.UserMappings.Add(new UserMapping { SourceUserId = RemoteUser.ToString("N"), LocalUserId = _user.Id.ToString("N") });
-        }
-
-        return peer;
+        var (dtos, _) = InterfaceStub.Create<IDtoService>();
+        return new CatalogService(library, dtos, users, _config);
     }
 
     private LinkPolicy Policy()
     {
         var (library, libraryStub) = InterfaceStub.Create<ILibraryManager>();
         libraryStub.Answer(nameof(ILibraryManager.GetItemById), _ => _item);
+        libraryStub.Answer(nameof(ILibraryManager.GetCollectionFolders), _ => new List<Folder>());
         var (users, usersStub) = InterfaceStub.Create<IUserManager>();
         usersStub.Answer(nameof(IUserManager.GetUserById), args => _found is not null && (Guid)args[0]! == _found.Id ? _found : null);
-        var (sessions, sessionsStub) = InterfaceStub.Create<ISessionManager>();
-        sessionsStub.Answer("get_Sessions", _ => _ownSessions);
-        return new LinkPolicy(library, users, sessions, _sessions);
+        return new LinkPolicy(library, users, Catalog(library, users), _sessions);
     }
 }

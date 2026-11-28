@@ -14,7 +14,6 @@ using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Links;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
-using MediaBrowser.Controller;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -30,21 +29,35 @@ public class LinkFallbackTests
     private static readonly LinkEntry Link = new("/media/Movies/Film (2024)/Film (2024).strm", "/media/Movies/Film (2024)/Film (2024).mkv", "aaaa", "a", 1000);
 
     /// <summary>
-    /// A local path maps back to the path the same file has on a server, in that server's own separator.
-    /// True: the other server is asked for exactly the file the link stands in for.
-    /// False: the other server would be asked for a path it does not have, and fallback would never find it.
+    /// A link on any path of a split mapping maps back to the same file on the other server.
+    /// True: a film placed on the second disk of a split still falls back to another server.
+    /// False: only links under the mapping's first path could stream from anywhere else.
     /// </summary>
-    [Theory]
-    [InlineData("/media/Movies/Film/Film.mkv", "/media/Movies", "/data/films", "/data/films/Film/Film.mkv")]
-    [InlineData("/media/Movies/Film/Film.mkv", "/media/Movies/", "/data/films/", "/data/films/Film/Film.mkv")]
-    [InlineData("/media/Movies/Film/Film.mkv", "/media/Movies", @"D:\Films", @"D:\Films\Film\Film.mkv")]
-    [InlineData("/media/Movies2/Film.mkv", "/media/Movies", "/data/films", null)]
-    [InlineData("/media/Shows/Film.mkv", "/media/Movies", "/data/films", null)]
-    [InlineData("/media/Movies", "/media/Movies", "/data/films", null)]
-    [InlineData("/media/Movies/../etc/passwd", "/media/Movies", "/data/films", null)]
-    [InlineData("/media/Movies/Film.mkv", "", "/data/films", null)]
-    public void SourcePathFor_MapsUnderTheRootOnly(string local, string localRoot, string sourceRoot, string? expected)
-        => Assert.Equal(expected, LinkFallback.SourcePathFor(local, localRoot, sourceRoot));
+    [Fact]
+    public void Alternates_LinkOnASplitPath_MapsBack()
+    {
+        var split = Server("b", "/src/b", localRoot: "/disk1/Movies");
+        split.LibraryMappings[0].SplitRootPaths = new List<string> { "/media/Movies" };
+
+        var alternate = Assert.Single(LinkFallback.Alternates(Config(Server("a", "/src/a"), split), Link));
+
+        Assert.Equal("b", alternate.Server.Key);
+        Assert.Equal("/src/b/Film (2024)/Film (2024).mkv", alternate.SourcePath);
+    }
+
+    /// <summary>
+    /// A link outside every path of a mapping has no alternate on that server.
+    /// True: fallback asks only servers that sync the link's folder here.
+    /// False: a server would be asked for a path made from a folder it does not map.
+    /// </summary>
+    [Fact]
+    public void Alternates_LinkOutsideTheMapping_HasNone()
+    {
+        var other = Server("b", "/src/b", localRoot: "/disk1/Movies");
+        other.LibraryMappings[0].SplitRootPaths = new List<string> { "/disk2/Movies" };
+
+        Assert.Empty(LinkFallback.Alternates(Config(Server("a", "/src/a"), other), Link));
+    }
 
     /// <summary>
     /// The alternates are the other pulled servers that map the link's folder, in priority order.
@@ -95,13 +108,14 @@ public class LinkFallbackTests
     {
         var peers = new Peers { ["a"] = _ => Refused("all link streams are in use"), ["b"] = _ => Allowed("bbbb") };
         var user = Guid.NewGuid();
-        var choice = await Access(peers, Server("a", "/src/a"), Server("b", "/src/b")).ChooseAsync(Link, user, null, CancellationToken.None);
+        var b = Server("b", "/src/b");
+        var choice = await Access(peers, Server("a", "/src/a"), b).ChooseAsync(Link, user, null, CancellationToken.None);
 
         Assert.Equal(new LinkRoute("b", "bbbb"), choice.Route);
         var asked = peers.Asked.Single(r => r.Server == "b").Request;
         Assert.Equal(string.Empty, asked.ItemId);
         Assert.Equal("/src/b/Film (2024)/Film (2024).mkv", asked.Path);
-        Assert.Equal(user.ToString("N"), asked.UserId);
+        Assert.Equal(LinkViewer.IdFor(b, user), asked.ViewerId);
         Assert.False(asked.Probe);
     }
 
@@ -181,7 +195,7 @@ public class LinkFallbackTests
         Assert.Equal(new LinkRoute("b", "bbbb"), choice.Route);
         var asked = Assert.Single(peers.Asked);
         Assert.True(asked.Request.Probe);
-        Assert.Null(asked.Request.UserId);
+        Assert.Null(asked.Request.ViewerId);
     }
 
     /// <summary>
@@ -320,6 +334,75 @@ public class LinkFallbackTests
         Assert.Equal(new LinkRoute("b", "bbbb"), grants.Use("link")!.Route);
     }
 
+    /// <summary>
+    /// While every server rates this one Medium the link's own server is asked alone, and once one rates it otherwise every server is asked and the best rated wins.
+    /// True: a server that would rather not serve this one hands plays to one that wants them.
+    /// False: ratings would be ignored, or a healthy link would query every server on every play.
+    /// </summary>
+    [Fact]
+    public async Task Choose_ARatingOtherThanMedium_PicksTheBestRated()
+    {
+        var peers = new Peers { ["a"] = _ => Rated("aaaa", ReaderRating.Low), ["b"] = _ => Rated("bbbb", ReaderRating.High) };
+        var access = Access(peers, Server("a", "/src/a"), Server("b", "/src/b"));
+
+        var first = await access.ChooseAsync(Link, Guid.NewGuid(), null, CancellationToken.None);
+        var askedFirst = peers.Asked.Select(r => r.Server).ToList();
+        peers.Asked.Clear();
+        var second = await access.ChooseAsync(Link, Guid.NewGuid(), null, CancellationToken.None);
+
+        Assert.Equal(new LinkRoute("a", "aaaa"), first.Route);
+        Assert.Equal(new[] { "a" }, askedFirst);
+        Assert.Equal(new LinkRoute("b", "bbbb"), second.Route);
+        Assert.Equal(new[] { "a", "b" }, peers.Asked.Select(r => r.Server).OrderBy(k => k, StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// With ratings in play, rank and room decide between servers that rate this one the same.
+    /// True: the higher ranked server takes the play, and one with no room yields to the next.
+    /// False: ratings would override this server's own order even when they agree.
+    /// </summary>
+    [Fact]
+    public async Task Choose_SameRating_RankAndRoomDecide()
+    {
+        var peers = new Peers { ["a"] = _ => Rated("aaaa", ReaderRating.High), ["b"] = _ => Rated("bbbb", ReaderRating.High), ["c"] = _ => Rated("cccc", ReaderRating.High) };
+        var access = Access(peers, Server("a", "/src/a"), Server("b", "/src/b"), Server("c", "/src/c"));
+        await access.ChooseAsync(Link, Guid.NewGuid(), null, CancellationToken.None);
+
+        var ranked = await access.ChooseAsync(Link, Guid.NewGuid(), null, CancellationToken.None);
+        peers["a"] = _ => Rated("aaaa", ReaderRating.High, inUse: 3, limit: 3);
+        var full = await access.ChooseAsync(Link, Guid.NewGuid(), null, CancellationToken.None);
+
+        Assert.Equal("a", ranked.Route!.ServerKey);
+        Assert.Equal("b", full.Route!.ServerKey);
+    }
+
+    /// <summary>
+    /// A server that rates this one None plays a link only when no other server allows it.
+    /// True: such a server is a last resort, and still saves the play when it is the only one.
+    /// False: it would be picked first, or never at all.
+    /// </summary>
+    [Fact]
+    public async Task Choose_RatedNone_IsTheLastResort()
+    {
+        var peers = new Peers { ["a"] = _ => Rated("aaaa", ReaderRating.None), ["b"] = _ => Rated("bbbb", ReaderRating.Low) };
+        var access = Access(peers, Server("a", "/src/a"), Server("b", "/src/b"));
+        await access.ChooseAsync(Link, Guid.NewGuid(), null, CancellationToken.None);
+
+        var withOther = await access.ChooseAsync(Link, Guid.NewGuid(), null, CancellationToken.None);
+        peers["b"] = _ => Refused("the file is not on this server");
+        var alone = await access.ChooseAsync(Link, Guid.NewGuid(), null, CancellationToken.None);
+        peers["a"] = _ => Json(new LinkStreamCheckResponse { Allowed = false, Reason = "all link streams are in use", ReaderRating = ReaderRating.None });
+        var nobody = await access.ChooseAsync(Link, Guid.NewGuid(), null, CancellationToken.None);
+
+        Assert.Equal("b", withOther.Route!.ServerKey);
+        Assert.Equal("a", alone.Route!.ServerKey);
+        Assert.Null(nobody.Route);
+        Assert.Equal("all link streams are in use (also tried b)", nobody.Refusal);
+    }
+
+    private static HttpResponseMessage Rated(string itemId, ReaderRating rating, int inUse = 0, int limit = 0)
+        => Json(new LinkStreamCheckResponse { Allowed = true, ItemId = itemId, Size = 1000, StreamsInUse = inUse, StreamLimit = limit, ReaderRating = rating });
+
     private static HttpResponseMessage Allowed(string? itemId, long size = 1000)
         => Json(new LinkStreamCheckResponse { Allowed = true, ItemId = itemId, Size = size });
 
@@ -395,7 +478,7 @@ public class LinkFallbackTests
         Assert.Equal("a", (await limited.ChooseAsync(Link, watching, null, CancellationToken.None)).Route!.ServerKey);
 
         // Two in all, and two are streaming.
-        var capped = new LinkAccess(new FakeConfig(new PluginConfiguration { Servers = new List<SourceServer> { Server("a", "/src/a"), b }, LinkMaxStreamsTotal = 2 }), new Factory(peers), InterfaceStub.Create<IServerApplicationHost>().Item1, NullLogger<LinkAccess>.Instance, new LinkHealth(), LinkAccess.Hedge)
+        var capped = new LinkAccess(new FakeConfig(new PluginConfiguration { Servers = new List<SourceServer> { Server("a", "/src/a"), b }, LinkMaxStreamsTotal = 2 }), new Factory(peers), TestIdentity.Create(), NullLogger<LinkAccess>.Instance, new LinkHealth(), LinkAccess.Hedge)
         {
             Grants = grants
         };
@@ -430,9 +513,7 @@ public class LinkFallbackTests
 
     private static LinkAccess Access(Peers peers, LinkHealth health, TimeSpan hedge, params SourceServer[] servers)
     {
-        var (host, hostStub) = InterfaceStub.Create<IServerApplicationHost>();
-        hostStub.Answer("get_SystemId", _ => "local");
-        return new LinkAccess(new FakeConfig(Config(servers)), new Factory(peers), host, NullLogger<LinkAccess>.Instance, health, hedge);
+        return new LinkAccess(new FakeConfig(Config(servers)), new Factory(peers), TestIdentity.Create(), NullLogger<LinkAccess>.Instance, health, hedge);
     }
 
     private sealed class Peers : Dictionary<string, Func<LinkStreamCheckRequest, HttpResponseMessage>>
@@ -494,8 +575,6 @@ public class LinkFallbackTests
         public string LocalServerName => string.Empty;
 
         public string PluginVersion => "0.0.0-test";
-
-        public string DecryptApiKey(string protectedKey) => protectedKey;
 
         public void SaveConfiguration()
         {

@@ -13,11 +13,11 @@ using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Models.Queue;
 using Jellyfin.Plugin.Zooid.Services.Clients;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Services.Database;
 using Jellyfin.Plugin.Zooid.Services.Queue;
 using Jellyfin.Plugin.Zooid.Tasks.Common;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
-using MediaBrowser.Controller;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -30,7 +30,9 @@ namespace Jellyfin.Plugin.Zooid.Tests.Services.Queue;
 /// </summary>
 public sealed class VersionConflictResolverTests : IDisposable
 {
-    private const string ThisServer = "this-server";
+    private static readonly IdentityStore Identity = TestIdentity.Create();
+
+    private static readonly string ThisServer = Identity.ServerId();
     private const string PluginVersion = "12.2.7.3";
 
     private readonly string _tempDir;
@@ -44,9 +46,8 @@ public sealed class VersionConflictResolverTests : IDisposable
         Directory.CreateDirectory(_tempDir);
         _database = new SyncDatabase(NullLogger<SyncDatabase>.Instance, _tempDir);
         _versions = new VersionStore(new FixedProvider(_database), NullLogger<VersionStore>.Instance);
-        var (host, stub) = InterfaceStub.Create<IServerApplicationHost>();
-        stub.Answer("get_SystemId", _ => ThisServer);
-        _resolver = new VersionConflictResolver(_versions, host, new FakeConfigManager { PluginVersion = PluginVersion }, NullLogger<VersionConflictResolver>.Instance);
+        var host = Identity;
+        _resolver = new VersionConflictResolver(_versions, Identity, new FakeConfigManager { PluginVersion = PluginVersion }, NullLogger<VersionConflictResolver>.Instance);
     }
 
     public void Dispose()

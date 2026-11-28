@@ -9,6 +9,7 @@ using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.MetadataSync;
 using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Models.Queue;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Services.Queue;
 using Jellyfin.Plugin.Zooid.Tasks.Common;
 using Jellyfin.Plugin.Zooid.Tasks.MetadataSync;
@@ -24,7 +25,9 @@ namespace Jellyfin.Plugin.Zooid.Tests.Services.Queue;
 /// </summary>
 public sealed class ScanConflictSettlerTests : IDisposable
 {
-    private const string ThisServer = "this-server";
+    private static readonly IdentityStore Identity = TestIdentity.Create();
+
+    private static readonly string ThisServer = Identity.ServerId();
     private const string PluginVersion = "1.2.3.4";
     private static readonly DateTime Earlier = new(2026, 10, 1, 12, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime Later = new(2026, 10, 1, 13, 0, 0, DateTimeKind.Utc);
@@ -48,8 +51,8 @@ public sealed class ScanConflictSettlerTests : IDisposable
         QueueSamples.Enable(_config.Configuration);
         _versions = new VersionStore(_db.Provider, NullLogger<VersionStore>.Instance);
         _outbound = new OutboundHintStore(_db.Provider, NullLogger<OutboundHintStore>.Instance);
-        var host = QueueSamples.Host(ThisServer);
-        var resolver = new VersionConflictResolver(_versions, host, _config, NullLogger<VersionConflictResolver>.Instance);
+        var host = Identity;
+        var resolver = new VersionConflictResolver(_versions, Identity, _config, NullLogger<VersionConflictResolver>.Instance);
         var worker = new OutboundHintWorker(_outbound, _config, null!, null!, null!, new HintSuppression(), null!, NullLogger<OutboundHintWorker>.Instance);
         var publisher = new LocalHintPublisher(_config, _outbound, _versions, worker, host, NullLogger<LocalHintPublisher>.Instance);
         _settler = new ScanConflictSettler(resolver, publisher);
@@ -124,8 +127,8 @@ public sealed class ScanConflictSettlerTests : IDisposable
     [Fact]
     public async Task ConstructorAndSettle_NullArgument_Throw()
     {
-        var host = QueueSamples.Host(ThisServer);
-        var resolver = new VersionConflictResolver(_versions, host, _config, NullLogger<VersionConflictResolver>.Instance);
+        var host = Identity;
+        var resolver = new VersionConflictResolver(_versions, Identity, _config, NullLogger<VersionConflictResolver>.Instance);
         var publisher = new LocalHintPublisher(_config, _outbound, _versions, null!, host, NullLogger<LocalHintPublisher>.Instance);
         var sources = Array.Empty<ScanSource>();
         var rows = new List<MetadataSyncItem>();

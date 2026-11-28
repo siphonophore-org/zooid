@@ -7,9 +7,10 @@ using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Database.Implementations.Enums;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Peer;
+using Jellyfin.Plugin.Zooid.Services.Catalog;
 using Jellyfin.Plugin.Zooid.Services.Links;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
-using MediaBrowser.Controller;
+using MediaBrowser.Controller.Dto;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Library;
@@ -22,11 +23,10 @@ using Xunit;
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Links;
 
 /// <summary>
-/// Link playback sessions must apply a peer's playback report only for an item and a user this server maps and allows, and clear sessions that go quiet.
+/// Link playback sessions must apply a peer's playback report only for an offered item the connection's Plays as user may see, and clear sessions that go quiet.
 /// </summary>
 public sealed class LinkPlaybackSessionsTests
 {
-    private static readonly Guid RemoteUser = Guid.Parse("99999999999999999999999999999999");
     private static readonly DateTime Now = new(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
     private readonly User _user = new("viewer", "Default", "Default");
     private readonly Movie _movie = new() { Id = Guid.NewGuid(), Path = "/media/Film.mkv" };
@@ -55,11 +55,12 @@ public sealed class LinkPlaybackSessionsTests
             .Answer("get_Sessions", _ => _listed);
         var (library, libraryStub) = InterfaceStub.Create<ILibraryManager>();
         libraryStub.Answer(nameof(ILibraryManager.GetItemById), _ => _item);
+        libraryStub.Answer(nameof(ILibraryManager.GetCollectionFolders), _ => new List<Folder>());
         var (users, usersStub) = InterfaceStub.Create<IUserManager>();
         usersStub.Answer(nameof(IUserManager.GetUserById), args => (Guid)args[0]! == _user.Id ? _user : null);
-        var (host, hostStub) = InterfaceStub.Create<IServerApplicationHost>();
-        hostStub.Answer("get_SystemId", _ => "this-server");
-        _sessions = new LinkPlaybackSessions(_manager, library, users, new FakeConfigManager { PluginVersion = "9.9.9" }, new FakeClientFactory(), host, NullLogger<LinkSessionController>.Instance);
+        var (dtos, _) = InterfaceStub.Create<IDtoService>();
+        var config = new FakeConfigManager { PluginVersion = "9.9.9" };
+        _sessions = new LinkPlaybackSessions(_manager, library, users, new CatalogService(library, dtos, users, config), config, new FakeClientFactory(), TestIdentity.Create(), NullLogger<LinkSessionController>.Instance);
     }
 
     /// <summary>
@@ -102,12 +103,11 @@ public sealed class LinkPlaybackSessionsTests
     public void DeviceName_HostileNames_AreCleaned()
     {
         var report = Report();
-        report.ClientName = "Web\r\n\tClient";
-        report.UserName = new string('u', 200);
+        report.ClientType = "Web\r\n\tClient" + new string('u', 200);
 
         var name = LinkPlaybackSessions.DeviceName(Peer(), report);
 
-        Assert.Equal("WebClient (" + new string('u', 64) + ")", name);
+        Assert.Equal("Peer (WebClient" + new string('u', 55) + ")", name);
     }
 
     /// <summary>
@@ -150,24 +150,53 @@ public sealed class LinkPlaybackSessionsTests
     }
 
     /// <summary>
-    /// A report for a user with no mapping here, or mapped to a user who is gone, is refused, whatever user it claims.
-    /// True: played state moves only for a user this server chose.
-    /// False: a peer could mark items played for any account by naming it.
+    /// A report for an item in a library not offered to the connection is refused.
+    /// True: a report can only move played state on what the connection may read.
+    /// False: a peer could mark any item here played by naming its ID.
     /// </summary>
-    /// <param name="mapped">Whether a mapping exists, to a user who is gone.</param>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ApplyAsync_UserNotMapped_IsRefused(bool mapped)
+    [Fact]
+    public async Task ApplyAsync_ItemNotOffered_IsRefused()
     {
         var peer = Peer();
-        peer.UserMappings[0].LocalUserId = mapped ? Guid.NewGuid().ToString("N") : "unreadable";
-        var report = Report();
-        report.SourceUserId = _user.Id.ToString("N");
+        peer.OfferedLibraryIds = new List<string> { Guid.NewGuid().ToString("N") };
 
-        var refusal = await _sessions.ApplyAsync(peer, report, "1.2.3.4");
+        var refusal = await _sessions.ApplyAsync(peer, Report(), "1.2.3.4");
 
-        Assert.Equal("the user is not mapped to a user here", refusal);
+        Assert.Equal("no such item here", refusal);
+        Assert.Empty(_managerStub.Calls);
+    }
+
+    /// <summary>
+    /// A report for a connection whose Plays as user is gone is refused.
+    /// True: played state moves only for a user this server chose and still has.
+    /// False: a report would open a session for an account that no longer exists.
+    /// </summary>
+    [Fact]
+    public async Task ApplyAsync_PlaysAsGone_IsRefused()
+    {
+        var peer = Peer();
+        peer.PlaysAsUserId = Guid.NewGuid().ToString("N");
+
+        var refusal = await _sessions.ApplyAsync(peer, Report(), "1.2.3.4");
+
+        Assert.Equal("the Plays as user for that server is missing here", refusal);
+        Assert.Empty(_managerStub.Calls);
+    }
+
+    /// <summary>
+    /// A report for a connection with no Plays as user is taken and shows nothing.
+    /// True: the linking server is not told to stop reporting, and no session opens for nobody.
+    /// False: every report would be refused and logged, or a session would open with no user.
+    /// </summary>
+    [Fact]
+    public async Task ApplyAsync_NoPlaysAs_ShowsNothing()
+    {
+        var peer = Peer();
+        peer.PlaysAsUserId = string.Empty;
+
+        var refusal = await _sessions.ApplyAsync(peer, Report(), "1.2.3.4");
+
+        Assert.Null(refusal);
         Assert.Empty(_managerStub.Calls);
     }
 
@@ -192,8 +221,8 @@ public sealed class LinkPlaybackSessionsTests
     }
 
     /// <summary>
-    /// A start report opens a session under the Zooid client for the mapped user and starts playback of the item.
-    /// True: the source's dashboard lists the viewer, and Jellyfin tracks played state for the right user.
+    /// A start report opens a session under the Zooid client for the Plays as user, named for the connection and client type, and starts playback of the item.
+    /// True: the source's dashboard lists the viewer, and Jellyfin tracks played state for the Plays as user.
     /// False: link playback would be invisible on the source, or counted for the wrong account.
     /// </summary>
     [Fact]
@@ -208,7 +237,7 @@ public sealed class LinkPlaybackSessionsTests
         var activity = Assert.Single(_managerStub.Calls, c => c.Name == nameof(ISessionManager.LogSessionActivity)).Args;
         var start = (PlaybackStartInfo)Assert.Single(_managerStub.Calls, c => c.Name == nameof(ISessionManager.OnPlaybackStart)).Args[0]!;
         Assert.Null(refusal);
-        Assert.Equal(new object?[] { LinkPolicy.ClientName, "9.9.9", LinkPlaybackSessions.DeviceIdFor(Peer(), "viewer-1"), "Jellyfin Web (Joe)", "1.2.3.4", _user }, activity);
+        Assert.Equal(new object?[] { LinkPolicy.ClientName, "9.9.9", LinkPlaybackSessions.DeviceIdFor(Peer(), "viewer-1"), "Peer (Android TV)", "1.2.3.4", _user }, activity);
         Assert.Equal((_movie.Id, "session-here", _movie.Id.ToString("N"), 1234L, PlayMethod.DirectStream), (start.ItemId, start.SessionId, start.MediaSourceId, start.PositionTicks, start.PlayMethod));
         Assert.IsType<LinkSessionController>(Assert.Single(_session.SessionControllers));
         Assert.Single(_managerStub.Calls, c => c.Name == nameof(ISessionManager.ReportCapabilities));
@@ -359,10 +388,9 @@ public sealed class LinkPlaybackSessionsTests
         ServerId = "peer-id",
         Event = LinkPlaybackEvent.Start,
         ItemId = _movie.Id.ToString("N"),
-        UserId = RemoteUser.ToString("N"),
+        ViewerId = "opaque-viewer",
         SessionKey = "viewer-1",
-        ClientName = "Jellyfin Web",
-        UserName = "Joe"
+        ClientType = "Android TV"
     };
 
     private SourceServer Peer() => new()
@@ -372,7 +400,8 @@ public sealed class LinkPlaybackSessionsTests
         IsEnabled = true,
         Mode = ServerMode.Push,
         AllowLinking = true,
-        UserMappings = { new UserMapping { SourceUserId = RemoteUser.ToString("N"), LocalUserId = _user.Id.ToString("N") } }
+        PlaysAsUserId = _user.Id.ToString("N"),
+        OfferedLibraryIds = { _movie.Id.ToString("N") }
     };
 
     /// <summary>

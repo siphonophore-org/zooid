@@ -169,7 +169,7 @@ public sealed class ContentHintHandler
         }
 
         var firstFrom = await client.OriginOfAsync(dto.Path, cancellationToken).ConfigureAwait(false);
-        var localServerId = _services.GetService<MediaBrowser.Controller.IServerApplicationHost>()?.SystemId;
+        var localServerId = _services.GetService<Connections.IdentityStore>()?.ServerId();
 
         // A file the announcing server was itself given is left to its origin.
         if (Links.AlwaysKeep.StorageFor(mapping, dto.Path) != StorageMode.Link

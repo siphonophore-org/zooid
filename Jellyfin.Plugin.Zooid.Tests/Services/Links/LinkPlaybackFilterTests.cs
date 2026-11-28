@@ -9,7 +9,6 @@ using Jellyfin.Plugin.Zooid.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Links;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
-using MediaBrowser.Controller;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Dto;
@@ -449,7 +448,7 @@ public sealed class LinkPlaybackFilterTests
 
     private LinkStreamer Streamer()
     {
-        var (host, _) = InterfaceStub.Create<IServerApplicationHost>();
+        var host = TestIdentity.Create();
         return new LinkStreamer(new FakeConfigManager(), new FakeClientFactory(), host, _chooser, _grants, new LinkHealth(), NullLogger<LinkStreamer>.Instance, Timeout.InfiniteTimeSpan);
     }
 }

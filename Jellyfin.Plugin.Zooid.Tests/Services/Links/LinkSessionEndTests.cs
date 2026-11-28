@@ -178,21 +178,19 @@ public sealed class LinkSessionEndTests
     }
 
     /// <summary>
-    /// A viewer's session on the source is named after their client and their user on the server
-    /// holding the link, and a linking server that sends no user name is named instead.
-    /// True: the dashboard reads like the viewer's own server, as in Jellyfin Web (Joe).
-    /// False: every viewer would show under the linking server's name, or a name from another server could break the line.
+    /// A viewer's session on the source is named after the connection and the client type it plays on, never a user.
+    /// True: the dashboard shows which server and kind of client is playing, as in Parker (Android TV).
+    /// False: a name from another server could break the line, or a session would show no client.
     /// </summary>
     [Theory]
-    [InlineData("Jellyfin Web", "JPKwibs", "Jellyfin Web (JPKwibs)")]
-    [InlineData(null, "JPKwibs", "Parker (JPKwibs)")]
-    [InlineData("Jellyfin Web", null, "Parker (Zooid, Jellyfin Web)")]
-    [InlineData(" ", "", "Parker (Zooid)")]
-    [InlineData("Swiftfin\n", "Jo\u0007e", "Swiftfin (Joe)")]
-    public void Sessions_DeviceName_IsClientAndUser(string? client, string? user, string expected)
+    [InlineData("Android TV", "Parker (Android TV)")]
+    [InlineData(null, "Parker (Zooid)")]
+    [InlineData(" ", "Parker (Zooid)")]
+    [InlineData("Swiftfin\n\u0007", "Parker (Swiftfin)")]
+    public void Sessions_DeviceName_IsConnectionAndClientType(string? client, string expected)
         => Assert.Equal(expected, LinkPlaybackSessions.DeviceName(
             new global::Jellyfin.Plugin.Zooid.Models.Configuration.SourceServer { Name = "Parker" },
-            new PeerPlaybackReport { ClientName = client is null ? null : System.Text.RegularExpressions.Regex.Unescape(client), UserName = user is null ? null : System.Text.RegularExpressions.Regex.Unescape(user) }));
+            new PeerPlaybackReport { ClientType = client is null ? null : System.Text.RegularExpressions.Regex.Unescape(client) }));
 
     /// <summary>
     /// A report is sent again only when the source did not answer or failed itself, never when it refused.
@@ -214,7 +212,7 @@ public sealed class LinkSessionEndTests
     {
         var (manager, stub) = InterfaceStub.Create<ISessionManager>();
         stub.Answer(nameof(ISessionManager.OnPlaybackStopped), _ => Task.CompletedTask);
-        var sessions = new LinkPlaybackSessions(manager, null!, null!, null!, null!, null!, NullLogger<LinkSessionController>.Instance);
+        var sessions = new LinkPlaybackSessions(manager, null!, null!, null!, null!, null!, null!, NullLogger<LinkSessionController>.Instance);
         return (sessions, manager, stub);
     }
 

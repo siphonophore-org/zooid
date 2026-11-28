@@ -21,13 +21,13 @@ public sealed class LinkSessions
 
     private readonly Func<DateTime> _now;
     private readonly object _lock = new();
-    private readonly Dictionary<(string Peer, Guid User, Guid Item), Stream> _streams = new();
+    private readonly Dictionary<(string Peer, string Viewer, Guid Item), Stream> _streams = new();
     private readonly Dictionary<string, int> _fills = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SpeedBucket> _speeds = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Peer, Guid Item), (DateTime Since, long Spent)> _probes = new();
 
     /// <summary>
-    /// The most of one file a server may read in an hour to probe it, with no user and no stream
+    /// The most of one file a server may read in an hour to probe it, with no viewer and no stream
     /// counted. A probe reads the start and end of a file, so this is twice what a calling server
     /// spends on one, and far less than a film.
     /// </summary>
@@ -61,21 +61,22 @@ public sealed class LinkSessions
 
     /// <summary>Marks a request for a stream as open until the returned handle is disposed.</summary>
     /// <param name="peerKey">The linking server's key.</param>
-    /// <param name="userId">The user streaming.</param>
+    /// <param name="viewerId">The opaque ID of the viewer streaming.</param>
     /// <param name="itemId">The item streamed.</param>
     /// <returns>Ends the request when disposed.</returns>
-    public IDisposable Open(string peerKey, Guid userId, Guid itemId) => Open(peerKey, userId, itemId, out _);
+    public IDisposable Open(string peerKey, string viewerId, Guid itemId) => Open(peerKey, viewerId, itemId, out _);
 
     /// <summary>Marks a request for a stream as open until the returned handle is disposed, and says whether it began a new stream.</summary>
     /// <param name="peerKey">The linking server's key.</param>
-    /// <param name="userId">The user streaming.</param>
+    /// <param name="viewerId">The opaque ID of the viewer streaming.</param>
     /// <param name="itemId">The item streamed.</param>
-    /// <param name="started">Whether no stream of this item was running for this server and user, so this request began one.</param>
+    /// <param name="started">Whether no stream of this item was running for this server and viewer, so this request began one.</param>
     /// <returns>Ends the request when disposed.</returns>
-    public IDisposable Open(string peerKey, Guid userId, Guid itemId, out bool started)
+    public IDisposable Open(string peerKey, string viewerId, Guid itemId, out bool started)
     {
         ArgumentNullException.ThrowIfNull(peerKey);
-        var key = (peerKey.ToUpperInvariant(), userId, itemId);
+        ArgumentNullException.ThrowIfNull(viewerId);
+        var key = (peerKey.ToUpperInvariant(), viewerId, itemId);
         lock (_lock)
         {
             started = !_streams.TryGetValue(key, out var stream);
@@ -97,48 +98,47 @@ public sealed class LinkSessions
     /// running. The check and the open share one lock, so two first requests cannot both slip under a limit.
     /// </summary>
     /// <param name="peerKey">The calling server's entry key.</param>
-    /// <param name="userId">The user streamed as.</param>
+    /// <param name="viewerId">The opaque ID of the viewer streaming.</param>
     /// <param name="itemId">The item streamed.</param>
     /// <param name="maxForPeer">The calling server's limit, or 0 for none.</param>
-    /// <param name="maxForUser">The user's limit, or 0 for none.</param>
-    /// <param name="userElsewhere">Streams the user holds outside links, counted toward their limit.</param>
+    /// <param name="maxForViewer">The limit for one viewer on that server, or 0 for none.</param>
     /// <returns>The handle, or null.</returns>
-    public IDisposable? TryOpen(string peerKey, Guid userId, Guid itemId, int maxForPeer, int maxForUser, int userElsewhere)
-        => TryOpen(peerKey, userId, itemId, maxForPeer, maxForUser, userElsewhere, out _);
+    public IDisposable? TryOpen(string peerKey, string viewerId, Guid itemId, int maxForPeer, int maxForViewer)
+        => TryOpen(peerKey, viewerId, itemId, maxForPeer, maxForViewer, out _);
 
     /// <summary>
-    /// Opens a request for a stream as <see cref="TryOpen(string, Guid, Guid, int, int, int)"/> does, and says whether it began a new stream.
+    /// Opens a request for a stream as <see cref="TryOpen(string, string, Guid, int, int)"/> does, and says whether it began a new stream.
     /// </summary>
     /// <param name="peerKey">The calling server's entry key.</param>
-    /// <param name="userId">The user streamed as.</param>
+    /// <param name="viewerId">The opaque ID of the viewer streaming.</param>
     /// <param name="itemId">The item streamed.</param>
     /// <param name="maxForPeer">The calling server's limit, or 0 for none.</param>
-    /// <param name="maxForUser">The user's limit, or 0 for none.</param>
-    /// <param name="userElsewhere">Streams the user holds outside links, counted toward their limit.</param>
+    /// <param name="maxForViewer">The limit for one viewer on that server, or 0 for none.</param>
     /// <param name="started">Whether this request began a stream that was not already running.</param>
     /// <returns>The handle, or null.</returns>
-    public IDisposable? TryOpen(string peerKey, Guid userId, Guid itemId, int maxForPeer, int maxForUser, int userElsewhere, out bool started)
+    public IDisposable? TryOpen(string peerKey, string viewerId, Guid itemId, int maxForPeer, int maxForViewer, out bool started)
     {
         ArgumentNullException.ThrowIfNull(peerKey);
+        ArgumentNullException.ThrowIfNull(viewerId);
         var peer = peerKey.ToUpperInvariant();
         started = false;
         lock (_lock)
         {
             Prune();
-            if (!_streams.ContainsKey((peer, userId, itemId))
+            if (!_streams.ContainsKey((peer, viewerId, itemId))
                 && ((maxForPeer > 0 && _streams.Keys.Count(k => k.Peer == peer) >= maxForPeer)
-                    || (maxForUser > 0 && _streams.Keys.Count(k => k.User == userId) + userElsewhere >= maxForUser)))
+                    || (maxForViewer > 0 && _streams.Keys.Count(k => k.Peer == peer && k.Viewer == viewerId) >= maxForViewer)))
             {
                 return null;
             }
 
-            return Open(peerKey, userId, itemId, out started);
+            return Open(peerKey, viewerId, itemId, out started);
         }
     }
 
     /// <summary>
     /// Charges bytes of a file to the calling server's probe allowance for it. A probe is served
-    /// without a user, a stream count, or a speed, so the allowance is what keeps the probe flag from
+    /// without a viewer, a stream count, or a speed, so the allowance is what keeps the probe flag from
     /// being a way to copy whole files past every limit.
     /// </summary>
     /// <param name="peerKey">The calling server's entry key.</param>
@@ -200,18 +200,18 @@ public sealed class LinkSessions
     }
 
     /// <summary>
-    /// The speed everything sent to one server for one user shares, whether every request of a stream or
-    /// the downloads into that server's link cache. A limit so holds for the user as a whole, not for each request.
+    /// The speed everything sent to one server for one viewer shares, whether every request of a stream or
+    /// the downloads into that server's link cache. A limit so holds for the viewer as a whole, not for each request.
     /// </summary>
     /// <param name="peerKey">The calling server's entry key.</param>
-    /// <param name="userId">The user streamed as, or null for none.</param>
-    /// <param name="fill">Whether this is a cache download, which has a speed of its own beside the user's streams.</param>
+    /// <param name="viewerId">The opaque ID of the viewer, or null for none.</param>
+    /// <param name="fill">Whether this is a cache download, which has a speed of its own beside the viewer's streams.</param>
     /// <param name="bytesPerSecond">The rate now.</param>
     /// <returns>The shared speed.</returns>
-    public SpeedBucket SpeedFor(string peerKey, Guid? userId, bool fill, long bytesPerSecond)
+    public SpeedBucket SpeedFor(string peerKey, string? viewerId, bool fill, long bytesPerSecond)
     {
         ArgumentNullException.ThrowIfNull(peerKey);
-        var key = peerKey.ToUpperInvariant() + "|" + (userId?.ToString("N") ?? string.Empty) + (fill ? "|fill" : string.Empty);
+        var key = peerKey.ToUpperInvariant() + "|" + (viewerId ?? string.Empty) + (fill ? "|fill" : string.Empty);
         lock (_lock)
         {
             if (_speeds.Count > 256)
@@ -233,18 +233,18 @@ public sealed class LinkSessions
         }
     }
 
-    /// <summary>Whether this user already streams this item to that server, so a new request is not a new stream.</summary>
+    /// <summary>Whether this viewer already streams this item from that server, so a new request is not a new stream.</summary>
     /// <param name="peerKey">The linking server's key.</param>
-    /// <param name="userId">The user streaming.</param>
+    /// <param name="viewerId">The opaque ID of the viewer streaming.</param>
     /// <param name="itemId">The item streamed.</param>
     /// <returns><c>true</c> when the stream is already open.</returns>
-    public bool IsActive(string peerKey, Guid userId, Guid itemId)
+    public bool IsActive(string peerKey, string viewerId, Guid itemId)
     {
         ArgumentNullException.ThrowIfNull(peerKey);
         lock (_lock)
         {
             Prune();
-            return _streams.ContainsKey((peerKey.ToUpperInvariant(), userId, itemId));
+            return _streams.ContainsKey((peerKey.ToUpperInvariant(), viewerId, itemId));
         }
     }
 
@@ -262,20 +262,23 @@ public sealed class LinkSessions
         }
     }
 
-    /// <summary>Counts the streams one user holds, through any server.</summary>
-    /// <param name="userId">The user whose streams are counted.</param>
+    /// <summary>Counts the streams one viewer on a linking server holds.</summary>
+    /// <param name="peerKey">The linking server's key.</param>
+    /// <param name="viewerId">The opaque ID of the viewer whose streams are counted.</param>
     /// <returns>The number of streams.</returns>
-    public int CountForUser(Guid userId)
+    public int CountForViewer(string peerKey, string viewerId)
     {
+        ArgumentNullException.ThrowIfNull(peerKey);
+        var peer = peerKey.ToUpperInvariant();
         lock (_lock)
         {
             Prune();
-            return _streams.Keys.Count(k => k.User == userId);
+            return _streams.Keys.Count(k => k.Peer == peer && k.Viewer == viewerId);
         }
     }
 
     /// <summary>Ends one request of a stream, which then lingers before it stops counting.</summary>
-    private void Close((string, Guid, Guid) key)
+    private void Close((string, string, Guid) key)
     {
         lock (_lock)
         {
@@ -347,10 +350,10 @@ public sealed class LinkSessions
     private sealed class Handle : IDisposable
     {
         private readonly LinkSessions _owner;
-        private readonly (string, Guid, Guid) _key;
+        private readonly (string, string, Guid) _key;
         private bool _disposed;
 
-        public Handle(LinkSessions owner, (string, Guid, Guid) key)
+        public Handle(LinkSessions owner, (string, string, Guid) key)
         {
             _owner = owner;
             _key = key;

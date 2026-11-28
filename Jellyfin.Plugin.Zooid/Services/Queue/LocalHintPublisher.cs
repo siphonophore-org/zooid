@@ -4,9 +4,9 @@ using Siphonophore.Stolon;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Queue;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Tables;
 using Jellyfin.Plugin.Zooid.Services.Links;
-using MediaBrowser.Controller;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -23,7 +23,7 @@ public sealed class LocalHintPublisher
     private readonly OutboundHintStore _outbound;
     private readonly VersionStore _versions;
     private readonly OutboundHintWorker _worker;
-    private readonly IServerApplicationHost _applicationHost;
+    private readonly IdentityStore _identity;
     private readonly ILogger<LocalHintPublisher> _logger;
     private readonly ILinkRegistry? _links;
     private readonly ContentSyncTableManager? _content;
@@ -35,7 +35,7 @@ public sealed class LocalHintPublisher
     /// <param name="outbound">Holds the hints waiting to be sent.</param>
     /// <param name="versions">Records the stamp of each hand made edit.</param>
     /// <param name="worker">The delivery worker to wake.</param>
-    /// <param name="applicationHost">Gives this server's id.</param>
+    /// <param name="identity">Gives this server's ID.</param>
     /// <param name="logger">Writes a hint that could not be queued or was held.</param>
     /// <param name="links">Gives a link the path its copy would have, or null.</param>
     /// <param name="content">Tells a file synced from a peer from a new one, or null.</param>
@@ -44,7 +44,7 @@ public sealed class LocalHintPublisher
         OutboundHintStore outbound,
         VersionStore versions,
         OutboundHintWorker worker,
-        IServerApplicationHost applicationHost,
+        IdentityStore identity,
         ILogger<LocalHintPublisher> logger,
         ILinkRegistry? links = null,
         ContentSyncTableManager? content = null)
@@ -55,7 +55,7 @@ public sealed class LocalHintPublisher
         _outbound = outbound;
         _versions = versions;
         _worker = worker;
-        _applicationHost = applicationHost;
+        _identity = identity;
         _logger = logger;
     }
 
@@ -189,7 +189,7 @@ public sealed class LocalHintPublisher
             row.VersionTimestamp = version.Timestamp;
             try
             {
-                _outbound.Enqueue(row, _applicationHost.SystemId);
+                _outbound.Enqueue(row, _identity.ServerId());
                 queued++;
             }
             // One peer's row failing must not stop the others or reach Jellyfin's event.

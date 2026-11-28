@@ -6,109 +6,89 @@ using Xunit;
 namespace Jellyfin.Plugin.Zooid.Tests.Models.Configuration;
 
 /// <summary>
-/// A server entry's access level decides which users it maps and which modes it may keep.
+/// A server entry must connect only with an accepted identity and a URL, keep its mode through a save, and read its link speeds.
 /// </summary>
 public class SourceServerTests
 {
-    private const string SelfId = "0f8fad5bd9cb469fa16570867728950e";
-    private const string OtherId = "7c9e6679742540de944be07fc1f90ae7";
-
-    private static SourceServer StandardUser(ServerMode mode = ServerMode.Pull) => new()
+    private static SourceServer Connected(ServerMode mode = ServerMode.Pull) => new()
     {
         Name = "peer",
         Url = "http://peer:8096",
-        Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true },
-        Mode = mode,
-        AccessLevel = SourceServer.StandardUserAccess,
-        AuthenticatedUser = "self",
-        AuthenticatedUserId = SelfId,
-        UserMappings = new List<UserMapping>
-        {
-            new() { IsEnabled = true, SourceUserId = "0f8fad5b-d9cb-469f-a165-70867728950e", LocalUserId = SelfId },
-            new() { IsEnabled = true, SourceUserId = OtherId, LocalUserId = OtherId }
-        }
+        Identity = new ConnectionIdentity { ServerId = "peer-id", Accepted = true },
+        Mode = mode
     };
 
     /// <summary>
-    /// A standard user's server maps only that user.
-    /// True: the entry never reads another user's libraries through this server.
-    /// False: a standard user's key could sync every mapped user.
+    /// An entry is set up once its identity is accepted and it has a URL, and not before.
+    /// True: a server is called only after both sides agreed to connect.
+    /// False: an entry with no accepted identity would be scanned or sent hints.
     /// </summary>
-    [Fact]
-    public void StandardUser_OnlyMapsItsOwnUser()
+    /// <param name="url">The entry's URL.</param>
+    /// <param name="accepted">Whether its identity is accepted, or null for none.</param>
+    /// <param name="configured">Whether the entry is set up.</param>
+    [Theory]
+    [InlineData("http://peer:8096", true, true)]
+    [InlineData("http://peer:8096", false, false)]
+    [InlineData("http://peer:8096", null, false)]
+    [InlineData("", true, false)]
+    public void IsConfigured_NeedsAnAcceptedIdentityAndAUrl(string url, bool? accepted, bool configured)
     {
-        var server = StandardUser();
+        var server = new SourceServer { Url = url, Identity = accepted is { } yes ? new ConnectionIdentity { ServerId = "peer-id", Accepted = yes } : null };
 
-        var mappings = server.GetEnabledUserMappings();
-
-        Assert.Single(mappings);
-        Assert.True(server.MaySyncUser(SelfId));
-        Assert.False(server.MaySyncUser(OtherId));
+        Assert.Equal(configured, server.IsConfigured);
     }
 
     /// <summary>
-    /// An administrator's server maps every enabled user.
-    /// True: an administrator key syncs the whole mapping list.
-    /// False: administrators would be cut down to one user.
+    /// A connection is known by the other server's ID from its identity.
+    /// True: every lookup by a server's ID finds the entry the two servers agreed on.
+    /// False: an entry with no identity could be found under an empty ID.
     /// </summary>
     [Fact]
-    public void Administrator_MapsEveryUser()
+    public void PeerId_ComesFromTheIdentity()
     {
-        var server = StandardUser();
-        server.AccessLevel = SourceServer.AdministratorAccess;
-
-        Assert.Equal(2, server.GetEnabledUserMappings().Count);
+        Assert.Equal("peer-id", Connected().PeerId);
+        Assert.Equal(string.Empty, new SourceServer().PeerId);
     }
 
     /// <summary>
-    /// A standard user whose id is not known keeps every mapping.
-    /// True: an entry saved before the id was recorded keeps working.
-    /// False: older entries would silently lose every user mapping.
-    /// </summary>
-    [Fact]
-    public void StandardUser_WithoutKnownId_KeepsEveryMapping()
-    {
-        var server = StandardUser();
-        server.AuthenticatedUserId = string.Empty;
-
-        Assert.Equal(2, server.GetEnabledUserMappings().Count);
-    }
-
-    /// <summary>
-    /// A standard user may still push and sync, and a save keeps the mode.
-    /// True: sending changes is allowed for a standard user.
+    /// A save keeps an entry's Push and Sync modes.
+    /// True: sending changes stays on after a save.
     /// False: saving settings would quietly turn Sync or Push entries into Pull.
     /// </summary>
     [Fact]
-    public void StandardUser_KeepsPushAndSync()
+    public void Sanitize_KeepsPushAndSync()
     {
-        var server = StandardUser(ServerMode.Sync);
+        var server = Connected(ServerMode.Sync);
         Assert.True(server.Pushes);
         Assert.True(server.Pulls);
 
-        var config = new PluginConfiguration { Servers = new List<SourceServer> { server } };
+        var config = new PluginConfiguration { Servers = new List<SourceServer> { server, Connected(ServerMode.Push) } };
         config.SanitizeValues();
 
         Assert.Equal(ServerMode.Sync, config.Servers[0].Mode);
+        Assert.Equal(ServerMode.Push, config.Servers[1].Mode);
     }
 
     /// <summary>
-    /// An entry of unknown access level keeps every mapping and its mode.
-    /// True: an entry whose access was never checked is not narrowed by a save.
-    /// False: saving would drop mappings or change the mode of an entry with no access level.
+    /// A save holds the per viewer stream limit between 0 and 1000.
+    /// True: a typed limit out of range cannot refuse every viewer or overflow a count.
+    /// False: a negative limit would be read as no limit by one check and as a limit by another.
     /// </summary>
-    [Fact]
-    public void UnknownAccess_KeepsEveryMappingAndMode()
+    /// <param name="typed">The limit as saved.</param>
+    /// <param name="kept">The limit after the save.</param>
+    [Theory]
+    [InlineData(-3, 0)]
+    [InlineData(2, 2)]
+    [InlineData(5000, 1000)]
+    public void Sanitize_ClampsTheViewerLimit(int typed, int kept)
     {
-        var server = StandardUser(ServerMode.Push);
-        server.AccessLevel = string.Empty;
-
+        var server = Connected();
+        server.LinkMaxStreamsPerViewer = typed;
         var config = new PluginConfiguration { Servers = new List<SourceServer> { server } };
+
         config.SanitizeValues();
 
-        Assert.Equal(ServerMode.Push, config.Servers[0].Mode);
-        Assert.True(config.Servers[0].Pushes);
-        Assert.Equal(2, config.Servers[0].GetEnabledUserMappings().Count);
+        Assert.Equal(kept, config.Servers[0].LinkMaxStreamsPerViewer);
     }
 
     /// <summary>

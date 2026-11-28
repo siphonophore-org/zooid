@@ -1,16 +1,17 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
+using Jellyfin.Plugin.Zooid.Models.Links;
 using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Siphonophore.Stolon;
-using MediaBrowser.Controller;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -20,6 +21,7 @@ namespace Jellyfin.Plugin.Zooid.Services.Links;
 /// Asks the source whether a user here may play one of this server's links before Jellyfin starts on
 /// it, so a refusal shows when they press play. When the link's own server is down, full, slow, or
 /// refuses, the other pull servers that map the same folder are asked, and the highest ranked that allows it is used.
+/// Once any of those servers has rated this one other than Medium, all of them are asked and <see cref="StandInScore"/> picks.
 /// </summary>
 [PluginService(ServiceLifetime.Singleton, ServiceType = typeof(ILinkAccess))]
 public sealed class LinkAccess : ILinkAccess
@@ -28,22 +30,23 @@ public sealed class LinkAccess : ILinkAccess
 
     private readonly IPluginConfigurationManager _configManager;
     private readonly ISourceServerClientFactory _clientFactory;
-    private readonly IServerApplicationHost _applicationHost;
+    private readonly IdentityStore _identity;
     private readonly ILogger<LinkAccess> _logger;
     private readonly LinkHealth _health;
     private readonly TimeSpan _hedge;
+    private readonly ConcurrentDictionary<string, ReaderRating> _ratings = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="LinkAccess"/> class.
     /// </summary>
     /// <param name="configManager">Reads the plugin configuration.</param>
     /// <param name="clientFactory">Builds clients for other servers.</param>
-    /// <param name="applicationHost">Names this server.</param>
+    /// <param name="identity">Gives this server's ID.</param>
     /// <param name="logger">Writes log entries.</param>
     /// <param name="health">Remembers which servers did not answer.</param>
     /// <param name="grants">The plays in progress, or null to apply no limits of this server.</param>
-    public LinkAccess(IPluginConfigurationManager configManager, ISourceServerClientFactory clientFactory, IServerApplicationHost applicationHost, ILogger<LinkAccess> logger, LinkHealth health, LinkGrants? grants = null)
-        : this(configManager, clientFactory, applicationHost, logger, health, Hedge)
+    public LinkAccess(IPluginConfigurationManager configManager, ISourceServerClientFactory clientFactory, IdentityStore identity, ILogger<LinkAccess> logger, LinkHealth health, LinkGrants? grants = null)
+        : this(configManager, clientFactory, identity, logger, health, Hedge)
     {
         Grants = grants;
     }
@@ -59,20 +62,20 @@ public sealed class LinkAccess : ILinkAccess
     /// </summary>
     /// <param name="configManager">Reads the plugin configuration.</param>
     /// <param name="clientFactory">Builds clients for other servers.</param>
-    /// <param name="applicationHost">Names this server.</param>
+    /// <param name="identity">Gives this server's ID.</param>
     /// <param name="logger">Writes log entries.</param>
     /// <param name="health">Remembers which servers did not answer.</param>
     /// <param name="hedge">How long the link's own server has before others are asked.</param>
-    public LinkAccess(IPluginConfigurationManager configManager, ISourceServerClientFactory clientFactory, IServerApplicationHost applicationHost, ILogger<LinkAccess> logger, LinkHealth health, TimeSpan hedge)
+    public LinkAccess(IPluginConfigurationManager configManager, ISourceServerClientFactory clientFactory, IdentityStore identity, ILogger<LinkAccess> logger, LinkHealth health, TimeSpan hedge)
     {
         ArgumentNullException.ThrowIfNull(configManager);
         ArgumentNullException.ThrowIfNull(clientFactory);
-        ArgumentNullException.ThrowIfNull(applicationHost);
+        ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(logger);
         ArgumentNullException.ThrowIfNull(health);
         _configManager = configManager;
         _clientFactory = clientFactory;
-        _applicationHost = applicationHost;
+        _identity = identity;
         _logger = logger;
         _health = health;
         _hedge = hedge;
@@ -82,18 +85,6 @@ public sealed class LinkAccess : ILinkAccess
     /// How long the link's own server has to answer before the others are asked alongside it.
     /// </summary>
     public static TimeSpan Hedge { get; } = TimeSpan.FromSeconds(2);
-
-    /// <summary>The source user this server maps a local user to on that server's entry, or null.</summary>
-    /// <param name="server">The server entry whose user mappings are read.</param>
-    /// <param name="localUserId">The local user to map, or null.</param>
-    /// <returns>The source user's id, or null.</returns>
-    public static string? SourceUserFor(SourceServer server, Guid? localUserId)
-    {
-        ArgumentNullException.ThrowIfNull(server);
-        return localUserId is { } user
-            ? server.UserMappings?.FirstOrDefault(m => m.IsEnabled && Guid.TryParse(m.LocalUserId, out var id) && id == user)?.SourceUserId
-            : null;
-    }
 
     /// <summary>The configured entry a link streams from, when it is still configured and on.</summary>
     /// <param name="link">The link whose server entry is looked up.</param>
@@ -130,6 +121,12 @@ public sealed class LinkAccess : ILinkAccess
         if (config.LinkMaxStreamsTotal > 0 && streaming >= config.LinkMaxStreamsTotal)
         {
             return new LinkChoice(null, $"this server is already streaming {streaming} link(s), the most it streams at once");
+        }
+
+        // While every server rates this one Medium, rank and room decide as they always have.
+        if (LinkFallback.Alternates(config, link).Select(a => a.Server).Prepend(primary).Any(s => s is not null && RatingOf(s) != ReaderRating.Medium))
+        {
+            return await ChooseRatedAsync(link, primary, userId, download, skip, cancellationToken).ConfigureAwait(false);
         }
 
         if (primary is null)
@@ -317,6 +314,80 @@ public sealed class LinkAccess : ILinkAccess
         }
     }
 
+    /// <summary>How a server rated this one in its last answer, Medium until it answers.</summary>
+    private ReaderRating RatingOf(SourceServer server) => _ratings.TryGetValue(server.Key, out var rating) ? rating : ReaderRating.Medium;
+
+    /// <summary>
+    /// Asks the link's own server and every other that holds the file at once, and picks among those that allow it with <see cref="StandInScore"/>.
+    /// A server that rates this one None is used only when nothing else allows the play.
+    /// </summary>
+    private async Task<LinkChoice> ChooseRatedAsync(LinkEntry link, SourceServer? primary, Guid? userId, bool download, IReadOnlyCollection<string>? skip, CancellationToken cancellationToken)
+    {
+        var config = _configManager.Configuration;
+        var tries = LinkFallback.Alternates(config, link).Select(a => (a.Server, Path: (string?)a.SourcePath)).ToList();
+        if (primary is not null)
+        {
+            tries.Insert(0, (primary, null));
+        }
+
+        tries = tries.Where(t => skip?.Contains(t.Server.Key, StringComparer.OrdinalIgnoreCase) != true).ToList();
+        var answers = await Task.WhenAll(tries.Select(t => Full(t.Server)
+            ? Task.FromResult(new LinkStreamCheckResponse { Reason = $"this server is already streaming {Taking(t.Server)} link(s) from {t.Server.DisplayName}, the most it takes from it" })
+            : _health.IsDown(t.Server.Key)
+                ? Task.FromResult(new LinkStreamCheckResponse { Reason = $"{t.Server.DisplayName} could not be reached" })
+                : t.Path is null
+                    ? AskAsync(t.Server, link.LinkId, null, userId, download, cancellationToken)
+                    : AskAlternateAsync(new LinkAlternate(t.Server, t.Path), link, userId, download, cancellationToken))).ConfigureAwait(false);
+
+        var routes = new Dictionary<StandInCandidate, LinkRoute>(ReferenceEqualityComparer.Instance);
+        for (var i = 0; i < tries.Count; i++)
+        {
+            var (server, path) = tries[i];
+            if (!answers[i].Allowed)
+            {
+                continue;
+            }
+
+            var candidate = new StandInCandidate(server.PeerId, RatingOf(server), config.Servers.IndexOf(server), path is null, Room(server, answers[i]), Math.Max(0, answers[i].StreamsInUse), 0);
+            routes[candidate] = path is null ? LinkFallback.PrimaryOf(link) : new LinkRoute(server.Key, answers[i].ItemId!);
+        }
+
+        if (StandInScore.Order(routes.Keys) is { Count: > 0 } order && order[0] is var best)
+        {
+            _logger.LogDebug("Playing the link {Path} from the server ranked best for it, rated {Rating}", FormatUtilities.SanitizeForLog(link.LinkPath), best.Rating);
+            return new LinkChoice(routes[best], null);
+        }
+
+        // Nobody else can play it, so the link's own server is asked after all.
+        if (primary is not null && tries.Count > 0 && tries[0].Path is null && _health.IsDown(primary.Key) && !Full(primary))
+        {
+            var answer = await AskAsync(primary, link.LinkId, null, userId, download, cancellationToken).ConfigureAwait(false);
+            if (answer.Allowed)
+            {
+                return new LinkChoice(LinkFallback.PrimaryOf(link), null);
+            }
+
+            answers[0] = answer;
+        }
+
+        var refusal = primary is null ? "the server this link streams from is no longer set up here" : null;
+        refusal ??= answers.Select(a => a.Reason).FirstOrDefault(r => !string.IsNullOrEmpty(r)) ?? "the server this link streams from failed";
+        var others = tries.Where(t => t.Path is not null).Select(t => t.Server.DisplayName).ToList();
+        return new LinkChoice(null, others.Count == 0 ? refusal : $"{refusal} (also tried {string.Join(", ", others)})");
+
+        int Taking(SourceServer server) => Grants?.Streaming(server.Key, link.LinkId, userId) ?? 0;
+
+        bool Full(SourceServer server) => server.LinkTakeMaxStreams > 0 && Taking(server) >= server.LinkTakeMaxStreams;
+
+        // Returns the streams free between the two servers, with no limit as the most.
+        long Room(SourceServer server, LinkStreamCheckResponse answer)
+        {
+            var theirs = (answer.StreamLimit > 0 ? answer.StreamLimit : int.MaxValue) - (long)Math.Max(0, answer.StreamsInUse);
+            var mine = (server.LinkTakeMaxStreams > 0 ? server.LinkTakeMaxStreams : int.MaxValue) - (long)Taking(server);
+            return Math.Min(theirs, mine);
+        }
+    }
+
     /// <summary>Asks another server, and refuses it unless it names the item and holds a file of the same size.</summary>
     private async Task<LinkStreamCheckResponse> AskAlternateAsync(LinkAlternate alternate, LinkEntry link, Guid? userId, bool download, CancellationToken cancellationToken)
     {
@@ -345,16 +416,16 @@ public sealed class LinkAccess : ILinkAccess
             var answer = await client.CheckLinkStreamAsync(
                 new LinkStreamCheckRequest
                 {
-                    ServerId = _applicationHost.SystemId,
+                    ServerId = _identity.ServerId(),
                     ItemId = itemId,
                     Path = path,
                     Probe = userId is null,
-                    UserId = userId?.ToString("N", CultureInfo.InvariantCulture),
-                    SourceUserId = SourceUserFor(server, userId),
+                    ViewerId = LinkViewer.IdFor(server, userId),
                     Download = download
                 },
                 deadline.Token).ConfigureAwait(false);
             _health.Answered(server.Key);
+            _ratings[server.Key] = answer.ReaderRating;
 
             // A source that did not check download permission cannot allow a download.
             if (download && answer.Allowed && !answer.DownloadAllowed)

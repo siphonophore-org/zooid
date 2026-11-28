@@ -33,10 +33,7 @@ namespace Jellyfin.Plugin.Zooid.Tests.Fakes;
 /// </summary>
 public sealed class ControllerTestHarness : IDisposable
 {
-    /// <summary>The Jellyfin ID this server answers with.</summary>
-    public const string ThisServerId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-
-    /// <summary>The Jellyfin ID of the peer <see cref="AddPeer"/> lists.</summary>
+    /// <summary>The ID of the peer <see cref="AddPeer"/> lists.</summary>
     public const string PeerId = "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f";
 
     private OutboundHintWorker? _outboundWorker;
@@ -68,7 +65,6 @@ public sealed class ControllerTestHarness : IDisposable
         (TaskManager, TaskManagerStub) = InterfaceStub.Create<ITaskManager>();
         TaskManagerStub.Answer("get_ScheduledTasks", _ => ScheduledTasks.ToArray());
         (Host, HostStub) = InterfaceStub.Create<IServerApplicationHost>();
-        HostStub.Answer("get_SystemId", _ => ThisServerId);
         HostStub.Answer("get_FriendlyName", _ => "This server");
 
         (LocalItems, LocalItemsStub) = InterfaceStub.Create<ILocalItems>();
@@ -156,11 +152,11 @@ public sealed class ControllerTestHarness : IDisposable
 
     /// <summary>Gets the worker that delivers hints, built on first use and never started.</summary>
     public OutboundHintWorker OutboundWorker
-        => _outboundWorker ??= new OutboundHintWorker(Outbound, Config, Clients, Host, null!, new HintSuppression(), Library, NullLogger<OutboundHintWorker>.Instance);
+        => _outboundWorker ??= new OutboundHintWorker(Outbound, Config, Clients, Identity, null!, new HintSuppression(), Library, NullLogger<OutboundHintWorker>.Instance);
 
     /// <summary>Gets the worker that applies hints, built on first use and never started.</summary>
     public InboundHintWorker InboundWorker
-        => _inboundWorker ??= new InboundHintWorker(Inbound, Config, Clients, null!, null!, null!, Triage, Host, NullLogger<InboundHintWorker>.Instance);
+        => _inboundWorker ??= new InboundHintWorker(Inbound, Config, Clients, null!, null!, null!, Triage, Identity, NullLogger<InboundHintWorker>.Instance);
 
     /// <summary>Gets the handler every client to another server sends through.</summary>
     public StubHandler PeerHandler { get; }
@@ -194,7 +190,7 @@ public sealed class ControllerTestHarness : IDisposable
     /// <returns>The entry, already in the configuration.</returns>
     public SourceServer AddPeer(ServerMode mode = ServerMode.Pull, string key = "peer")
     {
-        var server = new SourceServer { Key = key, Name = "Peer", Url = "http://127.0.0.1:8096", ServerId = PeerId, Mode = mode, Identity = new ConnectionIdentity { ServerId = PeerId, Accepted = true } };
+        var server = new SourceServer { Key = key, Name = "Peer", Url = "http://127.0.0.1:8096", Mode = mode, Identity = new ConnectionIdentity { ServerId = PeerId, Accepted = true } };
         Config.Configuration.Servers.Add(server);
         return server;
     }
@@ -257,9 +253,9 @@ public sealed class ControllerTestHarness : IDisposable
     public (HintsController Controller, LocalChangeObserver Observer) Hints()
     {
         var (accessor, _) = InterfaceStub.Create<IHttpContextAccessor>();
-        var publisher = new LocalHintPublisher(Config, Outbound, Versions, OutboundWorker, Host, NullLogger<LocalHintPublisher>.Instance);
-        var observer = new LocalChangeObserver(Library, accessor, Config, publisher, OutboundWorker, new ApplyGuard(), Versions, new HintSuppression(), InboundWorker, Host, NullLogger<LocalChangeObserver>.Instance);
-        var controller = new HintsController(Outbound, Inbound, OutboundWorker, InboundWorker, observer, Config, Clients, Host, Versions, Library);
+        var publisher = new LocalHintPublisher(Config, Outbound, Versions, OutboundWorker, Identity, NullLogger<LocalHintPublisher>.Instance);
+        var observer = new LocalChangeObserver(Library, accessor, Config, publisher, OutboundWorker, new ApplyGuard(), Versions, new HintSuppression(), InboundWorker, Identity, NullLogger<LocalChangeObserver>.Instance);
+        var controller = new HintsController(Outbound, Inbound, OutboundWorker, InboundWorker, observer, Config, Clients, Host, Identity, Versions, Library);
         return (WithContext(controller), observer);
     }
 
@@ -271,7 +267,7 @@ public sealed class ControllerTestHarness : IDisposable
     /// <returns>The controller.</returns>
     public PeerController PeerRoutes(string? signedBy = PeerId, IServiceProvider? services = null)
         => Signed(
-            new PeerController(Config, Host, Inbound, Outbound, Versions, InboundWorker, OutboundWorker, Clients, Triage, new PeerItemLookup(Library, LocalItems), NullLogger<PeerController>.Instance),
+            new PeerController(Config, Identity, Inbound, Outbound, Versions, InboundWorker, OutboundWorker, Clients, Triage, new PeerItemLookup(Library, LocalItems), NullLogger<PeerController>.Instance),
             signedBy,
             services);
 

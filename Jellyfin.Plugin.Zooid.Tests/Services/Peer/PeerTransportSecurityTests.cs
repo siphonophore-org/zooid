@@ -471,15 +471,10 @@ public sealed class PeerTransportSecurityTests : IDisposable
         Key = "origin",
         Name = "Origin",
         Url = "http://origin:8096",
-        ServerId = OriginId,
         Identity = new ConnectionIdentity { ServerId = OriginId, Accepted = true },
         LibraryMappings =
         {
             new LibraryMapping { SourceLibraryId = "lib", SourceRootPath = "/media/movies", LocalLibraryId = "local", LocalRootPath = "/local/movies" }
-        },
-        UserMappings =
-        {
-            new UserMapping { SourceUserId = UserId.ToString("N"), LocalUserId = Guid.NewGuid().ToString("N") }
         }
     };
 
