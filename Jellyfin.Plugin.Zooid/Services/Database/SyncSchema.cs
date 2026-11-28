@@ -71,7 +71,7 @@ public static class SyncSchema
         CreateSharedTables(connection);
         CreateStatisticsTables(connection);
         CreateMediaSegmentTable(connection);
-        CreateConnectionTables(connection);
+        CreateFileTables(connection);
     }
 
     /// <summary>
@@ -359,12 +359,12 @@ public static class SyncSchema
     }
 
     /// <summary>
-    /// Creates the tables the connection model adds. TitlePlacements remembers which path of a split each title folder is on.
+    /// Creates the tables about files and title folders. TitlePlacements remembers which path of a split each title folder is on.
     /// PieceLists holds the piece hashes of files this server serves or holds, by path, size, and time.
     /// MovedUserData holds each user's watch state for files in a title folder that moved, until Jellyfin lists the files at their new path.
     /// HandDeletions holds titles a user deleted by hand, so no connection brings them back.
     /// </summary>
-    private static void CreateConnectionTables(SqliteConnection connection)
+    private static void CreateFileTables(SqliteConnection connection)
     {
         using var cmd = connection.CreateCommand();
         cmd.CommandText = @"

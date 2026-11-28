@@ -10,7 +10,7 @@ using Jellyfin.Plugin.Zooid.Models.Depots;
 namespace Jellyfin.Plugin.Zooid.Services.Depots;
 
 /// <summary>
-/// Plans what a manager's depots hold: the best titles by new, watching, and a little random, spread across depots by
+/// Plans what every known holder keeps: the best titles by new, watching, and a little random, spread across holders by
 /// rendezvous hashing so they hold different things, one holder per title before any second, and slow swaps once full.
 /// </summary>
 public static class DepotPlanner
@@ -34,7 +34,7 @@ public static class DepotPlanner
     /// Plans one run.
     /// </summary>
     /// <param name="titles">Every title the manager may place.</param>
-    /// <param name="depots">The manager's depots.</param>
+    /// <param name="depots">Every known holder.</param>
     /// <param name="holdersPerTitle">How many depots should hold each title, at least 1.</param>
     /// <param name="nowUtc">The current time, which also picks the month's random order.</param>
     /// <returns>The fills, the drops, and which fills are swaps.</returns>

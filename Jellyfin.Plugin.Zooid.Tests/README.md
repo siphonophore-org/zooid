@@ -19,49 +19,52 @@ Each test file sits in the folder that mirrors the source file it tests, so `Jel
 | `Configuration/` | `PluginConfiguration` |
 | `Api/` | Routes and their attributes |
 | `Models/` | Models, DTOs, and comparators, in the source's subfolders |
-| `Services/` | Stores, merge services, clients, links, queue, peers, and playlists, in the source's subfolders |
+| `Services/` | Stores, connections, clients, links, depots, the queue, and peers, in the source's subfolders |
 | `Tasks/` | Scheduled tasks and their base classes |
 | `Utilities/` | Helpers and streams |
 | `Fakes/` | Shared fakes, one per file |
-| `ApiIntegration/` | The read-only suite against a real server |
-| `js/` | JavaScript tests, run with `node --test` |
+| `js/` | Page tests, run with `node --test` |
 
 `PluginTests.cs` covers `Plugin.cs`, and `StableSecretProtectionTests.cs` covers the secret protector the plugin builds on Stolon.
 
 ### Fakes
 
-`Fakes/` holds the stand-ins tests share.
+`Fakes/` holds the stand-ins tests share, one per file. The ones most tests reach for:
 
 | Fake | Stands in for |
 | :--- | :--- |
 | `FakeConfigManager` | The plugin configuration manager |
+| `ConnectNetwork` and `ConnectNode` | Servers that join, introduce, and sign calls to each other, through each node's real signer and signed route filter |
+| `ControllerTestHarness` | The services a route needs, for calling a controller directly |
 | `FakeClientFactory` | The client factory, for tests that never reach a source |
-| `StubPeerClientFactory` | The client factory, building clients over a `StubPeerHandler` |
 | `FixedProvider` | The database provider, handing back one database |
 | `StubHandler` | An `HttpMessageHandler` that answers from a function |
 | `ScriptedHandler` | An `HttpMessageHandler` that answers in sequence |
-| `StubPeerHandler` | A peer that answers the connection test and the playlist listing |
 | `InterfaceStub` | A large Jellyfin interface, recording every call |
-| `PlaylistTestHarness` | A playlist mirror over a real store and recording Jellyfin stubs |
+| `ManualTimeProvider` | A clock the test moves by hand |
+| `NoLinks` | A link registry in which no path is a link |
 
-## API Integration Tests
+### Cross Checks
 
-A read-only suite that exercises every source server call the plugin makes (pagination, person catalog parity, image probes, downloads) against a real Jellyfin server. These tests are skipped unless you point them at a server:
+Two tests tie the code to its pages and docs.
+
+* `Api/PageRouteTests.cs` reads every path a page in `Web/` calls and fails when no controller answers it with that method.
+* `Api/ApiDocsTests.cs` fails when `docs/API.md` misses a route, names one that does not exist, or writes a `/zooid/` path in anything but lowercase.
+
+## Page Tests
 
 ```
-export ZOOID_TEST_SERVER_URL=http://localhost:8096
-export ZOOID_TEST_API_KEY=<api key from that server>
-dotnet test --filter "FullyQualifiedName~ApiIntegration"
+STOLON_ROOT=../stolon node --test 'Jellyfin.Plugin.Zooid.Tests/js/*.test.mjs'
 ```
 
-The integration tests only issue GET and HEAD requests and never modify the target server. The person catalog parity test downloads the full person list twice, so expect a few minutes of runtime against large servers. A test that finds nothing on the server to check, such as no item with an image or an external subtitle, fails and says what to add, rather than passing on nothing.
+Run from the repository root, with Stolon checked out beside it. The pages load in a small fake DOM.
 
 ## Docker Pool
 
-`tools/integration/run.py` runs three Jellyfin servers in Docker, source-a, source-b, and local, with the plugin built from this checkout, and drives every module across them, links included.
+`tools/integration/run.py` runs three Jellyfin servers in Docker, source-a, source-b, and local, with the plugin built from this checkout, plus an nginx reverse proxy in front of source-a. It joins them with join codes and drives every module across them, links and depots included.
 
 ```
-python3 tools/integration/run.py test        # build, start the pool, run every scenario, then the API tests against source-a
+python3 tools/integration/run.py test        # build, start the pool, and run every scenario
 python3 tools/integration/run.py scenarios links chaos   # scenarios whose title has any of these words, on the running pool
 python3 tools/integration/run.py up          # build and start the pool, signed in and seeded
 python3 tools/integration/run.py reset       # throw the pool away and start fresh
