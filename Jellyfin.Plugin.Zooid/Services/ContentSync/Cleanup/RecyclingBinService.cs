@@ -55,6 +55,7 @@ public static class RecyclingBinService
                 destinationPath = Path.Combine(recyclingBinPath, recycledFileName);
             }
 
+            Queue.WrittenFiles.Mark(filePath);
             File.Move(filePath, destinationPath);
             logger.LogDebug("Moved to recycling bin: {FileName} -> {RecycledName}", FormatUtilities.SanitizeForLog(Path.GetFileName(filePath)), FormatUtilities.SanitizeForLog(recycledFileName));
 
@@ -90,6 +91,11 @@ public static class RecyclingBinService
             if (Directory.Exists(destination) || File.Exists(destination))
             {
                 destination += "_" + Guid.NewGuid().ToString("N")[..8];
+            }
+
+            foreach (var file in Directory.EnumerateFiles(folderPath, "*", SearchOption.AllDirectories))
+            {
+                Queue.WrittenFiles.Mark(file);
             }
 
             Directory.Move(folderPath, destination);

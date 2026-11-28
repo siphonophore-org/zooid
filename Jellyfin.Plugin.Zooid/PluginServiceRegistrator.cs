@@ -48,6 +48,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddHostedService<Tasks.HiddenTaskScheduleCleaner>();
         serviceCollection.AddHostedService(sp => sp.GetRequiredService<Services.Queue.QueueMaintenanceService>());
         serviceCollection.AddHostedService(sp => sp.GetRequiredService<Services.Files.PieceHasher>());
+        serviceCollection.AddHostedService(sp => sp.GetRequiredService<Services.ContentSync.HandDeletionObserver>());
 
         serviceCollection
             .AddHttpClient(SourceServerClient.HttpClientName, c =>

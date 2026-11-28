@@ -76,10 +76,10 @@ public sealed class PluginServiceRegistratorTests
         var services = Registered();
         var hosted = services.Where(d => d.ServiceType == typeof(IHostedService)).ToList();
 
-        Assert.Equal(9, hosted.Count);
+        Assert.Equal(11, hosted.Count);
         Assert.Equal(new[] { typeof(HiddenTaskScheduleCleaner) }, hosted.Where(d => d.ImplementationType is not null).Select(d => d.ImplementationType!).ToArray());
-        Assert.Equal(8, hosted.Count(d => d.ImplementationFactory is not null));
-        var workers = new[] { "InboundHintWorker", "LinkCacheFiller", "LinkPlaybackReporter", "LinkProbe", "LinkSessionSweeper", "LocalChangeObserver", "OutboundHintWorker", "QueueMaintenanceService" };
+        Assert.Equal(10, hosted.Count(d => d.ImplementationFactory is not null));
+        var workers = new[] { "HandDeletionObserver", "InboundHintWorker", "LinkCacheFiller", "LinkPlaybackReporter", "LinkProbe", "LinkSessionSweeper", "LocalChangeObserver", "OutboundHintWorker", "PieceHasher", "QueueMaintenanceService" };
         Assert.All(workers, name => Assert.Contains(services, d => d.ServiceType.Name == name && d.Lifetime == ServiceLifetime.Singleton));
     }
 

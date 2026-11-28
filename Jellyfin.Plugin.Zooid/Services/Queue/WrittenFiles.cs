@@ -5,7 +5,8 @@ using System.Linq;
 namespace Jellyfin.Plugin.Zooid.Services.Queue;
 
 /// <summary>
-/// Remembers the files this server wrote while syncing content, so the change observer stays quiet about them.
+/// Remembers the files this server wrote or removed while syncing content, so the change observer stays quiet about them
+/// and a removal Zooid made is never taken for one a user made by hand.
 /// Jellyfin picks such a file up outside any apply guard, and it would be announced to every peer as a new file.
 /// </summary>
 public static class WrittenFiles

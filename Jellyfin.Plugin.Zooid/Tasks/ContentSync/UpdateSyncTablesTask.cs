@@ -148,6 +148,8 @@ public class UpdateSyncTablesTask
     /// <param name="statistics">Keeps what each scan found for the Statistics page, or null to keep nothing.</param>
     /// <param name="userManager">Finds the local users the watched filter names, or null to skip the filter.</param>
     /// <param name="userData">Reads whether those users played a file, or null to skip the filter.</param>
+    /// <param name="paths">Places split titles, or null to translate paths as they are.</param>
+    /// <param name="deletions">Holds files deleted here by hand, or null to bring everything back.</param>
     public UpdateSyncTablesTask(
         ILogger<UpdateSyncTablesTask> logger,
         IPluginConfigurationManager configManager,
@@ -161,7 +163,8 @@ public class UpdateSyncTablesTask
         SyncStatisticsStore? statistics = null,
         IUserManager? userManager = null,
         IUserDataManager? userData = null,
-        MappingPaths? paths = null)
+        MappingPaths? paths = null,
+        HandDeletionStore? deletions = null)
         : base(logger, manager, clientFactory, configManager, watermarks, statistics)
     {
         _libraryManager = libraryManager;
@@ -170,6 +173,7 @@ public class UpdateSyncTablesTask
         _linkFiles = linkFiles;
         _localServerId = identity?.ServerId();
         _paths = paths;
+        _deletions = deletions;
         _rehomer = rehomer;
     }
 
@@ -313,6 +317,7 @@ public class UpdateSyncTablesTask
 
     private readonly string? _localServerId;
     private readonly MappingPaths? _paths;
+    private readonly HandDeletionStore? _deletions;
 
     /// <summary>
     /// Gets a source file's path here, placing a new title folder of a split mapping.
@@ -860,6 +865,17 @@ public class UpdateSyncTablesTask
         var picked = source.Mapping.StorageMode == StorageMode.Link && storage == StorageMode.Copy;
 
         existing.TryGetValue(sourceItemId, out var existingItem);
+
+        // A file a user deleted here by hand stays away until a user queues it again.
+        if (HandDeletedRoot(source.Mapping, localPath) is { } deletedUnder)
+        {
+            if (existingItem?.Status != SyncStatus.Queued)
+            {
+                return Task.FromResult<SyncItem?>(BuildHandDeleted(source.Mapping, source.SourceItem, sourceItemId, sourceSize, sourceCreateDate, localPath, existingItem));
+            }
+
+            _deletions!.Forget(deletedUnder, HandDeletionObserver.KeyOf(deletedUnder, localPath)!);
+        }
 
         // Two servers can report the same id, so another server's row is left alone.
         if (existingItem is not null && BelongsToAnotherServer(existingItem, source.Source.Key, localPath))
@@ -1638,6 +1654,55 @@ public class UpdateSyncTablesTask
         => users is not null
             && !string.IsNullOrEmpty(item.Path)
             && MappingPaths.CandidatePaths(mapping, item.Path).Any(path => LocalWatched.ByAll(path, users, _libraryManager, _userManager, _userData));
+
+    /// <summary>
+    /// The reason a row shows for a file deleted here by hand.
+    /// </summary>
+    public const string HandDeletedReason = "Deleted here by hand";
+
+    /// <summary>
+    /// Finds the mapping path a local file sits under, when that file or its title was deleted here by hand.
+    /// </summary>
+    private string? HandDeletedRoot(LibraryMapping mapping, string localPath)
+    {
+        if (_deletions is null)
+        {
+            return null;
+        }
+
+        foreach (var root in mapping.LocalRoots())
+        {
+            if (HandDeletionObserver.KeyOf(root, localPath) is { } key && _deletions.WasDeleted(root, key))
+            {
+                return root;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Builds an Ignored row for a file deleted here by hand, so the table shows why it is not copied.
+    /// </summary>
+    private static SyncItem BuildHandDeleted(LibraryMapping mapping, BaseItemDto sourceItem, string sourceItemId, long sourceSize, DateTime sourceCreateDate, string localPath, SyncItem? existing)
+    {
+        var item = existing ?? new SyncItem
+        {
+            SourceLibraryId = mapping.SourceLibraryId,
+            LocalLibraryId = mapping.LocalLibraryId,
+            SourceItemId = sourceItemId
+        };
+
+        item.SourcePath = sourceItem.Path!;
+        item.SourceSize = sourceSize;
+        item.SourceCreateDate = sourceCreateDate;
+        item.LocalPath = localPath;
+        item.Status = SyncStatus.Ignored;
+        item.PendingType = null;
+        item.Reason = HandDeletedReason;
+        item.StatusDate = existing?.Status == SyncStatus.Ignored ? existing.StatusDate : DateTime.UtcNow;
+        return item;
+    }
 
     /// <summary>
     /// Builds an Ignored row for an item every selected user has played.

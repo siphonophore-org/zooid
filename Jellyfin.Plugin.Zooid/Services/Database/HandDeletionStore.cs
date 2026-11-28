@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Zooid.Services.Database;
 
 /// <summary>
-/// Remembers titles a user deleted by hand, so no connection brings them back on its own, whatever version it offers.
+/// Remembers files and titles a user deleted by hand, so no connection brings them back on its own, whatever version it offers.
 /// </summary>
 [PluginService(ServiceLifetime.Singleton)]
 public sealed class HandDeletionStore : QueueStoreBase
@@ -23,10 +23,10 @@ public sealed class HandDeletionStore : QueueStoreBase
     }
 
     /// <summary>
-    /// Records a title deleted by hand.
+    /// Records a file or a whole title deleted by hand.
     /// </summary>
     /// <param name="localRoot">The path it was under.</param>
-    /// <param name="titleFolder">The title folder's name.</param>
+    /// <param name="titleFolder">The title folder's name for a whole title, or the file's path under the root.</param>
     /// <param name="fileId">The File ID of the deleted file, or null.</param>
     /// <param name="at">When it was deleted.</param>
     public void Record(string localRoot, string titleFolder, string? fileId, DateTime at)
@@ -48,32 +48,46 @@ public sealed class HandDeletionStore : QueueStoreBase
     }
 
     /// <summary>
-    /// Checks whether a title was deleted by hand.
+    /// Checks whether a file, or the title it belongs to, was deleted by hand.
     /// </summary>
     /// <param name="localRoot">The path it would go under.</param>
-    /// <param name="titleFolder">The title folder's name.</param>
-    /// <returns><c>true</c> when it was.</returns>
-    public bool WasDeleted(string localRoot, string titleFolder) => Read(conn =>
+    /// <param name="key">Its path under the root, with forward slashes.</param>
+    /// <returns><c>true</c> when the file or its title folder was.</returns>
+    public bool WasDeleted(string localRoot, string key)
     {
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT 1 FROM HandDeletions WHERE LocalRoot = @r AND TitleFolder = @t";
-        Add(cmd, "@r", localRoot);
-        Add(cmd, "@t", titleFolder);
-        return cmd.ExecuteScalar() is not null;
-    });
+        ArgumentNullException.ThrowIfNull(key);
+        var cut = key.IndexOf('/', StringComparison.Ordinal);
+        var title = cut > 0 ? key[..cut] : key;
+        return Read(conn =>
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT 1 FROM HandDeletions WHERE LocalRoot = @r AND (TitleFolder = @k OR TitleFolder = @t)";
+            Add(cmd, "@r", localRoot);
+            Add(cmd, "@k", key);
+            Add(cmd, "@t", title);
+            return cmd.ExecuteScalar() is not null;
+        });
+    }
 
     /// <summary>
-    /// Forgets a hand deletion, when the user asks for the title again.
+    /// Forgets the hand deletions of a file and its title, when the user asks for it again.
     /// </summary>
     /// <param name="localRoot">The path.</param>
-    /// <param name="titleFolder">The title folder's name.</param>
-    /// <returns><c>true</c> when one was forgotten.</returns>
-    public bool Forget(string localRoot, string titleFolder) => Write(conn =>
+    /// <param name="key">The file's path under the root, with forward slashes.</param>
+    /// <returns>How many were forgotten.</returns>
+    public int Forget(string localRoot, string key)
     {
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = "DELETE FROM HandDeletions WHERE LocalRoot = @r AND TitleFolder = @t";
-        Add(cmd, "@r", localRoot);
-        Add(cmd, "@t", titleFolder);
-        return cmd.ExecuteNonQuery() > 0;
-    });
+        ArgumentNullException.ThrowIfNull(key);
+        var cut = key.IndexOf('/', StringComparison.Ordinal);
+        var title = cut > 0 ? key[..cut] : key;
+        return Write(conn =>
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "DELETE FROM HandDeletions WHERE LocalRoot = @r AND (TitleFolder = @k OR TitleFolder = @t)";
+            Add(cmd, "@r", localRoot);
+            Add(cmd, "@k", key);
+            Add(cmd, "@t", title);
+            return cmd.ExecuteNonQuery();
+        });
+    }
 }
