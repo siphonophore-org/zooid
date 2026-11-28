@@ -32,6 +32,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         }
 
         serviceCollection.AddPluginSecretProtector(Plugin.SecretsName);
+        Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton(serviceCollection, TimeProvider.System);
 
         serviceCollection.AddActivityLogger();
 
