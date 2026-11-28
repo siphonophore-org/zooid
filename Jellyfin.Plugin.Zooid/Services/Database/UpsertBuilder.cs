@@ -36,13 +36,7 @@ public sealed class UpsertBuilder
         UnlessIgnored,
 
         /// <summary>Keeps the stored value when the new one is null, as a synced hash is only known after an apply.</summary>
-        UnlessNull,
-
-        /// <summary>Keeps the stored value on an Ignored row or when the new one is null.</summary>
-        UnlessIgnoredOrNull,
-
-        /// <summary>Takes the new value only when a condition holds.</summary>
-        When
+        UnlessNull
     }
 
     /// <summary>Gets the statement, for tests.</summary>
@@ -72,28 +66,6 @@ public sealed class UpsertBuilder
     /// <returns>This builder.</returns>
     public UpsertBuilder SetUnlessNull(string column, object? value) => Add(column, value, Rule.UnlessNull);
 
-    /// <summary>Adds a column that keeps its stored value on an Ignored row or when the new one is null.</summary>
-    /// <param name="column">The column's name, an internal constant.</param>
-    /// <param name="value">The value to write, or null to keep the stored one.</param>
-    /// <returns>This builder.</returns>
-    public UpsertBuilder SetUnlessIgnoredOrNull(string column, object? value) => Add(column, value, Rule.UnlessIgnoredOrNull);
-
-    /// <summary>
-    /// Adds a column that takes the new value only when a condition holds. The condition is SQL over
-    /// the stored row's columns and the new values, which are named <c>@p_</c> and the column.
-    /// </summary>
-    /// <param name="column">The column's name, an internal constant.</param>
-    /// <param name="value">The value to write when the condition holds.</param>
-    /// <param name="condition">The condition, an internal constant.</param>
-    /// <returns>This builder.</returns>
-    public UpsertBuilder SetWhen(string column, object? value, string condition)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(column);
-        ArgumentException.ThrowIfNullOrEmpty(condition);
-        _columns.Add(new Column(column, value, Rule.When, condition));
-        return this;
-    }
-
     /// <summary>
     /// Adds the columns every sync row carries, which are its status fields, kept on an Ignored row, and its server.
     /// </summary>
@@ -120,11 +92,6 @@ public sealed class UpsertBuilder
     /// <returns>The stored text, or null.</returns>
     public static string? Time(DateTime? value) => value.HasValue ? Siphonophore.Stolon.UtcTime.Format(value.Value) : null;
 
-    /// <summary>Stores a flag as SQLite stores booleans, or null.</summary>
-    /// <param name="value">The flag to store, or null.</param>
-    /// <returns>1, 0, or null.</returns>
-    public static int? Flag(bool? value) => value.HasValue ? (value.Value ? 1 : 0) : null;
-
     /// <summary>Runs the statement.</summary>
     /// <param name="connection">The connection, under the write lock.</param>
     public void Execute(SqliteConnection connection)
@@ -146,7 +113,7 @@ public sealed class UpsertBuilder
     private UpsertBuilder Add(string column, object? value, Rule rule)
     {
         ArgumentException.ThrowIfNullOrEmpty(column);
-        _columns.Add(new Column(column, value, rule, null));
+        _columns.Add(new Column(column, value, rule));
         return this;
     }
 
@@ -174,12 +141,10 @@ public sealed class UpsertBuilder
             Rule.Always => incoming,
             Rule.UnlessIgnored => $"CASE WHEN {ignored} THEN {stored} ELSE {incoming} END",
             Rule.UnlessNull => $"CASE WHEN {incoming} IS NOT NULL THEN {incoming} ELSE {stored} END",
-            Rule.UnlessIgnoredOrNull => $"CASE WHEN {ignored} THEN {stored} WHEN {incoming} IS NOT NULL THEN {incoming} ELSE {stored} END",
-            Rule.When => $"CASE WHEN {column.Condition} THEN {incoming} ELSE {stored} END",
             _ => throw new InvalidOperationException($"No update for a key column {column.Name}")
         };
         return $"{column.Name} = {expression}";
     }
 
-    private sealed record Column(string Name, object? Value, Rule Rule, string? Condition);
+    private sealed record Column(string Name, object? Value, Rule Rule);
 }

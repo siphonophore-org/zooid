@@ -126,16 +126,13 @@ public sealed class VersionConflictResolverTests : IDisposable
     }
 
     /// <summary>
-    /// A local edit is stamped with this server's id, and a pending peer version becomes the recorded
-    /// version only once promoted.
+    /// A peer's version is not this server's, and a pending peer version becomes the recorded version only once promoted.
     /// True: the version a scan queued is recorded when its value applies, not before.
     /// False: a queued value that never applied would still outrank later edits.
     /// </summary>
     [Fact]
-    public void LocalEdit_AndPendingVersions_RecordAtTheRightTime()
+    public void PendingVersions_RecordAtTheRightTime()
     {
-        var edit = _resolver.LocalEditNow(HintKind.Metadata, "item");
-        Assert.True(_resolver.IsThisServer(edit));
         Assert.False(_resolver.IsThisServer(Version("peer", Earlier)));
 
         _resolver.RecordPending(Version("peer", Later));

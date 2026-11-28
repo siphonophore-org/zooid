@@ -53,26 +53,6 @@ public sealed class SyncRecordTests
     }
 
     /// <summary>
-    /// An apply settles the row at the given time with no reason and no retries, and records what was applied.
-    /// True: an applied row is clean, dated, and carries the hash of what it now holds.
-    /// False: an old error would stay on a row that succeeded, or the row would queue again on the next scan.
-    /// </summary>
-    [Fact]
-    public void MarkApplied_ErroredRow_ClearsReasonAndRetriesAndRecordsHash()
-    {
-        var row = Row(SyncStatus.Errored);
-
-        row.MarkApplied(At);
-
-        Assert.Equal(SyncStatus.Synced, row.Status);
-        Assert.Equal(At, row.StatusDate);
-        Assert.Equal(At, row.LastSyncTime);
-        Assert.Null(row.Reason);
-        Assert.Equal(0, row.RetryCount);
-        Assert.Equal(row.Metadata.SourceHash, row.Metadata.SyncedHash);
-    }
-
-    /// <summary>
     /// A fresh change queues an errored row again with its retries reset.
     /// True: a row that gave up is tried again when its source changes.
     /// False: a row that once errored out would stay stuck after the cause was fixed.

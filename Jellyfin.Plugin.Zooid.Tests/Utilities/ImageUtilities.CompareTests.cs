@@ -144,21 +144,6 @@ public sealed class ImageUtilitiesCompareTests : IDisposable
     }
 
     /// <summary>
-    /// A stored hash stands only while the tag it was read under is still the source's tag.
-    /// True: an unchanged picture is not downloaded again.
-    /// False: a new picture would keep the old hash, or a picture never read would count as read.
-    /// </summary>
-    [Theory]
-    [InlineData("t", "t", "hash", true)]
-    [InlineData("t", "other", "hash", false)]
-    [InlineData("t", "t", null, false)]
-    [InlineData("t", null, "hash", false)]
-    [InlineData(null, null, "hash", false)]
-    [InlineData("", "", "hash", false)]
-    public void PictureTagUnchanged_SameTagWithAHash_KeepsTheHash(string? tag, string? priorTag, string? priorHash, bool expected)
-        => Assert.Equal(expected, ImageUtilities.PictureTagUnchanged(tag, priorTag, priorHash));
-
-    /// <summary>
     /// A hash or a size above zero says a picture exists.
     /// True: a row with a size and no hash still counts as holding a picture.
     /// False: such a picture would be treated as removed and cleared.
@@ -189,31 +174,6 @@ public sealed class ImageUtilitiesCompareTests : IDisposable
     {
         Assert.Equal(expected, ImageUtilities.DescribePictureMismatch(sourceHash, sourceSize, localHash, localSize));
         Assert.Equal(expected != null, ImageUtilities.PictureDiffers(sourceHash, sourceSize, localHash, localSize));
-    }
-
-    /// <summary>
-    /// A file's hash and size come from one read, and the same bytes always hash alike.
-    /// True: a local picture is compared with the source's by content.
-    /// False: two copies of one picture would read as different.
-    /// </summary>
-    [Fact]
-    public async Task HashFileAsync_File_ReturnsItsHashAndSize()
-    {
-        var first = Path.Combine(_temp.Root, "a");
-        var second = Path.Combine(_temp.Root, "b");
-        var other = Path.Combine(_temp.Root, "c");
-        await File.WriteAllBytesAsync(first, new byte[] { 1, 2, 3 });
-        await File.WriteAllBytesAsync(second, new byte[] { 1, 2, 3 });
-        await File.WriteAllBytesAsync(other, new byte[] { 1, 2, 4 });
-
-        var a = await ImageUtilities.HashFileAsync(first, CancellationToken.None);
-        var b = await ImageUtilities.HashFileAsync(second, CancellationToken.None);
-        var c = await ImageUtilities.HashFileAsync(other, CancellationToken.None);
-
-        Assert.Equal(3, a.Size);
-        Assert.NotEmpty(a.Hash);
-        Assert.Equal(a, b);
-        Assert.NotEqual(a.Hash, c.Hash);
     }
 
     private static SyncableValue<string> Images(string source, string local)

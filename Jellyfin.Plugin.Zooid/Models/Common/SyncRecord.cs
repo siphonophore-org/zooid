@@ -55,18 +55,6 @@ public abstract class SyncRecord
         Reason = reason;
     }
 
-    /// <summary>Marks the row as applied, with no reason or retries left over.</summary>
-    /// <param name="utcNow">The time of the apply.</param>
-    public void MarkApplied(DateTime utcNow)
-    {
-        Status = SyncStatus.Synced;
-        StatusDate = utcNow;
-        LastSyncTime = utcNow;
-        Reason = null;
-        RetryCount = 0;
-        MarkSynced();
-    }
-
     /// <summary>
     /// Queues an errored row again, since a fresh change is a fresh reason to try it.
     /// </summary>

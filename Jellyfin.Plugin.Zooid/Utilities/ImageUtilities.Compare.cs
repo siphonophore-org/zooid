@@ -318,17 +318,6 @@ public static partial class ImageUtilities
     public static bool HasPicture(string? hash, long? size) => !string.IsNullOrEmpty(hash) || (size ?? 0) > 0;
 
     /// <summary>
-    /// Whether a source picture is the one already read: its tag is the tag its stored hash was read under.
-    /// A scan then keeps the stored hash and does not download the picture again.
-    /// </summary>
-    /// <param name="tag">The source picture's tag now, or null when the source has none.</param>
-    /// <param name="priorTag">The tag the stored hash was read under, or null.</param>
-    /// <param name="priorHash">The stored hash, or null.</param>
-    /// <returns>True when the stored hash still stands.</returns>
-    public static bool PictureTagUnchanged(string? tag, string? priorTag, string? priorHash)
-        => !string.IsNullOrEmpty(tag) && !string.IsNullOrEmpty(priorHash) && string.Equals(tag, priorTag, StringComparison.Ordinal);
-
-    /// <summary>
     /// Whether a local picture differs from the source's. The hash decides when the source has one, and the size when it does not.
     /// A picture the source no longer has differs for as long as this server still holds one.
     /// </summary>
@@ -363,19 +352,5 @@ public static partial class ImageUtilities
         }
 
         return sourceSize == localSize ? null : $"size mismatch after apply (source {sourceSize}, local {localSize})";
-    }
-
-    /// <summary>
-    /// Reads a picture file's SHA-256 hash and its size from one pass over the file.
-    /// </summary>
-    /// <param name="path">The picture file.</param>
-    /// <param name="cancellationToken">Cancels the read.</param>
-    /// <returns>The hash and the size in bytes.</returns>
-    public static async Task<(string Hash, long Size)> HashFileAsync(string path, CancellationToken cancellationToken)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(path);
-        using var stream = File.OpenRead(path);
-        var (hash, bytes) = await HashUtilities.ComputeSha256HashAsync(stream, cancellationToken).ConfigureAwait(false);
-        return (hash, bytes);
     }
 }

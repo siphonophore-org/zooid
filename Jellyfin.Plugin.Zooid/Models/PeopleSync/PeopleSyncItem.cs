@@ -58,28 +58,4 @@ public class PeopleSyncItem : SyncRecord
         Metadata.MarkSynced();
         Images.MarkSynced();
     }
-
-    /// <summary>
-    /// Reads the source's image manifest from <see cref="Images"/>.
-    /// </summary>
-    /// <param name="manifest">The parsed manifest, set when the method returns <c>true</c>.</param>
-    /// <returns><c>true</c> when the row holds a manifest that could be read, and <c>false</c> when it is missing or malformed.</returns>
-    public bool TryGetSourceImageManifest(out Dictionary<string, List<ImageInfoDto>>? manifest)
-    {
-        manifest = null;
-        if (string.IsNullOrEmpty(Images.Source))
-        {
-            return false;
-        }
-
-        try
-        {
-            manifest = JsonSerializer.Deserialize<Dictionary<string, List<ImageInfoDto>>>(Images.Source);
-            return manifest != null;
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
-    }
 }

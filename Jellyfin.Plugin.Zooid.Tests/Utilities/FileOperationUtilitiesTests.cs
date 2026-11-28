@@ -344,21 +344,6 @@ public sealed class FileOperationUtilitiesTests : IDisposable
     }
 
     /// <summary>
-    /// The time is returned for a recycled name and null for any other.
-    /// True: a caller can tell a recycled file from a stranger's with one call.
-    /// False: a stranger's file would come back with the default date and look ancient.
-    /// </summary>
-    [Fact]
-    public void ExtractTimestampFromFileName_RecycledOrNot_ReturnsTimeOrNull()
-    {
-        var recycled = FileOperationUtilities.ExtractTimestampFromFileName("media.Title_2026-01-29_17-30-45.mkv");
-        var other = FileOperationUtilities.ExtractTimestampFromFileName("notes.txt");
-
-        Assert.Equal(At, recycled);
-        Assert.Null(other);
-    }
-
-    /// <summary>
     /// The subtitles, NFO, and image that share the media file's name are its companions, and the file itself is not.
     /// True: moving or removing a film takes its subtitles and NFO with it.
     /// False: orphan subtitles would be left behind, or the film itself would be listed twice.

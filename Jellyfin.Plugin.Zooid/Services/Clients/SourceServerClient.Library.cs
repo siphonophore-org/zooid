@@ -491,19 +491,6 @@ public partial class SourceServerClient
     }
 
     /// <summary>
-    /// Downloads an item's file from the source server, from its first byte.
-    /// </summary>
-    /// <param name="itemId">The source id of the item whose file is downloaded.</param>
-    /// <param name="cancellationToken">Cancels the download.</param>
-    /// <returns>The file's content, and its length when the server gave one.</returns>
-    /// <exception cref="InvalidOperationException">Thrown when the download could not start, with the cause in the message.</exception>
-    public async Task<(Stream Stream, long? ContentLength)> DownloadFileAsync(Guid itemId, CancellationToken cancellationToken = default)
-    {
-        var download = await DownloadFileFromAsync(itemId, 0, null, cancellationToken).ConfigureAwait(false);
-        return (download.Stream, download.ContentLength);
-    }
-
-    /// <summary>
     /// Downloads an item's file from the source server, from a byte offset when the source can resume it. The
     /// range is sent with the earlier answer's validator, so a file that changed since then comes back whole.
     /// </summary>

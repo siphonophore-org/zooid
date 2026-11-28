@@ -571,45 +571,6 @@ public sealed class SourceServerClientLibraryTests
     }
 
     /// <summary>
-    /// A refused or failed download throws with the item and the cause, and a cancelled one throws the cancellation.
-    /// True: the row records why the download failed, and a stopped task is not recorded as a failure.
-    /// False: a failed download would return an empty stream and be saved as an empty file.
-    /// </summary>
-    [Fact]
-    public async Task DownloadFileAsync_Failures_ThrowWithTheCause()
-    {
-        using var refusing = new ClientStubServer().Client();
-        using var broken = new ClientStubServer().OnThrow(DownloadPath, new HttpRequestException("reset")).Client();
-        using var cancelled = new CancellationTokenSource();
-        await cancelled.CancelAsync();
-
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => refusing.DownloadFileAsync(Root));
-        var down = await Assert.ThrowsAsync<InvalidOperationException>(() => broken.DownloadFileAsync(Root));
-
-        Assert.StartsWith("Source download failed for item " + Root + ": HttpRequestException: ", refused.Message, StringComparison.Ordinal);
-        Assert.EndsWith("reset", down.Message, StringComparison.Ordinal);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => refusing.DownloadFileAsync(Root, cancelled.Token));
-    }
-
-    /// <summary>
-    /// Closing a download's stream closes the body the source sent.
-    /// True: a finished or abandoned download frees its connection.
-    /// False: every download would leak a connection to the source.
-    /// </summary>
-    [Fact]
-    public async Task DownloadFileAsync_StreamDisposed_ClosesTheResponseBody()
-    {
-        var body = new MemoryStream(Encoding.UTF8.GetBytes("abc"));
-        using var client = new ClientStubServer().On(DownloadPath, _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) }).Client();
-
-        var (stream, length) = await client.DownloadFileAsync(Root);
-        await stream.DisposeAsync();
-
-        Assert.Equal(3, length);
-        Assert.False(body.CanRead);
-    }
-
-    /// <summary>
     /// Only external subtitle streams with a path are listed as companion files.
     /// True: a film's sidecar subtitles are downloaded with it.
     /// False: embedded tracks or external audio would be asked for and fail the download.

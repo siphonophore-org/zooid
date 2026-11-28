@@ -32,15 +32,6 @@ public static class PluginConfigurationExtensions
         return config.Servers?.Where(s => s.Pushes).ToList() ?? new List<SourceServer>();
     }
 
-    /// <summary>Returns every server that takes part in sync in any direction.</summary>
-    /// <param name="config">The plugin settings to read.</param>
-    /// <returns>The active servers, in list order, never null.</returns>
-    public static List<SourceServer> GetActiveServers(this PluginConfiguration config)
-    {
-        ArgumentNullException.ThrowIfNull(config);
-        return config.Servers?.Where(s => s.Pulls || s.Pushes).ToList() ?? new List<SourceServer>();
-    }
-
     /// <summary>Finds a server entry by key.</summary>
     /// <param name="config">The plugin settings to read.</param>
     /// <param name="key">The entry key carried on a sync row.</param>

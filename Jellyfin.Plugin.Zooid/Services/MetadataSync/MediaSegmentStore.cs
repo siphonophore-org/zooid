@@ -19,9 +19,6 @@ namespace Jellyfin.Plugin.Zooid.Services.MetadataSync;
 [PluginService(ServiceLifetime.Singleton)]
 public sealed class MediaSegmentStore : QueueStoreBase
 {
-    /// <summary>The item types whose files can hold media segments.</summary>
-    private static readonly string[] SegmentTypes = { "Movie", "Episode", "Video", "MusicVideo", "Trailer", "Audio", "AudioBook" };
-
     /// <summary>
     /// Initializes a new instance of the <see cref="MediaSegmentStore"/> class.
     /// </summary>
@@ -31,32 +28,6 @@ public sealed class MediaSegmentStore : QueueStoreBase
         : base(databaseProvider, logger)
     {
     }
-
-    /// <summary>
-    /// Lists the video and audio files the Metadata table matched on a source, one entry for each source that holds each file.
-    /// </summary>
-    /// <returns>The files, with the source that holds each.</returns>
-    public IReadOnlyList<MediaSegmentCandidate> Candidates() => Read(conn =>
-    {
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = $@"
-            SELECT LocalItemId, ServerKey, SourceItemId FROM MetadataSyncItems
-            WHERE IsFolder = 0 AND LocalItemId IS NOT NULL AND LocalItemId <> '' AND ServerKey IS NOT NULL AND ServerKey <> ''
-                AND ItemType IN ({string.Join(", ", SegmentTypes.Select((_, i) => "@t" + i))})";
-        for (var i = 0; i < SegmentTypes.Length; i++)
-        {
-            Add(cmd, "@t" + i, SegmentTypes[i]);
-        }
-
-        var candidates = new List<MediaSegmentCandidate>();
-        using var reader = cmd.ExecuteReader();
-        while (reader.Read())
-        {
-            candidates.Add(new MediaSegmentCandidate(reader.GetString(0), reader.GetString(1), reader.GetString(2)));
-        }
-
-        return (IReadOnlyList<MediaSegmentCandidate>)candidates;
-    });
 
     /// <summary>
     /// Reads the segments kept for a local item.

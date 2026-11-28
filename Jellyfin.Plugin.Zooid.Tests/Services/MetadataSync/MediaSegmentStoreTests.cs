@@ -41,28 +41,6 @@ public sealed class MediaSegmentStoreTests : IDisposable
     }
 
     /// <summary>
-    /// Candidates are the matched video and audio files with a local item and a server, never folders, other types, or unmatched rows.
-    /// True: the scan asks the sources only about files that can hold segments and exist here.
-    /// False: the scan would ask about series and photos, or about files this server does not hold.
-    /// </summary>
-    [Fact]
-    public void Candidates_ListsMatchedVideoAndAudioFilesOnly()
-    {
-        Track("film", "Movie", "local-film", "a");
-        Track("episode", "Episode", "local-episode", "b");
-        Track("song", "Audio", "local-song", "a");
-        Track("show", "Series", "local-show", "a", isFolder: true);
-        Track("photo", "Photo", "local-photo", "a");
-        Track("unmatched", "Movie", null, "a");
-        Track("no-server", "Movie", "local-x", null);
-
-        var candidates = _store.Candidates().OrderBy(c => c.LocalItemId, StringComparer.Ordinal).ToList();
-
-        Assert.Equal(new[] { "local-episode", "local-film", "local-song" }, candidates.Select(c => c.LocalItemId));
-        Assert.Equal(new MediaSegmentCandidate("local-film", "a", "film"), candidates[1]);
-    }
-
-    /// <summary>
     /// Saved segments read back whole, a second save replaces the first, and an item with nothing saved reads as null.
     /// True: the provider gives the source's latest segments, with the file they fit.
     /// False: the provider would give stale segments, or ones that lost their times or the file's size.

@@ -247,14 +247,6 @@ public static class FileOperationUtilities
     }
 
     /// <summary>
-    /// Reads the UTC time from a recycled file name.
-    /// </summary>
-    /// <param name="filePath">The recycled file's path.</param>
-    /// <returns>The time the file was recycled, or null when the name is not a recycled one.</returns>
-    public static DateTime? ExtractTimestampFromFileName(string filePath)
-        => TryReadRecycledTime(filePath, out var at) ? at : null;
-
-    /// <summary>
     /// Finds the companion files that share the media file's name. A file named after a longer title in the folder belongs to that title.
     /// </summary>
     /// <param name="mainFilePath">The media file's path.</param>

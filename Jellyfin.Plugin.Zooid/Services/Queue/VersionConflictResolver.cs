@@ -58,18 +58,6 @@ public sealed class VersionConflictResolver
     /// <param name="version">The stamp to record, keyed by this server's key.</param>
     public void Record(ObjectVersion version) => _versions.Set(version);
 
-    /// <summary>Builds a stamp for an edit made here at this moment.</summary>
-    /// <param name="kind">The sync type of the object.</param>
-    /// <param name="localKey">This server's key.</param>
-    /// <returns>The stamp.</returns>
-    public ObjectVersion LocalEditNow(HintKind kind, string localKey) => new()
-    {
-        Kind = kind,
-        Key = localKey,
-        ServerId = _identity.ServerId(),
-        Timestamp = DateTime.UtcNow
-    };
-
     /// <summary>
     /// Asks whether a peer runs a Zooid that keeps stamps, remembering only a real answer.
     /// A failed read is not taken as a no, since a scan would then let the source win over edits made here.

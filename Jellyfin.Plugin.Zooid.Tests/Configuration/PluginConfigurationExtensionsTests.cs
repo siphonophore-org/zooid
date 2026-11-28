@@ -43,7 +43,7 @@ public sealed class PluginConfigurationExtensionsTests
     [InlineData(false, "http://a:8096", "key")]
     [InlineData(true, "", "key")]
     [InlineData(true, "http://a:8096", " ")]
-    public void GetActiveServers_DisabledOrUnconfigured_IsLeftOut(bool enabled, string url, string apiKey)
+    public void Readers_DisabledOrUnconfigured_LeaveItOut(bool enabled, string url, string apiKey)
     {
         var server = Server("a", ServerMode.Sync);
         server.IsEnabled = enabled;
@@ -51,26 +51,8 @@ public sealed class PluginConfigurationExtensionsTests
         server.Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = !string.IsNullOrWhiteSpace(apiKey) };
         var config = With(server);
 
-        var active = config.GetActiveServers();
-
-        Assert.Empty(active);
         Assert.Empty(config.GetPullServers());
         Assert.Empty(config.GetPushServers());
-    }
-
-    /// <summary>
-    /// The active list holds every Direction once, in list order.
-    /// True: a Sync entry is not counted twice and the order is the operator's.
-    /// False: a Sync server would be processed twice, or out of Rank order.
-    /// </summary>
-    [Fact]
-    public void GetActiveServers_MixedDirections_ListsEachOnceInOrder()
-    {
-        var config = With(Server("push", ServerMode.Push), Server("sync", ServerMode.Sync), Server("pull", ServerMode.Pull));
-
-        var keys = config.GetActiveServers().Select(s => s.Key).ToArray();
-
-        Assert.Equal(new[] { "push", "sync", "pull" }, keys);
     }
 
     /// <summary>
@@ -85,7 +67,6 @@ public sealed class PluginConfigurationExtensionsTests
 
         Assert.Empty(config.GetPullServers());
         Assert.Empty(config.GetPushServers());
-        Assert.Empty(config.GetActiveServers());
         Assert.Empty(config.GetEnabledLibraryMappings());
         Assert.Empty(config.GetAllLibraryMappings());
         Assert.Null(config.FindServer("a"));
@@ -104,7 +85,6 @@ public sealed class PluginConfigurationExtensionsTests
 
         Assert.Throws<ArgumentNullException>(() => config.GetPullServers());
         Assert.Throws<ArgumentNullException>(() => config.GetPushServers());
-        Assert.Throws<ArgumentNullException>(() => config.GetActiveServers());
         Assert.Throws<ArgumentNullException>(() => config.FindServer("a"));
         Assert.Throws<ArgumentNullException>(() => config.GetEnabledLibraryMappings());
         Assert.Throws<ArgumentNullException>(() => config.GetAllLibraryMappings());
