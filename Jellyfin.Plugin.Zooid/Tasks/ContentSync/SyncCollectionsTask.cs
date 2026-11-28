@@ -110,7 +110,7 @@ public class SyncCollectionsTask : IScheduledTask, IConfigurableScheduledTask
 
         // Collection ids are a server's own, so they are grouped by server.
         var work = new List<(SourceServer Server, Dictionary<string, List<LibraryMapping>> Collections)>();
-        foreach (var server in config.GetPullServers())
+        foreach (var server in config.GetPullServers().Where(s => s.Takes(Models.Queue.HintKind.Content)))
         {
             var collectionsByIdN = new Dictionary<string, List<LibraryMapping>>(StringComparer.OrdinalIgnoreCase);
             foreach (var mapping in server.GetEnabledLibraryMappings())

@@ -8,7 +8,7 @@ It answers for items only while **Enable metadata sync** and its **Enable metada
 
 The provider asks the connections this server pulls from, in Rank order:
 
-* Each enabled, accepted connection whose **Direction** is **Pull** or **Sync**.
+* Each enabled, accepted connection whose **Direction** is **Pull** or **Sync**, with **Metadata** on under its **Sync types**, or **People** for a person.
 * Only one that answers as Zooid, with a protocol that overlaps this server's, and that is not this server itself. The answer is remembered for five minutes, or for 30 seconds after a connection could not be reached or did not qualify.
 * Each connection has ten seconds to answer, and one that cannot be asked never hides the others.
 

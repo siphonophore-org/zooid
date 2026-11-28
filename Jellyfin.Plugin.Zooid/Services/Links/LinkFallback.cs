@@ -32,7 +32,7 @@ public static class LinkFallback
         => route is null or HolderRoute ? PrimaryOf(link) : route;
 
     /// <summary>
-    /// The other servers this one pulls from whose enabled library mappings cover the folder a link
+    /// The other servers this one pulls Content from whose enabled library mappings cover the folder a link
     /// sits in, on any of a split's paths, highest ranked first, each with the path the file would have there.
     /// </summary>
     /// <param name="config">The configuration that lists the pull servers and their library mappings.</param>
@@ -42,7 +42,7 @@ public static class LinkFallback
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(link);
-        foreach (var server in config.GetPullServers())
+        foreach (var server in config.GetPullServers().Where(s => s.Takes(Models.Queue.HintKind.Content)))
         {
             if (string.Equals(server.Key, link.ServerKey, StringComparison.OrdinalIgnoreCase))
             {

@@ -49,10 +49,29 @@ public sealed class ParentDirectoryTests
         _harness.AddSource("b");
         _harness.Entry("b").IsEnabled = false;
 
-        var parents = await _harness.Directory.ParentsAsync(CancellationToken.None);
+        var parents = await _harness.Directory.ParentsAsync(Jellyfin.Plugin.Zooid.Models.Queue.HintKind.Metadata, CancellationToken.None);
 
         Assert.Empty(parents);
         Assert.Empty(_harness.Factory.Created);
+    }
+
+    /// <summary>
+    /// A connection with a sync type off is never asked for that type, and is still asked for the others.
+    /// True: switching Metadata off on a connection keeps the metadata provider from asking it.
+    /// False: a connection set not to give metadata would still fill items here through the provider.
+    /// </summary>
+    [Fact]
+    public async Task ParentsAsync_TypeOff_LeavesThatConnectionOut()
+    {
+        _harness.AddSource("first");
+        _harness.AddSource("second");
+        _harness.Entry("second").SyncMetadata = false;
+
+        var metadata = await _harness.Directory.ParentsAsync(Jellyfin.Plugin.Zooid.Models.Queue.HintKind.Metadata, CancellationToken.None);
+        var people = await _harness.Directory.ParentsAsync(Jellyfin.Plugin.Zooid.Models.Queue.HintKind.People, CancellationToken.None);
+
+        Assert.Equal(new[] { "first" }, metadata.Select(p => p.Key));
+        Assert.Equal(new[] { "first", "second" }, people.Select(p => p.Key));
     }
 
     /// <summary>
@@ -67,7 +86,7 @@ public sealed class ParentDirectoryTests
         _harness.AddSource("second");
         _harness.Entry("second").Mode = ServerMode.Sync;
 
-        var parents = await _harness.Directory.ParentsAsync(CancellationToken.None);
+        var parents = await _harness.Directory.ParentsAsync(Jellyfin.Plugin.Zooid.Models.Queue.HintKind.Metadata, CancellationToken.None);
 
         Assert.Equal(new[] { "first", "second" }, parents.Select(p => p.Key));
     }
@@ -104,7 +123,7 @@ public sealed class ParentDirectoryTests
             _harness.Factory.Handlers.Remove("bad");
         }
 
-        var parents = await _harness.Directory.ParentsAsync(CancellationToken.None);
+        var parents = await _harness.Directory.ParentsAsync(Jellyfin.Plugin.Zooid.Models.Queue.HintKind.Metadata, CancellationToken.None);
 
         Assert.Equal("good", Assert.Single(parents).Key);
         Assert.Single(good.Seen);
@@ -121,8 +140,8 @@ public sealed class ParentDirectoryTests
         var server = _harness.AddSource("a");
         var missing = _harness.AddSource("b").OnStatus("/Zooid/Peer/Capabilities", HttpStatusCode.NotFound);
 
-        await _harness.Directory.ParentsAsync(CancellationToken.None);
-        var parents = await _harness.Directory.ParentsAsync(CancellationToken.None);
+        await _harness.Directory.ParentsAsync(Jellyfin.Plugin.Zooid.Models.Queue.HintKind.Metadata, CancellationToken.None);
+        var parents = await _harness.Directory.ParentsAsync(Jellyfin.Plugin.Zooid.Models.Queue.HintKind.Metadata, CancellationToken.None);
 
         Assert.Equal("a", Assert.Single(parents).Key);
         Assert.Single(server.Seen);
@@ -140,7 +159,7 @@ public sealed class ParentDirectoryTests
     public async Task ParentsAsync_ForgottenOrUrlChanged_AsksAgain(bool forget)
     {
         var server = _harness.AddSource("a");
-        await _harness.Directory.ParentsAsync(CancellationToken.None);
+        await _harness.Directory.ParentsAsync(Jellyfin.Plugin.Zooid.Models.Queue.HintKind.Metadata, CancellationToken.None);
 
         if (forget)
         {
@@ -151,7 +170,7 @@ public sealed class ParentDirectoryTests
             _harness.Entry("a").Url = "https://moved.example";
         }
 
-        await _harness.Directory.ParentsAsync(CancellationToken.None);
+        await _harness.Directory.ParentsAsync(Jellyfin.Plugin.Zooid.Models.Queue.HintKind.Metadata, CancellationToken.None);
 
         Assert.Equal(2, server.Seen.Count);
     }
@@ -174,7 +193,7 @@ public sealed class ParentDirectoryTests
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _harness.Directory.ParentsAsync(cancelled.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _harness.Directory.ParentsAsync(Jellyfin.Plugin.Zooid.Models.Queue.HintKind.Metadata, cancelled.Token));
     }
 
     /// <summary>

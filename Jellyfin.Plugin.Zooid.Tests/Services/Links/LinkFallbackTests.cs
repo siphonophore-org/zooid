@@ -77,7 +77,7 @@ public class LinkFallbackTests
     /// <summary>
     /// The alternates are the other pulled servers that map the link's folder, in priority order.
     /// True: fallback only tries servers that sync this folder here, highest priority first.
-    /// False: fallback could ask the link's own server again, a server that is off or only receives, or one that maps another folder.
+    /// False: fallback could ask the link's own server again, a server that is off, only receives, gives no Content, or maps another folder.
     /// </summary>
     [Fact]
     public void Alternates_AreOtherPulledServersThatMapTheFolder_InOrder()
@@ -88,8 +88,10 @@ public class LinkFallbackTests
             Server("push", "/src/push", mode: ServerMode.Push),
             Server("elsewhere", "/src/x", localRoot: "/media/Shows"),
             Server("unmapped", "/src/u", mappingOn: false),
+            Server("contentOff", "/src/n"),
             Server("c", @"C:\films"),
             Server("b", "/src/b"));
+        config.Servers.Single(s => s.Key == "contentOff").SyncContent = false;
 
         var alternates = LinkFallback.Alternates(config, Link).ToList();
 

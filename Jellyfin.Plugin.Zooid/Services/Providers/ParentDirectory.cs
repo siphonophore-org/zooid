@@ -59,12 +59,13 @@ public sealed class ParentDirectory
         _logger = logger;
     }
 
-    /// <summary>Lists the sources that run a Zooid able to answer.</summary>
+    /// <summary>Lists the sources that run a Zooid able to answer, among the connections that take a sync type.</summary>
+    /// <param name="kind">The sync type the answer is for, so a connection with that type off is never asked.</param>
     /// <param name="cancellationToken">Stops waiting for the sources to answer.</param>
     /// <returns>The server entries.</returns>
-    public async Task<IReadOnlyList<SourceServer>> ParentsAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<SourceServer>> ParentsAsync(Models.Queue.HintKind kind, CancellationToken cancellationToken)
     {
-        var servers = _configManager.Configuration.GetPullServers();
+        var servers = _configManager.Configuration.GetPullServers().Where(s => s.Takes(kind)).ToList();
         if (servers.Count == 0)
         {
             return Array.Empty<SourceServer>();

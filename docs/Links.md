@@ -99,7 +99,7 @@ Under **Settings > Synchronization > Content > Links**, the **Link streams** tab
 
 ## Choosing a Server
 
-A link streams from the server that won its file in sync. When other connections this server pulls from map the folder the link sits in, they can stand in for it. A connection is asked for the file at the matching path there, with the same checks as the link's own server. It is used only when it allows the play and its file is the same size.
+A link streams from the server that won its file in sync. When other connections this server pulls Content from map the folder the link sits in, they can stand in for it. A connection is asked for the file at the matching path there, with the same checks as the link's own server. It is used only when it allows the play and its file is the same size.
 
 Every answer from a source carries the **Reader rating** that source gives this server, **None**, **Low**, **Medium**, or **High**. The rating is set on the source, in the connection editor for this server. This server remembers the rating from each source's last answer, and takes **Medium** until a source answers.
 

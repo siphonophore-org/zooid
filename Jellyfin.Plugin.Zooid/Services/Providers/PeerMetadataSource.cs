@@ -170,7 +170,7 @@ public sealed class PeerMetadataSource
 
         if (Pinned(keys.ProviderIds) is { } pinned)
         {
-            var parents = await _parents.ParentsAsync(cancellationToken).ConfigureAwait(false);
+            var parents = await _parents.ParentsAsync(KindOf(keys.ItemType), cancellationToken).ConfigureAwait(false);
             if (parents.FirstOrDefault(p => string.Equals(p.Key, pinned.ServerKey, StringComparison.OrdinalIgnoreCase)) is { } parent)
             {
                 return new PeerMatch(parent, _clientFactory.Create(parent), pinned.ItemId);
@@ -195,7 +195,7 @@ public sealed class PeerMetadataSource
             return matches;
         }
 
-        var parents = await _parents.ParentsAsync(cancellationToken).ConfigureAwait(false);
+        var parents = await _parents.ParentsAsync(KindOf(keys.ItemType), cancellationToken).ConfigureAwait(false);
         if (parents.Count == 0)
         {
             _logger.LogDebug("Zooid has no match for {Item}: no server this one pulls from answers as Zooid {Version}", FormatUtilities.SanitizeForLog(keys.Describe()), _parents.Version);
@@ -479,4 +479,8 @@ public sealed class PeerMetadataSource
         ProviderFills.MarkPath(path);
         ProviderFills.MarkPerson(personName);
     }
+
+    // A person is People, and every other item is Metadata.
+    private static Models.Queue.HintKind KindOf(string? itemType)
+        => string.Equals(itemType, "Person", StringComparison.OrdinalIgnoreCase) ? Models.Queue.HintKind.People : Models.Queue.HintKind.Metadata;
 }

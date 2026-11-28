@@ -228,7 +228,7 @@ public sealed class PeerMetadataSourceTests
     {
         var first = _harness.AddSource("a").OnJson("/Zooid/Peer/Lookup", ProviderTestHarness.FoundItem(ItemOnA));
         var second = _harness.AddSource("b").OnJson("/Zooid/Peer/Lookup", ProviderTestHarness.FoundItem(ItemOnB));
-        await _harness.Directory.ParentsAsync(CancellationToken.None);
+        await _harness.Directory.ParentsAsync(Jellyfin.Plugin.Zooid.Models.Queue.HintKind.Metadata, CancellationToken.None);
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
 
