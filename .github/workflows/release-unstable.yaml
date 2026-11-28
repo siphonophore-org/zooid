@@ -127,7 +127,8 @@ jobs:
           else
             gh release create "${TAG}" --draft --prerelease --target "$(git rev-parse HEAD)" --title "${TAG}" --notes-file /tmp/notes.md
           fi
-          gh release upload "${TAG}" "dist/zooid-${VERSION}.zip" "dist/zooid-${VERSION}.zip.md5" --clobber
+          NAME="${GITHUB_REPOSITORY#*/}"
+          gh release upload "${TAG}" "dist/${NAME}-${VERSION}.zip" "dist/${NAME}-${VERSION}.zip.md5" --clobber
           gh release edit "${TAG}" --draft=false
 
   # A release made with this run's own token starts no other workflow, so the publish run is called here.

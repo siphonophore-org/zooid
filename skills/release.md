@@ -113,6 +113,10 @@ git push
 * A Friday run skips when the newest unstable build already holds the branch's last commit.
 * Releases are immutable once published, so the run builds into a draft and publishes it after the zip is in. A draft left by a failed run is filled and published.
 
+## Workflows
+
+Zooid and Necto run the same workflow files, line for line. Each file reads the plugin's name from the repository, so a change is copied to both repositories unchanged. Necto alone has `sidecar.yaml`, which builds its WireGuard sidecar. The docs publish from the repository's default branch, `unstable` for Necto and `main` for Zooid. Check a change with `actionlint` before pushing it.
+
 ## When a Release Is Wrong
 
 * Never edit or reuse a published version. Fix it in a new bug release.

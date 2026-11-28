@@ -43,7 +43,8 @@ jobs:
         id: stolon
         run: |
           set -euo pipefail
-          VERSION=$(sed -n 's/.*PackageReference Include="Siphonophore.Stolon" Version="\([^"]*\)".*/\1/p' Jellyfin.Plugin.Zooid/Jellyfin.Plugin.Zooid.csproj)
+          NAME="${GITHUB_REPOSITORY#*/}"
+          VERSION=$(sed -n 's/.*PackageReference Include="Siphonophore.Stolon" Version="\([^"]*\)".*/\1/p' "Jellyfin.Plugin.${NAME^}/Jellyfin.Plugin.${NAME^}.csproj")
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Checkout Stolon
@@ -61,9 +62,13 @@ jobs:
         env:
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: dotnet test Jellyfin.Plugin.Zooid.Tests/Jellyfin.Plugin.Zooid.Tests.csproj -c Release
+        run: |
+          NAME="${GITHUB_REPOSITORY#*/}"
+          dotnet test "Jellyfin.Plugin.${NAME^}.Tests/Jellyfin.Plugin.${NAME^}.Tests.csproj" -c Release
 
       - name: Test the pages
         env:
           STOLON_ROOT: ${{ github.workspace }}/stolon
-        run: node --test --test-timeout=20000 Jellyfin.Plugin.Zooid.Tests/js/*.test.mjs
+        run: |
+          NAME="${GITHUB_REPOSITORY#*/}"
+          node --test --test-timeout=20000 Jellyfin.Plugin.${NAME^}.Tests/js/*.test.mjs
