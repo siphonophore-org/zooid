@@ -47,15 +47,14 @@ public sealed class LinkMediaInfoTests
         var factory = new FakeClientFactory();
         var host = Identity;
         var logger = NullLogger<LinkMediaInfo>.Instance;
-        var info = new LinkMediaInfo(services, library, config, factory, host, logger);
+        var info = new LinkMediaInfo(services, library, config, factory, logger);
         var movie = new Movie();
 
-        Assert.Throws<ArgumentNullException>(() => new LinkMediaInfo(null!, library, config, factory, host, logger));
-        Assert.Throws<ArgumentNullException>(() => new LinkMediaInfo(services, null!, config, factory, host, logger));
-        Assert.Throws<ArgumentNullException>(() => new LinkMediaInfo(services, library, null!, factory, host, logger));
-        Assert.Throws<ArgumentNullException>(() => new LinkMediaInfo(services, library, config, null!, host, logger));
-        Assert.Throws<ArgumentNullException>(() => new LinkMediaInfo(services, library, config, factory, null!, logger));
-        Assert.Throws<ArgumentNullException>(() => new LinkMediaInfo(services, library, config, factory, host, null!));
+        Assert.Throws<ArgumentNullException>(() => new LinkMediaInfo(null!, library, config, factory, logger));
+        Assert.Throws<ArgumentNullException>(() => new LinkMediaInfo(services, null!, config, factory, logger));
+        Assert.Throws<ArgumentNullException>(() => new LinkMediaInfo(services, library, null!, factory, logger));
+        Assert.Throws<ArgumentNullException>(() => new LinkMediaInfo(services, library, config, null!, logger));
+        Assert.Throws<ArgumentNullException>(() => new LinkMediaInfo(services, library, config, factory, null!));
         Assert.Throws<ArgumentNullException>(() => LinkMediaInfo.Lacks(null!));
         Assert.Throws<ArgumentNullException>(() => LinkMediaInfo.Merge(null!, new List<MediaStream>()));
         Assert.Throws<ArgumentNullException>(() => LinkMediaInfo.Merge(new List<MediaStream>(), null!));
@@ -226,7 +225,7 @@ public sealed class LinkMediaInfoTests
 
         using var body = JsonDocument.Parse(Assert.Single(handler.Bodies));
         Assert.Equal("/Zooid/Peer/Links/Describe", sent!.RequestUri!.AbsolutePath);
-        Assert.Equal(Identity.ServerId(), body.RootElement.GetProperty("ServerId").GetString());
+        Assert.False(body.RootElement.TryGetProperty("ServerId", out _));
         Assert.Equal("aaaa", body.RootElement.GetProperty("ItemIds")[0].GetString());
         Assert.True(body.RootElement.GetProperty("Details").GetBoolean());
     }
@@ -279,6 +278,6 @@ public sealed class LinkMediaInfoTests
 
         var (library, _) = InterfaceStub.Create<ILibraryManager>();
         var host = Identity;
-        return new LinkMediaInfo(new ServiceCollection().BuildServiceProvider(), library, new FakeConfigManager(config), factory, host, NullLogger<LinkMediaInfo>.Instance);
+        return new LinkMediaInfo(new ServiceCollection().BuildServiceProvider(), library, new FakeConfigManager(config), factory, NullLogger<LinkMediaInfo>.Instance);
     }
 }

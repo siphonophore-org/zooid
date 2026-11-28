@@ -747,6 +747,6 @@ public sealed class ConfigurationControllerContentSyncTests : IDisposable
     {
         var (links, _) = InterfaceStub.Create<ILinkRegistry>();
         var (sessions, _) = InterfaceStub.Create<ISessionManager>();
-        return new LinkCacheFiller(cache, links, new ServiceCollection().BuildServiceProvider(), _harness.Config, _harness.Clients, _harness.Identity, sessions, _harness.Library, NullLogger<LinkCacheFiller>.Instance);
+        return new LinkCacheFiller(cache, links, new ServiceCollection().BuildServiceProvider(), _harness.Config, _harness.Clients, sessions, _harness.Library, NullLogger<LinkCacheFiller>.Instance);
     }
 }

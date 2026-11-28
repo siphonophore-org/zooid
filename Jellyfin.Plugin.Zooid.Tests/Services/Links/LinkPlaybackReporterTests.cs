@@ -175,7 +175,7 @@ public sealed class LinkPlaybackReporterTests
         var report = body.RootElement;
         Assert.Equal(new[] { "b" }, factory.Created);
         Assert.Equal("/Zooid/Peer/Playback", request.RequestUri!.AbsolutePath);
-        Assert.Equal(_identity.ServerId(), report.GetProperty("ServerId").GetString());
+        Assert.False(report.TryGetProperty("ServerId", out _));
         Assert.Equal("bbbb", report.GetProperty("ItemId").GetString());
         Assert.Equal(LinkViewer.IdFor(new SourceServer(), viewer.Id), report.GetProperty("ViewerId").GetString());
         Assert.False(report.TryGetProperty("UserId", out _));
@@ -219,6 +219,6 @@ public sealed class LinkPlaybackReporterTests
         var config = new PluginConfiguration();
         config.Servers.Add(new SourceServer { Key = "b", Name = "Server B", Url = "http://b:8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true }, Mode = ServerMode.Pull });
         var (library, _) = InterfaceStub.Create<ILibraryManager>();
-        return new LinkPlaybackReporter(_sessions, library, _registry, new FakeConfigManager(config), factory, _identity, _grants, NullLogger<LinkPlaybackReporter>.Instance);
+        return new LinkPlaybackReporter(_sessions, library, _registry, new FakeConfigManager(config), factory, _grants, NullLogger<LinkPlaybackReporter>.Instance);
     }
 }

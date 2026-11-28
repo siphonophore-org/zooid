@@ -208,7 +208,7 @@ public sealed class VersionConflictResolverTests : IDisposable
     [Fact]
     public async Task PeerCarriesVersions_AnswersByVersion_AndCachesOnlyRealAnswers()
     {
-        var same = new StubHandler(_ => Json(new PeerCapabilities { ServerId = "p", PluginVersion = PluginVersion }));
+        var same = new StubHandler(_ => Json(new PeerCapabilities { ServerId = "p", PluginVersion = PluginVersion, ProtocolVersion = HintProtocol.ProtocolVersion }));
         using var samePeer = Peer(same, "same");
         Assert.True(await _resolver.PeerCarriesVersionsAsync(samePeer, CancellationToken.None));
         Assert.True(await _resolver.PeerCarriesVersionsAsync(samePeer, CancellationToken.None));
@@ -217,7 +217,7 @@ public sealed class VersionConflictResolverTests : IDisposable
         using var noPlugin = Peer(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)), "none");
         Assert.False(await _resolver.PeerCarriesVersionsAsync(noPlugin, CancellationToken.None));
 
-        using var otherVersion = Peer(new StubHandler(_ => Json(new PeerCapabilities { ServerId = "p", PluginVersion = "12.2.6.0" })), "other");
+        using var otherVersion = Peer(new StubHandler(_ => Json(new PeerCapabilities { ServerId = "p", PluginVersion = "12.2.6.0", ProtocolVersion = HintProtocol.ProtocolVersion + 1, MinProtocolVersion = HintProtocol.ProtocolVersion + 1 })), "other");
         Assert.Null(await _resolver.PeerCarriesVersionsAsync(otherVersion, CancellationToken.None));
 
         var failing = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.BadGateway));

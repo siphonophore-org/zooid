@@ -107,33 +107,21 @@ public partial class PeerController : ControllerBase
     }
 
     /// <summary>
-    /// Finds the entry of the connection that signed the request. The ID a request names is not trusted, since the signature says who sent it.
+    /// Finds the entry of the connection that signed the request.
     /// </summary>
-    /// <param name="senderServerId">The ID the request names, which is ignored.</param>
     /// <returns>The entry, or the refusal to send back.</returns>
-    private (Models.Configuration.SourceServer? Entry, ActionResult? Refusal) Sender(string? senderServerId)
+    private (Models.Configuration.SourceServer? Entry, ActionResult? Refusal) Caller()
     {
-        _ = senderServerId;
+        // The signature check already refused a connection that is not accepted or is turned off here.
         var entry = ZooidCaller.Entry(HttpContext);
-        if (entry is null)
-        {
-            return (null, StatusCode(StatusCodes.Status403Forbidden));
-        }
-
-        // This server skips a disabled entry, so it takes nothing from it either.
-        if (!entry.IsEnabled)
-        {
-            return (null, Conflict($"server {entry.DisplayName} is disabled on this server"));
-        }
-
-        return (entry, null);
+        return entry is null ? (null, StatusCode(StatusCodes.Status403Forbidden)) : (entry, null);
     }
 
     /// <summary>
     /// Receives hints from a peer that this server lists as Pull or Sync, and answers each with a code.
     /// Queued and NoLocalItem are stored, and any other code tells the sender to stop trying.
     /// </summary>
-    /// <param name="request">The sender's ID and its batch of hints.</param>
+    /// <param name="request">The batch of hints.</param>
     /// <returns>One result per hint.</returns>
     [HttpPost("Queue")]
     [RequireCompatibleProtocol]
@@ -142,9 +130,9 @@ public partial class PeerController : ControllerBase
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public ActionResult<QueueResponse> Queue([FromBody] QueueRequest request)
     {
-        if (request is null || request.Items is null || string.IsNullOrWhiteSpace(request.SenderServerId))
+        if (request is null || request.Items is null)
         {
-            return BadRequest("A request body with SenderServerId and Items is required.");
+            return BadRequest("A request body with Items is required.");
         }
 
         if (request.Items.Count > HintProtocol.MaxHintsPerRequest)
@@ -152,19 +140,13 @@ public partial class PeerController : ControllerBase
             return BadRequest($"At most {HintProtocol.MaxHintsPerRequest} hints per request.");
         }
 
-        var (origin, refusal) = Sender(request.SenderServerId);
+        var (origin, refusal) = Caller();
         if (origin is null)
         {
             return refusal!;
         }
 
-        // The signature says who sent the batch, so a batch naming anyone else is refused.
         var senderId = origin.PeerId;
-        if (!string.Equals(request.SenderServerId, senderId, StringComparison.OrdinalIgnoreCase))
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, "the batch names a sender other than the connection that signed it");
-        }
-
         if (!origin.Pulls)
         {
             return Conflict($"server {origin.DisplayName} is not configured on this server as a Pull or Sync server, so its changes cannot be pulled");
@@ -228,7 +210,7 @@ public partial class PeerController : ControllerBase
     }
 
     /// <summary>A peer reports hints this server sent it as done. The matching outbound rows are removed.</summary>
-    /// <param name="request">The sender's ID and the hints it finished.</param>
+    /// <param name="request">The hints it finished.</param>
     /// <returns>How many rows were removed.</returns>
     [HttpPost("Complete")]
     [RequireCompatibleProtocol]
@@ -238,10 +220,10 @@ public partial class PeerController : ControllerBase
     {
         if (request is null || request.Items is null)
         {
-            return BadRequest("A request body with SenderServerId and Items is required.");
+            return BadRequest("A request body with Items is required.");
         }
 
-        var (peer, refusal) = Sender(request.SenderServerId);
+        var (peer, refusal) = Caller();
         if (peer is null)
         {
             return refusal!;
@@ -257,15 +239,14 @@ public partial class PeerController : ControllerBase
     }
 
     /// <summary>Lists the hints the calling connection sent that this server still holds, and those it finished.</summary>
-    /// <param name="serverId">The ID of the server that asks, which the signature stands in for.</param>
     /// <returns>The rows still held and the hints finished recently.</returns>
     [HttpGet("Status")]
     [RequireCompatibleProtocol]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public ActionResult<QueueStatusResponse> Status([FromQuery] string? serverId)
+    public ActionResult<QueueStatusResponse> Status()
     {
-        var (peer, refusal) = Sender(serverId);
+        var (peer, refusal) = Caller();
         if (peer is null)
         {
             return refusal!;
@@ -285,16 +266,15 @@ public partial class PeerController : ControllerBase
     }
 
     /// <summary>Says what this server reads from the sender, so the sender announces only what is wanted.</summary>
-    /// <param name="serverId">The ID of the server that asks, which the signature stands in for.</param>
     /// <returns>What this server wants announced.</returns>
     [HttpGet("Interest")]
     [RequireCompatibleProtocol]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public ActionResult<PeerInterest> Interest([FromQuery] string? serverId)
+    public ActionResult<PeerInterest> Interest()
     {
-        var (peer, refusal) = Sender(serverId);
+        var (peer, refusal) = Caller();
         if (peer is null)
         {
             return refusal!;

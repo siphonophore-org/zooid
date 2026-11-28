@@ -158,7 +158,6 @@ public sealed class OutboundHintWorkerTests : IDisposable
         Assert.False(more);
         Assert.Equal(OutboundState.Sent, stored.State);
         Assert.NotNull(stored.SentAt);
-        Assert.Equal(Me, request.SenderServerId);
         var sent = Assert.Single(request.Items);
         Assert.Equal(row.HintId, sent.HintId);
         Assert.Equal(Me, sent.OriginServerId);

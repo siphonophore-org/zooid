@@ -212,7 +212,7 @@ public sealed class LinkSessionEndTests
     {
         var (manager, stub) = InterfaceStub.Create<ISessionManager>();
         stub.Answer(nameof(ISessionManager.OnPlaybackStopped), _ => Task.CompletedTask);
-        var sessions = new LinkPlaybackSessions(manager, null!, null!, null!, null!, null!, null!, NullLogger<LinkSessionController>.Instance);
+        var sessions = new LinkPlaybackSessions(manager, null!, null!, null!, null!, null!, NullLogger<LinkSessionController>.Instance);
         return (sessions, manager, stub);
     }
 
@@ -221,13 +221,13 @@ public sealed class LinkSessionEndTests
 
     private static LinkSessionController Link(DateTime lastReport)
     {
-        var controller = new LinkSessionController("peer", "viewer", null!, null!, null!, NullLogger.Instance);
+        var controller = new LinkSessionController("peer", "viewer", null!, null!, NullLogger.Instance);
         controller.Touch(lastReport);
         return controller;
     }
 
     private static LinkPlaybackReporter Reporter()
-        => new(null!, null!, null!, null!, null!, null!, null!, NullLogger<LinkPlaybackReporter>.Instance);
+        => new(null!, null!, null!, null!, null!, null!, NullLogger<LinkPlaybackReporter>.Instance);
 
     private sealed class IdleController : ISessionController
     {

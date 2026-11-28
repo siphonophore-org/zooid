@@ -369,14 +369,14 @@ public class LinkStreamerTests
         var source = new SourceServer { Key = "a", Name = "a", Url = "http://a", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { ServerId = "SRC", Accepted = true } };
         var holder = new SourceServer { Key = "d", Name = "d", Url = "http://d", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { ServerId = "DEP", Accepted = true } };
         var config = new PluginConfiguration { Servers = { source, holder } };
-        return new LinkStreamer(new FakeConfig(config), new LinkStubClientFactory(peers), TestIdentity.Create(), access, grants ?? new LinkGrants(), new LinkHealth(), NullLogger<LinkStreamer>.Instance, LinkStreamer.StallTimeout);
+        return new LinkStreamer(new FakeConfig(config), new LinkStubClientFactory(peers), access, grants ?? new LinkGrants(), new LinkHealth(), NullLogger<LinkStreamer>.Instance, LinkStreamer.StallTimeout);
     }
 
     private static LinkStreamer Streamer(Streams peers, ILinkAccess access, LinkGrants? grants = null, LinkHealth? health = null, TimeSpan? stall = null)
     {
         var host = TestIdentity.Create();
         var config = new PluginConfiguration { Servers = new[] { "a", "b" }.Select(key => new SourceServer { Key = key, Name = key, Url = $"http://{key}", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true }, IsEnabled = true }).ToList() };
-        return new LinkStreamer(new FakeConfig(config), new Factory(peers), host, access, grants ?? new LinkGrants(), health ?? new LinkHealth(), NullLogger<LinkStreamer>.Instance, stall ?? LinkStreamer.StallTimeout);
+        return new LinkStreamer(new FakeConfig(config), new Factory(peers), access, grants ?? new LinkGrants(), health ?? new LinkHealth(), NullLogger<LinkStreamer>.Instance, stall ?? LinkStreamer.StallTimeout);
     }
 
     private static (HttpContext Context, MemoryStream Body, Func<bool> Aborted) Request(string? range = null)

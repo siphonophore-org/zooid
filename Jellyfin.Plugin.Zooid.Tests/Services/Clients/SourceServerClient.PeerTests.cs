@@ -67,14 +67,13 @@ public sealed class SourceServerClientPeerTests
     {
         var server = new ClientStubServer().OnStatus("/Zooid/Peer/Queue", (HttpStatusCode)status, body);
         using var client = server.Client();
-        var request = new QueueRequest { SenderServerId = ThisServer, Items = { new SyncHint() } };
+        var request = new QueueRequest { Items = { new SyncHint() } };
 
         var (statusCode, response, text) = await client.SendHintsAsync(request);
 
         Assert.Equal(status, statusCode);
         Assert.Equal(expectedItems, response?.Items.Count ?? -1);
         Assert.Equal(expectedBody, text);
-        Assert.Contains("\"SenderServerId\":\"" + ThisServer + "\"", Assert.Single(server.Seen).Body, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -139,7 +138,7 @@ public sealed class SourceServerClientPeerTests
     {
         using var client = new ClientStubServer().OnStatus("/Zooid/Peer/Complete", (HttpStatusCode)status).Client();
 
-        var accepted = await client.CompleteHintsAsync(new CompleteRequest { SenderServerId = ThisServer });
+        var accepted = await client.CompleteHintsAsync(new CompleteRequest());
 
         Assert.Equal(expected, accepted);
     }
@@ -156,14 +155,13 @@ public sealed class SourceServerClientPeerTests
         using var client = server.Client();
         using var refusing = new ClientStubServer().OnStatus("/Zooid/Peer/Interest", HttpStatusCode.Forbidden, "no").Client();
 
-        var interest = await client.GetPeerInterestAsync("this/server");
-        var refused = await Assert.ThrowsAsync<HttpRequestException>(() => refusing.GetPeerInterestAsync(ThisServer));
+        var interest = await client.GetPeerInterestAsync();
+        var refused = await Assert.ThrowsAsync<HttpRequestException>(() => refusing.GetPeerInterestAsync());
 
         Assert.Equal(new[] { HintKind.Metadata, HintKind.People }, interest!.Kinds);
         Assert.Equal("r1", interest.Revision);
-        Assert.Equal("?serverId=this/server", Assert.Single(server.Seen).Query);
+        Assert.Equal(string.Empty, Assert.Single(server.Seen).Query);
         Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
-        await Assert.ThrowsAnyAsync<ArgumentException>(() => client.GetPeerInterestAsync(" "));
     }
 
     /// <summary>
@@ -262,13 +260,12 @@ public sealed class SourceServerClientPeerTests
         using var client = server.Client();
         using var refusing = new ClientStubServer().OnStatus("/Zooid/Peer/Status", HttpStatusCode.Forbidden).Client();
 
-        var status = await client.GetPeerQueueStatusAsync(ThisServer, CancellationToken.None);
+        var status = await client.GetPeerQueueStatusAsync(CancellationToken.None);
 
         Assert.Equal("peer", status!.ServerId);
         Assert.Single(status.CompletedHints);
-        Assert.Equal("?serverId=" + ThisServer, Assert.Single(server.Seen).Query);
-        Assert.Null(await refusing.GetPeerQueueStatusAsync(ThisServer, CancellationToken.None));
-        await Assert.ThrowsAnyAsync<ArgumentException>(() => client.GetPeerQueueStatusAsync(string.Empty, CancellationToken.None));
+        Assert.Equal(string.Empty, Assert.Single(server.Seen).Query);
+        Assert.Null(await refusing.GetPeerQueueStatusAsync(CancellationToken.None));
     }
 
     /// <summary>
@@ -283,12 +280,12 @@ public sealed class SourceServerClientPeerTests
         var server = new ClientStubServer().OnStatus("/Zooid/Peer/Stream/item%201", HttpStatusCode.PartialContent, "bytes");
         using var client = server.Client(pluginVersion: "7.7");
 
-        using var response = await client.OpenPeerStreamAsync("item 1", ThisServer, new LinkGrant(user, true), "viewer 1", "bytes=10-", head: false, fill: true);
+        using var response = await client.OpenPeerStreamAsync("item 1", new LinkGrant(user, true), "viewer 1", "bytes=10-", head: false, fill: true);
 
         Assert.Equal(HttpStatusCode.PartialContent, response.StatusCode);
         var sent = Assert.Single(server.Seen);
         Assert.Equal(HttpMethod.Get, sent.Method);
-        Assert.Equal("?serverId=" + ThisServer + "&viewerId=viewer 1&probe=true&fill=true", sent.Query);
+        Assert.Equal("?viewerId=viewer 1&probe=true&fill=true", sent.Query);
         Assert.DoesNotContain(user.ToString("N"), sent.Query, StringComparison.OrdinalIgnoreCase);
         Assert.Equal("bytes=10-", sent.Header("Range"));
         Assert.Equal("7.7", sent.Header(HintProtocol.VersionHeader));
@@ -307,9 +304,9 @@ public sealed class SourceServerClientPeerTests
         var server = new ClientStubServer().OnStatus("/Zooid/Peer/Stream/abc", HttpStatusCode.OK, "bytes");
         using var client = server.Client();
 
-        using var response = await client.OpenPeerStreamAsync("abc", ThisServer, new LinkGrant(user, false, Download: true), "viewer-1", null, head: false, fill: false);
+        using var response = await client.OpenPeerStreamAsync("abc", new LinkGrant(user, false, Download: true), "viewer-1", null, head: false, fill: false);
 
-        Assert.Equal("?serverId=" + ThisServer + "&viewerId=viewer-1&download=true", Assert.Single(server.Seen).Query);
+        Assert.Equal("?viewerId=viewer-1&download=true", Assert.Single(server.Seen).Query);
     }
 
     /// <summary>
@@ -323,11 +320,11 @@ public sealed class SourceServerClientPeerTests
         var server = new ClientStubServer();
         using var client = server.Client();
 
-        using var response = await client.OpenPeerStreamAsync("abc", ThisServer, new LinkGrant(null, false), null, null, head: true, fill: false);
+        using var response = await client.OpenPeerStreamAsync("abc", new LinkGrant(null, false), null, null, head: true, fill: false);
 
         var sent = Assert.Single(server.Seen);
         Assert.Equal(HttpMethod.Head, sent.Method);
-        Assert.Equal("?serverId=" + ThisServer, sent.Query);
+        Assert.Equal(string.Empty, sent.Query);
         Assert.Null(sent.Header("Range"));
     }
 
@@ -344,7 +341,7 @@ public sealed class SourceServerClientPeerTests
     {
         using var client = new ClientStubServer().OnStatus("/Zooid/Peer/Stream/Check", (HttpStatusCode)status, body).Client();
 
-        var result = await client.CheckLinkStreamAsync(new LinkStreamCheckRequest { ServerId = ThisServer, ItemId = "abc" });
+        var result = await client.CheckLinkStreamAsync(new LinkStreamCheckRequest { ItemId = "abc" });
 
         Assert.Equal(expectedAllowed, result.Allowed);
         Assert.Equal(expectedReason, result.Reason);
@@ -365,8 +362,8 @@ public sealed class SourceServerClientPeerTests
             .OnStatus("/Zooid/Peer/Playback", (HttpStatusCode)status, "p")
             .OnStatus("/Zooid/Peer/Control", (HttpStatusCode)status, "c");
         using var client = server.Client();
-        var report = new PeerPlaybackReport { ServerId = ThisServer, Event = LinkPlaybackEvent.Stop, ItemId = "abc" };
-        var control = new PeerControlRequest { ServerId = ThisServer, Command = "Pause" };
+        var report = new PeerPlaybackReport { Event = LinkPlaybackEvent.Stop, ItemId = "abc" };
+        var control = new PeerControlRequest { Command = "Pause" };
 
         var reportFailure = await Record.ExceptionAsync(() => client.ReportLinkPlaybackAsync(report));
         var controlFailure = await Record.ExceptionAsync(() => client.SendLinkControlAsync(control));
@@ -391,7 +388,7 @@ public sealed class SourceServerClientPeerTests
     public async Task DescribeLinksAsync_Answer_IsNullEmptyOrThePeersReason(int status, string? body, bool expectNull, string? expectedFailure)
     {
         using var client = new ClientStubServer().OnStatus("/Zooid/Peer/Links/Describe", (HttpStatusCode)status, body).Client();
-        var request = new PeerLinkDescribeRequest { ServerId = ThisServer, ItemIds = { "abc" } };
+        var request = new PeerLinkDescribeRequest { ItemIds = { "abc" } };
 
         if (expectedFailure is not null)
         {
@@ -416,11 +413,11 @@ public sealed class SourceServerClientPeerTests
         var server = new ClientStubServer();
         using var client = server.Client();
 
-        using var response = await client.OpenLinkImageAsync("abc", "Trickplay", 12, 320, ThisServer);
+        using var response = await client.OpenLinkImageAsync("abc", "Trickplay", 12, 320);
 
         var sent = Assert.Single(server.Seen);
         Assert.Equal("/Zooid/Peer/Links/abc/Images/Trickplay/12", sent.Path);
-        Assert.Equal("?serverId=" + ThisServer + "&width=320", sent.Query);
+        Assert.Equal("?width=320", sent.Query);
         Assert.True(sent.NoRetry);
     }
 
@@ -608,9 +605,9 @@ public sealed class SourceServerClientPeerTests
         await Assert.ThrowsAsync<ArgumentNullException>(() => client.ReportLinkPlaybackAsync(null!));
         await Assert.ThrowsAsync<ArgumentNullException>(() => client.SendLinkControlAsync(null!));
         await Assert.ThrowsAsync<ArgumentNullException>(() => client.DescribeLinksAsync(null!));
-        await Assert.ThrowsAsync<ArgumentNullException>(() => client.OpenPeerStreamAsync(null!, ThisServer, new LinkGrant(null, false), null, null, false, false));
-        await Assert.ThrowsAsync<ArgumentNullException>(() => client.OpenPeerStreamAsync("abc", ThisServer, null!, null, null, false, false));
-        await Assert.ThrowsAsync<ArgumentNullException>(() => client.OpenLinkImageAsync(null!, "Chapter", 0, 0, ThisServer));
-        await Assert.ThrowsAsync<ArgumentNullException>(() => client.OpenLinkImageAsync("abc", null!, 0, 0, ThisServer));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => client.OpenPeerStreamAsync(null!, new LinkGrant(null, false), null, null, false, false));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => client.OpenPeerStreamAsync("abc", null!, null, null, false, false));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => client.OpenLinkImageAsync(null!, "Chapter", 0, 0));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => client.OpenLinkImageAsync("abc", null!, 0, 0));
     }
 }

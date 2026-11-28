@@ -39,13 +39,12 @@ public sealed class LinkAccessTests
         var host = Identity;
         var logger = NullLogger<LinkAccess>.Instance;
         var health = new LinkHealth();
-        var access = new LinkAccess(config, factory, host, logger, health);
+        var access = new LinkAccess(config, factory, logger, health);
 
-        Assert.Throws<ArgumentNullException>(() => new LinkAccess(null!, factory, host, logger, health));
-        Assert.Throws<ArgumentNullException>(() => new LinkAccess(config, null!, host, logger, health));
-        Assert.Throws<ArgumentNullException>(() => new LinkAccess(config, factory, null!, logger, health));
-        Assert.Throws<ArgumentNullException>(() => new LinkAccess(config, factory, host, null!, health));
-        Assert.Throws<ArgumentNullException>(() => new LinkAccess(config, factory, host, logger, null!));
+        Assert.Throws<ArgumentNullException>(() => new LinkAccess(null!, factory, logger, health));
+        Assert.Throws<ArgumentNullException>(() => new LinkAccess(config, null!, logger, health));
+        Assert.Throws<ArgumentNullException>(() => new LinkAccess(config, factory, null!, health));
+        Assert.Throws<ArgumentNullException>(() => new LinkAccess(config, factory, logger, null!));
         Assert.Throws<ArgumentNullException>(() => access.ServerFor(null!));
         await Assert.ThrowsAsync<ArgumentNullException>(() => access.ChooseAsync(null!, LocalUser, null, CancellationToken.None));
     }
@@ -93,7 +92,7 @@ public sealed class LinkAccessTests
         using var body = JsonDocument.Parse(Assert.Single(handler.Bodies));
         Assert.Equal(new LinkRoute("a", "aaaa"), choice.Route);
         Assert.Null(choice.Refusal);
-        Assert.Equal(Identity.ServerId(), body.RootElement.GetProperty("ServerId").GetString());
+        Assert.False(body.RootElement.TryGetProperty("ServerId", out _));
         Assert.Equal("aaaa", body.RootElement.GetProperty("ItemId").GetString());
         Assert.False(body.RootElement.GetProperty("Probe").GetBoolean());
         Assert.Equal(LinkViewer.IdFor(server, LocalUser), body.RootElement.GetProperty("ViewerId").GetString());
@@ -276,6 +275,6 @@ public sealed class LinkAccessTests
     {
         var config = new PluginConfiguration();
         config.Servers.AddRange(servers);
-        return new LinkAccess(new FakeConfigManager(config), factory, Identity, NullLogger<LinkAccess>.Instance, health, LinkAccess.Hedge);
+        return new LinkAccess(new FakeConfigManager(config), factory, NullLogger<LinkAccess>.Instance, health, LinkAccess.Hedge);
     }
 }

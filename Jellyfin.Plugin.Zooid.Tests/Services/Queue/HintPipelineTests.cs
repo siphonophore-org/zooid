@@ -351,7 +351,7 @@ public sealed class HintPipelineTests : IDisposable
         var controller = Controller();
         var request = new QueueRequest
         {
-            SenderServerId = OriginId,
+            
             Items =
             {
                 Hint(HintKind.Metadata, "/elsewhere/x.mkv", id: "1"),
@@ -533,7 +533,7 @@ public sealed class HintPipelineTests : IDisposable
 
     private PeerController Controller()
     {
-        var inboundWorker = new InboundHintWorker(_inbound, _config, null!, null!, null!, null!, Triage(), null!, NullLogger<InboundHintWorker>.Instance);
+        var inboundWorker = new InboundHintWorker(_inbound, _config, null!, null!, null!, null!, Triage(), NullLogger<InboundHintWorker>.Instance);
         var identity = new Jellyfin.Plugin.Zooid.Services.Connections.IdentityStore(Path.Combine(_tempDir, "identity"), new SecretProtector("tests", NullLogger.Instance), TimeProvider.System, NullLogger<Jellyfin.Plugin.Zooid.Services.Connections.IdentityStore>.Instance);
         var book = new Jellyfin.Plugin.Zooid.Services.Connections.ConnectionBook(_config, new Jellyfin.Plugin.Zooid.Services.Connections.PairKeyCache(identity), NullLogger<Jellyfin.Plugin.Zooid.Services.Connections.ConnectionBook>.Instance);
         var http = new DefaultHttpContext

@@ -615,8 +615,6 @@
   "ProtocolPeerUnknown": "Zooid on the peer",
   "ProtocolPeerVersion": "Zooid {0} on the peer",
   "ProtocolThePeer": "the peer",
-  "ProtocolVersionMismatch": "Zooid {0} on the peer and {1} on this server differ. Update both servers to the same version",
-  "ProtocolVersionUnknown": "of an unknown version",
   "QueueChipFailed": "Failed · {0}",
   "QueueChipGathering": "Gathering · {0}",
   "QueueChipPending": "Pending · {0}",

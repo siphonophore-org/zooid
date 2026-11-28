@@ -14,7 +14,7 @@ namespace Jellyfin.Plugin.Zooid.Api;
 
 /// <summary>
 /// Checks the signature of a peer request before the route runs, and tells the route which connection sent it.
-/// Every refusal answers the same 403, so a caller learns nothing about why.
+/// Every refusal answers the same 403, so a caller learns nothing about why. A clock too far off answers 412 with this server's signed time.
 /// </summary>
 public sealed class ZooidSignedFilter : IAsyncResourceFilter
 {

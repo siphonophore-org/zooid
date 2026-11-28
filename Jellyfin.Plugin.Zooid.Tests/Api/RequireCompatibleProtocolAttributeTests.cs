@@ -24,23 +24,22 @@ public sealed class RequireCompatibleProtocolAttributeTests
     private const string ThisVersion = "0.0.0-test";
 
     /// <summary>
-    /// A protocol header that is not a whole number is read as missing, so the plugin version decides.
-    /// True: a garbled protocol passes only on exactly this plugin version.
-    /// False: a garbled header would be let through, or would refuse a server on the same version.
+    /// A protocol header that is not a whole number is read as missing, and a caller with no protocol is refused.
+    /// True: a garbled protocol is never let through, whatever plugin version it names.
+    /// False: a garbled header would be let through.
     /// </summary>
     [Theory]
-    [InlineData("one", ThisVersion, true)]
-    [InlineData("1.5", ThisVersion, true)]
-    [InlineData("", ThisVersion, true)]
-    [InlineData("one", "9.9.9.9", false)]
-    [InlineData("one", null, false)]
-    public void OnActionExecuting_ProtocolNotANumber_FallsBackToTheExactVersion(string protocol, string? version, bool allowed)
+    [InlineData("one", ThisVersion)]
+    [InlineData("1.5", ThisVersion)]
+    [InlineData("", ThisVersion)]
+    [InlineData("one", null)]
+    public void OnActionExecuting_ProtocolNotANumber_Refused(string protocol, string? version)
     {
         var context = Context(version, protocol, null);
 
         new RequireCompatibleProtocolAttribute().OnActionExecuting(context);
 
-        Assert.Equal(allowed, context.Result is null);
+        Assert.NotNull(context.Result);
     }
 
     /// <summary>

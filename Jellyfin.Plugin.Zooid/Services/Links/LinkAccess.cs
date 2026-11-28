@@ -33,7 +33,6 @@ public sealed class LinkAccess : ILinkAccess
 
     private readonly IPluginConfigurationManager _configManager;
     private readonly ISourceServerClientFactory _clientFactory;
-    private readonly IdentityStore _identity;
     private readonly ILogger<LinkAccess> _logger;
     private readonly LinkHealth _health;
     private readonly TimeSpan _hedge;
@@ -44,13 +43,12 @@ public sealed class LinkAccess : ILinkAccess
     /// </summary>
     /// <param name="configManager">Reads the plugin configuration.</param>
     /// <param name="clientFactory">Builds clients for other servers.</param>
-    /// <param name="identity">Gives this server's ID.</param>
     /// <param name="logger">Writes log entries.</param>
     /// <param name="health">Remembers which servers did not answer.</param>
     /// <param name="grants">The plays in progress, or null to apply no limits of this server.</param>
     /// <param name="holdings">What each connection keeps in its pool cache, or null to use no holders.</param>
-    public LinkAccess(IPluginConfigurationManager configManager, ISourceServerClientFactory clientFactory, IdentityStore identity, ILogger<LinkAccess> logger, LinkHealth health, LinkGrants? grants = null, HoldingsBook? holdings = null)
-        : this(configManager, clientFactory, identity, logger, health, Hedge)
+    public LinkAccess(IPluginConfigurationManager configManager, ISourceServerClientFactory clientFactory, ILogger<LinkAccess> logger, LinkHealth health, LinkGrants? grants = null, HoldingsBook? holdings = null)
+        : this(configManager, clientFactory, logger, health, Hedge)
     {
         Grants = grants;
         Holdings = holdings;
@@ -73,20 +71,17 @@ public sealed class LinkAccess : ILinkAccess
     /// </summary>
     /// <param name="configManager">Reads the plugin configuration.</param>
     /// <param name="clientFactory">Builds clients for other servers.</param>
-    /// <param name="identity">Gives this server's ID.</param>
     /// <param name="logger">Writes log entries.</param>
     /// <param name="health">Remembers which servers did not answer.</param>
     /// <param name="hedge">How long the link's own server has before others are asked.</param>
-    public LinkAccess(IPluginConfigurationManager configManager, ISourceServerClientFactory clientFactory, IdentityStore identity, ILogger<LinkAccess> logger, LinkHealth health, TimeSpan hedge)
+    public LinkAccess(IPluginConfigurationManager configManager, ISourceServerClientFactory clientFactory, ILogger<LinkAccess> logger, LinkHealth health, TimeSpan hedge)
     {
         ArgumentNullException.ThrowIfNull(configManager);
         ArgumentNullException.ThrowIfNull(clientFactory);
-        ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(logger);
         ArgumentNullException.ThrowIfNull(health);
         _configManager = configManager;
         _clientFactory = clientFactory;
-        _identity = identity;
         _logger = logger;
         _health = health;
         _hedge = hedge;
@@ -452,7 +447,6 @@ public sealed class LinkAccess : ILinkAccess
             var answer = await client.CheckLinkStreamAsync(
                 new LinkStreamCheckRequest
                 {
-                    ServerId = _identity.ServerId(),
                     ItemId = itemId,
                     Path = path,
                     Probe = userId is null,

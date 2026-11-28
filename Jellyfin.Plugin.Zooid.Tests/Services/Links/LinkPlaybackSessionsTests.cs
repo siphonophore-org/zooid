@@ -60,7 +60,7 @@ public sealed class LinkPlaybackSessionsTests
         usersStub.Answer(nameof(IUserManager.GetUserById), args => (Guid)args[0]! == _user.Id ? _user : null);
         var (dtos, _) = InterfaceStub.Create<IDtoService>();
         var config = new FakeConfigManager { PluginVersion = "9.9.9" };
-        _sessions = new LinkPlaybackSessions(_manager, library, users, new CatalogService(library, dtos, users, config), config, new FakeClientFactory(), TestIdentity.Create(), NullLogger<LinkSessionController>.Instance);
+        _sessions = new LinkPlaybackSessions(_manager, library, users, new CatalogService(library, dtos, users, config), config, new FakeClientFactory(), NullLogger<LinkSessionController>.Instance);
     }
 
     /// <summary>
@@ -372,7 +372,7 @@ public sealed class LinkPlaybackSessionsTests
 
     private SessionInfo Stale(string id, bool playing)
     {
-        var controller = new LinkSessionController("peer", id, null!, null!, null!, NullLogger.Instance);
+        var controller = new LinkSessionController("peer", id, null!, null!, NullLogger.Instance);
         controller.Touch(Now - LinkSessionController.RemoveAfter);
         return new SessionInfo(_manager, NullLogger.Instance)
         {
@@ -385,7 +385,7 @@ public sealed class LinkPlaybackSessionsTests
 
     private PeerPlaybackReport Report() => new()
     {
-        ServerId = "peer-id",
+        
         Event = LinkPlaybackEvent.Start,
         ItemId = _movie.Id.ToString("N"),
         ViewerId = "opaque-viewer",

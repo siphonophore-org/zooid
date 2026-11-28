@@ -3,9 +3,6 @@ namespace Jellyfin.Plugin.Zooid.Models.Peer;
 /// <summary>Asks a source whether a viewer on the asking server may stream one of its files through a link.</summary>
 public class LinkStreamCheckRequest
 {
-    /// <summary>Gets or sets the asking server's ID.</summary>
-    public string ServerId { get; set; } = string.Empty;
-
     /// <summary>Gets or sets the source's id of the item. Empty when the item is named by <see cref="Path"/>.</summary>
     public string ItemId { get; set; } = string.Empty;
 

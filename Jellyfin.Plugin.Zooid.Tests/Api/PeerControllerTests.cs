@@ -80,35 +80,30 @@ public sealed class PeerControllerTests : IDisposable
     }
 
     /// <summary>
-    /// A sender is taken only when its request was signed by an accepted connection whose entry is on, whatever ID it names.
-    /// True: each failure has its own status, so the sender knows whether to wait or stop.
-    /// False: a caller could act as another server by naming its ID.
+    /// A sender is taken only when its request was signed by an accepted connection.
+    /// True: the route answers only the connection that signed.
+    /// False: a caller could read another server's hints.
     /// </summary>
     [Theory]
-    [InlineData(PeerId, PeerId, true, StatusCodes.Status200OK)]
-    [InlineData(PeerId, "ffffffffffffffffffffffffffffffff", true, StatusCodes.Status200OK)]
-    [InlineData(PeerId, null, true, StatusCodes.Status200OK)]
-    [InlineData(PeerId, PeerId, false, StatusCodes.Status409Conflict)]
-    [InlineData("ffffffffffffffffffffffffffffffff", PeerId, true, StatusCodes.Status403Forbidden)]
-    [InlineData(null, PeerId, true, StatusCodes.Status403Forbidden)]
-    public void Status_Sender_IsTakenOnlyWhenSignedByAnEnabledConnection(string? signedBy, string? named, bool enabled, int status)
+    [InlineData(PeerId, StatusCodes.Status200OK)]
+    [InlineData("ffffffffffffffffffffffffffffffff", StatusCodes.Status403Forbidden)]
+    [InlineData(null, StatusCodes.Status403Forbidden)]
+    public void Status_Sender_IsTakenOnlyWhenSigned(string? signedBy, int status)
     {
-        _harness.AddPeer().IsEnabled = enabled;
+        _harness.AddPeer();
 
-        var result = _harness.PeerRoutes(signedBy).Status(named);
+        var result = _harness.PeerRoutes(signedBy).Status();
 
         Assert.Equal(status, Assert.IsAssignableFrom<Microsoft.AspNetCore.Mvc.Infrastructure.IStatusCodeActionResult>(result.Result).StatusCode);
     }
 
     /// <summary>
-    /// Status answers with the hints this server still holds from the signing connection and those of its it finished, and no other server's, whatever ID the request names.
+    /// Status answers with the hints this server still holds from the signing connection and those of its it finished, and no other server's.
     /// True: a sender can settle its own rows against what the receiver holds.
-    /// False: a sender would read, and settle against, another server's hints by naming it.
+    /// False: a sender would read, and settle against, another server's hints.
     /// </summary>
-    [Theory]
-    [InlineData(PeerId)]
-    [InlineData("ffffffffffffffffffffffffffffffff")]
-    public void Status_SignedSender_ReadsOnlyItsOwnHints(string named)
+    [Fact]
+    public void Status_SignedSender_ReadsOnlyItsOwnHints()
     {
         var controller = PairedRoutes();
         Receive(PeerId, "1");
@@ -117,7 +112,7 @@ public sealed class PeerControllerTests : IDisposable
         _harness.InboundWorker.Dismiss(_harness.Inbound.GetAll().Single(r => r.HintId == PeerId + ":2").Id);
         _harness.InboundWorker.Dismiss(_harness.Inbound.GetAll().Single(r => r.OriginServerId != PeerId).Id);
 
-        var result = controller.Status(named);
+        var result = controller.Status();
 
         var body = Assert.IsType<QueueStatusResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
         Assert.Equal(_harness.Identity.ServerId(), body.ServerId);
@@ -126,14 +121,13 @@ public sealed class PeerControllerTests : IDisposable
     }
 
     /// <summary>
-    /// A hint batch without a body, a sender, or a list, or with too many hints, is refused with 400 before the sender is checked.
+    /// A hint batch without a body or a list, or with too many hints, is refused with 400 before the sender is checked.
     /// True: a malformed batch stores nothing.
     /// False: a malformed batch would reach triage, or a huge one would be read in full.
     /// </summary>
     [Theory]
     [InlineData("no-body")]
     [InlineData("no-items")]
-    [InlineData("no-sender")]
     [InlineData("too-many")]
     public void Queue_MalformedBatch_Answers400(string scenario)
     {
@@ -141,9 +135,8 @@ public sealed class PeerControllerTests : IDisposable
         var request = scenario switch
         {
             "no-body" => null,
-            "no-items" => new QueueRequest { SenderServerId = PeerId, Items = null! },
-            "no-sender" => new QueueRequest { SenderServerId = " ", Items = { Hint("1") } },
-            _ => new QueueRequest { SenderServerId = PeerId, Items = Enumerable.Range(0, HintProtocol.MaxHintsPerRequest + 1).Select(i => Hint(i.ToString())).ToList() }
+            "no-items" => new QueueRequest { Items = null! },
+            _ => new QueueRequest { Items = Enumerable.Range(0, HintProtocol.MaxHintsPerRequest + 1).Select(i => Hint(i.ToString())).ToList() }
         };
 
         var result = controller.Queue(request!);
@@ -171,27 +164,12 @@ public sealed class PeerControllerTests : IDisposable
             bad.HintId = scenario == "too-long" ? new string('a', HintTriage.MaxIdLength + 1) : scenario;
         }
 
-        var result = controller.Queue(new QueueRequest { SenderServerId = PeerId, Items = { Hint("1"), bad! } });
+        var result = controller.Queue(new QueueRequest { Items = { Hint("1"), bad! } });
 
         Assert.IsType<BadRequestObjectResult>(result.Result);
         Assert.Equal(0, _harness.Inbound.Count());
     }
 
-    /// <summary>
-    /// A batch that names a sender other than the connection that signed it is refused whole.
-    /// True: one connection cannot pass its hints off as another server's.
-    /// False: a peer could queue hints in another server's name.
-    /// </summary>
-    [Fact]
-    public void Queue_SenderOtherThanTheSigner_IsRefused()
-    {
-        var controller = PairedRoutes();
-
-        var result = controller.Queue(new QueueRequest { SenderServerId = "ffffffffffffffffffffffffffffffff", Items = { Hint("1") } });
-
-        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<ObjectResult>(result.Result).StatusCode);
-        Assert.Equal(0, _harness.Inbound.Count());
-    }
 
     /// <summary>
     /// A full batch of the largest size, and an empty one, are both answered 200 with one result per hint.
@@ -204,7 +182,7 @@ public sealed class PeerControllerTests : IDisposable
     public void Queue_BatchWithinTheLimit_AnswersOneResultPerHint(int count)
     {
         var controller = PairedRoutes();
-        var request = new QueueRequest { SenderServerId = PeerId, Items = Enumerable.Range(0, count).Select(i => Hint(i.ToString())).ToList() };
+        var request = new QueueRequest { Items = Enumerable.Range(0, count).Select(i => Hint(i.ToString())).ToList() };
 
         var result = controller.Queue(request);
 
@@ -231,11 +209,11 @@ public sealed class PeerControllerTests : IDisposable
         var request = scenario switch
         {
             "no-body" => null,
-            "no-items" => new CompleteRequest { SenderServerId = PeerId, Items = null! },
-            "null-entry" => new CompleteRequest { SenderServerId = PeerId, Items = { null! } },
-            "too-many" => new CompleteRequest { SenderServerId = PeerId, Items = Enumerable.Range(0, HintProtocol.MaxHintsPerRequest + 1).Select(i => new CompletedHint { HintId = i.ToString() }).ToList() },
-            "unknown-sender" => new CompleteRequest { SenderServerId = PeerId },
-            _ => new CompleteRequest { SenderServerId = PeerId, Items = { new CompletedHint { HintId = "never-sent" } } }
+            "no-items" => new CompleteRequest { Items = null! },
+            "null-entry" => new CompleteRequest { Items = { null! } },
+            "too-many" => new CompleteRequest { Items = Enumerable.Range(0, HintProtocol.MaxHintsPerRequest + 1).Select(i => new CompletedHint { HintId = i.ToString() }).ToList() },
+            "unknown-sender" => new CompleteRequest(),
+            _ => new CompleteRequest { Items = { new CompletedHint { HintId = "never-sent" } } }
         };
 
         var result = controller.Complete(request!);
@@ -262,7 +240,7 @@ public sealed class PeerControllerTests : IDisposable
         _harness.Config.Configuration.EnableMetadataSync = true;
         var controller = PairedRoutes(mode);
 
-        var result = controller.Interest(PeerId);
+        var result = controller.Interest();
 
         var body = Assert.IsType<PeerInterest>(Assert.IsType<OkObjectResult>(result.Result).Value);
         Assert.Equal(none, body.Revision == "none");
@@ -279,7 +257,7 @@ public sealed class PeerControllerTests : IDisposable
     {
         _harness.AddPeer();
 
-        var result = _harness.PeerRoutes(signedBy: null).Interest(PeerId);
+        var result = _harness.PeerRoutes(signedBy: null).Interest();
 
         Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsAssignableFrom<Microsoft.AspNetCore.Mvc.Infrastructure.IStatusCodeActionResult>(result.Result).StatusCode);
     }

@@ -107,12 +107,12 @@ public sealed class ZooidContentControllerTests : IDisposable
     /// False: stand-ins could not be used, or a permit could open other files or be passed to others.
     /// </summary>
     [Fact]
-    public void Pieces_Offered_ComesWithAPermitForTheCaller()
+    public async System.Threading.Tasks.Task Pieces_Offered_ComesWithAPermitForTheCaller()
     {
         var info = new FileInfo(_file);
         using (var stream = File.OpenRead(_file))
         {
-            var list = Jellyfin.Plugin.Zooid.Services.Files.PieceList.HashAsync(stream, System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+            var list = await Jellyfin.Plugin.Zooid.Services.Files.PieceList.HashAsync(stream, System.Threading.CancellationToken.None);
             new PieceListStore(_harness.Provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PieceListStore>.Instance).Set(_file, info.LastWriteTimeUtc.Ticks, list, DateTime.UtcNow);
         }
 

@@ -353,7 +353,7 @@ public sealed class ContentHintHandlerTests : IDisposable
     {
         var (library, _) = InterfaceStub.Create<ILibraryManager>();
         var host = TestIdentity.Create();
-        var rehomer = new Jellyfin.Plugin.Zooid.Services.Links.LinkRehomer(_config, new FakeClientFactory(), _table, host, NullLogger<Jellyfin.Plugin.Zooid.Services.Links.LinkRehomer>.Instance);
+        var rehomer = new Jellyfin.Plugin.Zooid.Services.Links.LinkRehomer(_config, new FakeClientFactory(), _table, NullLogger<Jellyfin.Plugin.Zooid.Services.Links.LinkRehomer>.Instance);
         var services = new QueueServices().Add(rehomer);
         return new ContentHintHandler(services, _config, _table, library, NullLogger<ContentHintHandler>.Instance);
     }

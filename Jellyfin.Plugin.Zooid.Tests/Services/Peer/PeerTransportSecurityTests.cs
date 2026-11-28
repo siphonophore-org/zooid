@@ -250,7 +250,7 @@ public sealed class PeerTransportSecurityTests : IDisposable
         config.Configuration.Servers.Add(origin);
         var controller = PeerControllerFor(config, signed: false);
 
-        var result = controller.Queue(new QueueRequest { SenderServerId = OriginId, Items = new List<SyncHint>() });
+        var result = controller.Queue(new QueueRequest { Items = new List<SyncHint>() });
 
         Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsAssignableFrom<Microsoft.AspNetCore.Mvc.Infrastructure.IStatusCodeActionResult>(result.Result).StatusCode);
     }
@@ -264,7 +264,7 @@ public sealed class PeerTransportSecurityTests : IDisposable
         config.Configuration.Servers.Add(origin);
         var controller = PeerControllerFor(config, signed: true);
 
-        var result = controller.Queue(new QueueRequest { SenderServerId = OriginId, Items = new List<SyncHint>() });
+        var result = controller.Queue(new QueueRequest { Items = new List<SyncHint>() });
 
         Assert.IsType<ConflictObjectResult>(result.Result);
     }
@@ -286,9 +286,8 @@ public sealed class PeerTransportSecurityTests : IDisposable
 
     [Theory]
     [InlineData(null)]
-    [InlineData("")]
-    [InlineData("0.0.0.1")]
-    public void VersionFilter_RefusesAMissingOrDifferentVersion(string? presented)
+    [InlineData("0.0.0-test")]
+    public void VersionFilter_RefusesACallerWithNoProtocol(string? presented)
     {
         var context = FilterContext(presented);
 
@@ -296,29 +295,7 @@ public sealed class PeerTransportSecurityTests : IDisposable
 
         var refusal = Assert.IsType<ObjectResult>(context.Result);
         Assert.Equal(HintProtocol.VersionMismatchStatus, refusal.StatusCode);
-        Assert.Contains("0.0.0-test", (string)refusal.Value!, StringComparison.Ordinal);
-        Assert.Contains("same version", (string)refusal.Value!, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void VersionFilter_LetsTheSameVersionThrough()
-    {
-        var context = FilterContext("0.0.0-test");
-
-        new RequireCompatibleProtocolAttribute().OnActionExecuting(context);
-
-        Assert.Null(context.Result);
-    }
-
-    [Theory]
-    [InlineData("12.2.5.0", "12.2.5.0", true)]
-    [InlineData(" 12.2.5.0 ", "12.2.5.0", true)]
-    [InlineData("12.2.5.0", "12.2.5.1", false)]
-    [InlineData(null, "12.2.5.0", false)]
-    [InlineData("", "", false)]
-    public void SameVersion_IsExact(string? a, string? b, bool expected)
-    {
-        Assert.Equal(expected, HintProtocol.SameVersion(a, b));
+        Assert.Contains("protocol 0", (string)refusal.Value!, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -353,17 +330,15 @@ public sealed class PeerTransportSecurityTests : IDisposable
         // This build speaks protocol 1 down to 1.
         Assert.Equal(1, HintProtocol.ProtocolVersion);
         Assert.Equal(1, HintProtocol.MinProtocolVersion);
-        Assert.Equal(expected, HintProtocol.Compatible(peerProtocol, peerMin, "9.9.9.9", "12.2.5.0"));
+        Assert.Equal(expected, HintProtocol.Compatible(peerProtocol, peerMin));
     }
 
-    [Theory]
-    [InlineData("12.2.5.0", true)]
-    [InlineData("12.2.5.1", false)]
-    [InlineData(null, false)]
-    public void Compatible_WithoutAProtocol_FallsBackToTheExactVersion(string? peerVersion, bool expected)
+    [Fact]
+    public void Compatible_WithoutAProtocol_Refused()
     {
-        Assert.Equal(expected, HintProtocol.Compatible(null, null, peerVersion, "12.2.5.0"));
+        Assert.False(HintProtocol.Compatible(null, null));
     }
+
     [Fact]
     public void Delivery_PausesAPeerOnAnotherVersion_WithItsReason()
     {
@@ -387,16 +362,14 @@ public sealed class PeerTransportSecurityTests : IDisposable
         Assert.Equal("12.2.5.0", sent);
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData(OriginId)]
-    public void Status_Unsigned_IsRefused(string? named)
+    [Fact]
+    public void Status_Unsigned_IsRefused()
     {
         var config = new FakeConfigManager();
         config.Configuration.Servers.Add(Origin());
         var controller = PeerControllerFor(config, signed: false);
 
-        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsAssignableFrom<Microsoft.AspNetCore.Mvc.Infrastructure.IStatusCodeActionResult>(controller.Status(named).Result).StatusCode);
+        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsAssignableFrom<Microsoft.AspNetCore.Mvc.Infrastructure.IStatusCodeActionResult>(controller.Status().Result).StatusCode);
     }
 
     [Fact]
@@ -404,7 +377,7 @@ public sealed class PeerTransportSecurityTests : IDisposable
     {
         var controller = PeerControllerFor(new FakeConfigManager(), signed: true);
 
-        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsAssignableFrom<Microsoft.AspNetCore.Mvc.Infrastructure.IStatusCodeActionResult>(controller.Status(OriginId).Result).StatusCode);
+        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsAssignableFrom<Microsoft.AspNetCore.Mvc.Infrastructure.IStatusCodeActionResult>(controller.Status().Result).StatusCode);
     }
 
     private static Microsoft.AspNetCore.Mvc.Filters.ActionExecutingContext FilterContext(string? presented, int? protocol = null, int? minProtocol = null)

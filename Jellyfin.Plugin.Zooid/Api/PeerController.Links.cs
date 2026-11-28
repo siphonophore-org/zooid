@@ -26,7 +26,6 @@ public partial class PeerController
     /// The caller must be a connection allowed to link here, and the stream must pass this server's checks and limits for it.
     /// </summary>
     /// <param name="itemId">The item's ID on this server.</param>
-    /// <param name="serverId">The ID of the linking server.</param>
     /// <param name="viewerId">The opaque ID the linking server gives its viewer, or empty for its media probe.</param>
     /// <param name="probe">Whether this is the linking server's media probe.</param>
     /// <param name="fill">Whether the linking server is filling its link cache, which is held to the speed limits and not counted as a stream.</param>
@@ -44,7 +43,6 @@ public partial class PeerController
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public IActionResult Stream(
         [FromRoute] Guid itemId,
-        [FromQuery] string? serverId,
         [FromQuery] string? viewerId,
         [FromQuery] bool probe,
         [FromQuery] bool fill,
@@ -55,7 +53,7 @@ public partial class PeerController
     {
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(sessions);
-        var (peer, refusal) = Sender(serverId);
+        var (peer, refusal) = Caller();
         if (peer is null)
         {
             return refusal!;
@@ -173,7 +171,7 @@ public partial class PeerController
             return BadRequest("A request body with an ItemId or a Path is required.");
         }
 
-        var (peer, refusal) = Sender(request.ServerId);
+        var (peer, refusal) = Caller();
         if (peer is null)
         {
             return refusal!;
@@ -236,7 +234,7 @@ public partial class PeerController
             return BadRequest("A playback report is required.");
         }
 
-        var (peer, refusal) = Sender(report.ServerId);
+        var (peer, refusal) = Caller();
         if (peer is null)
         {
             return refusal!;
@@ -285,7 +283,7 @@ public partial class PeerController
             return BadRequest("A control request with a SessionKey is required.");
         }
 
-        var (peer, refusal) = Sender(request.ServerId);
+        var (peer, refusal) = Caller();
         if (peer is null)
         {
             return refusal!;
@@ -351,7 +349,7 @@ public partial class PeerController
             return BadRequest($"A request body naming at most {PeerLinkDescribeRequest.MaxItems} items is required.");
         }
 
-        var (peer, refusal) = Sender(request.ServerId);
+        var (peer, refusal) = Caller();
         if (peer is null)
         {
             return refusal!;
@@ -443,7 +441,6 @@ public partial class PeerController
     /// <param name="itemId">The item's ID on this server.</param>
     /// <param name="kind">The kind of image, Chapter or Trickplay.</param>
     /// <param name="index">The index of the chapter or the tile.</param>
-    /// <param name="serverId">The ID of the linking server.</param>
     /// <param name="width">The width of the trickplay set the tile belongs to.</param>
     /// <param name="libraryManager">Finds the item and its library options.</param>
     /// <param name="userManager">Finds the connection's Plays as user.</param>
@@ -459,7 +456,6 @@ public partial class PeerController
         [FromRoute] Guid itemId,
         [FromRoute] string kind,
         [FromRoute] int index,
-        [FromQuery] string? serverId,
         [FromQuery] int width,
         [FromServices] ILibraryManager libraryManager,
         [FromServices] IUserManager userManager,
@@ -469,7 +465,7 @@ public partial class PeerController
         ArgumentNullException.ThrowIfNull(libraryManager);
         ArgumentNullException.ThrowIfNull(chapters);
         ArgumentNullException.ThrowIfNull(trickplay);
-        var (peer, refusal) = Sender(serverId);
+        var (peer, refusal) = Caller();
         if (peer is null)
         {
             return refusal!;

@@ -78,6 +78,6 @@ public sealed class LinkStreamResultTests
         var (chooser, chooserStub) = InterfaceStub.Create<ILinkAccess>();
         chooserStub.Answer(nameof(ILinkAccess.ChooseAsync), _ => Task.FromResult(new LinkChoice(null, "no server holds the file")));
         access = chooserStub;
-        return new LinkStreamer(new FakeConfigManager(), new FakeClientFactory(), host, chooser, new LinkGrants(), new LinkHealth(), NullLogger<LinkStreamer>.Instance, Timeout.InfiniteTimeSpan);
+        return new LinkStreamer(new FakeConfigManager(), new FakeClientFactory(), chooser, new LinkGrants(), new LinkHealth(), NullLogger<LinkStreamer>.Instance, Timeout.InfiniteTimeSpan);
     }
 }

@@ -59,7 +59,6 @@ public sealed class ZooidSigningHandler : DelegatingHandler
             response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
         }
 
-        signer.LearnFromAnswer(response, connection);
         return await CheckedAsync(signer, response, connection, nonce, cancellationToken).ConfigureAwait(false);
     }
 

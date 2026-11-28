@@ -98,7 +98,7 @@ public sealed class ScanConflictSettlerTests : IDisposable
 
     private static QueuePeerHandler PeerWithStamps(params ObjectVersion[] held)
         => new QueuePeerHandler()
-            .OnJson("/Zooid/Peer/Capabilities", new PeerCapabilities { ServerId = "peer-id", PluginVersion = PluginVersion })
+            .OnJson("/Zooid/Peer/Capabilities", new PeerCapabilities { ServerId = "peer-id", PluginVersion = PluginVersion, ProtocolVersion = HintProtocol.ProtocolVersion })
             .OnJson("/Zooid/Peer/Versions", new VersionsResponse { Items = new List<ObjectVersion>(held) });
 
     private static ObjectVersion Stamp(string server, DateTime at, string key = "peer-item")

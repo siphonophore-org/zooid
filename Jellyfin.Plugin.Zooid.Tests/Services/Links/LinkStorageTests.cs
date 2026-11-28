@@ -767,7 +767,7 @@ public sealed class LinkStorageTests : IDisposable
     {
         var (library, _) = InterfaceStub.Create<MediaBrowser.Controller.Library.ILibraryManager>();
         var host = TestIdentity.Create();
-        return new LinkVerifier(library, null, host, NullLogger<LinkVerifier>.Instance);
+        return new LinkVerifier(library, null, NullLogger<LinkVerifier>.Instance);
     }
 
     private sealed class DescribeHandler : HttpMessageHandler

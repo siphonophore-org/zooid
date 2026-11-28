@@ -493,7 +493,7 @@ public class LinkFallbackTests
         Assert.Equal("a", (await limited.ChooseAsync(Link, watching, null, CancellationToken.None)).Route!.ServerKey);
 
         // Two in all, and two are streaming.
-        var capped = new LinkAccess(new FakeConfig(new PluginConfiguration { Servers = new List<SourceServer> { Server("a", "/src/a"), b }, LinkMaxStreamsTotal = 2 }), new Factory(peers), TestIdentity.Create(), NullLogger<LinkAccess>.Instance, new LinkHealth(), LinkAccess.Hedge)
+        var capped = new LinkAccess(new FakeConfig(new PluginConfiguration { Servers = new List<SourceServer> { Server("a", "/src/a"), b }, LinkMaxStreamsTotal = 2 }), new Factory(peers), NullLogger<LinkAccess>.Instance, new LinkHealth(), LinkAccess.Hedge)
         {
             Grants = grants
         };
@@ -528,7 +528,7 @@ public class LinkFallbackTests
 
     private static LinkAccess Access(Peers peers, LinkHealth health, TimeSpan hedge, params SourceServer[] servers)
     {
-        return new LinkAccess(new FakeConfig(Config(servers)), new Factory(peers), TestIdentity.Create(), NullLogger<LinkAccess>.Instance, health, hedge);
+        return new LinkAccess(new FakeConfig(Config(servers)), new Factory(peers), NullLogger<LinkAccess>.Instance, health, hedge);
     }
 
     private sealed class Peers : Dictionary<string, Func<LinkStreamCheckRequest, HttpResponseMessage>>

@@ -36,7 +36,6 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
     private readonly ContentHintHandler _content;
     private readonly HintActivityLog _activity;
     private readonly HintTriage _triage;
-    private readonly IdentityStore _identity;
     private readonly ILogger<InboundHintWorker> _logger;
     private readonly SemaphoreSlim _wake = new(0, 1);
     private readonly SemaphoreSlim _wakeContent = new(0, 1);
@@ -57,7 +56,6 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
     /// <param name="content">Applies content hints.</param>
     /// <param name="activity">Writes how hints ended to the Activity page.</param>
     /// <param name="triage">Finds the local object a parked hint waits for.</param>
-    /// <param name="identity">Gives this server's ID.</param>
     /// <param name="logger">Writes how each hint ended.</param>
     public InboundHintWorker(
         InboundHintStore inbound,
@@ -67,7 +65,6 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
         ContentHintHandler content,
         HintActivityLog activity,
         HintTriage triage,
-        IdentityStore identity,
         ILogger<InboundHintWorker> logger)
     {
         _triage = triage;
@@ -77,7 +74,6 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
         _clientFactory = clientFactory;
         _items = items;
         _content = content;
-        _identity = identity;
         _logger = logger;
     }
 
@@ -575,7 +571,7 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
     {
         try
         {
-            var request = new CompleteRequest { SenderServerId = _identity.ServerId(), Items = done };
+            var request = new CompleteRequest { Items = done };
             // An origin this report does not reach reads this server's status instead.
             if (!await client.CompleteHintsAsync(request, cancellationToken).ConfigureAwait(false))
             {

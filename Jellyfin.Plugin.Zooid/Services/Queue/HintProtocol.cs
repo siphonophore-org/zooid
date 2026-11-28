@@ -116,7 +116,7 @@ public static class HintProtocol
     public static readonly TimeSpan ParkWindow = TimeSpan.FromHours(6);
 
     /// <summary>The header carrying the caller's plugin version.</summary>
-    public const string VersionHeader = "X-Sync-Version";
+    public const string VersionHeader = "X-Zooid-Version";
 
     /// <summary>
     /// The protocol this build speaks, kept apart from the plugin version so a patch release does not cut a pool off.
@@ -133,54 +133,24 @@ public static class HintProtocol
     /// <summary>The status a receiver answers when the caller's protocol is not compatible with its own.</summary>
     public const int VersionMismatchStatus = 426;
 
-    /// <summary>Whether two plugin versions are the same, ignoring surrounding space, where a missing version matches nothing.</summary>
-    /// <param name="a">One plugin version to compare.</param>
-    /// <param name="b">The plugin version to compare it with.</param>
-    /// <returns><c>true</c> when both name the same version.</returns>
-    public static bool SameVersion(string? a, string? b)
-        => !string.IsNullOrWhiteSpace(a) && string.Equals(a.Trim(), b?.Trim(), StringComparison.Ordinal);
-
     /// <summary>
     /// Whether a peer speaks a protocol this build can talk to, which holds when each side's protocol is at least the other's minimum.
-    /// A peer that sends no protocol is compatible only when it runs exactly this plugin version.
+    /// A peer that sends no protocol speaks none.
     /// </summary>
     /// <param name="peerProtocol">The peer's protocol, or null when it sent none.</param>
     /// <param name="peerMinProtocol">The oldest protocol the peer speaks, or null for its own protocol.</param>
-    /// <param name="peerVersion">The peer's plugin version.</param>
-    /// <param name="thisVersion">This server's plugin version.</param>
     /// <returns><c>true</c> when the two can exchange hints.</returns>
-    public static bool Compatible(int? peerProtocol, int? peerMinProtocol, string? peerVersion, string thisVersion)
-    {
-        if (peerProtocol is not { } protocol)
-        {
-            return SameVersion(peerVersion, thisVersion);
-        }
-
-        var peerMin = peerMinProtocol ?? protocol;
-        return protocol >= MinProtocolVersion && ProtocolVersion >= peerMin;
-    }
+    public static bool Compatible(int? peerProtocol, int? peerMinProtocol)
+        => peerProtocol is { } protocol && protocol >= MinProtocolVersion && ProtocolVersion >= (peerMinProtocol ?? protocol);
 
     /// <summary>Whether a peer's advertised capabilities are compatible with this build.</summary>
     /// <param name="capabilities">The peer's capabilities.</param>
-    /// <param name="thisVersion">This server's plugin version.</param>
     /// <returns><c>true</c> when the two can exchange hints.</returns>
-    public static bool Compatible(PeerCapabilities capabilities, string thisVersion)
+    public static bool Compatible(PeerCapabilities capabilities)
     {
         ArgumentNullException.ThrowIfNull(capabilities);
-        return Compatible(capabilities.ProtocolVersion, capabilities.MinProtocolVersion, capabilities.PluginVersion, thisVersion);
+        return Compatible(capabilities.ProtocolVersion, capabilities.MinProtocolVersion);
     }
-
-    /// <summary>Describes a plugin version mismatch with a peer that sends no protocol.</summary>
-    /// <param name="peerVersion">The peer's plugin version.</param>
-    /// <param name="thisVersion">This server's plugin version.</param>
-    /// <param name="language">The language of the reason, or <c>null</c> for US English, as the log and the peers read it.</param>
-    /// <returns>The reason.</returns>
-    public static string VersionMismatch(string? peerVersion, string thisVersion, string? language = null)
-        => StolonTranslations.Format(
-            TranslationKeys.ProtocolVersionMismatch,
-            language,
-            string.IsNullOrWhiteSpace(peerVersion) ? StolonTranslations.Get(TranslationKeys.ProtocolVersionUnknown, language) : peerVersion.Trim(),
-            thisVersion);
 
     /// <summary>Describes why a peer's protocol is not compatible with this build.</summary>
     /// <param name="peerProtocol">The peer's protocol, or null when it sent none.</param>
@@ -191,11 +161,7 @@ public static class HintProtocol
     /// <returns>The reason, for the dashboard and the log.</returns>
     public static string ProtocolMismatch(int? peerProtocol, int? peerMinProtocol, string? peerVersion, string thisVersion, string? language = null)
     {
-        if (peerProtocol is not { } protocol)
-        {
-            return VersionMismatch(peerVersion, thisVersion, language);
-        }
-
+        var protocol = peerProtocol ?? 0;
         var peer = string.IsNullOrWhiteSpace(peerVersion)
             ? StolonTranslations.Get(TranslationKeys.ProtocolPeerUnknown, language)
             : StolonTranslations.Format(TranslationKeys.ProtocolPeerVersion, language, peerVersion.Trim());

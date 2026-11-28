@@ -13,9 +13,6 @@ public class PeerLinkDescribeRequest
     /// <summary>The most items one request may name.</summary>
     public const int MaxItems = 200;
 
-    /// <summary>Gets or sets the asking server's ID.</summary>
-    public string ServerId { get; set; } = string.Empty;
-
     /// <summary>Gets or sets the source's ids of the items.</summary>
     public List<string> ItemIds { get; set; } = new();
 
