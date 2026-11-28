@@ -21,7 +21,9 @@ The agreed name for every concept in this plugin. The UI, the docs, messages, an
 | Fingerprint | The short form of a server ID admins compare | `ServerIds.Fingerprint` | Code, hash |
 | Join code | A one-time code that starts a connection | `JoinCode` | Invite, token |
 | Introduction | A connection offering a friend a connection to another, which both must accept | `IntroductionTicket` | Referral |
-| Manager | The one connection a server or depot hands its decisions to | `ManagerServerId` | Owner, admin |
+| Manager | The one connection that may introduce this server without asking. Its introductions are accepted as they arrive | `ManagerServerId` | Owner, admin |
+| Waiting | A join or introduction that waits for this server's admin to answer | `PendingConnection` | Pending, request |
+| Joining | A join this server started that waits on the other server, tried again every 5 minutes | `OutgoingJoin` | Outgoing, started join |
 | Block server | Refuses a server ID until it is unblocked | `BlockedServerIds` | Ban |
 | Server URL | The address this server uses to reach another, and the addresses others use for this one | `Url`, `OwnUrls` | Address, host, endpoint |
 | Alternative URLs | More addresses for a connection, tried in order after its Server URL | `AlternativeUrls` | Fallback, mirror |
@@ -29,7 +31,8 @@ The agreed name for every concept in this plugin. The UI, the docs, messages, an
 | Address lock | The addresses a connection may call this server from. None means anywhere | `AddressLock` | Whitelist, IP filter |
 | Plays as | The local user a connection's plays and downloads show under | `PlaysAsUserId` | Guest, fallback user |
 | Reader rating | How this server rates a connection that reads from it: None, Low, Medium, or High | `ReaderRating` | Priority, weight |
-| Rank | A connection's place in the **Connections** list. Higher wins ties | Order in `Servers` | Priority, weight |
+| Rank | A connection's place in the **Connections** table. Higher wins ties | Order in `Servers` | Priority, weight |
+| Sync types | The switches on a connection for Content, Metadata, and People. A type that is off is never scanned, asked, sent, or taken over that connection | `SyncContent`, `SyncMetadata`, `SyncPeople`, `Takes` | Modules, features |
 
 ## Directions
 
