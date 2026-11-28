@@ -114,20 +114,25 @@ public sealed class ConnectionBook
     /// Cuts a connection. Copies and pool files stay, since they belong to this server.
     /// </summary>
     /// <param name="serverId">The other server's ID.</param>
-    /// <returns><c>true</c> when a connection was cut.</returns>
-    public bool Cut(string serverId)
+    /// <returns>The cut connection's entry, or null when there was none.</returns>
+    public SourceServer? Cut(string serverId)
     {
-        bool removed;
+        SourceServer? removed;
         lock (ConfigurationSaveLock.Sync)
         {
             var config = _config.Configuration;
-            removed = config.Servers.RemoveAll(s => string.Equals(s.PeerId, serverId, StringComparison.Ordinal)) > 0;
+            removed = config.Servers.Find(s => string.Equals(s.PeerId, serverId, StringComparison.Ordinal));
+            if (removed is not null)
+            {
+                config.Servers.Remove(removed);
+            }
+
             if (string.Equals(config.ManagerServerId, serverId, StringComparison.Ordinal))
             {
                 config.ManagerServerId = string.Empty;
             }
 
-            if (removed)
+            if (removed is not null)
             {
                 _config.SaveConfiguration();
             }

@@ -192,7 +192,7 @@ public sealed class InboundHintStore : QueueStoreBase
         return cmd.ExecuteNonQuery();
     });
 
-    /// <summary>Removes every row from one origin, for when its server entry is removed.</summary>
+    /// <summary>Removes every row from one origin, for when its connection is cut.</summary>
     /// <param name="originServerId">The origin's server id.</param>
     /// <returns>How many rows were removed.</returns>
     public int DeleteForOrigin(string originServerId) => Write(conn =>

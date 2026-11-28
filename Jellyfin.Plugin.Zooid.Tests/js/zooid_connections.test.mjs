@@ -271,7 +271,7 @@ test('editing a connection saves its settings and its library mappings, leaving 
     assert.equal(statusText(opened.view.querySelector('#connectionsStatus')), 'Connection saved.');
 });
 
-test('cutting a connection asks first, then cuts it and forgets its rows', async function () {
+test('cutting a connection asks first, then cuts it', async function () {
     var opened = await openPage();
     var editor = await openEditor(opened, 'Den');
     button(editor, 'Cut').click();
@@ -284,7 +284,6 @@ test('cutting a connection asks first, then cuts it and forgets its rows', async
     assert.equal(confirmLast(opened.page.dom, 'Cut'), true);
     await settle(30);
     assert.equal(sent(opened, 'POST', 'Zooid/Connections/' + DEN_ID + '/Cut').length, 1);
-    assert.equal(sent(opened, 'DELETE', 'Zooid/Servers/den/Rows').length, 1);
     assert.equal(statusText(opened.view.querySelector('#connectionsStatus')), 'Cut Den.');
 });
 

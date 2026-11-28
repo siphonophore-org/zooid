@@ -156,7 +156,7 @@ Two connected servers share a key that neither sends. `PairKeyCache` works it ou
 
 * **Address lock** is `AddressLock`, a list of addresses and CIDR ranges. `RequestVerifier.AddressAllowed` refuses a signed call from outside it. An empty list allows any address.
 * **Block server** adds the ID to `BlockedServerIds` through `POST /Zooid/Connections/{serverId}/Block`. It cuts the connection and drops what waits from that server. `RequestVerifier`, `JoinService.Answer`, and `IntroductionService` refuse a blocked ID.
-* **Cut** is `POST /Zooid/Connections/{serverId}/Cut`, which calls `ConnectionBook.Cut`. The **Connections** page then calls `DELETE /Zooid/Servers/{key}/Rows`, and `ServersController` deletes the connection's sync rows, its outbound hints, and its links. Copies stay.
+* **Cut** is `POST /Zooid/Connections/{serverId}/Cut`. It calls `ConnectionBook.Cut`, then `ConnectionRows.Forget` deletes the connection's sync rows, the hints owed to it and sent by it, and its links. Blocking a connected server does the same. Copies stay.
 * **Manager** is `ManagerServerId`. `ConnectionBook.IsManager` lets an introduction from the manager go ahead without the admin, both the ask and the introduction itself.
 
 ### Alternative URLs
@@ -180,7 +180,6 @@ Two connected servers share a key that neither sends. `PairKeyCache` works it ou
 | `LinkController` | `/Zooid/Link` | This server only, with the link's secret | The address a `.strm` holds |
 | `ConnectionsController` | `/Zooid/Connections` | Administrator | Join codes, joins, what waits, introductions, cut, block, and a renewed identity |
 | `HintsController` | `/Zooid/Hints` | Administrator | The **Queue** page, the **Dashboard** connection checks, and stamp lookups |
-| `ServersController` | `/Zooid/Servers` | Administrator | Deleting a connection's rows |
 | `ConfigurationController` | `/Zooid` | Administrator, and anyone for `Translations` | Everything else the pages call |
 
 A signed controller carries `[AllowAnonymous]`, since the signature stands in for a Jellyfin sign in. An operator route needs `[Authorize(Policy = "RequiresElevation")]`.
@@ -371,7 +370,7 @@ Every call in the table goes to a route under `/Zooid/`, written here without th
 | **Content** | `zooid_content.html` and `zooid_sync_content.js` | `Items`, `Status`, `PendingSize`, `RetryErroredItems`, `IgnoreItems`, `QueueItems`, `PromoteItems`, `MarkSynced`, `DeleteLocalItems`, `Hints/Version`, `Tasks/{taskKey}/Run` |
 | **Metadata** | `zooid_metadata.html` and `zooid_sync_metadata.js` | `MetadataItems`, `MetadataItems/{id}`, `MetadataItems/Queue`, `MetadataItems/Ignore`, `MetadataStatus`, `Hints/Version`, `Tasks/{taskKey}/Run` |
 | **People** | `zooid_people.html` and `zooid_sync_people.js` | `PeopleItems`, `PeopleItems/{id}`, `PeopleItems/Queue`, `PeopleItems/Ignore`, `PeopleStatus`, `Hints/Version`, `Tasks/{taskKey}/Run` |
-| **Connections** | `zooid_connections.html` | `Connections`, `Connections/Codes`, `Connections/Codes/{codeId}`, `Connections/Join`, `Connections/Pending/{kind}/{serverId}/{verb}`, `Connections/Introduce`, `Connections/{serverId}/Cut`, `Connections/{serverId}/Block`, `GetSourceLibraries`, `Servers/{key}/Rows` |
+| **Connections** | `zooid_connections.html` | `Connections`, `Connections/Codes`, `Connections/Codes/{codeId}`, `Connections/Join`, `Connections/Pending/{kind}/{serverId}/{verb}`, `Connections/Introduce`, `Connections/{serverId}/Cut`, `Connections/{serverId}/Block`, `GetSourceLibraries` |
 | **Storage** | `zooid_storage.html` | `LibraryStorage`, `Items`, `SourceLibraryItems`, `KeptCopies/Unkeep`, `LinkCache`, `LinkCache/Remove` |
 | **Statistics** | `zooid_statistics.html` | `Statistics` |
 | **Settings** | `zooid_settings.html` | `LinkCache`, `LinkCache/Clear` |

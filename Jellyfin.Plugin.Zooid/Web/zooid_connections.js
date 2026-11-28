@@ -612,29 +612,21 @@ export default function (view) {
     }
 
     // setBlocked
-    // Blocks or unblocks a server ID. Blocking also cuts its connection and forgets its rows.
+    // Blocks or unblocks a server ID. Blocking also cuts its connection, and the server forgets its rows.
     //
     // Inputs
     // serverId [string]: The server ID.
     // blocked [boolean]: Whether to block it.
-    // key [string]: The key of its connection, when it has one.
     //
     // Output
     // [Promise]: Resolves once the page is read again.
-    function setBlocked(serverId, blocked, key) {
+    function setBlocked(serverId, blocked) {
         return apiRequest('Connections/' + encodeURIComponent(serverId) + '/Block?blocked=' + (blocked ? 'true' : 'false'), 'POST').then(function () {
-            if (blocked && key) forgetRows(key);
             shared.setStatus('connectionsStatus', tr(blocked ? 'ToastBlocked' : 'ToastUnblocked'), false);
             return load();
         }, function () {
             shared.setStatus('connectionsStatus', tr(blocked ? 'ErrorBlock' : 'ErrorUnblock'), true, { timeout: 10000 });
         });
-    }
-
-    // forgetRows
-    // Removes the sync rows and hints of a cut connection. Failing leaves inert rows until a reset.
-    function forgetRows(key) {
-        apiRequest('Servers/' + encodeURIComponent(key) + '/Rows', 'DELETE').catch(function () { return null; });
     }
 
     // renderThisServer
@@ -768,13 +760,12 @@ export default function (view) {
     }
 
     // cut
-    // Asks first, then cuts a connection and forgets its rows.
+    // Asks first, then cuts a connection. The server forgets its rows.
     function cut(server, close) {
         var name = shared.serverDisplayName(server);
         zooidModule.confirmDialog(tr('ConfirmCutDetail'), { title: format('TitleCut', name), confirmText: tr('ButtonCut'), destructive: true }).then(function (confirmed) {
             if (!confirmed) return;
             return apiRequest('Connections/' + encodeURIComponent(server.Identity.ServerId) + '/Cut', 'POST').then(function () {
-                forgetRows(server.Key);
                 close();
                 shared.setStatus('connectionsStatus', format('ToastCut', name), false);
                 return load();
@@ -791,7 +782,7 @@ export default function (view) {
         zooidModule.confirmDialog(tr('ConfirmBlockDetail'), { title: format('TitleBlock', name), confirmText: tr('ButtonBlock'), destructive: true }).then(function (confirmed) {
             if (!confirmed) return;
             handle.close();
-            return setBlocked(server.Identity.ServerId, true, server.Key);
+            return setBlocked(server.Identity.ServerId, true);
         });
     }
 

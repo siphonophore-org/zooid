@@ -10,7 +10,7 @@ Every route belongs to one of three kinds.
 
 | Kind | Routes | Who may call |
 | :--- | :--- | :--- |
-| Administrator | [Connections](#connections-routes), [Hints](#hints-routes), [Servers](#servers-routes), and [Configuration](#configuration-routes) | A Jellyfin administrator, through Jellyfin's `RequiresElevation` policy |
+| Administrator | [Connections](#connections-routes), [Hints](#hints-routes), and [Configuration](#configuration-routes) | A Jellyfin administrator, through Jellyfin's `RequiresElevation` policy |
 | Signed | [Peer](#peer-routes), [Catalog](#catalog-routes), [Metadata](#metadata-routes), [Content](#content-routes), and three [Connect](#connect-routes) routes | A connection, with every request signed by its pair key |
 | Open | `POST /Zooid/Connect/Join`, `POST /Zooid/Connect/TicketJoin`, the [link file route](#link-file-route), and `GET /Zooid/Translations` | Anyone, with the checks each route describes |
 
@@ -1035,7 +1035,7 @@ Introduces one connection to another. It calls `POST /Zooid/Connect/IntroduceAsk
 
 ### POST /Zooid/Connections/{serverId}/Cut
 
-Cuts a connection. Copies and pool files stay. A cut manager leaves this server with no manager.
+Cuts a connection and deletes every sync row, queued hint, and link that came from it, in both directions. Copies and pool files stay. A link is deleted only when it lies inside a library folder. A cut manager leaves this server with no manager.
 
 | Status | Meaning |
 | :--- | :--- |
@@ -1233,23 +1233,6 @@ Discards one inbound row. The sender hears it as `GaveUp`.
 | :--- | :--- |
 | `204` | Discarded |
 | `404` | No such row |
-
-## Servers Routes
-
-The **Connections** page calls this route after it cuts or blocks a connection. It needs a Jellyfin administrator.
-
-### DELETE /Zooid/Servers/{key}/Rows?serverId={id}
-
-Deletes every sync row, queued hint, and link that came from one connection. Its copies are real files and stay. `key` is the connection's key. With `serverId`, the server ID, the hints that server sent go too. The **Connections** page sends no `serverId`. A link is deleted only when it lies inside a library folder.
-
-```json
-{ "Content": 120, "Metadata": 340, "People": 85, "Hints": 4 }
-```
-
-| Status | Meaning |
-| :--- | :--- |
-| `200` | How many rows were deleted from each table |
-| `400` | `key` is empty |
 
 ## Configuration Routes
 

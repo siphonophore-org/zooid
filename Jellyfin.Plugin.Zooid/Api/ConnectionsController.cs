@@ -30,6 +30,7 @@ public class ConnectionsController : ControllerBase
     private readonly IPluginConfigurationManager _config;
     private readonly PairKeyCache _keys;
     private readonly TimeProvider _time;
+    private readonly ConnectionRows _rows;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ConnectionsController"/> class.
@@ -42,7 +43,7 @@ public class ConnectionsController : ControllerBase
     /// <param name="config">Reads and saves the block list.</param>
     /// <param name="keys">Forgets keys after a new identity.</param>
     /// <param name="time">The clock that decides which codes have expired.</param>
-    public ConnectionsController(IdentityStore identity, ConnectStore store, ConnectionBook book, JoinService joins, IntroductionService introductions, IPluginConfigurationManager config, PairKeyCache keys, TimeProvider time)
+    public ConnectionsController(IdentityStore identity, ConnectStore store, ConnectionBook book, JoinService joins, IntroductionService introductions, IPluginConfigurationManager config, PairKeyCache keys, TimeProvider time, ConnectionRows rows)
     {
         ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(store);
@@ -52,6 +53,8 @@ public class ConnectionsController : ControllerBase
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(keys);
         ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(rows);
+        _rows = rows;
         _identity = identity;
         _store = store;
         _book = book;
@@ -229,14 +232,14 @@ public class ConnectionsController : ControllerBase
     }
 
     /// <summary>
-    /// Cuts a connection. Copies and pool files stay.
+    /// Cuts a connection and removes its rows, hints, and links. Copies and pool files stay.
     /// </summary>
     /// <param name="serverId">The other server's ID.</param>
     /// <returns>204, or 404 when there is no such connection.</returns>
     [HttpPost("{serverId}/Cut")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public ActionResult Cut(string serverId) => _book.Cut(serverId) ? NoContent() : NotFound();
+    public ActionResult Cut(string serverId) => CutAndForget(serverId) ? NoContent() : NotFound();
 
     /// <summary>
     /// Blocks or unblocks a server ID. Blocking also cuts the connection.
@@ -268,7 +271,7 @@ public class ConnectionsController : ControllerBase
 
         if (blocked)
         {
-            _book.Cut(serverId);
+            CutAndForget(serverId);
             _store.Update(s => s.Pending.RemoveAll(p => p.ServerId == serverId));
         }
 
@@ -286,5 +289,17 @@ public class ConnectionsController : ControllerBase
         var made = _identity.Renew();
         _keys.Clear();
         return Ok(new ConnectResult(200, ServerIds.Fingerprint(PublicIdentity.Of(made).ServerId)));
+    }
+
+    private bool CutAndForget(string serverId)
+    {
+        var gone = _book.Cut(serverId);
+        if (gone is null)
+        {
+            return false;
+        }
+
+        _rows.Forget(gone.Key, serverId);
+        return true;
     }
 }

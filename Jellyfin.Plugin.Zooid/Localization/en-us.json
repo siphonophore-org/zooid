@@ -231,7 +231,6 @@
   "ErrorSaveStorage": "Could not save the storage.",
   "ErrorSelectItems": "Select the items.",
   "ErrorSelectLibrary": "Select a library.",
-  "ErrorServerKeyRequired": "A server key is required.",
   "ErrorServerNotConfigured": "The server is not configured.",
   "ErrorStartMetadataRefresh": "Could not start the metadata refresh task.",
   "ErrorStartMetadataSync": "Could not start the metadata sync task.",
