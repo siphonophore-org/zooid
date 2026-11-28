@@ -65,6 +65,7 @@ function overview(pending, blocked) {
 async function openPage(opts) {
     opts = opts || {};
     var stored = config();
+    if (opts.edit) opts.edit(stored);
     var page = installPage({});
     var view = page.dom.el('div', {}, [page.dom.el('div', { id: 'connectionsStatus' }), page.dom.el('div', { id: 'connectionsSections' })]);
     page.dom.document.documentElement.appendChild(view);
@@ -253,6 +254,24 @@ test('saving This server writes its role, Server URLs, Plays as, and manager', a
     assert.equal(saved.Role, 'Depot');
     assert.equal(saved.ManagerServerId, LOFT_ID);
     assert.deepEqual(saved.OwnUrls, ['https://home.example.com']);
+});
+
+test('a Pull connection hides linking, and on a holder shows the stream limits with a per viewer limit that saves', async function () {
+    var plain = await openPage();
+    var den = await openEditor(plain, 'Den');
+    assert.equal(field(den, 'Link streams at once').closest('.stolon-collapsible-section').classList.contains('stolon-hidden'), true);
+
+    var opened = await openPage({ edit: function (c) { c.PoolSharePercent = 50; c.LinkCacheSizing = 'All'; } });
+    var editor = await openEditor(opened, 'Den');
+    var limits = field(editor, 'Streams per viewer');
+    assert.equal(limits.closest('.stolon-collapsible-section').classList.contains('stolon-hidden'), false);
+    assert.equal(limits.closest('.stolon-indent').classList.contains('stolon-hidden'), false);
+    assert.match(editor.textContent, /pool files it sends that server/);
+    type(limits, '2');
+    button(editor, 'Save').click();
+    await settle(30);
+    var saved = opened.saves[opened.saves.length - 1].Servers.find(function (s) { return s.Key === 'den'; });
+    assert.equal(saved.LinkMaxStreamsPerViewer, 2);
 });
 
 test('editing a connection saves its settings and its library mappings, leaving the Storage page fields alone', async function () {

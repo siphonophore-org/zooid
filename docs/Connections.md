@@ -118,7 +118,7 @@ A connection that joins starts as **Sync** and **Enabled**, takes the other serv
 
 ### Linking
 
-**Linking** shows for **Push** and **Sync**. **Allow linking** lets that server stream files from here for libraries it maps as **Link**, with **Link streams at once**, **Honor remote bitrate limits**, **Link speed (Mbps)**, and **Scheduled link speed (Mbps)**. See [Links](Links.md#on-the-source).
+**Linking** shows for **Push** and **Sync**. **Allow linking** lets that server stream files from here for libraries it maps as **Link**, with **Link streams at once**, **Streams per viewer**, **Honor remote bitrate limits**, **Link speed (Mbps)**, and **Scheduled link speed (Mbps)**. See [Links](Links.md#on-the-source). When this server keeps a pool cache, the limits show for every connection, since they also hold for the pool files it sends. See [Depots](Depots.md).
 
 ### Server URLs
 

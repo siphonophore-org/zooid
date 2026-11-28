@@ -525,6 +525,21 @@ export default function (view) {
         }).then(function () { button.disabled = false; });
     }
 
+    // isHolder
+    // Says whether this server keeps a pool cache, which takes a pool share and a link cache.
+    //
+    // Inputs
+    // cfg [object]: The plugin configuration.
+    //
+    // Output
+    // [boolean]: Whether this server is a holder.
+    function isHolder(cfg) {
+        if (!cfg || !(cfg.PoolSharePercent > 0)) return false;
+        var sizing = cfg.LinkCacheSizing;
+        if (sizing === null || sizing === undefined) return cfg.LinkCacheSizeGb > 0;
+        return sizing !== 'Off' && sizing !== 0;
+    }
+
     // KINDS
     // The label and color of each kind of waiting row.
     var KINDS = {
@@ -902,16 +917,20 @@ export default function (view) {
         });
         offeredSection.content.appendChild(offered.element);
 
-        // Linking, for Push and Sync, since a Pull connection never links here.
+        // Linking, for Push and Sync, since a Pull connection never links here. A holder also serves its pool cache
+        // to every connection, under the same limits.
+        var holder = isHolder(config);
         var linking = editorSection(body, tr('HeaderLinking'), 'link', false);
         var allowLinking = zooidModule.createCheckboxField({ label: tr('LabelAllowLinking'), help: tr('HelpAllowLinking'), checked: server.AllowLinking === true });
         linking.content.appendChild(allowLinking.element);
         var limits = make('div', 'stolon-indent stolon-stack');
+        if (holder) limits.appendChild(help(tr('HelpLimitsCoverPool')));
         var maxStreams = zooidModule.createInputField({ label: tr('LabelLinkStreamsAtOnce'), help: tr('HelpLinkMaxStreams'), type: 'number', min: 0, max: 1000, value: String(server.LinkMaxStreams || 0) });
+        var perViewer = zooidModule.createInputField({ label: tr('LabelLinkStreamsPerViewer'), help: tr('HelpLinkStreamsPerViewer'), type: 'number', min: 0, max: 1000, value: String(server.LinkMaxStreamsPerViewer || 0) });
         var honor = zooidModule.createCheckboxField({ label: tr('LabelHonorBitrateLimit'), help: tr('HelpHonorBitrateLimit'), checked: server.LinkHonorBitrateLimit === true });
         var speed = zooidModule.createInputField({ label: tr('LabelLinkSpeed'), help: tr('HelpLinkSpeed'), type: 'number', min: 0, max: 100000, value: String(server.LinkStreamSpeedMbps || 0) });
         var scheduled = zooidModule.createInputField({ label: tr('LabelScheduledLinkSpeed'), help: tr('HelpScheduledLinkSpeed'), type: 'number', min: 0, max: 100000, value: String(server.LinkScheduledStreamSpeedMbps || 0) });
-        [maxStreams, honor, speed, scheduled].forEach(function (f) { limits.appendChild(f.element); });
+        [maxStreams, perViewer, honor, speed, scheduled].forEach(function (f) { limits.appendChild(f.element); });
         linking.content.appendChild(limits);
         allowLinking.input.addEventListener('change', reflectLinking);
 
@@ -993,13 +1012,17 @@ export default function (view) {
         // reflectDirection
         // Shows Linking for Push and Sync only.
         function reflectDirection() {
-            linking.element.classList.toggle('stolon-hidden', (direction.get() || 'Pull') === 'Pull');
+            var pull = (direction.get() || 'Pull') === 'Pull';
+            linking.element.classList.toggle('stolon-hidden', pull && !holder);
+            allowLinking.element.classList.toggle('stolon-hidden', pull);
+            reflectLinking();
         }
 
         // reflectLinking
-        // Shows the limits while linking is allowed.
+        // Shows the limits while linking is allowed, and always on a holder.
         function reflectLinking() {
-            limits.classList.toggle('stolon-hidden', !allowLinking.getValue());
+            var pull = (direction.get() || 'Pull') === 'Pull';
+            limits.classList.toggle('stolon-hidden', !holder && (pull || !allowLinking.getValue()));
         }
 
         reflectDirection();
@@ -1030,6 +1053,7 @@ export default function (view) {
                     OfferedLibraryIds: offered.getValue(),
                     AllowLinking: allowLinking.getValue(),
                     LinkMaxStreams: count(maxStreams),
+                    LinkMaxStreamsPerViewer: count(perViewer),
                     LinkHonorBitrateLimit: honor.getValue(),
                     LinkStreamSpeedMbps: count(speed),
                     LinkScheduledStreamSpeedMbps: count(scheduled),
