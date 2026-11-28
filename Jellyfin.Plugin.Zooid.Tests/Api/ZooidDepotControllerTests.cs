@@ -151,6 +151,23 @@ public sealed class ZooidDepotControllerTests : IDisposable
     }
 
     /// <summary>
+    /// A HEAD answers the file's headers without opening a stream or counting as a read.
+    /// True: a player's probe of a holder does not take one of the caller's streams.
+    /// False: every HEAD would count against the stream limit and keep the file from being swapped out.
+    /// </summary>
+    [Fact]
+    public void PoolFile_Head_OpensNoStream()
+    {
+        var controller = Controller();
+        controller.Request.Method = "HEAD";
+
+        Assert.IsType<FileStreamResult>(controller.PoolFile(FileId, Permit(), "viewer"));
+
+        Assert.Equal(0, _sessions.CountForPeer(_peer.Key));
+        Assert.Null(Assert.Single(_cache.Pool()!.List()).LastReadUtc);
+    }
+
+    /// <summary>
     /// A file is served only with a permit its source signed for this caller and this file, before it runs out.
     /// True: a holder never serves a file to a connection its source does not offer it to.
     /// False: any connection could read every file a holder keeps.

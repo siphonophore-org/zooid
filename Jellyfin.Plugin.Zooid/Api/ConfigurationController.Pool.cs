@@ -29,6 +29,7 @@ public partial class ConfigurationController
         return new PoolSummary
         {
             Enabled = pool is not null,
+            SetUp = pool?.IsSetUp == true,
             Online = pool?.IsOnline() == true,
             UsedBytes = entries.Sum(e => e.Size),
             LimitBytes = cache.PoolLimitBytes(),

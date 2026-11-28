@@ -547,7 +547,7 @@ Returns the stamps this server holds for a batch of its own keys. The caller rea
 
 ### GET /Zooid/Peer/Stream/{itemId}?viewerId={id}&probe={bool}&fill={bool}&download={bool}
 
-Streams one of this server's files to a linking server, with ranges. The linking server's link file route calls it, and `HEAD` answers the same way without the body. The answer is not signed.
+Streams one of this server's files to a linking server, with ranges. The linking server's link file route calls it, and `HEAD` answers the same way without the body. A `HEAD` opens no stream and does not count as a read. The answer is not signed.
 
 * `viewerId` is the opaque ID the linking server gives its viewer. It is empty for the linking server's media probe.
 * `probe` marks the media probe. A probe gets a byte allowance that reads media info but cannot copy the file.
@@ -823,7 +823,7 @@ Lists an item's images, in the shape of Jellyfin's own image list. The caller's 
 
 ### GET /Zooid/Metadata/Images/{itemId}/{imageType}/{imageIndex}
 
-Streams one of an item's images as it is stored, with ranges. The caller and the dashboard's image proxy call it, and `HEAD` answers the same way without the body. `imageIndex` may be left out for the first image. The answer is not signed.
+Streams one of an item's images as it is stored, with ranges. The caller and the dashboard's image proxy call it, and `HEAD` answers the same way without the body. A `HEAD` opens no stream and does not count as a read. `imageIndex` may be left out for the first image. The answer is not signed.
 
 | Status | Meaning |
 | :--- | :--- |
@@ -851,7 +851,7 @@ The header `X-Zooid-Permit` carries a permit that lets the caller read this file
 
 ### GET /Zooid/Content/File/{itemId}
 
-Serves an item's file, with ranges, so a copy that stopped resumes where it left off. The caller's **Sync Content** calls it for a copy and for a pool fill, and `HEAD` answers the same way without the body. The answer carries an `ETag` built from the file's size and last write time, so a resume of a file that was replaced starts over. The answer is not signed.
+Serves an item's file, with ranges, so a copy that stopped resumes where it left off. The caller's **Sync Content** calls it for a copy and for a pool fill, and `HEAD` answers the same way without the body. A `HEAD` opens no stream and does not count as a read. The answer carries an `ETag` built from the file's size and last write time, so a resume of a file that was replaced starts over. The answer is not signed.
 
 | Status | Meaning |
 | :--- | :--- |
@@ -901,7 +901,9 @@ Answers what this server's pool cache holds. The caller's **Sync Content** calls
 ```json
 {
   "PoolBytes": 536870912000,
+  "UsedBytes": 214748364800,
   "ReaderRating": "Medium",
+  "Linkable": ["k7q2m4xwz5r3b6n2c4d5e6f7g2h3j4k5|/media/Movies/Film (2020)"],
   "Titles": [
     {
       "TitleId": "k7q2m4xwz5r3b6n2c4d5e6f7g2h3j4k5|/media/Movies/Film (2020)",
@@ -913,7 +915,8 @@ Answers what this server's pool cache holds. The caller's **Sync Content** calls
 }
 ```
 
-* `PoolBytes` is the most the pool cache may hold, which is **Pool share (%)** of **Cache size**.
+* `PoolBytes` is the most the pool cache may hold, which is **Pool share (%)** of **Cache size**. `UsedBytes` is what it holds.
+* `Linkable` lists the titles this server links and so can fill, as its last plan found them.
 * `ReaderRating` is how this server rates the caller, `None`, `Low`, `Medium`, or `High`.
 * `TitleId` is the source's server ID and the title folder's path on the source, joined by `|`.
 * `FileId` is the File ID. It starts with the file's size, which the caller matches with its link.
@@ -924,12 +927,12 @@ The answer is signed.
 | :--- | :--- |
 | `200` | The holdings |
 | `403` | The caller is not an accepted connection that is on |
-| `404` | This server has no pool share, or its link cache is off |
+| `404` | This server has no pool share, its link cache is off, or no Sync Content run has set the pool up yet |
 | `503` | The pool cache's storage is offline |
 
 ### GET /Zooid/Depot/File/{fileId}?permit={permit}&viewerId={id}
 
-Serves a pool file by its File ID, with ranges, for one viewer on the caller. The caller's link file route calls it when a holder stands in for a link, and `HEAD` answers the same way without the body. The answer carries an `ETag` built from the file's size and last write time. The answer is not signed.
+Serves a pool file by its File ID, with ranges, for one viewer on the caller. The caller's link file route calls it when a holder stands in for a link, and `HEAD` answers the same way without the body. A `HEAD` opens no stream and does not count as a read. The answer carries an `ETag` built from the file's size and last write time. The answer is not signed.
 
 * `permit` is the permit from `X-Zooid-Permit` on the source's [piece list](#get-zooidcontentpiecesitemid). It must be signed by the file's source, for the caller and this File ID, and must not have run out.
 * `viewerId` is the opaque ID the caller gives its viewer. It counts against the stream limits.

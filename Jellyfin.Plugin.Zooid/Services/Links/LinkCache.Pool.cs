@@ -84,7 +84,7 @@ public sealed partial class LinkCache
             var share = (long)(limit * (_configManager.Configuration.PoolSharePercent / 100.0));
             var room = Math.Min(share, limit - UsedBytes() - DownloadingBytes());
             var held = PoolHeldBytes();
-            foreach (var next in PoolRemovalOrder(pool.List()).Where(e => !keepTitles.Contains(e.TitleId)).ToList())
+            foreach (var next in PoolRemovalOrder(pool.List()).Where(e => !keepTitles.Contains(e.TitleId) && !PoolPlaying(e)).ToList())
             {
                 if (held + incoming <= room)
                 {
@@ -134,7 +134,7 @@ public sealed partial class LinkCache
             return held;
         }
 
-        foreach (var next in PoolRemovalOrder(pool.List()).ToList())
+        foreach (var next in PoolRemovalOrder(pool.List()).Where(e => !PoolPlaying(e)).ToList())
         {
             if (held <= allowed)
             {
@@ -150,6 +150,9 @@ public sealed partial class LinkCache
 
         return held;
     }
+
+    /// <summary>Whether a pool file was read lately enough that a viewer may be playing it, which keeps it from being dropped.</summary>
+    private bool PoolPlaying(PoolEntry entry) => entry.LastReadUtc is { } read && _now() - read < DepotRunner.PlayingWindow;
 
     /// <summary>Lets go of room held for a pool fill.</summary>
     private void ReleasePoolRoom(long bytes)

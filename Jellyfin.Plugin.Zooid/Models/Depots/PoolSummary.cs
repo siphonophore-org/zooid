@@ -8,7 +8,10 @@ public sealed class PoolSummary
     /// <summary>Gets or sets a value indicating whether this server has a pool share.</summary>
     public bool Enabled { get; set; }
 
-    /// <summary>Gets or sets a value indicating whether the pool's storage is here. While it is not, the pool reads Storage offline.</summary>
+    /// <summary>Gets or sets a value indicating whether the pool was set up. Until the next Sync Content run, it holds nothing.</summary>
+    public bool SetUp { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether the pool's storage is here. While a set up pool's is not, the pool reads Storage offline.</summary>
     public bool Online { get; set; }
 
     /// <summary>Gets or sets what the pool holds, in bytes.</summary>

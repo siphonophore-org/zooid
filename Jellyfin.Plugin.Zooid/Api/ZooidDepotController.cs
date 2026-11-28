@@ -59,7 +59,7 @@ public class ZooidDepotController : ControllerBase
     /// <summary>
     /// Answers what this server's pool cache holds: how much it may hold, each title, and each file's source, item, and File ID.
     /// </summary>
-    /// <returns>The holdings, 403 for a caller that is not an accepted connection or has no permit from the file's source, 404 with no pool cache, or 503 while its storage is offline.</returns>
+    /// <returns>The holdings, 403 for a caller that is not an accepted connection, 404 with no pool cache, or 503 while its storage is offline.</returns>
     [HttpGet("Holdings")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -72,7 +72,7 @@ public class ZooidDepotController : ControllerBase
             return StatusCode(StatusCodes.Status403Forbidden);
         }
 
-        if (_cache.Pool() is not { } pool)
+        if (_cache.Pool() is not { IsSetUp: true } pool)
         {
             return NotFound();
         }
@@ -86,6 +86,8 @@ public class ZooidDepotController : ControllerBase
         {
             PoolBytes = _cache.PoolLimitBytes(),
             ReaderRating = caller.ReaderRating,
+            UsedBytes = pool.UsedBytes(),
+            Linkable = pool.Linkable().ToList(),
             Titles = pool.List()
                 .GroupBy(e => e.TitleId, StringComparer.Ordinal)
                 .OrderBy(g => g.Key, StringComparer.Ordinal)
@@ -150,15 +152,19 @@ public class ZooidDepotController : ControllerBase
             return StatusCode(StatusCodes.Status503ServiceUnavailable, "This server has moved its Monthly data.");
         }
 
-        var handle = _sessions.TryOpen(caller.Key, viewerId, StreamIdOf(fileId), caller.LinkMaxStreams, caller.LinkMaxStreamsPerViewer);
-        if (handle is null)
+        // A HEAD reads no bytes, so it opens no stream and does not count as a read.
+        if (!HttpMethods.IsHead(Request.Method))
         {
-            return StatusCode(StatusCodes.Status429TooManyRequests, "the holder's stream limit is reached");
-        }
+            var handle = _sessions.TryOpen(caller.Key, viewerId, StreamIdOf(fileId), caller.LinkMaxStreams, caller.LinkMaxStreamsPerViewer);
+            if (handle is null)
+            {
+                return StatusCode(StatusCodes.Status429TooManyRequests, "the holder's stream limit is reached");
+            }
 
-        HttpContext.Response.RegisterForDispose(handle);
-        pool.Read(fileId, _time.GetUtcNow().UtcDateTime);
-        HttpContext.Response.RegisterForDispose(new Reread(pool, fileId, _time));
+            HttpContext.Response.RegisterForDispose(handle);
+            pool.Read(fileId, _time.GetUtcNow().UtcDateTime);
+            HttpContext.Response.RegisterForDispose(new Reread(pool, fileId, _time));
+        }
 
         var info = new FileInfo(path);
         var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.Asynchronous | FileOptions.SequentialScan);

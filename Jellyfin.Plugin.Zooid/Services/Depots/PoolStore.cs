@@ -75,6 +75,11 @@ public sealed class PoolStore
     }
 
     /// <summary>
+    /// Gets a value indicating whether the pool was set up, which the first Sync Content run with a pool share does.
+    /// </summary>
+    public bool IsSetUp => _marker.Length > 0;
+
+    /// <summary>
     /// Checks whether the pool's drive is here: the marker file exists and matches config.
     /// </summary>
     /// <returns><c>true</c> when the pool may fill, drop, and report.</returns>
@@ -90,7 +95,7 @@ public sealed class PoolStore
         {
             return File.Exists(path) && string.Equals(File.ReadAllText(path).Trim(), _marker, StringComparison.Ordinal);
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return false;
         }
@@ -244,6 +249,35 @@ public sealed class PoolStore
             return changed;
         });
     }
+
+    /// <summary>
+    /// Keeps the titles this server links, which its holdings tell other holders so they plan only what this one can fill.
+    /// </summary>
+    /// <param name="titleIds">The title IDs.</param>
+    public void SetLinkable(IEnumerable<string> titleIds)
+    {
+        ArgumentNullException.ThrowIfNull(titleIds);
+        var list = titleIds.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+        if (IsOnline())
+        {
+            _index.UpdateIf(i =>
+            {
+                if (i.Linkable.SequenceEqual(list, StringComparer.Ordinal))
+                {
+                    return false;
+                }
+
+                i.Linkable = list;
+                return true;
+            });
+        }
+    }
+
+    /// <summary>
+    /// Gets the titles this server links, from its last plan.
+    /// </summary>
+    /// <returns>The title IDs.</returns>
+    public IReadOnlyList<string> Linkable() => IsOnline() ? _index.Load().Linkable.ToList() : Array.Empty<string>();
 
     /// <summary>
     /// Gets when the pool last swapped in a film and a series.

@@ -34,7 +34,7 @@ On the holder, under **Pool cache** in **Settings > Synchronization > Content**,
 
 * **Pool share (%)** is the most of **Cache size** the pool cache may use, from 0 to 100. 0 turns the pool cache off and empties it. The default is 0.
 * **Holders per title** is how many holders should keep each title, from 1 to 5. The default is 2.
-* **Pool fill speed (Mbps)** caps pool fills. 0 is no limit. A fill keeps to the lower of this and the download speed for the hour, as set under **Settings > Bandwidth**.
+* **Pool fill speed (Mbps)** caps pool fills. 0 is no limit. A fill keeps to the lower of this and the download speed for the hour, as set under **Settings > Bandwidth**. Fills and Content downloads share the download speed, so together they stay under it.
 * **Monthly data (GB)** is the most pool fills and pool serving may move together in one month. 0 is no limit. The count starts again on the 1st of each month, in UTC.
 
 The count for **Monthly data (GB)** is kept in `zooid-pool-data.json` in Zooid's data folder, so a restart does not reset it. **Delete cached files** leaves the pool cache alone.
@@ -67,14 +67,15 @@ Each holder plans the spread for every holder it knows. That is itself, every co
 
 1. **Titles that left.** A held title that is not among this server's titles is dropped. That happens when its links are gone or its connection is off.
 2. **First holders first.** Titles are placed in rounds, best score first. Every title gets a first holder before any gets a second, up to **Holders per title**.
-3. **A stable order.** Each title has its own order of holders, from weighted rendezvous hashing. A holder with a larger pool cache comes first more often. A title goes to the first holder in its order that does not hold it and has room.
-4. **Too many holders.** A title held by more holders than **Holders per title** is let go by the holder last in its order.
+3. **A stable order.** Each title has its own order of holders, from weighted rendezvous hashing. A holder with a larger pool cache comes first more often. A title goes to the first holder in its order that links it, does not hold it, and has room. Each holder tells the others which titles it links, so no title is planned on a holder that cannot fill it.
+4. **Room as each holder says.** A holder's room is its pool cache less what it says it holds, so titles this server does not know still count.
+5. **Too many holders.** A title held by more holders than **Holders per title** is let go by the holder last in its order.
 
 Two holders plan the same way, so they hold different titles without asking each other.
 
 ### Swaps When Full
 
-Once a holder is full, the best title that no holder keeps may replace the holder's lowest scored title of the same kind. A film replaces a film, and a series replaces a series. The swap happens only when the incoming title scores higher and fits in the room the outgoing one leaves.
+Once a holder is full, the best title that no holder keeps and that it links may replace the holder's lowest scored title of the same kind. A film replaces a film, and a series replaces a series. The swap happens only when the incoming title scores higher and fits in the room the outgoing one leaves.
 
 * A holder swaps in at most one film a day.
 * A holder swaps in at most one series every 30 days.
@@ -84,7 +85,7 @@ The plan never drops a title that was read in the last 10 minutes, so a title be
 
 ### Making Room for a Fill
 
-Before each file, the pool cache makes room for it. It drops its own files, lowest score first and then the one read longest ago, until the file fits both **Pool share (%)** and **Cache size**. The title being filled keeps its files. A file that still does not fit is not filled that run.
+Before each file, the pool cache makes room for it. It drops its own files, lowest score first and then the one read longest ago, until the file fits both **Pool share (%)** and **Cache size**. The title being filled keeps its files, and so does any file read in the last 10 minutes. A file that still does not fit is not filled that run. The link cache makes room the same way, and keeps a pool file read in the last 10 minutes too.
 
 ## How Fills Run
 
@@ -122,7 +123,7 @@ While it is offline, the pool cache reads as **Storage offline**, never as empty
 * The **Storage** page shows "Storage offline. Plug the pool cache's drive back in to fill and serve it."
 * Each **Sync Content** run logs a warning that the pool cache's storage is offline.
 
-The pool cache is set up on the first **Sync Content** run after it gets a share. Until then it also reads as **Storage offline**.
+The pool cache is set up on the first **Sync Content** run after it gets a share. Until then the **Storage** page shows no warning, and the pool cache holds nothing.
 
 ## Playing From a Holder
 
@@ -190,7 +191,6 @@ The table says "The pool cache holds no titles yet." while it is empty.
 | The **Pool cache** settings do not show | Set **Cache size** to something other than **Off** |
 | The **Pool cache** section does not show on the **Storage** page | Set **Pool share (%)** above 0, and map a library as **Link** |
 | The pool cache holds no titles | Map the sources' libraries as **Link**, and wait for a **Sync Content** run. A file waits until its source has hashed it |
-| **Storage offline** after setting a pool share | Run **Sync Content** once to set up the pool cache |
 | **Storage offline** on a drive that is gone for good | Set **Pool share (%)** to 0 and save, then set it again and save. The next **Sync Content** run sets up a fresh pool cache |
 | The copy of *file* from '*server*' does not match its piece list, so it was not taken into the pool cache | The download differs from the source's file. It is filled again on a later run |
 | Monthly data is used up, so the pool cache fills no more until the 1st | Raise **Monthly data (GB)**, or wait for the 1st |

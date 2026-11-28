@@ -270,7 +270,7 @@ test('with a pool share the bar shows both caches, the Pool cache section lists 
             return Promise.resolve([]);
         };
     }
-    var on = await openPage({ config: { EnableContentSync: true, Servers: [DEN] }, answer: answer({ Enabled: true, Online: true, UsedBytes: 1073741824, MonthUsedBytes: 0, MonthLimitBytes: 0 }) });
+    var on = await openPage({ config: { EnableContentSync: true, Servers: [DEN] }, answer: answer({ Enabled: true, SetUp: true, Online: true, UsedBytes: 1073741824, MonthUsedBytes: 0, MonthLimitBytes: 0 }) });
     var meter = on.view.querySelector('#storageCacheMeter').textContent;
     assert.match(meter, /Cache size/);
     assert.match(meter, /Pool cache/);
@@ -282,8 +282,11 @@ test('with a pool share the bar shows both caches, the Pool cache section lists 
     assert.match(table, /NewWatchingRandom/);
     assert.match(table, /1 item/);
 
-    var offline = await openPage({ config: { EnableContentSync: true, Servers: [DEN] }, answer: answer({ Enabled: true, Online: false, UsedBytes: 0 }) });
+    var offline = await openPage({ config: { EnableContentSync: true, Servers: [DEN] }, answer: answer({ Enabled: true, SetUp: true, Online: false, UsedBytes: 0 }) });
     assert.equal(hidden(offline.view, 'storagePoolOffline'), false);
+
+    var fresh = await openPage({ config: { EnableContentSync: true, Servers: [DEN] }, answer: answer({ Enabled: true, SetUp: false, Online: false, UsedBytes: 0 }) });
+    assert.equal(hidden(fresh.view, 'storagePoolOffline'), true);
 
     var none = await openPage({ config: { EnableContentSync: true, Servers: [DEN] }, answer: answer({ Enabled: false }) });
     assert.equal(hidden(none.view, 'storagePoolSection'), true);

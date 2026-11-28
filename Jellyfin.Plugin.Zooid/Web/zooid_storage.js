@@ -1084,7 +1084,7 @@ export default function (view) {
     var poolTable = null;
 
     // showPool
-    // Shows the Pool cache section while this server has a pool share: Storage offline while its drive is missing,
+    // Shows the Pool cache section while this server has a pool share: Storage offline while a set up pool's drive is missing,
     // this month's data, and the table of titles held.
     //
     // Inputs
@@ -1093,7 +1093,7 @@ export default function (view) {
         var on = !!pool && !!pool.Enabled;
         setVisible('storagePoolSection', on);
         if (!on) return;
-        setVisible('storagePoolOffline', !pool.Online);
+        setVisible('storagePoolOffline', !!pool.SetUp && !pool.Online);
         var month = getEl('storagePoolMonth');
         if (month) month.textContent = poolMonthText(pool, ZooidShared.t, ZooidShared.formatSize);
         var table = ensurePoolTable();

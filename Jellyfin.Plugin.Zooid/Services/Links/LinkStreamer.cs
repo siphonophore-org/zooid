@@ -456,7 +456,7 @@ public sealed class LinkStreamer
             if (!response.IsSuccessStatusCode)
             {
                 var reason = await ReadReasonAsync(response, aborted).ConfigureAwait(false);
-                _logger.LogWarning("'{Server}' refused to stream {Path} ({Status}): {Reason}", server.DisplayName, FormatUtilities.SanitizeForLog(sourcePath), (int)response.StatusCode, FormatUtilities.SanitizeForLog(reason, 300));
+                _logger.LogWarning("'{Server}' refused to stream {Path} ({Status}): {Reason}", FormatUtilities.SanitizeForLog(server.DisplayName), FormatUtilities.SanitizeForLog(sourcePath), (int)response.StatusCode, FormatUtilities.SanitizeForLog(reason, 300));
             }
 
             return (response, (int)response.StatusCode);
@@ -464,7 +464,7 @@ public sealed class LinkStreamer
         catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException && !aborted.IsCancellationRequested)
         {
             _health.Failed(server.Key);
-            _logger.LogWarning(ex, "Could not reach '{Server}' to stream {Path}", server.DisplayName, FormatUtilities.SanitizeForLog(sourcePath));
+            _logger.LogWarning(ex, "Could not reach '{Server}' to stream {Path}", FormatUtilities.SanitizeForLog(server.DisplayName), FormatUtilities.SanitizeForLog(sourcePath));
             return (null, StatusCodes.Status502BadGateway);
         }
     }
@@ -486,7 +486,7 @@ public sealed class LinkStreamer
         var pieces = source?.List;
         if (pieces is null || string.IsNullOrEmpty(source!.Permit) || WantedOf(range, pieces.Size) is not { } wanted)
         {
-            _logger.LogDebug("Not reading {Path} from the pool cache of '{Server}': its source cannot vouch for the file, or the range is not one it can check", FormatUtilities.SanitizeForLog(sourcePath), server.DisplayName);
+            _logger.LogDebug("Not reading {Path} from the pool cache of '{Server}': its source cannot vouch for the file, or the range is not one it can check", FormatUtilities.SanitizeForLog(sourcePath), FormatUtilities.SanitizeForLog(server.DisplayName));
             refused.Add(holder.ServerKey);
             return (null, StatusCodes.Status502BadGateway);
         }
@@ -504,14 +504,14 @@ public sealed class LinkStreamer
         catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException && !aborted.IsCancellationRequested)
         {
             _health.Failed(server.Key);
-            _logger.LogWarning(ex, "Could not reach '{Server}' to read {Path} from its pool cache", server.DisplayName, FormatUtilities.SanitizeForLog(sourcePath));
+            _logger.LogWarning(ex, "Could not reach '{Server}' to read {Path} from its pool cache", FormatUtilities.SanitizeForLog(server.DisplayName), FormatUtilities.SanitizeForLog(sourcePath));
             return (null, StatusCodes.Status502BadGateway);
         }
 
         if (!answer.IsSuccessStatusCode)
         {
             var reason = await ReadReasonAsync(answer, aborted).ConfigureAwait(false);
-            _logger.LogDebug("'{Server}' refused to send {Path} from its pool cache ({Status}): {Reason}", server.DisplayName, FormatUtilities.SanitizeForLog(sourcePath), (int)answer.StatusCode, FormatUtilities.SanitizeForLog(reason, 300));
+            _logger.LogDebug("'{Server}' refused to send {Path} from its pool cache ({Status}): {Reason}", FormatUtilities.SanitizeForLog(server.DisplayName), FormatUtilities.SanitizeForLog(sourcePath), (int)answer.StatusCode, FormatUtilities.SanitizeForLog(reason, 300));
             return (answer, (int)answer.StatusCode);
         }
 
@@ -524,7 +524,7 @@ public sealed class LinkStreamer
         {
             answer.Dispose();
             refused.Add(holder.ServerKey);
-            _logger.LogDebug("'{Server}' answered a range of {Path} that was not asked for, so it is not used for this play", server.DisplayName, FormatUtilities.SanitizeForLog(sourcePath));
+            _logger.LogDebug("'{Server}' answered a range of {Path} that was not asked for, so it is not used for this play", FormatUtilities.SanitizeForLog(server.DisplayName), FormatUtilities.SanitizeForLog(sourcePath));
             return (null, StatusCodes.Status502BadGateway);
         }
 

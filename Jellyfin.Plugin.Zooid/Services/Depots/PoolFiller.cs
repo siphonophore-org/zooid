@@ -6,6 +6,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.Zooid.Services.ContentSync.Downloads;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.ContentSync;
 using Jellyfin.Plugin.Zooid.Models.Depots;
@@ -131,7 +132,7 @@ public sealed class PoolFiller
         }
         catch (HttpRequestException ex)
         {
-            _logger.LogDebug(ex, "Could not read the piece list of {Path} from '{Server}', so it is not filled this run", FormatUtilities.SanitizeForLog(row.SourcePath), server.DisplayName);
+            _logger.LogDebug(ex, "Could not read the piece list of {Path} from '{Server}', so it is not filled this run", FormatUtilities.SanitizeForLog(row.SourcePath), FormatUtilities.SanitizeForLog(server.DisplayName));
             return PoolFill.Failed;
         }
 
@@ -166,7 +167,7 @@ public sealed class PoolFiller
 
             if (!string.Equals(local.FileId, pieces.FileId, StringComparison.Ordinal))
             {
-                _logger.LogWarning("The copy of {Path} from '{Server}' does not match its piece list, so it was not taken into the pool cache", FormatUtilities.SanitizeForLog(row.SourcePath), server.DisplayName);
+                _logger.LogWarning("The copy of {Path} from '{Server}' does not match its piece list, so it was not taken into the pool cache", FormatUtilities.SanitizeForLog(row.SourcePath), FormatUtilities.SanitizeForLog(server.DisplayName));
                 Delete(part);
                 return PoolFill.Failed;
             }
@@ -289,14 +290,26 @@ public sealed class PoolFiller
                     return PoolFill.DataReached;
                 }
 
+                // A fill keeps under its own speed and shares the download speed with Content downloads.
+                var wait = TimeSpan.Zero;
                 var rate = _config.Configuration.GetPoolFillSpeedBytes(_time.GetLocalNow().Hour);
                 if (rate > 0)
                 {
                     _speed.SetRate(rate);
-                    if (_speed.Take(read) is { } wait && wait > TimeSpan.Zero)
-                    {
-                        await _delay(wait, cancellationToken).ConfigureAwait(false);
-                    }
+                    wait = _speed.Take(read);
+                }
+
+                var shared = _config.Configuration.GetEffectiveDownloadSpeedBytes();
+                if (shared > 0)
+                {
+                    DownloadService.SharedSpeed.SetRate(shared);
+                    var sharedWait = DownloadService.SharedSpeed.Take(read);
+                    wait = sharedWait > wait ? sharedWait : wait;
+                }
+
+                if (wait > TimeSpan.Zero)
+                {
+                    await _delay(wait, cancellationToken).ConfigureAwait(false);
                 }
 
                 // A play never waits on a fill, so a stream that starts closes the read until it ends.

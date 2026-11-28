@@ -14,6 +14,9 @@ public sealed class PoolIndex
     /// <summary>Gets or sets the files.</summary>
     public List<PoolEntry> Entries { get; set; } = new();
 
+    /// <summary>Gets or sets the titles this server links and so can fill, from its last plan.</summary>
+    public List<string> Linkable { get; set; } = new();
+
     /// <summary>Gets or sets when a full pool last swapped in a film, in UTC.</summary>
     public DateTime? LastFilmSwapUtc { get; set; }
 

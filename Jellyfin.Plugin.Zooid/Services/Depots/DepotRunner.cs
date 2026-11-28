@@ -106,6 +106,7 @@ public sealed class DepotRunner
         progress.Report(20);
 
         var me = _identity.ServerId();
+        pool.SetLinkable(candidates.Select(c => c.Plan.TitleId));
         var plan = DepotPlanner.Plan(candidates.Select(c => c.Plan).ToList(), Depots(me, pool, now), _config.Configuration.HoldersPerTitle, now);
         var byId = candidates.ToDictionary(c => c.Plan.TitleId, StringComparer.Ordinal);
         pool.Rate(candidates.ToDictionary(c => c.Plan.TitleId, c => Rated(c.Plan, now), StringComparer.Ordinal));
@@ -200,7 +201,9 @@ public sealed class DepotRunner
                 held.Select(e => e.TitleId).ToHashSet(StringComparer.Ordinal),
                 held.Where(e => e.LastReadUtc is { } read && now - read < PlayingWindow).Select(e => e.TitleId).ToHashSet(StringComparer.Ordinal),
                 film,
-                series)
+                series,
+                pool.Linkable().ToHashSet(StringComparer.Ordinal),
+                pool.UsedBytes())
         };
 
         var all = _holdings.All();
@@ -218,7 +221,9 @@ public sealed class DepotRunner
                 (holdings?.Titles ?? new List<HeldTitle>()).Select(t => t.TitleId).ToHashSet(StringComparer.Ordinal),
                 new HashSet<string>(StringComparer.Ordinal),
                 null,
-                null));
+                null,
+                (holdings?.Linkable ?? new List<string>()).ToHashSet(StringComparer.Ordinal),
+                holdings?.UsedBytes ?? 0));
         }
 
         return depots;

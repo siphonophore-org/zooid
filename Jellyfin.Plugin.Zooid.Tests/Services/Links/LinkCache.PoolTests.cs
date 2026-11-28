@@ -90,6 +90,28 @@ public sealed class LinkCachePoolTests : IDisposable
     }
 
     /// <summary>
+    /// A pool file read in the last few minutes is not dropped to make room, even when it scores lowest.
+    /// True: a viewer streaming from this holder keeps playing.
+    /// False: making room could pull a file out from under a play.
+    /// </summary>
+    [Fact]
+    public void ReservePoolRoom_PlayingFile_IsKept()
+    {
+        var pool = Online();
+        PutLink(600 * M);
+        PutPool(pool, "1-low", 200 * M, 0.1);
+        PutPool(pool, "2-high", 200 * M, 0.9);
+        pool.Read("1-low", DateTime.UtcNow);
+
+        using (var room = _cache.ReservePoolRoom(150 * M, NoTitles))
+        {
+            Assert.NotNull(room);
+        }
+
+        Assert.Equal(new[] { "1-low" }, pool.List().Select(e => e.FileId));
+    }
+
+    /// <summary>
     /// A fill that cannot fit, even with every other pool file gone, gets no room, and the title being filled is kept.
     /// True: the pool never passes its share or Cache size.
     /// False: a fill would run past the limit, or drop the files of its own title.
