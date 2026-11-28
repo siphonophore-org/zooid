@@ -550,7 +550,7 @@ Returns the stamps this server holds for a batch of its own keys. The caller rea
 
 ### GET /zooid/peer/stream/{itemid}?viewerid={id}&probe={bool}&fill={bool}&download={bool}
 
-Streams one of this server's files to a linking server, with ranges. The linking server's link file route calls it, and `HEAD` answers the same way without the body. A `HEAD` passes the same checks and counts as a stream, as a `GET` does. The answer is not signed.
+Streams one of this server's files to a linking server, with ranges. The linking server's link file route calls it, and `HEAD` answers the same way without the body. A `HEAD` passes the same checks, but takes no stream and counts as none. The answer is not signed.
 
 * `viewerId` is the opaque ID the linking server gives its viewer. It is empty for the linking server's media probe.
 * `probe` marks the media probe. A probe gets a byte allowance that reads media info but cannot copy the file.
