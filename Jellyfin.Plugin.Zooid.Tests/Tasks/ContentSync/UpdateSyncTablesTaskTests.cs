@@ -421,12 +421,12 @@ public sealed class UpdateSyncTablesTaskTests : IDisposable
         var config = new PluginConfiguration();
         config.Servers.Add(new SourceServer
         {
-            Key = "main", Name = "Main", ServerId = "aaaa1111", Url = "http://main:8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true }, Mode = ServerMode.Pull,
+            Key = "main", Name = "Main", Url = "http://main:8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { ServerId = "aaaa1111", Accepted = true }, Mode = ServerMode.Pull,
             LibraryMappings = { new LibraryMapping { SourceLibraryId = "m", LocalLibraryId = "l", SourceRootPath = "/media/Movies", LocalRootPath = "/media/Movies" } }
         });
         config.Servers.Add(new SourceServer
         {
-            Key = "sibling", Name = "Sibling", ServerId = "bbbb2222", Url = "http://sibling:8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true }, Mode = ServerMode.Sync,
+            Key = "sibling", Name = "Sibling", Url = "http://sibling:8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { ServerId = "bbbb2222", Accepted = true }, Mode = ServerMode.Sync,
             LibraryMappings =
             {
                 new LibraryMapping { SourceLibraryId = "m", LocalLibraryId = "l", SourceRootPath = "/media/Movies", LocalRootPath = "/media/Movies" },

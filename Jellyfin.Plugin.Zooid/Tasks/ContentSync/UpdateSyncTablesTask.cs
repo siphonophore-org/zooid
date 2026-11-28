@@ -143,7 +143,7 @@ public class UpdateSyncTablesTask
     /// <param name="libraryManager">Reads and changes Jellyfin's library.</param>
     /// <param name="watermarks">Holds when each source was last scanned, or null when scans are never incremental.</param>
     /// <param name="linkFiles">Reads and writes link files, or null when linking is not available.</param>
-    /// <param name="applicationHost">Gives this server's id and name.</param>
+    /// <param name="identity">Gives this server's ID, which origins are compared with.</param>
     /// <param name="rehomer">Points links at another server, or null when linking is not available.</param>
     /// <param name="statistics">Keeps what each scan found for the Statistics page, or null to keep nothing.</param>
     /// <param name="userManager">Finds the local users the watched filter names, or null to skip the filter.</param>
@@ -156,18 +156,20 @@ public class UpdateSyncTablesTask
         ILibraryManager libraryManager,
         ScanWatermarkStore watermarks,
         LinkFiles? linkFiles = null,
-        MediaBrowser.Controller.IServerApplicationHost? applicationHost = null,
+        Services.Connections.IdentityStore? identity = null,
         LinkRehomer? rehomer = null,
         SyncStatisticsStore? statistics = null,
         IUserManager? userManager = null,
-        IUserDataManager? userData = null)
+        IUserDataManager? userData = null,
+        MappingPaths? paths = null)
         : base(logger, manager, clientFactory, configManager, watermarks, statistics)
     {
         _libraryManager = libraryManager;
         _userManager = userManager;
         _userData = userData;
         _linkFiles = linkFiles;
-        _localServerId = applicationHost?.SystemId;
+        _localServerId = identity?.ServerId();
+        _paths = paths;
         _rehomer = rehomer;
     }
 
@@ -307,9 +309,21 @@ public class UpdateSyncTablesTask
     private static bool CoveredByAnotherServer(PluginConfiguration config, SyncItem row)
         => !string.IsNullOrEmpty(row.LocalPath)
             && config.GetPullServers().Any(server => !string.Equals(server.Key, row.ServerKey, StringComparison.OrdinalIgnoreCase)
-                && server.GetEnabledLibraryMappings().Any(mapping => IsUnder(row.LocalPath, mapping.LocalRootPath)));
+                && server.GetEnabledLibraryMappings().Any(mapping => MappingPaths.IsUnderAny(mapping, row.LocalPath)));
 
     private readonly string? _localServerId;
+    private readonly MappingPaths? _paths;
+
+    /// <summary>
+    /// Gets a source file's path here, placing a new title folder of a split mapping.
+    /// </summary>
+    /// <param name="source">The offer.</param>
+    /// <param name="sourcePath">The file's path on the source.</param>
+    /// <returns>The path here, or null when no path of a split has room.</returns>
+    private string? LocalPathOf(ContentRefreshWork source, string sourcePath)
+        => _paths is null
+            ? PathUtilities.TranslatePath(sourcePath, source.Mapping.SourceRootPath, source.Mapping.LocalRootPath)
+            : _paths.LocalPathFor(source.Source.Server, source.Mapping, sourcePath, MediaItemUtilities.GetItemSize(source.SourceItem));
 
     /// <summary>
     /// Source item ids whose offers were left out this run because the file is not the offering
@@ -344,13 +358,13 @@ public class UpdateSyncTablesTask
         foreach (var server in config.GetPullServers())
         {
             if (string.Equals(server.Key, offeringKey, StringComparison.OrdinalIgnoreCase)
-                || !SameServer(originServerId, server.ServerId)
+                || !SameServer(originServerId, server.PeerId)
                 || (answered is not null && !answered(server.Key)))
             {
                 continue;
             }
 
-            if (server.GetEnabledLibraryMappings().Any(mapping => IsUnder(localPath, mapping.LocalRootPath)))
+            if (server.GetEnabledLibraryMappings().Any(mapping => MappingPaths.IsUnderAny(mapping, localPath)))
             {
                 return server.DisplayName;
             }
@@ -362,19 +376,6 @@ public class UpdateSyncTablesTask
     private static bool SameServer(string? a, string? b)
         => !string.IsNullOrEmpty(a) && !string.IsNullOrEmpty(b)
             && string.Equals(a.Replace("-", string.Empty, StringComparison.Ordinal), b.Replace("-", string.Empty, StringComparison.Ordinal), StringComparison.OrdinalIgnoreCase);
-
-    private static bool IsUnder(string path, string? root)
-    {
-        if (string.IsNullOrEmpty(path) || string.IsNullOrWhiteSpace(root))
-        {
-            return false;
-        }
-
-        var folder = root.TrimEnd('/', '\\');
-        return path.Length > folder.Length + 1
-            && path.StartsWith(folder, StringComparison.OrdinalIgnoreCase)
-            && (path[folder.Length] == '/' || path[folder.Length] == '\\');
-    }
 
     /// <summary>
     /// Says whether a row's offer was left out this run and the row records no origin.
@@ -400,7 +401,8 @@ public class UpdateSyncTablesTask
             // In a Link library every holder's offer counts, so only copies are checked.
             if (origin is not null
                 && AlwaysKeep.StorageFor(item.Mapping, path) != StorageMode.Link
-                && DecidedElsewhere(config, _localServerId, item.Source.Key, origin, PathUtilities.TranslatePath(path!, item.Mapping.SourceRootPath, item.Mapping.LocalRootPath), ListedCleanly) is { } decider)
+                && LocalPathOf(item, path!) is { } here
+                && DecidedElsewhere(config, _localServerId, item.Source.Key, origin, here, ListedCleanly) is { } decider)
             {
                 _notTheirs.Add(item.SourceItem.Id!.Value.ToString("N", CultureInfo.InvariantCulture));
                 Logger.LogDebug("Left out {Path} offered by '{Server}': the file first came from {Decider}, which decides about it", FormatUtilities.SanitizeForLog(path), item.Source.Name, decider);
@@ -847,7 +849,12 @@ public class UpdateSyncTablesTask
         var sourceItemId = source.SourceItem.Id!.Value.ToString("N", CultureInfo.InvariantCulture);
         var sourceSize = MediaItemUtilities.GetItemSize(source.SourceItem);
         var sourceCreateDate = source.SourceItem.DateCreated?.DateTime ?? DateTime.UtcNow;
-        var localPath = PathUtilities.TranslatePath(sourcePath, source.Mapping.SourceRootPath, source.Mapping.LocalRootPath);
+        var localPath = LocalPathOf(source, sourcePath);
+        if (localPath is null)
+        {
+            Logger.LogInformation("No path of the split for {Library} has room for {Path}. It waits until one does", FormatUtilities.SanitizeForLog(source.Mapping.LocalLibraryName), FormatUtilities.SanitizeForLog(sourcePath));
+            return Task.FromResult<SyncItem?>(null);
+        }
 
         var storage = AlwaysKeep.StorageFor(source.Mapping, sourcePath);
         var picked = source.Mapping.StorageMode == StorageMode.Link && storage == StorageMode.Copy;
@@ -1139,7 +1146,7 @@ public class UpdateSyncTablesTask
     {
         ArgumentNullException.ThrowIfNull(source);
         var path = source.SourceItem.Path;
-        return string.IsNullOrEmpty(path) ? null : PathUtilities.TranslatePath(path, source.Mapping.SourceRootPath, source.Mapping.LocalRootPath);
+        return string.IsNullOrEmpty(path) ? null : LocalPathOf(source, path);
     }
 
     /// <inheritdoc />
@@ -1584,7 +1591,7 @@ public class UpdateSyncTablesTask
     private bool WatchedHere(LibraryMapping mapping, BaseItemDto item, IReadOnlyList<Guid>? users)
         => users is not null
             && !string.IsNullOrEmpty(item.Path)
-            && LocalWatched.ByAll(PathUtilities.TranslatePath(item.Path, mapping.SourceRootPath, mapping.LocalRootPath), users, _libraryManager, _userManager, _userData);
+            && MappingPaths.CandidatePaths(mapping, item.Path).Any(path => LocalWatched.ByAll(path, users, _libraryManager, _userManager, _userData));
 
     /// <summary>
     /// Builds an Ignored row for an item every selected user has played.

@@ -104,6 +104,19 @@ public sealed class MappingPaths
     }
 
     /// <summary>
+    /// Gets where a connection's file could sit here: its path under each of the mapping's paths, without placing anything.
+    /// </summary>
+    /// <param name="mapping">The library mapping.</param>
+    /// <param name="sourcePath">The file's path on the connection.</param>
+    /// <returns>One path for each of the mapping's paths.</returns>
+    public static IEnumerable<string> CandidatePaths(LibraryMapping mapping, string sourcePath)
+    {
+        ArgumentNullException.ThrowIfNull(mapping);
+        ArgumentNullException.ThrowIfNull(sourcePath);
+        return mapping.LocalRoots().Select(root => PathUtilities.TranslatePath(sourcePath, mapping.SourceRootPath, root));
+    }
+
+    /// <summary>
     /// Gets the path a local file has on the connection, from whichever of the mapping's paths it sits under.
     /// </summary>
     /// <param name="mapping">The library mapping.</param>
