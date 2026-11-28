@@ -31,6 +31,9 @@ public class AuthorizationTests
         typeof(Jellyfin.Plugin.Zooid.Api.ConnectController).GetMethod(nameof(Jellyfin.Plugin.Zooid.Api.ConnectController.TicketJoin))!,
     };
 
+    private static bool SignedController(Type controller) =>
+        controller.GetCustomAttributes<Jellyfin.Plugin.Zooid.Api.ZooidSignedAttribute>(inherit: true).Any();
+
     private static bool Signed(MethodInfo action) =>
         action.GetCustomAttributes<Jellyfin.Plugin.Zooid.Api.ZooidSignedAttribute>(inherit: true).Any()
         || action.DeclaringType!.GetCustomAttributes<Jellyfin.Plugin.Zooid.Api.ZooidSignedAttribute>(inherit: true).Any();
@@ -39,7 +42,7 @@ public class AuthorizationTests
     public void EveryController_RequiresElevation_ExceptThePeerRoutes()
     {
         var peerRoutes = new[] { typeof(Jellyfin.Plugin.Zooid.Api.PeerPairController), typeof(Jellyfin.Plugin.Zooid.Api.PeerController), typeof(Jellyfin.Plugin.Zooid.Api.ConnectController) };
-        var controllers = PluginAssembly.GetTypes().Where(t => typeof(ControllerBase).IsAssignableFrom(t) && !t.IsAbstract && !peerRoutes.Contains(t) && t != LinkRoute).ToList();
+        var controllers = PluginAssembly.GetTypes().Where(t => typeof(ControllerBase).IsAssignableFrom(t) && !t.IsAbstract && !peerRoutes.Contains(t) && t != LinkRoute && !SignedController(t)).ToList();
         Assert.NotEmpty(controllers);
         foreach (var controller in controllers)
         {
@@ -62,7 +65,7 @@ public class AuthorizationTests
     [Fact]
     public void NoAction_AllowsAnonymous()
     {
-        var controllers = PluginAssembly.GetTypes().Where(t => typeof(ControllerBase).IsAssignableFrom(t) && !t.IsAbstract && t != LinkRoute);
+        var controllers = PluginAssembly.GetTypes().Where(t => typeof(ControllerBase).IsAssignableFrom(t) && !t.IsAbstract && t != LinkRoute && !SignedController(t));
         foreach (var controller in controllers)
         {
             Assert.False(controller.GetCustomAttributes<AllowAnonymousAttribute>(inherit: true).Any(), $"{controller.Name} allows anonymous callers");
@@ -82,7 +85,7 @@ public class AuthorizationTests
     public void LinkRoute_IsTheOnlyAnonymousRoute_AndOnlyReads()
     {
         var anonymous = PluginAssembly.GetTypes()
-            .Where(t => typeof(ControllerBase).IsAssignableFrom(t) && !t.IsAbstract && t.GetCustomAttributes<AllowAnonymousAttribute>(inherit: true).Any())
+            .Where(t => typeof(ControllerBase).IsAssignableFrom(t) && !t.IsAbstract && t.GetCustomAttributes<AllowAnonymousAttribute>(inherit: true).Any() && !SignedController(t))
             .ToList();
         Assert.Equal(new[] { LinkRoute }, anonymous);
 

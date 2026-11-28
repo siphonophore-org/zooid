@@ -1,0 +1,176 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Jellyfin.Data.Enums;
+using Jellyfin.Database.Implementations.Entities;
+using Jellyfin.Plugin.Zooid.Models.Catalog;
+using Jellyfin.Plugin.Zooid.Models.Configuration;
+using Jellyfin.Plugin.Zooid.Services;
+using Jellyfin.Plugin.Zooid.Services.Configuration;
+using MediaBrowser.Controller.Dto;
+using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Library;
+using MediaBrowser.Model.Dto;
+using MediaBrowser.Model.Entities;
+using MediaBrowser.Model.Querying;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Jellyfin.Plugin.Zooid.Services.Catalog;
+
+/// <summary>
+/// Answers a connection's catalog questions from this server's library, only for the libraries offered to it, as its Plays as user sees them.
+/// </summary>
+[PluginService(ServiceLifetime.Singleton)]
+public sealed class CatalogService
+{
+    private readonly ILibraryManager _library;
+    private readonly IDtoService _dtos;
+    private readonly IUserManager _users;
+    private readonly IPluginConfigurationManager _config;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="CatalogService"/> class.
+    /// </summary>
+    /// <param name="library">Reads items.</param>
+    /// <param name="dtos">Turns items into what Jellyfin's own API returns.</param>
+    /// <param name="users">Finds the Plays as user.</param>
+    /// <param name="config">Reads what each connection is offered.</param>
+    public CatalogService(ILibraryManager library, IDtoService dtos, IUserManager users, IPluginConfigurationManager config)
+    {
+        ArgumentNullException.ThrowIfNull(library);
+        ArgumentNullException.ThrowIfNull(dtos);
+        ArgumentNullException.ThrowIfNull(users);
+        ArgumentNullException.ThrowIfNull(config);
+        _library = library;
+        _dtos = dtos;
+        _users = users;
+        _config = config;
+    }
+
+    /// <summary>
+    /// Lists the libraries offered to a connection.
+    /// </summary>
+    /// <param name="server">The connection's entry.</param>
+    /// <returns>The offered libraries, with their folders on this server.</returns>
+    public IReadOnlyList<VirtualFolderInfo> Libraries(SourceServer server)
+    {
+        ArgumentNullException.ThrowIfNull(server);
+        var offered = Offered(server);
+        return _library.GetVirtualFolders().Where(f => Guid.TryParse(f.ItemId, out var id) && offered.Contains(id)).ToList();
+    }
+
+    /// <summary>
+    /// Reads one page of items for a connection.
+    /// </summary>
+    /// <param name="server">The connection's entry.</param>
+    /// <param name="query">The question.</param>
+    /// <returns>The page, or an empty page when the folder asked for is not offered.</returns>
+    public QueryResult<BaseItemDto> Items(SourceServer server, CatalogQuery query)
+    {
+        ArgumentNullException.ThrowIfNull(server);
+        ArgumentNullException.ThrowIfNull(query);
+        var offered = Offered(server);
+        if (offered.Count == 0 || (query.ParentId is { } parent && !Inside(parent, offered)))
+        {
+            return new QueryResult<BaseItemDto>(query.StartIndex, 0, Array.Empty<BaseItemDto>());
+        }
+
+        var user = PlaysAs(server);
+        var internalQuery = new InternalItemsQuery(user)
+        {
+            Recursive = query.Recursive || query.ParentId is null,
+            StartIndex = Math.Max(0, query.StartIndex),
+            Limit = Math.Clamp(query.Limit, 1, CatalogQuery.MaxLimit),
+            SearchTerm = string.IsNullOrWhiteSpace(query.SearchTerm) ? null : query.SearchTerm,
+            MinDateLastSaved = query.MinDateLastSaved,
+            IncludeItemTypes = query.IncludeItemTypes.Select(t => Enum.TryParse<BaseItemKind>(t, true, out var kind) ? (BaseItemKind?)kind : null).OfType<BaseItemKind>().ToArray(),
+            OrderBy = query.SortBy.Select(s => Enum.TryParse<ItemSortBy>(s, true, out var by) ? (ItemSortBy?)by : null).OfType<ItemSortBy>()
+                .Select(by => (by, query.Descending ? Jellyfin.Database.Implementations.Enums.SortOrder.Descending : Jellyfin.Database.Implementations.Enums.SortOrder.Ascending)).ToList(),
+            DtoOptions = Options(query),
+        };
+
+        if (query.ParentId is { } within)
+        {
+            internalQuery.ParentId = within;
+        }
+        else
+        {
+            internalQuery.TopParentIds = offered.ToArray();
+        }
+
+        if (query.Ids.Count > 0)
+        {
+            internalQuery.ItemIds = query.Ids.Take(CatalogQuery.MaxLimit).ToArray();
+        }
+
+        IReadOnlyList<BaseItem> items;
+        int total;
+        if (query.Paths.Count > 0)
+        {
+            items = query.Paths.Take(CatalogQuery.MaxLimit)
+                .Select(p => _library.FindByPath(p, null))
+                .OfType<BaseItem>()
+                .Where(i => Inside(i.Id, offered))
+                .ToList();
+            total = items.Count;
+        }
+        else
+        {
+            var result = _library.GetItemsResult(internalQuery);
+            items = result.Items;
+            total = result.TotalRecordCount;
+        }
+
+        var dtos = _dtos.GetBaseItemDtos(items, internalQuery.DtoOptions, user);
+        return new QueryResult<BaseItemDto>(internalQuery.StartIndex, total, dtos);
+    }
+
+    /// <summary>
+    /// Gets the local user a connection's reads and plays show under.
+    /// </summary>
+    /// <param name="server">The connection's entry.</param>
+    /// <returns>The user, or null when none is set, which reads everything offered.</returns>
+    public User? PlaysAs(SourceServer server)
+    {
+        ArgumentNullException.ThrowIfNull(server);
+        var id = server.PlaysAsUserId.Length > 0 ? server.PlaysAsUserId : _config.Configuration.PlaysAsUserId;
+        return Guid.TryParse(id, out var userId) ? _users.GetUserById(userId) : null;
+    }
+
+    /// <summary>
+    /// Checks whether an item sits inside a library offered to a connection.
+    /// </summary>
+    /// <param name="server">The connection's entry.</param>
+    /// <param name="itemId">The item.</param>
+    /// <returns><c>true</c> when the item is in an offered library.</returns>
+    public bool IsOffered(SourceServer server, Guid itemId)
+    {
+        ArgumentNullException.ThrowIfNull(server);
+        return Inside(itemId, Offered(server));
+    }
+
+    private static HashSet<Guid> Offered(SourceServer server) =>
+        server.OfferedLibraryIds.Select(id => Guid.TryParse(id, out var guid) ? guid : Guid.Empty).Where(g => g != Guid.Empty).ToHashSet();
+
+    private bool Inside(Guid itemId, HashSet<Guid> offered)
+    {
+        if (offered.Contains(itemId))
+        {
+            return true;
+        }
+
+        var item = _library.GetItemById(itemId);
+        return item is not null && _library.GetCollectionFolders(item).Any(f => offered.Contains(f.Id));
+    }
+
+    private static DtoOptions Options(CatalogQuery query)
+    {
+        var fields = query.Fields.Select(f => Enum.TryParse<ItemFields>(f, true, out var field) ? (ItemFields?)field : null).OfType<ItemFields>().ToArray();
+        return new DtoOptions(false)
+        {
+            Fields = fields,
+            EnableImages = query.EnableImages,
+            EnableUserData = false,
+        };
+    }
+}
