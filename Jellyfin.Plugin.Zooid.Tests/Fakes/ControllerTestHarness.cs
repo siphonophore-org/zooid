@@ -304,7 +304,8 @@ public sealed class ControllerTestHarness : IDisposable
             .AddSingleton(Content)
             .AddSingleton(Metadata)
             .AddSingleton(People)
-            .AddSingleton(Removed);
+            .AddSingleton(Removed)
+            .AddSingleton(new Jellyfin.Plugin.Zooid.Services.Catalog.CatalogService(Library, InterfaceStub.Create<MediaBrowser.Controller.Dto.IDtoService>().Proxy, UserManager, Config));
         more?.Invoke(services);
         return services.BuildServiceProvider();
     }

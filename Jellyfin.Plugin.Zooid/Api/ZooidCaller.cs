@@ -1,6 +1,5 @@
 using System;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
-using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Connections;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -32,9 +31,6 @@ public static class ZooidCaller
     public static Guid? PlaysAs(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        var entry = Entry(context);
-        var config = context.RequestServices.GetRequiredService<IPluginConfigurationManager>().Configuration;
-        var id = entry is { PlaysAsUserId.Length: > 0 } ? entry.PlaysAsUserId : config.PlaysAsUserId;
-        return Guid.TryParse(id, out var user) ? user : null;
+        return context.RequestServices.GetRequiredService<Services.Catalog.CatalogService>().PlaysAsId(Entry(context));
     }
 }

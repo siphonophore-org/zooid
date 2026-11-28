@@ -82,7 +82,6 @@ public static class HintDelivery
         401 or 403 => RefusalReason(body),
         404 => "Zooid is not installed on the peer",
         426 => body,
-        428 => "the peer could not pair with this server. It has to reach this server at the URL on its entry for it: " + body,
-        _ => "the peer does not list this server as a source: " + body
+        _ => "the connection's direction or types there do not take these changes: " + body
     };
 }

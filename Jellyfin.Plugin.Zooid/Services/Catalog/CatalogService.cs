@@ -153,12 +153,11 @@ public sealed class CatalogService
     /// <summary>
     /// Gets the ID of the local user a connection's reads and plays show under, whether or not that user still exists.
     /// </summary>
-    /// <param name="server">The connection's entry.</param>
+    /// <param name="server">The connection's entry, or null to read the plugin's own Plays as.</param>
     /// <returns>The user's ID, or null when none is set.</returns>
-    public Guid? PlaysAsId(SourceServer server)
+    public Guid? PlaysAsId(SourceServer? server)
     {
-        ArgumentNullException.ThrowIfNull(server);
-        var id = server.PlaysAsUserId.Length > 0 ? server.PlaysAsUserId : _config.Configuration.PlaysAsUserId;
+        var id = server is { PlaysAsUserId.Length: > 0 } ? server.PlaysAsUserId : _config.Configuration.PlaysAsUserId;
         return Guid.TryParse(id, out var userId) && userId != Guid.Empty ? userId : null;
     }
 

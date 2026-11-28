@@ -40,7 +40,7 @@ public static class LinkFallback
             }
 
             var path = server.GetEnabledLibraryMappings()
-                .Select(m => InSourceStyle(MappingPaths.SourcePathFor(m, link.CopiedPath), m.SourceRootPath))
+                .Select(m => MappingPaths.SourcePathFor(m, link.CopiedPath))
                 .FirstOrDefault(p => p is not null);
             if (path is not null)
             {
@@ -48,10 +48,4 @@ public static class LinkFallback
             }
         }
     }
-
-    /// <summary>Writes a path with the separator the other server's library root uses, since that server looks the file up by it.</summary>
-    private static string? InSourceStyle(string? path, string sourceRoot)
-        => path is not null && sourceRoot.Contains('\\', StringComparison.Ordinal) && !sourceRoot.Contains('/', StringComparison.Ordinal)
-            ? path.Replace('/', '\\')
-            : path;
 }

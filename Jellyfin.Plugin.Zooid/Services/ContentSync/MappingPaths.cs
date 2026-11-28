@@ -127,7 +127,7 @@ public sealed class MappingPaths
     }
 
     /// <summary>
-    /// Gets the path a local file has on the connection, from whichever of the mapping's paths it sits under.
+    /// Gets the path a local file has on the connection, from whichever of the mapping's paths it sits under, in the connection's separators.
     /// </summary>
     /// <param name="mapping">The library mapping.</param>
     /// <param name="localPath">The file's path here.</param>
@@ -141,7 +141,15 @@ public sealed class MappingPaths
         }
 
         var root = RootOf(mapping, localPath);
-        return root is null ? null : PathUtilities.TranslatePath(localPath, root, mapping.SourceRootPath);
+        if (root is null)
+        {
+            return null;
+        }
+
+        // The connection looks the file up by its own separators.
+        var path = PathUtilities.TranslatePath(localPath, root, mapping.SourceRootPath);
+        var backslashed = mapping.SourceRootPath.Contains('\\', StringComparison.Ordinal) && !mapping.SourceRootPath.Contains('/', StringComparison.Ordinal);
+        return backslashed ? path.Replace('/', '\\') : path.Replace('\\', '/');
     }
 
     /// <summary>
