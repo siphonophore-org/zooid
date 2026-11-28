@@ -4,6 +4,8 @@ A connection is two servers that accepted each other. Servers connect with a one
 
 The **Connections** page shows count cards for **Connections**, **Waiting**, **Started joins**, **Open codes**, and **Blocked servers**, the **Use a code** and **Make join code** buttons, and one table of every server this one knows of. The table lists the connections in rank order, then what waits here, the joins this server started, and the blocked servers, each with its state: **Connected**, **Disabled**, **Waiting**, **Ignored**, **Joining**, or **Blocked**. Search finds a server by name, address, or fingerprint, and the state filter narrows the table. Select a row to open it in a sidecar. [Setup](Setup.md) walks through a first connection.
 
+![The Connections page](screenshots/Connections.png)
+
 While this server has no address of its own, the page says "Add this server's address under Settings, This server, before you make a join code."
 
 ## This Server
@@ -29,6 +31,8 @@ Zooid makes this server's identity the first time it needs one. The identity is 
 ## Join Codes
 
 **Make join code** opens a sidecar that makes a code another server uses once to connect to this one.
+
+![Making a join code](screenshots/settings/Join%20Code.png)
 
 1. Optionally enter a **Server URL**, where the other server reaches this one. Leave it blank to use the first of **Server URLs**.
 2. Leave **Accept on use** on to connect as soon as the code is used, or turn it off to accept the join by hand once it waits here.
@@ -96,6 +100,8 @@ The introducer cannot swap a key, since only the first server's signature makes 
 
 A connection's row shows its rank, name, fingerprint, and Server URL, with a badge for its Direction, a **Depot** badge for a depot, and a **Manager** badge for this server's manager. Select it to open its editor in a sidecar, then select **Save**.
 
+![A connection's editor](screenshots/settings/Connection.png)
+
 A connection that joins starts as **Sync** and **Enabled**, takes the other server's **Server URLs** as its **Server URL** and **Alternative URLs**, and offers it no libraries.
 
 ### General
@@ -106,7 +112,7 @@ A connection that joins starts as **Sync** and **Enabled**, takes the other serv
 * **Sync types** holds a switch for **Content**, **Metadata**, and **People**. A type turned off here is never scanned from this connection, its live changes from there are refused, and this server sends it none. A type also needs its switch on under **Settings**.
 * **Rank** is the connection's place in the list. Higher ranked connections win ties. See [Several Servers](SyncTypes.md#several-servers).
 * **Reader rating** is **None**, **Low**, **Medium**, or **High**. It sets how gladly this server serves that one. A server reads first from those that rate it highest. See [Choosing a Server](Links.md#choosing-a-server).
-* **Plays as** names the local user this connection's reads, plays, and downloads show under. **Default** uses the one under **This server**.
+* **Plays as** names the local user this connection's reads, plays, and downloads show under. **Default** uses the one under **Settings > This server**.
 
 | Direction | What happens |
 | :--- | :--- |
@@ -148,7 +154,7 @@ A blocked server shows in the table as **Blocked**. A blocked server's calls, jo
 
 ## Plays As
 
-Usernames never cross between servers. A connection's reads, plays, and downloads show here under one local user, its **Plays as** user. It is the user set on the connection, or the one under **This server** when the connection says **Default**.
+Usernames never cross between servers. A connection's reads, plays, and downloads show here under one local user, its **Plays as** user. It is the user set on the connection, or the one under **Settings > This server** when the connection says **Default**.
 
 * Catalog reads list only the items that user can see in the offered libraries.
 * A file is served only when that user may download.

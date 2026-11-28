@@ -52,6 +52,7 @@ nav:
       - People: People.md
   - Features:
       - Links: Links.md
+      - Depots: Depots.md
       - Live Changes: LiveChanges.md
       - Metadata Provider: MetadataProvider.md
   - Reference:

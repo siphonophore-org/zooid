@@ -513,7 +513,7 @@ export default function (view) {
         var body = make('div', 'stolon-stack');
         var line = status();
         body.appendChild(line);
-        body.appendChild(help(tr('HelpWaiting')));
+        body.appendChild(help(tr('HelpWaitingItem')));
         body.appendChild(details([
             [tr('LabelType'), tr(KINDS[row.PendingKind] || 'ButtonJoin')],
             [tr('LabelFingerprint'), row.Fingerprint],

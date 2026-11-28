@@ -74,12 +74,12 @@ test('the connections card counts the connections turned on and the depots, and 
     assert.equal(mod.connectionsCard(strings, { Servers: [] }, null, {}).detail, 'DashboardNoConnections');
 });
 
-test('the connections card turns orange for introductions waiting, leaving out ignored ones and joins', async function () {
+test('the connections card turns orange for joins and introductions waiting, leaving out ignored ones', async function () {
     var mod = await dashboard();
     var config = { Servers: [{ Key: 'a', IsEnabled: true, Identity: { Accepted: true } }] };
     var pending = [{ Kind: 'Introduction' }, { Kind: 'IntroduceAsk' }, { Kind: 'Introduction', Ignored: true }, { Kind: 'Join' }];
     var card = mod.connectionsCard(strings, config, { Pending: pending }, {});
-    assert.equal(card.status, 'DashboardIntroductionsWaitMany:2');
+    assert.equal(card.status, 'DashboardWaitingMany:3');
     assert.equal(card.statusColor, 'orange');
     assert.equal(mod.connectionsCard(strings, config, null, {}).statusColor, 'green');
 });

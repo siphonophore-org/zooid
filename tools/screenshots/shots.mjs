@@ -47,13 +47,21 @@ async function row(p, name, sidecar) {
   await p.waitForTimeout(1200);
   return p.evaluateHandle((id) => document.querySelector('#' + id + ' .stolon-sidecar-panel'), sidecar);
 }
-// Opens the first server's card on Servers.
-async function firstServer(p) {
-  await p.evaluate(() => {
-    const card = document.querySelector('#serverList .stolon-card-item');
-    (card.querySelector('.stolon-card-item-head, [role=button], .stolon-card-item-header') || card).click();
-  });
-  await p.waitForTimeout(800);
+// Opens the row of the Connections table whose name reads a text, and waits for its sidecar.
+async function openConnection(p, name) {
+  await table(p);
+  await p.evaluate((n) => [...document.querySelectorAll('#connectionsTable .stolon-table-row')].find((r) => r.textContent.indexOf(n) >= 0).click(), name);
+  await p.waitForTimeout(1500);
+}
+// Saves one part of an open sidecar, which scrolls inside its panel.
+async function inSidecar(p, handle, file) {
+  await p.evaluate((el) => el.scrollIntoView({ block: 'start' }), handle);
+  await p.waitForTimeout(300);
+  await handle.screenshot({ path: OUT + file });
+}
+// The open sidecar's panel.
+async function sidecarPanel(p) {
+  return p.evaluateHandle(() => [...document.querySelectorAll('.stolon-sidecar-panel')].pop());
 }
 // The sidecar's panel at the window's full height, cropped to the panel.
 async function sidecar(p, panel, file) {
@@ -63,19 +71,14 @@ async function sidecar(p, panel, file) {
 const shots = {
   'Dashboard': { page: 'dashboard', vp: { width: 800, height: 1400 }, act: (p) => content(p, 'Dashboard.png') },
   'Dashboard Phone': { page: 'dashboard', vp: { width: 375, height: 1500 }, act: (p) => content(p, 'Dashboard Phone.png') },
-  'settings/Servers': { page: 'servers', act: (p) => contentTo(p, '#btnAddServer', 'settings/Servers.png') },
-  'settings/Connection': { page: 'servers', act: async (p) => { await firstServer(p); await element(p, await section(p, 'serverStepConnection'), 'settings/Connection.png'); } },
-  'settings/Authentication': { page: 'servers', act: async (p) => { await firstServer(p); await element(p, await section(p, 'serverStepAuthentication'), 'settings/Authentication.png'); } },
-  'settings/Check Link': { page: 'servers', act: async (p) => {
-      await firstServer(p);
-      await section(p, 'serverStepAuthentication');
-      await p.evaluate(() => { document.getElementById('peerCheckArea').classList.remove('stolon-hidden'); document.getElementById('btnCheckPeer').click(); });
-      await p.waitForTimeout(1500);
-      await element(p, await $(p, '#peerCheckArea'), 'settings/Check Link.png');
-    } },
-  'settings/Linking': { page: 'servers', act: async (p) => { await firstServer(p); await element(p, await section(p, 'serverStepStream'), 'settings/Linking.png'); } },
-  'settings/Library Mapping': { page: 'servers', act: async (p) => { await firstServer(p); await element(p, await section(p, 'serverStepLibraries'), 'settings/Library Mapping.png'); } },
-  'settings/User Mapping': { page: 'servers', act: async (p) => { await firstServer(p); await element(p, await section(p, 'serverStepUsers'), 'settings/User Mapping.png'); } },
+  'Connections': { page: 'connections', vp: { width: 800, height: 1100 }, act: async (p) => { await table(p); await content(p, 'Connections.png'); } },
+  'Connections Phone': { page: 'connections', vp: { width: 375, height: 1300 }, act: async (p) => { await table(p); await content(p, 'Connections Phone.png'); } },
+  'settings/Connection': { page: 'connections', vp: { width: 800, height: 1400 }, act: async (p) => { await openConnection(p, 'Basement'); await sidecar(p, await sidecarPanel(p), 'settings/Connection.png'); } },
+  'settings/Library Mapping': { page: 'connections', vp: { width: 800, height: 1400 }, act: async (p) => { await openConnection(p, 'Basement'); await inSidecar(p, await section(p, 'Library mappings'), 'settings/Library Mapping.png'); } },
+  'settings/Linking': { page: 'connections', vp: { width: 800, height: 1400 }, act: async (p) => { await openConnection(p, 'Basement'); await inSidecar(p, await section(p, 'Linking'), 'settings/Linking.png'); } },
+  'settings/Join Code': { page: 'connections', vp: { width: 800, height: 900 }, act: async (p) => { await table(p); await p.click('#btnMakeJoinCode'); await p.waitForTimeout(1200); await sidecar(p, await sidecarPanel(p), 'settings/Join Code.png'); } },
+  'settings/Waiting': { page: 'connections', vp: { width: 800, height: 900 }, act: async (p) => { await openConnection(p, 'Garage'); await sidecar(p, await sidecarPanel(p), 'settings/Waiting.png'); } },
+  'settings/This Server': { page: 'settings', act: async (p) => element(p, await section(p, 'thisServerContent'), 'settings/This Server.png') },
   'settings/Storage': { page: 'storage', vp: { width: 800, height: 2600 }, act: async (p) => { await p.waitForTimeout(1500); await content(p, 'settings/Storage.png'); } },
   'settings/Storage Phone': { page: 'storage', vp: { width: 375, height: 1400 }, act: async (p) => { await p.waitForTimeout(800); await contentTo(p, '#storageLibrariesSection', 'settings/Storage Phone.png'); } },
   'settings/Storage Library': { page: 'storage', vp: { width: 800, height: 1300 }, act: async (p) => {

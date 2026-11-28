@@ -10,20 +10,19 @@ window.addEventListener('unhandledrejection', function (e) { __errs.push('reject
     var real = window.fetch;
     window.fetch = function (url, options) {
         var text = String(url);
-        var at = text.indexOf('Sync/Translations');
+        var at = text.indexOf('Zooid/Translations');
         return real.call(window, at >= 0 ? '/' + text.slice(at) : url, options);
     };
 })();
 
 // The same strings for the answers the stub writes, such as the Check link rows the server builds.
 var STRINGS = {};
-var stringsReady = fetch('/Sync/Translations?language=en-us').then(function (r) { return r.json(); }).then(function (j) { STRINGS = j.strings; });
+var stringsReady = fetch('/Zooid/Translations?language=en-us').then(function (r) { return r.json(); }).then(function (j) { STRINGS = j.strings; });
 function tr(key) {
     var args = Array.prototype.slice.call(arguments, 1);
     return String(STRINGS[key] || key).replace(/\{(\d+)\}/g, function (m, i) { return args[i] === undefined ? m : args[i]; });
 }
 
-var KEPT = '__JPK_SECRET_KEPT__';
 var VERSION = '12.4.0.0';
 var now = Date.now();
 function ago(min) { return new Date(now - min * 60000).toISOString(); }
@@ -45,7 +44,7 @@ var LOCAL_USERS = [
     { Id: 'c1000000000000000000000000000004', Name: 'kids', Policy: { IsAdministrator: false } }
 ];
 
-// Each server's own libraries and users, as GetSourceLibraries and GetSourceUsers answer.
+// Each server's own libraries, as GetSourceLibraries answers.
 var SOURCE_LIBRARIES = {
     basement: [
         { Id: 'b2000000000000000000000000000001', Name: 'Movies', Locations: ['/data/movies'] },
@@ -53,51 +52,52 @@ var SOURCE_LIBRARIES = {
         { Id: 'b2000000000000000000000000000003', Name: 'Family Movies', Locations: ['/data/family'] }
     ],
     cabin: [{ Id: 'b3000000000000000000000000000001', Name: 'Movies', Locations: ['/srv/movies'] }],
-    office: [{ Id: 'b4000000000000000000000000000001', Name: 'Movies', Locations: ['/mnt/media/movies'] }]
-};
-var SOURCE_USERS = {
-    basement: [
-        { Id: 'd2000000000000000000000000000001', Name: 'alex' }, { Id: 'd2000000000000000000000000000002', Name: 'jordan' },
-        { Id: 'd2000000000000000000000000000003', Name: 'sam' }, { Id: 'd2000000000000000000000000000004', Name: 'guest' }
-    ],
-    cabin: [{ Id: 'd3000000000000000000000000000001', Name: 'alex' }],
-    office: [{ Id: 'd4000000000000000000000000000001', Name: 'alex' }]
+    office: [{ Id: 'b4000000000000000000000000000001', Name: 'Movies', Locations: ['/mnt/media/movies'] }],
+    loft: []
 };
 
+// One library mapping from a server's library to a local one.
 function libraryMapping(server, source, local, extra) {
     var s = SOURCE_LIBRARIES[server][source], l = LOCAL_LIBRARIES[local];
     return Object.assign({ SourceLibraryId: s.Id, SourceLibraryName: s.Name, SourceRootPath: s.Locations[0], LocalLibraryId: l.ItemId, LocalLibraryName: l.Name,
-        LocalRootPath: l.Locations[0], IsEnabled: true, FilterMode: 'AllowAll', FilteredItems: [], StorageMode: 'Copy', ExcludeFromLinkCache: false, PermanentItems: [] }, extra || {});
-}
-function userMapping(server, source, local, extra) {
-    var s = SOURCE_USERS[server][source], l = LOCAL_USERS[local];
-    return Object.assign({ SourceUserId: s.Id, SourceUserName: s.Name, LocalUserId: l.Id, LocalUserName: l.Name, IsEnabled: true, LinkMaxStreams: null, LinkStreamSpeedMbps: null }, extra || {});
-}
-function server(o) {
-    return Object.assign({ ExternalUrl: '', AllowPrivateNetwork: true, ApiKey: KEPT, AuthenticatedUser: '', AuthenticatedUserId: '', AccessLevel: 'Administrator', CanDownload: true,
-        IsEnabled: true, AllowLinking: false, LinkMaxStreams: 0, LinkTakeMaxStreams: 0, LinkMaxStreamsPerUser: 0, LinkCountOwnSessions: false, LinkHonorBitrateLimit: false,
-        LinkStreamSpeedMbps: 0, LinkScheduledStreamSpeedMbps: 0, LinkFallbackUserId: '', LibraryMappings: [], UserMappings: [] }, o);
+        LocalRootPath: l.Locations[0], IsEnabled: true, FilterMode: 'AllowAll', FilteredItems: [], StorageMode: 'Copy', ExcludeFromLinkCache: false, PermanentItems: [],
+        SplitRootPaths: [], SplitRule: 'Balanced', VersionRule: 'HighestQuality', VersionsPerTitle: 0 }, extra || {});
 }
 
+function server(o) {
+    var role = o.Role || 'Server';
+    delete o.Role;
+    return Object.assign({ AllowPrivateNetwork: true, IsEnabled: true, AllowLinking: false, LinkMaxStreams: 0, LinkMaxStreamsPerViewer: 0, LinkTakeMaxStreams: 0,
+        LinkHonorBitrateLimit: false, LinkStreamSpeedMbps: 0, LinkScheduledStreamSpeedMbps: 0, ReaderRating: 'Medium', PlaysAsUserId: '', OfferedLibraryIds: [],
+        SyncContent: true, SyncMetadata: true, SyncPeople: true, AlternativeUrls: [], AddressLock: [], LibraryMappings: [],
+        Identity: { ServerId: o.ServerId, SigningPublicKey: 'MFkw', ExchangePublicKey: 'MFkw', InstallMarker: 'm', Role: role, Accepted: true } }, o);
+}
+
+// The fingerprint a server ID shows as, such as K7Q2-M4XW-Z5R3.
+function fingerprint(serverId) { var u = serverId.toUpperCase(); return u.slice(0, 4) + '-' + u.slice(4, 8) + '-' + u.slice(8, 12); }
+
 var SERVERS = [
-    server({ Key: 'e1000000000000000000000000000001', Name: 'Basement', Url: 'http://basement:8096', ServerName: 'Basement', ServerId: '3c9e5a1f7b2d48e09a6c4f1b8d2e7a50', Mode: 'Sync',
-        AllowLinking: true, LinkMaxStreams: 4, LinkFallbackUserId: LOCAL_USERS[1].Id,
+    server({ Key: 'e1000000000000000000000000000001', Name: 'Basement', Url: 'http://basement:8096', ServerName: 'Basement', ServerId: 'k7q2m4xwz5r3b6n2c4d5e6f7g2h3j4k5', Mode: 'Sync',
+        AllowLinking: true, LinkMaxStreams: 4, ReaderRating: 'High', AlternativeUrls: [{ Url: 'http://10.0.0.20:8096', AllowPrivateNetwork: true }],
         LibraryMappings: [
             libraryMapping('basement', 0, 0),
             libraryMapping('basement', 1, 1, { StorageMode: 'Link',
                 PermanentItems: [{ ItemId: '71000000000000000000000000000001', Name: 'The Lighthouse Keepers', Year: 2021, Path: '/data/shows/The Lighthouse Keepers', Type: 'Series' }] }),
             libraryMapping('basement', 2, 2, { FilterMode: 'Blacklist', FilteredItems: [{ ItemId: '72000000000000000000000000000001', Name: 'Midnight Creatures', Year: 2019, Path: '/data/family/Midnight Creatures (2019)', Type: 'Movie' }] })
-        ],
-        UserMappings: [userMapping('basement', 0, 0), userMapping('basement', 1, 1, { LinkMaxStreams: 2 }), userMapping('basement', 2, 2, { LinkMaxStreams: 1, LinkStreamSpeedMbps: 20 })] }),
-    server({ Key: 'e1000000000000000000000000000002', Name: 'Cabin', Url: 'https://cabin.example.com', ServerName: 'Cabin', ServerId: '8b2f6d4a1e9c47b3a5d0c7e2f4b91d6a', Mode: 'Pull',
-        AllowPrivateNetwork: false, LibraryMappings: [libraryMapping('cabin', 0, 0)], UserMappings: [userMapping('cabin', 0, 0)] }),
-    server({ Key: 'e1000000000000000000000000000003', Name: 'Office', Url: 'https://office.example.com', ServerName: 'Office', ServerId: 'd47a1c9e3f6b42a8b0e5d2c7a9f4e113', Mode: 'Push',
-        AllowPrivateNetwork: false, LibraryMappings: [libraryMapping('office', 0, 0)], UserMappings: [userMapping('office', 0, 0)] })
+        ] }),
+    server({ Key: 'e1000000000000000000000000000002', Name: 'Cabin', Url: 'https://cabin.example.com', ServerName: 'Cabin', ServerId: 'c2d3e4f5g6h7j2k3m4n5p6q7r2s3t4u5', Mode: 'Pull',
+        AllowPrivateNetwork: false, LibraryMappings: [libraryMapping('cabin', 0, 0)] }),
+    server({ Key: 'e1000000000000000000000000000003', Name: 'Office', Url: 'https://office.example.com', ServerName: 'Office', ServerId: 'p3s5t7u2v4w6x2y3z4a5b6c7d2e3f4g5', Mode: 'Push',
+        AllowPrivateNetwork: false, LibraryMappings: [libraryMapping('office', 0, 0)] }),
+    server({ Key: 'e1000000000000000000000000000004', Name: 'Loft', Url: 'https://loft.example.com', ServerName: 'Loft', ServerId: 'q2r3s4t5u6v7w2x3y4z5a6b7c2d3e4f5', Mode: 'Sync', Role: 'Depot',
+        AllowPrivateNetwork: false, ReaderRating: 'High' })
 ];
-function serverKeyName(key) { return { e1000000000000000000000000000001: 'basement', e1000000000000000000000000000002: 'cabin', e1000000000000000000000000000003: 'office' }[key]; }
+function serverKeyName(key) { return { e1000000000000000000000000000001: 'basement', e1000000000000000000000000000002: 'cabin', e1000000000000000000000000000003: 'office', e1000000000000000000000000000004: 'loft' }[key]; }
 
 var config = {
     Servers: SERVERS,
+    Role: 'Server', OwnUrls: ['https://livingroom.example.com', 'http://10.0.0.10:8096'], PlaysAsUserId: LOCAL_USERS[1].Id, ManagerServerId: '', BlockedServerIds: ['z7y6x5w4v3u2t7s6r5q4p3n2m7k6j5h4'],
+    PoolSharePercent: 40, HoldersPerTitle: 2, PoolFillSpeedMbps: 100, MonthlyDataGb: 2000,
     EnableContentSync: true, TempDownloadPath: '/cache/zooid', IncludeCompanionFiles: true, TakeLinkImagesFromSource: true, StreamLinksDirectly: true, LinkMaxStreamsTotal: 6,
     LinkCacheSizing: 'Fixed', LinkCacheSizeGb: 500, LinkCachePercent: 50, LinkCachePath: '/cache/links', LinkCacheRetentionDays: 30, LinkCachePreCacheEpisodes: 2, LinkCacheRemovalOrder: 'LastPlayed',
     MaxConcurrentDownloads: 2, MaxDownloadSpeed: 200, DownloadSpeedUnit: 'Mbps', DownloadNewContentMode: 'Enabled', ReplaceExistingContentMode: 'Enabled', DeleteMissingContentMode: 'Disabled',
@@ -109,7 +109,7 @@ var config = {
     MetadataSyncConsolidateIntros: true, MetadataSyncConsolidateOutros: false, MetadataSyncConsolidateOtherSegments: false, LastMetadataSyncTime: ago(46),
     EnablePeopleSync: true, PeopleSyncPrecedence: 'Rank', PeopleSyncImages: true, PeopleSyncProvider: true, LastPeopleSyncTime: ago(46),
     RefreshParallelism: 8, FullScanIntervalHours: 24, HintDebounceSeconds: 60, HintRetrySeconds: 30, HintRetryMaxMinutes: 60, HintMaxRetries: 0, HintRefusedRetryMinutes: 15, HintRefusedMaxRetries: 0,
-    PeerCallerGrants: [], DeepImageVerification: false, MirrorSyncedCollections: true, LastRunFailures: []
+    DeepImageVerification: false, MirrorSyncedCollections: true, LastRunFailures: []
 };
 
 // A poster drawn from a seed: a gradient and a few soft shapes, so rows have art without showing any real title.
@@ -281,33 +281,36 @@ var ACTIVITY = [
     activityEntry(5800, 'Items not synced', 'Did not sync 3 items from Cabin: filtered out (2) and ignored here', 'Zooid.HintsDropped')
 ];
 
-// The server answers for each route a page calls, by path under Sync/ or Jellyfin's own.
-function testConnection(body) {
-    var s = SERVERS.find(function (x) { return x.Key === body.ServerKey; }) || SERVERS[0];
-    return { Success: true, ServerName: s.ServerName, ServerId: s.ServerId, IsAdministrator: true, UserId: id(0x99), UserName: '', CanDownload: true, SyncAccess: 'Allowed', SyncAccessMessage: '' };
+// The Connections route: this server's fingerprint, the connections, what waits, started joins, open codes, and blocked IDs.
+function CONNECTIONS() {
+    return {
+        ServerId: 'r4t6y2u3i5o7p2a3s4d5f6g7h2j3k4l5', Fingerprint: 'R4T6-Y2U3-I5O7',
+        Connections: SERVERS.map(function (s) { return { ServerId: s.ServerId, Fingerprint: fingerprint(s.ServerId), Name: s.Name, Role: s.Identity.Role, Url: s.Url, Direction: s.Mode, Enabled: s.IsEnabled, IsManager: false }; }),
+        Pending: [{ Kind: 'Join', ServerId: 'g2h3j4k5m6n7p2q3r4s5t6u7v2w3x4y5', Fingerprint: 'G2H3-J4K5-M6N7', Name: 'Garage', IntroducerName: '', IntroducerId: '', ArrivedUnix: Math.floor(Date.now() / 1000) - 600, Ignored: false },
+            { Kind: 'Introduction', ServerId: 'b2c3d4e5f6g7h2j3k4m5n6p7q2r3s4t5', Fingerprint: 'B2C3-D4E5-F6G7', Name: 'Studio', IntroducerName: 'Basement', IntroducerId: SERVERS[0].ServerId, ArrivedUnix: Math.floor(Date.now() / 1000) - 7200, Ignored: false }],
+        Codes: [{ CodeId: 'o7uBOmEWIzavtU17', ExpiresUnix: Math.floor(Date.now() / 1000) + 80000, AcceptOnUse: true, Used: false }],
+        Outgoing: [{ ServerId: 'h2j3k4m5n6p7q2r3s4t5u6v7w2x3y4z5', Fingerprint: 'H2J3-K4M5-N6P7', Url: 'https://lakehouse.example.com', LastAnswer: "Waiting for the other server's admin to accept.", LastAskedUnix: Math.floor(Date.now() / 1000) - 120, ExpiresUnix: Math.floor(Date.now() / 1000) + 60000 }],
+        Blocked: config.BlockedServerIds
+    };
 }
-function joinWords(words) {
-    return words.length === 2 ? tr('ListTwo', words[0], words[1]) : tr('ListLast', words.slice(0, -1).join(', '), words[words.length - 1]);
+
+// The Connections table's rows, as the Rows route lists them.
+function connectionRows() {
+    var o = CONNECTIONS();
+    var rows = o.Connections.map(function (c, i) { return { Id: 'connection:' + c.ServerId, State: c.Enabled ? 'Connected' : 'Off', ServerId: c.ServerId, Fingerprint: c.Fingerprint, Name: c.Name, Role: c.Role, Url: c.Url, Direction: c.Direction, Rank: i + 1, IsManager: c.IsManager }; });
+    o.Pending.forEach(function (p) { rows.push({ Id: 'waiting:' + p.ServerId, State: p.Ignored ? 'Ignored' : 'Waiting', ServerId: p.ServerId, Fingerprint: p.Fingerprint, Name: p.Name, PendingKind: p.Kind, IntroducerName: p.IntroducerName, IntroducerId: p.IntroducerId, AtUnix: p.ArrivedUnix }); });
+    o.Outgoing.forEach(function (j) { rows.push({ Id: 'joining:' + j.ServerId, State: 'Joining', ServerId: j.ServerId, Fingerprint: j.Fingerprint, Name: j.Url, Url: j.Url, LastAnswer: j.LastAnswer, ExpiresUnix: j.ExpiresUnix }); });
+    o.Blocked.forEach(function (id) { rows.push({ Id: 'blocked:' + id, State: 'Blocked', ServerId: id, Fingerprint: fingerprint(id), Name: fingerprint(id) }); });
+    return rows;
 }
-function checkPeer(body) {
-    var s = SERVERS.find(function (x) { return x.Key === body.ServerKey; }) || SERVERS[0];
-    var mode = body.Mode || s.Mode;
-    var base = { Reachable: true, HasPlugin: true, ServerName: s.ServerName, ServerId: s.ServerId, Paired: true };
-    if (mode === 'Pull') return Object.assign(base, { Severity: 'warn', Headline: tr('HeadlinePullScheduled'), Message: tr('VerdictPullScheduled', VERSION, tr('PeerNotListed')), Details: [] });
-    var kinds = [tr('KindWhatMetadata'), tr('KindPeopleLower'), tr('KindFilesLower')];
-    var everything = joinWords(kinds);
-    var details = [
-        { Title: tr('DetailEntryTitle'), Text: tr('DetailListedRight', VERSION), Badge: tr(mode === 'Sync' ? 'TabSync' : 'ModePull'), State: 'ok' },
-        { Title: tr('DetailChangesHere'), Text: tr('DetailPullsAnnounced'), Badge: tr('Live'), State: 'ok' }
-    ];
-    if (mode === 'Sync') details.push({ Title: tr('DetailChangesThere'), Text: tr('DetailPulledAndAnnounced'), Badge: tr('Live'), State: 'ok' });
-    details.push({ Title: tr('DetailApplies'), Text: everything.charAt(0).toUpperCase() + everything.slice(1) + '.', Badge: tr('BadgeEverything'), State: 'ok' });
-    details.push({ Title: tr('DetailReads'), Text: tr('DetailEveryLibrary'), Badge: tr('BadgeAdministrator'), State: 'ok' });
-    details.push({ Title: tr('DetailPairing'), Text: tr('DetailPaired'), Badge: tr('BadgePaired'), State: 'ok' });
-    return Object.assign(base, mode === 'Sync'
-        ? { Severity: 'ok', Headline: tr('HeadlineSyncReady'), Message: tr('VerdictSyncReady', VERSION) }
-        : { Severity: 'ok', Headline: tr('HeadlinePushReady'), Message: tr('VerdictPushReady', VERSION, tr('PeerListsAs', tr('ModePull'))) }, { Details: details });
-}
+
+// The titles the pool cache holds, for the Storage page.
+var POOL_TITLES = [
+    { TitleId: 't1', Name: 'The Lighthouse Keepers', Source: 'Basement', Reason: 'Watching', Bytes: 41e9, Score: 0.82 },
+    { TitleId: 't2', Name: 'Harbor Lights (2022)', Source: 'Cabin', Reason: 'New', Bytes: 9e9, Score: 0.71 },
+    { TitleId: 't3', Name: 'Paper Planets (2020)', Source: 'Basement', Reason: 'Random', Bytes: 6e9, Score: 0.12 }
+];
+
 function page(list, q) {
     var skip = +(q.get('skip') || q.get('Skip') || 0), take = +(q.get('take') || q.get('Take') || 50);
     return { Items: list.slice(skip, skip + take), TotalCount: list.length };
@@ -327,10 +330,15 @@ function counts(list) {
 }
 function route(path, q, method, body) {
     if (path === 'Health') return { Ready: true };
-    if (path === 'TestConnection') return testConnection(body);
-    if (path === 'Hints/CheckPeer') return checkPeer(body);
+    if (path === 'Hints/CheckPeer') {
+        var peer = SERVERS.find(function (x) { return x.Key === body.ServerKey; }) || SERVERS[0];
+        return { Reachable: true, HasPlugin: true, ServerName: peer.ServerName, ServerId: peer.ServerId, PluginVersion: VERSION, Incompatible: false, Accepts: ['Content', 'Metadata', 'People'], ClockSkewSeconds: 0, Headline: '' };
+    }
+    if (path === 'Connections') return CONNECTIONS();
+    if (path === 'Connections/Rows') return page(connectionRows(), q);
+    if (path === 'PoolCache') return { Enabled: true, SetUp: true, Online: true, UsedBytes: 182e9, LimitBytes: 200e9, Titles: 64, MonthUsedBytes: 412e9, MonthLimitBytes: 2000e9 };
+    if (path === 'PoolCache/Titles') return page(POOL_TITLES, q);
     if (path === 'GetSourceLibraries') return SOURCE_LIBRARIES[serverKeyName(body.ServerKey)] || [];
-    if (path === 'GetSourceUsers') return SOURCE_USERS[serverKeyName(body.ServerKey)] || [];
     if (path === 'Library/VirtualFolders') return LOCAL_LIBRARIES;
     if (path === 'Users') return LOCAL_USERS;
     if (path === 'Statistics') return STATISTICS;
@@ -389,7 +397,7 @@ window.ApiClient = {
     ajax: function (o) { return ApiClient.fetch(o); },
     fetch: function (o) {
         var url = new URL(o.url || String(o));
-        var path = url.pathname.replace(/^\//, '').replace(/^Sync\//, '');
+        var path = url.pathname.replace(/^\//, '').replace(/^Zooid\//, '');
         var body = o.data ? JSON.parse(o.data) : {};
         return stringsReady.then(function () {
             if (path === 'ImageProxy') {

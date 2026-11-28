@@ -97,7 +97,7 @@ export function connectionsCard(t, config, overview, checks) {
     var conns = ((config && config.Servers) || []).filter(function (s) { return !!(s && s.Identity && s.Identity.Accepted); });
     var on = conns.filter(function (s) { return s.IsEnabled !== false; }).length;
     var card = { icon: 'hub', title: t.tr('TabConnections'), value: on, tool: 'connections' };
-    var waiting = ((overview && overview.Pending) || []).filter(function (p) { return !p.Ignored && p.Kind !== 'Join'; }).length;
+    var waiting = ((overview && overview.Pending) || []).filter(function (p) { return !p.Ignored; }).length;
     if (!conns.length && !waiting) return Object.assign(card, EMPTY_CHART, { status: t.tr('Off'), statusColor: 'gray', detail: t.tr('DashboardNoConnections') });
     var depots = conns.filter(function (s) { return s.Identity.Role === 'Depot' || s.Identity.Role === 1; }).length;
     var states = conns.map(function (server) { return connectionState(server, (checks || {})[server.Key]); });
@@ -105,7 +105,7 @@ export function connectionsCard(t, config, overview, checks) {
         return { label: t.tr(health.key), value: states.filter(function (s) { return s === health.state; }).length, color: health.color };
     });
     card.detail = t.plural(depots, 'DashboardConnectionsLineOne', 'DashboardConnectionsLineMany', on, conns.length);
-    if (waiting > 0) return Object.assign(card, { status: t.plural(waiting, 'DashboardIntroductionsWaitOne', 'DashboardIntroductionsWaitMany'), statusColor: 'orange' });
+    if (waiting > 0) return Object.assign(card, { status: t.plural(waiting, 'DashboardWaitingOne', 'DashboardWaitingMany'), statusColor: 'orange' });
     return Object.assign(card, { status: on ? t.tr('OptionEnabled') : t.tr('Off'), statusColor: on ? 'green' : 'gray' });
 }
 
