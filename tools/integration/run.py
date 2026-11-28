@@ -1679,6 +1679,133 @@ class LinkedFilm:
         run_task(self.local, "ZooidUpdateTables")
 
 
+def set_entry(api, peer, **fields):
+    """Changes fields of one connection entry by its name."""
+    config = plugin_config(api)
+    for entry in config["Servers"]:
+        if entry["Name"] == peer:
+            entry.update(fields)
+    save_plugin_config(api, config)
+
+
+def scenario_depot(creds, apis):
+    """A depot fills its pool cache with a source's film, a linking server plays it from the depot byte for byte, and the depot stands in only while the source allows the play."""
+    film = LinkedFilm(creds, apis, seconds=12, size="160x120")
+    a, b, local = apis["source-a"], apis["source-b"], apis["local"]
+    depot_root = "/config/depot"
+    try:
+        film.setup()
+        # source-b is the depot. It links source-a's Movies into a library of its own, since its media folder is read only.
+        run(["docker", "exec", "zooid-it-source-b", "mkdir", "-p", depot_root])
+        if not any(f["Name"] == "Depot" for f in b.get("/Library/VirtualFolders")):
+            b.post(f"/Library/VirtualFolders?name=Depot&collectionType=movies&refreshLibrary=false&paths={urllib.parse.quote(depot_root)}", {"LibraryOptions": {}}, expect=204)
+        depot_lib = next(f for f in b.get("/Library/VirtualFolders") if f["Name"] == "Depot")["ItemId"]
+        configure_server(creds, a, "source-a", ["local", "source-b"], {"local": "Pull", "source-b": "Pull"})
+        set_linking(a, "local", True)
+        set_linking(a, "source-b", True)
+        set_entry(a, "local", ReaderRating="Low")
+        configure_server(creds, b, "source-b", ["source-a"], {"source-a": "Pull"},
+                         EnableContentSync=True, DownloadNewContentMode="Enabled", DeleteMissingContentMode="Disabled", MinimumFreeDiskSpaceGb=0,
+                         Role="Depot", LinkCacheSizeGb=1, PoolSharePercent=100, HoldersPerTitle=1)
+        a_movies = creds["servers"]["source-a"]["libraries"]["Movies"]
+        set_entry(b, "source-a", LibraryMappings=[{
+            "SourceLibraryId": a_movies, "SourceLibraryName": "Movies", "SourceRootPath": "/media/Movies",
+            "LocalLibraryId": depot_lib, "LocalLibraryName": "Depot", "LocalRootPath": depot_root,
+            "IsEnabled": True, "FilterMode": "AllowAll", "FilteredItems": [], "StorageMode": "Link"}])
+        set_entry(b, "local", ReaderRating="High")
+
+        def held():
+            """Runs a Sync Content on the depot and returns whether its pool holds the film."""
+            run_task(b, "ZooidUpdateTables")
+            run_task(b, "ZooidDownloadContent", timeout=600)
+            titles = b.get("/Zooid/PoolCache/Titles?take=200").get("Items") or []
+            return any(film.needle in (t.get("Name") or "") for t in titles)
+
+        wait_until(held, 240, "the depot fills its pool cache with the film once source-a has its piece list")
+        summary = b.get("/Zooid/PoolCache")
+        expect(summary.get("SetUp") and summary.get("Online") and summary.get("UsedBytes") == len(film.original()),
+               f"the pool cache is set up, online, and holds the film's bytes ({summary})")
+
+        # local learns the depot's holdings on its own Sync Content, then plays the film from the depot.
+        run_task(local, "ZooidDownloadContent")
+        status, body = film.play_info()
+        expect(status == 200, f"the link plays ({status} {body[:200]!r})")
+        base = f"/Videos/{film.item['Id']}/stream?static=true&mediaSourceId={film.source['Id']}"
+        data = film.original()
+        status, _, got = http(local, "GET", base, timeout=120)
+        expect(status == 200 and got == data, f"the film streams whole and unchanged ({status}, {len(got)} of {len(data)})")
+        status, _, got = http(local, "GET", base, {"Range": "bytes=100000-199999"}, timeout=120)
+        expect(status == 206 and got == data[100000:200000], f"a range streams the same bytes ({status})")
+
+        def read_on_depot():
+            """Returns whether the depot shows the film as read."""
+            titles = b.get("/Zooid/PoolCache/Titles?take=200").get("Items") or []
+            return any(film.needle in (t.get("Name") or "") and t.get("LastReadUtc") for t in titles)
+        wait_until(read_on_depot, 30, "the depot served the play, since source-a rates local Low and the depot rates it High")
+
+        # The source decides every play. With linking off for local, the depot does not stand in.
+        set_linking(a, "local", False)
+        status, _ = film.play_info()
+        expect(status != 200, f"the depot does not stand in for a play the source refuses ({status})")
+        set_linking(a, "local", True)
+
+        # Holdings name titles, never paths or files the caller could not read.
+        status, holdings = local.call("GET", "/Zooid/Depot/Holdings")
+        expect(status == 403, f"the holdings route refuses an unsigned call, even an administrator's ({status})")
+    finally:
+        configure_server(creds, b, "source-b", [], PoolSharePercent=0, LinkCacheSizeGb=0, Role="Server")
+        if any(f["Name"] == "Depot" for f in b.get("/Library/VirtualFolders")):
+            b.call("DELETE", "/Library/VirtualFolders?name=Depot&refreshLibrary=false")
+        run(["docker", "exec", "zooid-it-source-b", "rm", "-rf", depot_root], check=False)
+        film.teardown()
+
+
+def scenario_reverse_proxy(creds, apis):
+    """With source-a behind nginx set up as docs/ReverseProxy.md says, signed calls, a link stream with ranges, and a copy all work through it, and a proxy that strips a path prefix is refused."""
+    local = apis["local"]
+    run(["docker", "start", "zooid-it-proxy"], check=False)
+    film = LinkedFilm(creds, apis, seconds=12, size="160x120")
+    key = None
+    try:
+        film.setup(write=False)
+        key = entry_of(plugin_config(local), creds, "source-a")["Key"]
+        set_entry(local, "source-a", Url="http://proxy", AllowPrivateNetwork=True)
+        check = local.post("/Zooid/Hints/CheckPeer", {"ServerKey": key, "Mode": "Pull"}, expect=200)[1]
+        expect(check["Severity"] == "ok" and check.get("ServerId") == creds["servers"]["source-a"]["zooidId"],
+               f"a signed call through the proxy is answered and its answer checks out ({check['Severity']}: {check['Message']})")
+
+        film.write()
+        status, body = film.play_info()
+        expect(status == 200, f"a link through the proxy plays ({status} {body[:200]!r})")
+        base = f"/Videos/{film.item['Id']}/stream?static=true&mediaSourceId={film.source['Id']}"
+        data = film.original()
+        status, _, got = http(local, "GET", base, timeout=120)
+        expect(status == 200 and got == data, f"the link streams whole through the proxy ({status}, {len(got)} of {len(data)})")
+        status, _, got = http(local, "GET", base, {"Range": "bytes=5000-9999"}, timeout=120)
+        expect(status == 206 and got == data[5000:10000], f"a range through the proxy is the source's bytes ({status})")
+
+        # The same film as a copy, which reads the piece list and the file through the proxy.
+        set_storage(local, "source-a", "Movies", "Copy")
+        os.remove(film.link)
+        run_task(local, "ZooidUpdateTables")
+        copy = os.path.join(film.folder, f"{film.title}.mp4")
+
+        def copied():
+            """Runs a Sync Content and returns whether the copy arrived whole."""
+            run_task(local, "ZooidDownloadContent")
+            return os.path.exists(copy) and open(copy, "rb").read() == data
+        wait_until(copied, 180, "a copy downloads through the proxy and matches the source")
+
+        # A proxy that strips a prefix changes the path the signature covers, so source-a refuses the call.
+        set_entry(local, "source-a", Url="http://proxy/strip")
+        stripped = local.post("/Zooid/Hints/CheckPeer", {"ServerKey": key, "Mode": "Pull"}, expect=200)[1]
+        expect(stripped["Severity"] != "ok", f"a proxy that strips the path prefix breaks the signature ({stripped['Message']})")
+    finally:
+        if key:
+            set_entry(local, "source-a", Url=SERVERS["source-a"]["internal"])
+        film.teardown()
+
+
 def scenario_link_ranges(creds, apis):
     """Seeking reads exactly the bytes asked for, through local's stream route, the proxy, and source-a."""
     film = LinkedFilm(creds, apis, seconds=20, size="320x240").setup()
@@ -3780,6 +3907,8 @@ SCENARIOS = [
     ("pool: a chain of servers that do not all know each other", scenario_pool_chain),
     ("pool: a ring of equals carries a missed change by scan", scenario_pool_ring_missed),
     ("pool: by rank, only the highest ranked server is heard", scenario_pool_rank),
+    ("depot: a pool cache fills and serves a linking server", scenario_depot),
+    ("reverse proxy: signed calls, links, and copies through nginx", scenario_reverse_proxy),
 ]
 
 _failures = []

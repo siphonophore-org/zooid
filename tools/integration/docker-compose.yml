@@ -48,3 +48,13 @@ services:
     environment:
       - JELLYFIN_PublishedServerUrl=http://local:8096
       - JELLYFIN_Serilog__MinimumLevel__Override__Jellyfin.Plugin.Zooid=Debug
+
+  # A reverse proxy in front of source-a, for the reverse proxy scenario.
+  proxy:
+    image: nginx:1.27.5-alpine
+    container_name: zooid-it-proxy
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - source-a
+
