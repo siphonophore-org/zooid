@@ -35,9 +35,9 @@ beforeEach(async function () {
 });
 
 test('_what names the kind of change in words, by name or by number', function () {
-    assert.equal(queue._what('History'), 'watch history');
-    assert.equal(queue._what(3), 'new file');
-    assert.equal(queue._what('Playlists'), 'playlist');
+    assert.equal(queue._what('Metadata'), 'metadata');
+    assert.equal(queue._what(0), 'new file');
+    assert.equal(queue._what('People'), 'biography and images');
     assert.equal(queue._what('Strange'), 'Strange');
 });
 
@@ -45,14 +45,14 @@ test('_kindLabel and _kindLabelTitle name a kind for the list and for a badge', 
     assert.equal(queue._kindLabel('People'), 'people');
     assert.equal(queue._kindLabel('Unknown'), 'unknown');
     assert.equal(queue._kindLabelTitle(2), 'Person');
-    assert.equal(queue._kindLabelTitle('History'), 'Watch history');
+    assert.equal(queue._kindLabelTitle('Content'), 'File');
     assert.equal(queue._kindLabelTitle('Other'), 'Other');
 });
 
 test('_kindColor gives each kind one badge color and gray to an unknown one', function () {
-    assert.equal(queue._kindColor('History'), 'purple');
+    assert.equal(queue._kindColor('Content'), 'orange');
     assert.equal(queue._kindColor(1), 'blue');
-    assert.equal(queue._kindColor('Playlists'), 'yellow');
+    assert.equal(queue._kindColor('People'), 'green');
     assert.equal(queue._kindColor('Other'), 'gray');
 });
 
@@ -111,7 +111,7 @@ test('_rows gathers every lane into one list, newest activity first', function (
     queue._config = { Servers: [{ ServerId: 'srv-1', Key: 'k1', Name: 'Alpha' }] };
     queue._data = {
         Gathering: [{ Kind: 'Metadata', Title: 'Gathering title', EditedAt: '2026-01-10T10:00:00Z', DueAt: '2026-01-10T10:01:00Z' }],
-        Outbound: [{ Id: 5, State: 1, Kind: 'History', PeerKey: 'k1', PeerName: 'Alpha', ItemPath: '/m/Film.mkv', SentAt: '2026-01-10T11:00:00Z', CreatedAt: '2026-01-10T09:00:00Z' }],
+        Outbound: [{ Id: 5, State: 1, Kind: 'Metadata', PeerKey: 'k1', PeerName: 'Alpha', ItemPath: '/m/Film.mkv', SentAt: '2026-01-10T11:00:00Z', CreatedAt: '2026-01-10T09:00:00Z' }],
         Inbound: [{ Id: 7, Kind: 'Content', OriginServerId: 'srv-1', ItemPath: '/m/Other.mkv', ReceivedAt: '2026-01-10T12:00:00Z' }]
     };
     var rows = queue._rows();
@@ -126,7 +126,7 @@ test('_rows gathers every lane into one list, newest activity first', function (
 
 test('_rows names an inbound change by its origin id when no configured server holds it', function () {
     queue._config = { Servers: [] };
-    queue._data = { Inbound: [{ Id: 1, Kind: 'Users', OriginServerId: 'unknown-id', UserName: 'Pat' }] };
+    queue._data = { Inbound: [{ Id: 1, Kind: 'People', OriginServerId: 'unknown-id', UserName: 'Pat' }] };
     var rows = queue._rows();
     assert.equal(rows[0].peerKey, null);
     assert.equal(rows[0].peerName, 'unknown-id');
@@ -154,7 +154,7 @@ test('renderList shows the empty message when there is nothing to list', functio
 
 test('a row escapes the title, the server name, and the error, and writes no inline style or handler', function () {
     queue._config = { Servers: [] };
-    queue._data = { Outbound: [{ Id: 5, State: 2, Kind: 'History', PeerKey: 'k1', PeerName: '<b>Peer</b>', Title: '<script>x</script>', LastError: '"><img>', ItemId: 'abc', UserName: '<i>', UserId: 'u1' }] };
+    queue._data = { Outbound: [{ Id: 5, State: 2, Kind: 'Metadata', PeerKey: 'k1', PeerName: '<b>Peer</b>', Title: '<script>x</script>', LastError: '"><img>', ItemId: 'abc' }] };
     queue.renderList();
     var html = env.view.querySelector('#queueList').innerHTML;
     assert.doesNotMatch(html, /<\s*\/?\s*script\b/i);
@@ -184,7 +184,7 @@ test('a received row discards through the inbound lane', function () {
 test('a gathering row shows its countdown chip and no discard button', function () {
     Date.now = function () { return Date.parse('2026-01-10T12:00:00Z'); };
     queue._config = { Servers: [] };
-    queue._data = { Gathering: [{ Kind: 'History', Title: 'T', EditedAt: '2026-01-10T11:59:00Z', DueAt: '2026-01-10T12:01:00Z' }] };
+    queue._data = { Gathering: [{ Kind: 'Metadata', Title: 'T', EditedAt: '2026-01-10T11:59:00Z', DueAt: '2026-01-10T12:01:00Z' }] };
     queue.renderList();
     var html = env.view.querySelector('#queueList').innerHTML;
     assert.match(html, /zooid-queue-chip zooid-gathering/);
@@ -249,7 +249,7 @@ test('render fills the counts and shows the unmatched warning', function () {
     queue._data = {
         OutboundCounts: { Pending: 3, Sent: 2, Failed: 1 },
         InboundCount: 4,
-        Gathering: [{ Kind: 'History', Title: 'T' }],
+        Gathering: [{ Kind: 'Metadata', Title: 'T' }],
         Peers: [],
         Unmatched: 2,
         LastUnmatched: 'Film.mkv',
@@ -265,19 +265,19 @@ test('render fills the counts and shows the unmatched warning', function () {
     assert.equal(text('queueGatheringCount'), '1');
     assert.equal(env.view.querySelector('#queueFailedActions').classList.contains('stolon-hidden'), false);
     assert.equal(env.view.querySelector('#queueUnmatched').classList.contains('stolon-hidden'), false);
-    assert.match(env.view.querySelector('#queueUnmatchedText').textContent, /^2 local changes matched no library or user mapping/);
+    assert.match(env.view.querySelector('#queueUnmatchedText').textContent, /^2 local changes matched no library mapping/);
     assert.equal(env.view.querySelector('#queuePeers').classList.contains('stolon-hidden'), true);
 });
 
 test('render adds a filter button for each server and a server card for each', function () {
     queue._config = { Servers: [] };
-    queue._data = { Peers: [{ Key: 'k1', Name: 'Alpha', Sends: ['History'] }, { Key: 'k2', Name: 'Beta', Sends: [] }], Outbound: [], Inbound: [] };
+    queue._data = { Peers: [{ Key: 'k1', Name: 'Alpha', Sends: ['Metadata'] }, { Key: 'k2', Name: 'Beta', Sends: [] }], Outbound: [], Inbound: [] };
     queue.render();
     var buttons = Array.from(env.view.querySelector('#queueFilters').querySelectorAll('[data-peer]'));
     assert.deepEqual(buttons.map(function (b) { return b.textContent; }), ['Alpha', 'Beta']);
     assert.ok(buttons[0].classList.contains('zooid-filter-pill'));
     var cards = env.view.querySelector('#queuePeerRow').innerHTML;
-    assert.match(cards, /Sends watch history/);
+    assert.match(cards, /Sends metadata/);
     assert.match(cards, /Sends nothing: every module is off there/);
 });
 
@@ -315,10 +315,7 @@ test('a click that is not on a discard button does nothing', async function () {
     assert.equal(env.page.requests.filter(function (r) { return r.type === 'DELETE'; }).length, 0);
 });
 
-test('an avatar that fails to load is hidden in place, and a thumbnail swaps to its placeholder', function () {
-    var avatar = env.page.dom.el('img', { class: 'zooid-queue-avatar' });
-    queue._onImageError({ target: avatar });
-    assert.ok(avatar.classList.contains('zooid-broken'));
+test('a thumbnail that fails to load swaps to its placeholder', function () {
     var placeholder = env.page.dom.el('div', { class: 'hidden' });
     var thumb = env.page.dom.el('img', { class: 'zooid-queue-thumb' });
     Object.defineProperty(thumb, 'nextElementSibling', { get: function () { return placeholder; } });

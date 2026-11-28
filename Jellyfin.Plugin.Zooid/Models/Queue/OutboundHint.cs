@@ -32,10 +32,7 @@ public class OutboundHint
     /// <summary>Gets or sets the item's Jellyfin type, such as Movie or Episode, so a queue view can show it in the right shape.</summary>
     public string? ItemType { get; set; }
 
-    /// <summary>Gets or sets the local user id, when the kind concerns a user.</summary>
-    public string? UserId { get; set; }
-
-    /// <summary>Gets or sets the local username, when the kind concerns a user.</summary>
+    /// <summary>Gets or sets the person's name, for a People hint.</summary>
     public string? UserName { get; set; }
 
     /// <summary>Gets or sets the server id of the edit the row carries.</summary>
@@ -77,7 +74,6 @@ public class OutboundHint
         ItemPath = ItemPath,
         ItemId = ItemId,
         ItemType = ItemType,
-        UserId = UserId,
         UserName = UserName,
         VersionServerId = VersionServerId,
         VersionTimestamp = VersionTimestamp,

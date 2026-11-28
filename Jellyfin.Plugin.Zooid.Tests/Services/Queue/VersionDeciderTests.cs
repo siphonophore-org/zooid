@@ -12,7 +12,7 @@ public class VersionDeciderTests
 {
     private static ObjectVersion V(string server, int minute) => new()
     {
-        Kind = HintKind.History,
+        Kind = HintKind.Metadata,
         Key = "k",
         ServerId = server,
         Timestamp = new DateTime(2026, 10, 3, 12, minute, 0, DateTimeKind.Utc)

@@ -45,9 +45,7 @@ Provider      Jellyfin refresh ──▶ PeerMetadataProvider ──▶ PeerMeta
 
 * `Servers` is the list of server entries, in rank order. An entry's place in the list is its rank.
 * `Enable*Sync` turns each sync type on.
-* `MetadataSyncPrecedence`, `PeopleSyncPrecedence`, `UserSyncPrecedence`, and `PlaylistSyncPrecedence` are each `Newest` or `Rank`. Content is decided by rank and origin, and history by merging.
-* `UserSyncConflict` is **User conflicts**, as `Newest`, `Permissive`, or `Restrictive`.
-* `PlaylistRemovedAction` is **Removed playlists**, as `Delete` or `Keep`.
+* `MetadataSyncPrecedence` and `PeopleSyncPrecedence` are each `Newest` or `Rank`. Content is decided by rank and origin.
 * `HintDebounceSeconds` is **Send changes after**.
 
 `Models/Configuration/SourceServer.cs` is one server entry.
@@ -58,7 +56,7 @@ Provider      Jellyfin refresh ──▶ PeerMetadataProvider ──▶ PeerMeta
 | `Url`, `ExternalUrl`, `AllowPrivateNetwork` | How to reach the server |
 | `ApiKey` | The key, encrypted at rest |
 | `Mode` | `Pull`, `Push`, or `Sync`. `Pulls` and `Pushes` read it |
-| `LibraryMappings` | Roots, the library filter, `StorageMode`, `ExcludeFromLinkCache`, history negotiation, and **Always keep** picks |
+| `LibraryMappings` | Roots, the library filter, `StorageMode`, `ExcludeFromLinkCache`, and **Always keep** picks |
 | `UserMappings` | Users, with each user's link limits |
 | `AllowLinking` and the `Link*` members | What a linking server may stream |
 
@@ -71,7 +69,7 @@ Two visible tasks run every six hours. Each runs hidden tasks in order. Each ste
 | Visible task | Steps |
 | :--- | :--- |
 | **Sync Content** (`SyncContentTask`) | `UpdateSyncTablesTask`, then `SyncMissingContentTask` when the refresh succeeded, then `SyncCollectionsTask` |
-| **Sync Information** (`SyncInformationTask`) | Metadata, People, Users, and History, each a refresh then an apply, then `SyncPlaylistsTask` |
+| **Sync Information** (`SyncInformationTask`) | Metadata and People, each a refresh then an apply |
 
 **Empty Recycling bin** and **Clean Temporary Directory** run daily. `POST /Sync/Tasks/{taskKey}/Run` starts a single refresh or apply step from a sync type's tool.
 
@@ -88,20 +86,14 @@ Every sync type follows the same path. A refresh task reads the sources and fill
 | Type | Refresh | Table | Apply |
 | :--- | :--- | :--- | :--- |
 | Content | `UpdateSyncTablesTask` | `SyncItems` | `SyncMissingContentTask` |
-| History | `RefreshHistorySyncTableTask` | `HistorySyncItems` | `SyncMissingHistoryTask` |
 | Metadata | `RefreshMetadataSyncTableTask` | `MetadataSyncItems` | `SyncMissingMetadataTask` |
 | People | `RefreshPeopleSyncTableTask` | `PeopleSyncItems` | `SyncMissingPeopleTask` |
-| Users | `RefreshUserSyncTableTask` | `UserSyncItems` | `SyncMissingUserTask` |
-| Playlists | `SyncPlaylistsTask` | `PlaylistCopies` | `SyncPlaylistsTask` |
 
-* Each of the first five tables has a manager on `SyncTableManagerBase` in `Services/Database/`. `PlaylistCopies` is held by `PlaylistCopyStore`.
+* Each table has a manager on `SyncTableManagerBase` in `Services/Database/`.
 * When several sources offer the same item, `RefreshSyncTaskBase.CollectAsync` lets one speak for it. Rank decides unless the task's `ContestAsync` names another.
 * Content writes copies with `DownloadService`, links with `LinkWriter`, and removals with `FileDeletionService` and `RecyclingBinService`.
 * Content takes a file from the highest ranked source that holds it. On an incremental scan, `UpdateSyncTablesTask.ApplyReportedRemovalsAsync` asks each source for `GET /Sync/Peer/Changes`, the files that left its library, which the source keeps in `RemovedItems`.
-* History merges three way in `HistorySyncMergeService`. The source whose history of a file moved since the last scan speaks for it, so each source is merged in turn. For a Sync server with **Negotiate history** on, the merge is offered to the other server through `POST /Sync/Peer/History`, which `PeerHistoryService` answers there.
 * Metadata and people let the source with the newest stamp speak, through `ScanConflictSettler.NewestOffersAsync`, unless precedence is `Rank`. `ScanConflictSettler.SettleAsync` then keeps a value this server edited more recently.
-* Users have no stamps and no live changes. The source that changed a user since the last scan speaks for that user. With a Sync server, `UserSyncTableService.SettleBothWays` keeps a change made on this server until that server takes it, and `UserPolicyCombiner` combines the two policies when both changed, by **User conflicts**.
-* Playlists mirror through `PlaylistMirror` and decide with `VersionConflictResolver`. A deletion is stamped like an edit. `SyncPlaylistsTask.SettleDeletedAsync` settles a deletion that was not announced, by **Removed playlists**, and a playlist this server knew and then lost is not made again from an older copy.
 * Content and metadata scan incrementally between full scans, using `ScanWatermarkStore`.
 
 ## Peers
@@ -129,7 +121,7 @@ Every later request carries the secret in `X-Sync-Pairing`. `PeerController.Send
 
 | Controller | Route | Serves |
 | :--- | :--- | :--- |
-| `PeerController` | `/Sync/Peer` | Hints, completion, status, interest, versions, history, playlists, lookups, media segments |
+| `PeerController` | `/Sync/Peer` | Hints, completion, status, interest, versions, lookups, media segments |
 | `PeerController.Links` | `/Sync/Peer` | Streams, stream checks, playback reports, remote control, link details, images, removals, copies |
 | `PeerPairController` | `/Sync/Peer/Pair` | Pairing |
 | `LinkController` | `/Sync/Link` | The address a `.strm` holds, for this server only |
@@ -143,8 +135,8 @@ Peer routes need a signed in caller and the whitelist. Operator routes need an a
 
 A change travels as a hint that says what changed, never the value. The receiver pulls the value itself.
 
-1. **Observe.** `Services/Queue/LocalChangeObserver` listens to Jellyfin's user data and library events. It stays quiet for a write Zooid made itself, a file it downloaded, a metadata fill from another server, and anything no peer wants. A file rewritten in place is told by a file time newer than its Content stamp. A file that leaves the library is held for `HintProtocol.RemovalHold` before it is published, so the new file of a rename goes first.
-2. **Stamp.** A hand made edit is stamped at once in `ObjectVersions` with this server and the time. History is also stamped by part, played or favorite, as `HistoryParts` names them.
+1. **Observe.** `Services/Queue/LocalChangeObserver` listens to Jellyfin's library events. It stays quiet for a write Zooid made itself, a file it downloaded, a metadata fill from another server, and anything no peer wants. A file rewritten in place is told by a file time newer than its Content stamp. A file that leaves the library is held for `HintProtocol.RemovalHold` before it is published, so the new file of a rename goes first.
+2. **Stamp.** A hand made edit is stamped at once in `ObjectVersions` with this server and the time.
 3. **Gather.** The change waits until the item has gone untouched for **Send changes after**.
 4. **Publish.** `LocalHintPublisher` writes one `OutboundHints` row per server that this one pushes to and that wants it. `LoopBreaker` holds a change that keeps coming back.
 5. **Deliver.** `OutboundHintWorker` sends batches to `POST /Sync/Peer/Queue`. `HintDelivery` decides what each answer means. A `200` waits for completion, a `400` fails, a refusal pauses the server, and anything else retries with growing delays.
@@ -153,12 +145,8 @@ A change travels as a hint that says what changed, never the value. The receiver
 
     | Kind | Handler |
     | :--- | :--- |
-    | History | `HistoryHintHandler` merges three way and writes. When the agreed base cannot be used, it takes only the parts the hint names, each by its own stamp |
     | Metadata, People | `ItemHintHandler` decides with `VersionDecider` and applies through the apply task |
     | Content | `ContentHintHandler` downloads a new file. A new id in the folder of a gone file is paired with its row by `RenameMatcher` and re-keyed, so the file moves or is replaced. Every change to a linked file writes the link again. For a file that left the source, it moves the link to another holder with `LinkRehomer`, or removes it, and applies Removed files to a copy at once |
-    | Playlists | `PlaylistHintHandler` mirrors through `PlaylistMirror`, and deletes or keeps a copy by **Removed playlists** |
-
-    A history hint names its parts in its item type, such as `Movie+Played`, written by `HintProtocol.HistoryItemType`.
 
 8. **Complete.** The receiver reports `POST /Sync/Peer/Complete`, and the sender deletes the row. `OutboundHintWorker` asks for `GET /Sync/Peer/Status` after ten minutes and resends any hint the receiver lost.
 
@@ -217,11 +205,8 @@ The media segment provider answers only while `EnableMetadataSync` and `Metadata
 | Table | Holds | Store |
 | :--- | :--- | :--- |
 | `SyncItems` | Content rows, with status, storage, and origin | `ContentSyncTableManager` |
-| `HistorySyncItems` | Watch history per user and item | `HistorySyncTableManager` |
 | `MetadataSyncItems` | Item details, images, and media segments | `MetadataSyncTableManager` |
 | `PeopleSyncItems` | People's details and images | `PeopleSyncTableManager` |
-| `UserSyncItems` | User settings per mapping and category | `UserSyncTableManager` |
-| `PlaylistCopies` | Which local playlist copies which source playlist | `PlaylistCopyStore` |
 | `OutboundHints` | Hints owed to other servers | `OutboundHintStore` |
 | `InboundHints` | Hints received and not yet applied | `InboundHintStore` |
 | `ObjectVersions` | The current stamp of each item | `VersionStore` |
@@ -234,7 +219,7 @@ The media segment provider answers only while `EnableMetadataSync` and `Metadata
 | `LinkStreamDays` | Link streams started for each server on each of the last 30 days | `SyncStatisticsStore` |
 | `SourceMediaSegments` | The media segments a source holds for each local file, with the size and runtime of the source's file | `MediaSegmentStore` |
 
-The five sync table managers extend `SyncTableManagerBase`, and every other store extends `QueueStoreBase`. Both write under the database's one write lock, and neither opens the database until it is first used.
+The three sync table managers extend `SyncTableManagerBase`, and every other store extends `QueueStoreBase`. Both write under the database's one write lock, and neither opens the database until it is first used.
 
 ## Config Pages
 
@@ -244,10 +229,8 @@ Zooid is one dashboard page, `zooid.html`, that holds every tool in Stolon's too
 | :--- | :--- | :--- |
 | **Dashboard** | `zooid_dashboard.html` | Each sync type's status route, `Hints`, `Statistics`, `Activity` |
 | **Content** | `zooid_content.html` and `zooid_sync_content.js` | `Items`, `Status`, the content actions, and `Tasks/{taskKey}/Run` |
-| **History** | `zooid_history.html` and `zooid_sync_history.js` | The `HistoryItems` routes, `HistoryStatus`, and `Tasks/{taskKey}/Run` |
 | **Metadata** | `zooid_metadata.html` and `zooid_sync_metadata.js` | The `MetadataItems` routes, `MetadataStatus`, and `Tasks/{taskKey}/Run` |
 | **People** | `zooid_people.html` and `zooid_sync_people.js` | The `PeopleItems` routes, `PeopleStatus`, and `Tasks/{taskKey}/Run` |
-| **Users** | `zooid_users.html` and `zooid_sync_users.js` | The `UserSyncUsers` routes, `UserStatus`, and `Tasks/{taskKey}/Run` |
 | **Queue** | `zooid_queue.html` and `zooid_sync_queue.js` | The `Hints` routes |
 | **Servers** | `zooid_servers.html` | `TestConnection`, `Authenticate`, `GetSourceLibraries`, `GetSourceUsers`, `Hints/CheckPeer`, `Servers/{key}/Rows` |
 | **Storage** | `zooid_storage.html` | `LibraryStorage`, `Items`, `SourceLibraryItems`, `KeptCopies/Unkeep`, `LinkCache`, `LinkCache/Remove` |
@@ -262,7 +245,7 @@ Zooid is one dashboard page, `zooid.html`, that holds every tool in Stolon's too
 | No echoes | A write made because of another server is never announced back | `ApplyGuard`, `WrittenFiles`, `ProviderFills`, and `VersionDecision.Adopt`, which writes nothing when values match |
 | One hop | A server announces only changes made on it. A link or `.strm` is never passed on | Writes under `ApplyGuard`, `LocalHintPublisher` with `excludePeerKey`, `UpdateSyncTablesTask.IsStrm` |
 | No loops | A change cannot circle a ring of servers | `LoopBreaker`, and `LocalChangeObserver` dropping a change a newer one replaced |
-| Newest edit wins | With **Newest** precedence, the latest stamp wins and the server id breaks ties. Users have no stamps, so the source that changed since the last scan wins | `VersionDecider`, `VersionConflictResolver`, `ScanConflictSettler`, `RefreshUserSyncTableTask.ContestAsync` |
+| Newest edit wins | With **Newest** precedence, the latest stamp wins and the server id breaks ties | `VersionDecider`, `VersionConflictResolver`, `ScanConflictSettler` |
 | Rank breaks the rest | With **Ranked** precedence, or with no stamps, the higher server wins | `RefreshSyncTaskBase` pull order |
 | Scans correct everything | A full scan lists every source and settles each item with the source that speaks for it, so a lost hint is settled later. An incremental scan lists only what changed | `RefreshSyncTaskBase.DecideRunKind`, watermarks recorded only after a clean run |
 | Never remove in bulk by accident | A refresh that would prune half the rows stops | `RefreshSyncTaskBase.MaxPruneFraction`, `PruneIfSafeAsync` |

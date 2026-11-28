@@ -20,7 +20,7 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Zooid.Services.Queue;
 
 /// <summary>
-/// Applies received hints in two lanes, so a slow content download never delays a history or metadata change.
+/// Applies received hints in two lanes, so a slow content download never delays a metadata change.
 /// Each due row goes to the handler for its kind, then is removed and reported complete to its origin, or retried with backoff.
 /// </summary>
 [PluginService(ServiceLifetime.Singleton)]
@@ -32,9 +32,7 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
     private readonly InboundHintStore _inbound;
     private readonly IPluginConfigurationManager _configManager;
     private readonly ISourceServerClientFactory _clientFactory;
-    private readonly HistoryHintHandler _history;
     private readonly ItemHintHandler _items;
-    private readonly PlaylistHintHandler _playlists;
     private readonly ContentHintHandler _content;
     private readonly HintActivityLog _activity;
     private readonly HintTriage _triage;
@@ -55,10 +53,8 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
     /// <param name="inbound">Holds the received hints that are due.</param>
     /// <param name="configManager">Finds the server entry for each origin.</param>
     /// <param name="clientFactory">Builds one client for each origin in a pass.</param>
-    /// <param name="history">Applies history hints.</param>
     /// <param name="items">Applies metadata and people hints.</param>
     /// <param name="content">Applies content hints.</param>
-    /// <param name="playlists">Applies playlist hints.</param>
     /// <param name="activity">Writes how hints ended to the Activity page.</param>
     /// <param name="triage">Finds the local object a parked hint waits for.</param>
     /// <param name="applicationHost">Gives this server's id.</param>
@@ -67,10 +63,8 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
         InboundHintStore inbound,
         IPluginConfigurationManager configManager,
         ISourceServerClientFactory clientFactory,
-        HistoryHintHandler history,
         ItemHintHandler items,
         ContentHintHandler content,
-        PlaylistHintHandler playlists,
         HintActivityLog activity,
         HintTriage triage,
         IServerApplicationHost applicationHost,
@@ -81,10 +75,8 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
         _inbound = inbound;
         _configManager = configManager;
         _clientFactory = clientFactory;
-        _history = history;
         _items = items;
         _content = content;
-        _playlists = playlists;
         _applicationHost = applicationHost;
         _logger = logger;
     }
@@ -571,12 +563,9 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
     {
         return row.Kind switch
         {
-            HintKind.History => await _history.ApplyAsync(row, origin, client, cancellationToken).ConfigureAwait(false),
             HintKind.Metadata => await _items.ApplyMetadataAsync(row, origin, client, cancellationToken, prefetched).ConfigureAwait(false),
             HintKind.People => await _items.ApplyPeopleAsync(row, origin, client, cancellationToken).ConfigureAwait(false),
             HintKind.Content => await _content.ApplyAsync(row, origin, client, cancellationToken).ConfigureAwait(false),
-            HintKind.Playlists => await _playlists.ApplyAsync(row, origin, client, cancellationToken).ConfigureAwait(false),
-            HintKind.Users => HintApplyResult.Dropped(HintCode.Unsupported, "user settings are not announced live, the scheduled Sync Information task carries them"),
             _ => HintApplyResult.Dropped(HintCode.Unsupported, $"this server does not apply {row.Kind} hints")
         };
     }

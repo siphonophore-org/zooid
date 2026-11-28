@@ -47,16 +47,14 @@ public sealed class ConfigurationControllerStatisticsTests : IDisposable
     {
         var config = _harness.Config.Configuration;
         config.EnableContentSync = false;
-        config.EnableHistorySync = true;
-        config.EnableMetadataSync = false;
+        config.EnableMetadataSync = true;
         config.EnablePeopleSync = true;
-        config.EnableUserSync = true;
         _store.RecordRun("Content", new ScanRun(DateTime.UtcNow, 9, 9, 9));
         _store.RecordRun("People", new ScanRun(DateTime.UtcNow, 1, 2, 3));
 
         var statistics = Read();
 
-        Assert.Equal(new[] { "History", "People", "User" }, statistics.Types.Select(type => type.Key));
+        Assert.Equal(new[] { "Metadata", "People" }, statistics.Types.Select(type => type.Key));
         Assert.Empty(statistics.Types[0].Runs);
         var run = Assert.Single(statistics.Types[1].Runs);
         Assert.Equal((1, 2, 3), (run.Added, run.Updated, run.Removed));

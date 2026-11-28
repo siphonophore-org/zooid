@@ -92,8 +92,6 @@ public sealed class PluginConfigurationExtensionsTests
         Assert.Null(config.FindServer("a"));
         Assert.Null(config.FindServerById(PeerId));
         Assert.Null(config.ResolveServer(null));
-        Assert.False(config.NegotiatesAnyHistory());
-        Assert.False(config.NegotiatesHistory("a", "lib"));
     }
 
     /// <summary>
@@ -109,7 +107,6 @@ public sealed class PluginConfigurationExtensionsTests
         Assert.Throws<ArgumentNullException>(() => config.GetPullServers());
         Assert.Throws<ArgumentNullException>(() => config.GetPushServers());
         Assert.Throws<ArgumentNullException>(() => config.GetActiveServers());
-        Assert.Throws<ArgumentNullException>(() => config.NegotiatesAnyHistory());
         Assert.Throws<ArgumentNullException>(() => config.FindServer("a"));
         Assert.Throws<ArgumentNullException>(() => config.FindServerById("a"));
         Assert.Throws<ArgumentNullException>(() => config.GetEnabledLibraryMappings());
@@ -195,46 +192,17 @@ public sealed class PluginConfigurationExtensionsTests
     }
 
     /// <summary>
-    /// History is negotiated only for an enabled Sync entry whose enabled mapping of that library chose to.
-    /// True: plays are written back only where the operator asked for it.
-    /// False: a Pull server, a disabled entry, or another library would have history written to it.
-    /// </summary>
-    [Theory]
-    [InlineData(ServerMode.Sync, true, true, true, "LIB", true)]
-    [InlineData(ServerMode.Pull, true, true, true, "lib", false)]
-    [InlineData(ServerMode.Push, true, true, true, "lib", false)]
-    [InlineData(ServerMode.Sync, false, true, true, "lib", false)]
-    [InlineData(ServerMode.Sync, true, false, true, "lib", false)]
-    [InlineData(ServerMode.Sync, true, true, false, "lib", false)]
-    [InlineData(ServerMode.Sync, true, true, true, "other", false)]
-    [InlineData(ServerMode.Sync, true, true, true, null, false)]
-    public void NegotiatesHistory_ByEntryAndMapping_IsTrueOnlyForAnOptedInSyncLibrary(ServerMode mode, bool serverEnabled, bool mappingEnabled, bool negotiate, string? libraryId, bool expected)
-    {
-        var server = Server("a", mode);
-        server.IsEnabled = serverEnabled;
-        server.LibraryMappings.Add(new LibraryMapping { SourceLibraryId = "lib", IsEnabled = mappingEnabled, NegotiateHistory = negotiate });
-        var config = With(server);
-
-        var negotiates = config.NegotiatesHistory("a", libraryId);
-
-        Assert.Equal(expected, negotiates);
-        Assert.Equal(mode == ServerMode.Sync && serverEnabled && mappingEnabled && negotiate, config.NegotiatesAnyHistory());
-    }
-
-    /// <summary>
-    /// A Sync entry whose mapping list is null negotiates nothing.
+    /// A Sync entry whose mapping list is null lists no mappings.
     /// True: an entry saved without mappings is read as having none.
-    /// False: a History run would throw on an entry with no mappings.
+    /// False: a scan would throw on an entry with no mappings.
     /// </summary>
     [Fact]
-    public void NegotiatesHistory_NullMappingList_IsFalse()
+    public void GetAllLibraryMappings_NullMappingList_IsEmpty()
     {
         var server = Server("a", ServerMode.Sync);
         server.LibraryMappings = null!;
         var config = With(server);
 
-        Assert.False(config.NegotiatesHistory("a", "lib"));
-        Assert.False(config.NegotiatesAnyHistory());
         Assert.Empty(config.GetAllLibraryMappings());
     }
 

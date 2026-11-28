@@ -8,7 +8,7 @@ namespace Jellyfin.Plugin.Zooid.Models.Statistics;
 public class SyncTypeStatisticsDto
 {
     /// <summary>
-    /// Gets or sets the sync type's key: Content, History, Metadata, People, or User.
+    /// Gets or sets the sync type's key: Content, Metadata, or People.
     /// </summary>
     public string Key { get; set; } = string.Empty;
 

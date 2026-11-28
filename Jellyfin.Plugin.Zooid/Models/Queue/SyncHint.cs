@@ -17,7 +17,7 @@ public class SyncHint
     /// <summary>Gets or sets what kind of object changed.</summary>
     public HintKind Kind { get; set; }
 
-    /// <summary>Gets or sets the origin's key for the object. For history this is the origin's user id and item id.</summary>
+    /// <summary>Gets or sets the origin's key for the object.</summary>
     public string Key { get; set; } = string.Empty;
 
     /// <summary>Gets or sets the item's path on the origin, when the kind concerns an item.</summary>
@@ -29,10 +29,7 @@ public class SyncHint
     /// <summary>Gets or sets the item's Jellyfin type, such as Movie or Episode, so a queue view can show it in the right shape.</summary>
     public string? ItemType { get; set; }
 
-    /// <summary>Gets or sets the origin's user id, when the kind concerns a user.</summary>
-    public string? UserId { get; set; }
-
-    /// <summary>Gets or sets the username on the origin, when the kind concerns a user.</summary>
+    /// <summary>Gets or sets the person's name, for a People hint.</summary>
     public string? UserName { get; set; }
 
     /// <summary>Gets or sets the server id of the edit this hint carries. See <see cref="ObjectVersion"/>.</summary>

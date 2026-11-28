@@ -30,10 +30,8 @@ public partial class ConfigurationController
         var enabled = new (string Key, bool On)[]
         {
             ("Content", config.EnableContentSync),
-            ("History", config.EnableHistorySync),
             ("Metadata", config.EnableMetadataSync),
-            ("People", config.EnablePeopleSync),
-            ("User", config.EnableUserSync)
+            ("People", config.EnablePeopleSync)
         };
 
         var result = new SyncStatisticsDto

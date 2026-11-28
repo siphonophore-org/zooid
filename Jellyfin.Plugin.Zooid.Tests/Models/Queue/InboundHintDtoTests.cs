@@ -21,7 +21,6 @@ public sealed class InboundHintDtoTests
         ItemPath = "/media/movies/film.mkv",
         ItemId = "item",
         ItemType = "Movie",
-        UserId = "user",
         UserName = "alice",
         ReceivedAt = Received,
         Attempts = 3,

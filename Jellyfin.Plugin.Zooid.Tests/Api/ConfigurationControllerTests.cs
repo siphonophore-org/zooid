@@ -3,10 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using Jellyfin.Plugin.Zooid.Api;
 using Jellyfin.Plugin.Zooid.Models.Common;
-using Jellyfin.Plugin.Zooid.Models.HistorySync;
 using Jellyfin.Plugin.Zooid.Models.MetadataSync;
 using Jellyfin.Plugin.Zooid.Models.PeopleSync;
-using Jellyfin.Plugin.Zooid.Models.UserSync;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
 using MediaBrowser.Model.Tasks;
 using Microsoft.AspNetCore.Http;
@@ -20,7 +18,6 @@ namespace Jellyfin.Plugin.Zooid.Tests.Api;
 /// <summary>
 /// The dashboard's shared routes report health, start only the plugin's own tasks, and reset only the table that was named.
 /// </summary>
-[Collection(PlaylistCopyStoreCollection.Name)]
 public sealed class ConfigurationControllerTests : IDisposable
 {
     private readonly ControllerTestHarness _harness = new();
@@ -29,21 +26,17 @@ public sealed class ConfigurationControllerTests : IDisposable
     public void Dispose() => _harness.Dispose();
 
     /// <summary>
-    /// Each of the plugin's ten task keys starts its task at once.
+    /// Each of the plugin's six task keys starts its task at once.
     /// True: the sync type tools' run buttons start the task they name, and no other.
     /// False: a button would do nothing, or start a different task.
     /// </summary>
     [Theory]
     [InlineData("ZooidUpdateTables")]
     [InlineData("ZooidDownloadContent")]
-    [InlineData("ZooidRefreshHistoryTable")]
-    [InlineData("ZooidMissingHistory")]
     [InlineData("ZooidRefreshMetadataTable")]
     [InlineData("ZooidMissingMetadata")]
     [InlineData("ZooidRefreshPeopleTable")]
     [InlineData("ZooidMissingPeople")]
-    [InlineData("ZooidRefreshUserTable")]
-    [InlineData("ZooidMissingUserData")]
     public void RunTask_PluginTask_StartsThatTask(string key)
     {
         _harness.AddScheduledTask("SomeOtherTask");
@@ -100,14 +93,11 @@ public sealed class ConfigurationControllerTests : IDisposable
     /// False: a reset of one table would wipe another, or a lower case name would be refused.
     /// </summary>
     [Theory]
-    [InlineData("Content", 0, 1, 1, 1, 1)]
-    [InlineData("content", 0, 1, 1, 1, 1)]
-    [InlineData("HISTORY", 1, 0, 1, 1, 1)]
-    [InlineData("Metadata", 1, 1, 0, 1, 1)]
-    [InlineData("People", 1, 1, 1, 0, 1)]
-    [InlineData("Users", 1, 1, 1, 1, 0)]
-    [InlineData("Playlists", 1, 1, 1, 1, 1)]
-    public void Reset_OneTable_EmptiesOnlyThatTable(string table, int content, int history, int metadata, int people, int users)
+    [InlineData("Content", 0, 1, 1)]
+    [InlineData("content", 0, 1, 1)]
+    [InlineData("METADATA", 1, 0, 1)]
+    [InlineData("People", 1, 1, 0)]
+    public void Reset_OneTable_EmptiesOnlyThatTable(string table, int content, int metadata, int people)
     {
         Seed();
 
@@ -115,10 +105,8 @@ public sealed class ConfigurationControllerTests : IDisposable
 
         Assert.IsType<OkObjectResult>(result);
         Assert.Equal(content, _harness.Content.Count());
-        Assert.Equal(history, _harness.History.Count());
         Assert.Equal(metadata, _harness.Metadata.Count());
         Assert.Equal(people, _harness.People.Count());
-        Assert.Equal(users, _harness.Users.Count());
     }
 
     /// <summary>
@@ -136,7 +124,7 @@ public sealed class ConfigurationControllerTests : IDisposable
 
         Assert.IsType<OkObjectResult>(result);
         Assert.Equal(1, _harness.Content.Count());
-        Assert.Equal(0, _harness.History.Count() + _harness.Metadata.Count() + _harness.People.Count() + _harness.Users.Count());
+        Assert.Equal(0, _harness.Metadata.Count() + _harness.People.Count());
     }
 
     /// <summary>
@@ -146,6 +134,7 @@ public sealed class ConfigurationControllerTests : IDisposable
     /// </summary>
     [Theory]
     [InlineData("Everything")]
+    [InlineData("History")]
     [InlineData("Content ")]
     [InlineData("")]
     [InlineData(null)]
@@ -157,7 +146,7 @@ public sealed class ConfigurationControllerTests : IDisposable
 
         Assert.IsType<NotFoundObjectResult>(result);
         Assert.Equal(1, _harness.Content.Count());
-        Assert.Equal(1, _harness.History.Count());
+        Assert.Equal(1, _harness.Metadata.Count());
     }
 
     /// <summary>
@@ -211,14 +200,12 @@ public sealed class ConfigurationControllerTests : IDisposable
         Assert.Equal("Sync", Assert.Single(typeof(ConfigurationController).GetCustomAttributes(typeof(RouteAttribute), true).Cast<RouteAttribute>()).Template);
     }
 
-    private ServiceProvider Services() => _harness.Services(s => s.AddSingleton(_harness.PlaylistCopies));
+    private ServiceProvider Services() => _harness.Services();
 
     private void Seed()
     {
         _harness.AddContent("item");
-        _harness.History.Upsert(new HistorySyncItem { SourceUserId = "user", LocalUserId = "local", SourceItemId = "item", SourceLibraryId = "lib", LocalLibraryId = "local", StatusDate = DateTime.UtcNow, ServerKey = "peer" });
         _harness.Metadata.Upsert(new MetadataSyncItem { SourceLibraryId = "lib", LocalLibraryId = "local", SourceItemId = "item", StatusDate = DateTime.UtcNow, ServerKey = "peer" });
         _harness.People.Upsert(new PeopleSyncItem { PersonName = "Person", StatusDate = DateTime.UtcNow, ServerKey = "peer" });
-        _harness.Users.Upsert(new UserSyncItem { SourceUserId = "user", LocalUserId = "local", PropertyCategory = UserPropertyCategory.Policy, StatusDate = DateTime.UtcNow, ServerKey = "peer" });
     }
 }

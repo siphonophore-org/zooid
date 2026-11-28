@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
@@ -25,10 +24,7 @@ public class PeerInterest
     /// <summary>Gets or sets the mapped libraries, by the peer's root folder.</summary>
     public List<PeerInterestLibrary> Libraries { get; set; } = new();
 
-    /// <summary>Gets or sets the mapped peer users, as 32 character hex ids.</summary>
-    public List<string> Users { get; set; } = new();
-
-    /// <summary>Gets or sets a hash of the three lists, so a peer can tell when they changed.</summary>
+    /// <summary>Gets or sets a hash of the two lists, so a peer can tell when they changed.</summary>
     public string Revision { get; set; } = string.Empty;
 
     /// <summary>Builds what this server wants from one peer, from the settings and that peer's entry.</summary>
@@ -53,24 +49,17 @@ public class PeerInterest
                         : (m.FilteredItems ?? new List<FilteredItem>()).Select(f => f.Path).Where(p => !string.IsNullOrWhiteSpace(p)).OrderBy(p => p, StringComparer.Ordinal).ToList()
                 })
                 .OrderBy(l => l.Root, StringComparer.Ordinal)
-                .ToList(),
-            Users = entry.GetEnabledUserMappings()
-                .Select(m => Guid.TryParse(m.SourceUserId, out var id) ? id.ToString("N", CultureInfo.InvariantCulture) : null)
-                .OfType<string>()
-                .Distinct(StringComparer.Ordinal)
-                .OrderBy(id => id, StringComparer.Ordinal)
                 .ToList()
         };
-        interest.Revision = HashUtilities.Sha256Hex(JsonSerializer.Serialize(new { interest.Kinds, interest.Libraries, interest.Users }), 16).ToUpperInvariant();
+        interest.Revision = HashUtilities.Sha256Hex(JsonSerializer.Serialize(new { interest.Kinds, interest.Libraries }), 16).ToUpperInvariant();
         return interest;
     }
 
     /// <summary>Whether a change belongs to something this server wants to hear about.</summary>
     /// <param name="kind">The kind of change.</param>
     /// <param name="itemPath">The item's path on the peer, or null for a change with no item.</param>
-    /// <param name="userId">The peer user the change belongs to.</param>
     /// <returns><c>true</c> when the peer should send it.</returns>
-    public bool Wants(HintKind kind, string? itemPath, Guid userId)
+    public bool Wants(HintKind kind, string? itemPath)
     {
         if (!Kinds.Contains(kind))
         {
@@ -80,16 +69,6 @@ public class PeerInterest
         if (kind == HintKind.People)
         {
             return true;
-        }
-
-        if (kind == HintKind.Playlists)
-        {
-            return Users.Contains(userId.ToString("N", CultureInfo.InvariantCulture), StringComparer.OrdinalIgnoreCase);
-        }
-
-        if (kind == HintKind.History && !Users.Contains(userId.ToString("N", CultureInfo.InvariantCulture), StringComparer.OrdinalIgnoreCase))
-        {
-            return false;
         }
 
         if (string.IsNullOrEmpty(itemPath))

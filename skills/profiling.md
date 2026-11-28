@@ -73,7 +73,7 @@ If the code shows the cause, a Tier 1 test is enough to prove it.
 Tier 2 needs data that is big enough to show the problem and no bigger.
 
 * Seed once, with about 5,000 small files in a source library, then scan. Never reseed between runs.
-* Run the pool scenarios that fill the tables the path reads, such as `content`, `history`, or `hints`.
+* Run the pool scenarios that fill the tables the path reads, such as `content`, `metadata`, or `hints`.
 * Write down the data size in the report.
 * Never build a bigger seed to prove a scaling claim. Copy `sync.db` out and scale the copy at Tier 3.
 

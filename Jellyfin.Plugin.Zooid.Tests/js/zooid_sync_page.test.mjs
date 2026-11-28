@@ -13,7 +13,7 @@ globalThis.clearTimeout = function () {};
 globalThis.setInterval = function () { return 1; };
 globalThis.clearInterval = function () {};
 
-var TYPES = ['content', 'history', 'metadata', 'people', 'users'];
+var TYPES = ['content', 'metadata', 'people'];
 
 // openTool
 // Builds a sync type tool over a view that holds its status line, with its module's table and loads stubbed, shows
@@ -75,7 +75,7 @@ test('hiding a tool before its modules load does not fail', async function () {
     var view = page.dom.el('div');
     page.dom.document.documentElement.appendChild(view);
     var mod = await loadScript('zooid_sync_page.js');
-    mod.createSyncTypePage(view, 'history');
+    mod.createSyncTypePage(view, 'metadata');
     view.dispatch('viewhide');
     await flush();
 });
@@ -93,7 +93,7 @@ test('each tool builds the module of its own sync type', async function () {
 
 test('each tool page holds its own table and the controller for its type', async function () {
     var mod = await loadScript('zooid_sync_page.js');
-    var tables = { content: 'syncItemsTableContainer', history: 'historyItemsTableContainer', metadata: 'metadataSyncItemsTableContainer', people: 'peopleSyncItemsTableContainer', users: 'userSyncItemsTableContainer' };
+    var tables = { content: 'syncItemsTableContainer', metadata: 'metadataSyncItemsTableContainer', people: 'peopleSyncItemsTableContainer' };
     for (var type of TYPES) {
         var html = readFileSync(join(paths.configDir, mod.SYNC_PAGES[type].page + '.html'), 'utf8');
         assert.ok(html.indexOf('data-controller="__plugin/zooid_' + type + '.js"') > 0, type);
@@ -105,8 +105,8 @@ test('each tool page holds its own table and the controller for its type', async
 });
 
 test('a show after the first reads the config again and hands it to the module', async function () {
-    var opened = await openTool('history', { config: { EnableHistorySync: true, Marker: 1 } });
-    globalThis.ApiClient.getPluginConfiguration = function () { return Promise.resolve({ EnableHistorySync: true, Marker: 2 }); };
+    var opened = await openTool('metadata', { config: { EnableMetadataSync: true, Marker: 1 } });
+    globalThis.ApiClient.getPluginConfiguration = function () { return Promise.resolve({ EnableMetadataSync: true, Marker: 2 }); };
     opened.view.dispatch('viewhide');
     opened.view.dispatch('viewshow');
     await flush();

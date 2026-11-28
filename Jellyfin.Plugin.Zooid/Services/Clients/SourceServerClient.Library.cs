@@ -247,7 +247,7 @@ public partial class SourceServerClient
     /// Reads a playlist's members, throwing on any error or change during the walk, since a list cut short
     /// would read as items removed from the source.
     /// </summary>
-    private async Task<List<BaseItemDto>> GetPlaylistItemsAsync(Guid playlistId, Guid? userId, CancellationToken cancellationToken, bool distinct = true)
+    private async Task<List<BaseItemDto>> GetPlaylistItemsAsync(Guid playlistId, Guid? userId, CancellationToken cancellationToken)
     {
         var members = new List<BaseItemDto>();
         var memberIds = new HashSet<Guid>();
@@ -269,7 +269,7 @@ public partial class SourceServerClient
             item =>
             {
                 // A playlist may hold an item twice, which is not a shifted page.
-                if (item.Id.HasValue && (!distinct || memberIds.Add(item.Id.Value)))
+                if (item.Id.HasValue && memberIds.Add(item.Id.Value))
                 {
                     members.Add(item);
                 }

@@ -53,7 +53,7 @@ public class JsonBlobComparatorTests
 
     /// <summary>
     /// Hash is full 64-character lowercase SHA256 hex.
-    /// True: hash format matches what the v21 migration cleared from UserSync.SyncedValueHash.
+    /// True: hash format matches the synced hashes stored in the sync tables.
     /// False: format mismatch would silently invalidate the fast path after upgrade.
     /// </summary>
     [Fact]

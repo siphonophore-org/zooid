@@ -31,7 +31,7 @@ public class SourceServerTests
 
     /// <summary>
     /// A standard user's server maps only that user.
-    /// True: the entry never reads or writes another local user's history through this server.
+    /// True: the entry never reads another user's libraries through this server.
     /// False: a standard user's key could sync every mapped user.
     /// </summary>
     [Fact]
@@ -76,7 +76,7 @@ public class SourceServerTests
 
     /// <summary>
     /// A standard user may still push and sync, and a save keeps the mode.
-    /// True: sending a user's history is allowed for a standard user.
+    /// True: sending changes is allowed for a standard user.
     /// False: saving settings would quietly turn Sync or Push entries into Pull.
     /// </summary>
     [Fact]

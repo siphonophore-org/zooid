@@ -10,9 +10,6 @@ namespace Jellyfin.Plugin.Zooid.Tests.Services.Queue;
 /// </summary>
 public class HintMappingTests
 {
-    private static readonly Guid LocalUser = Guid.NewGuid();
-    private static readonly Guid PeerUser = Guid.NewGuid();
-
     private static SourceServer Peer(bool enabled = true) => new()
     {
         Name = "peer",
@@ -20,29 +17,21 @@ public class HintMappingTests
         {
             new LibraryMapping { SourceRootPath = "/peer/Movies", LocalRootPath = "/local/Movies", IsEnabled = enabled },
             new LibraryMapping { SourceRootPath = "/peer/Shows", LocalRootPath = "/local/Shows", IsEnabled = true }
-        },
-        UserMappings =
-        {
-            new UserMapping { SourceUserId = PeerUser.ToString("N"), LocalUserId = LocalUser.ToString("N"), IsEnabled = enabled }
         }
     };
 
     /// <summary>
-    /// The sending side matches local ids and local roots, the receiving side source ids and source roots.
+    /// The sending side matches local roots, the receiving side source roots.
     /// True: a hint and a scan land on the same local object.
-    /// False: a hint could apply to the wrong user or library.
+    /// False: a hint could apply to the wrong library.
     /// </summary>
     [Fact]
     public void FindsMappingsOnBothSides()
     {
         var peer = Peer();
-        Assert.NotNull(HintMapping.FindByLocalUser(peer, LocalUser));
-        Assert.Null(HintMapping.FindByLocalUser(peer, PeerUser));
         Assert.Equal("/peer/Movies", HintMapping.FindByLocalPath(peer, "/local/Movies/A (2020)/A.mp4")?.SourceRootPath);
         Assert.Null(HintMapping.FindByLocalPath(peer, "/local/Music/song.flac"));
 
-        Assert.NotNull(HintMapping.FindBySourceUser(peer, PeerUser));
-        Assert.Null(HintMapping.FindBySourceUser(peer, LocalUser));
         Assert.Equal("/local/Shows", HintMapping.FindBySourcePath(peer, "/peer/Shows/S/Season 01/e.mp4")?.LocalRootPath);
     }
 
@@ -55,7 +44,6 @@ public class HintMappingTests
     public void DisabledMappings_AreIgnored()
     {
         var peer = Peer(enabled: false);
-        Assert.Null(HintMapping.FindByLocalUser(peer, LocalUser));
         Assert.Null(HintMapping.FindByLocalPath(peer, "/local/Movies/A/A.mp4"));
     }
 

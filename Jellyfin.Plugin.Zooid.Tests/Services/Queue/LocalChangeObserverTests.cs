@@ -15,7 +15,6 @@ namespace Jellyfin.Plugin.Zooid.Tests.Services.Queue;
 /// <summary>
 /// The observer announces a file rewritten in place by its new file time, and holds a removal long enough for the new file of a rename to go first.
 /// </summary>
-[Collection(PlaylistCopyStoreCollection.Name)]
 public sealed class LocalChangeObserverTests : IDisposable
 {
     private static readonly DateTime Now = new(2026, 11, 16, 12, 0, 0, DateTimeKind.Utc);

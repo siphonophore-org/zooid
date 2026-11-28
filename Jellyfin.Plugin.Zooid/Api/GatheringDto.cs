@@ -12,7 +12,7 @@ public class GatheringDto
     /// <summary>Gets or sets what changed, named.</summary>
     public string Change { get; set; } = string.Empty;
 
-    /// <summary>Gets or sets Jellyfin's title for the item, or the person or user.</summary>
+    /// <summary>Gets or sets Jellyfin's title for the item, or the person.</summary>
     public string Title { get; set; } = string.Empty;
 
     /// <summary>Gets or sets the second line, such as the episode or the year, or null.</summary>
@@ -23,12 +23,6 @@ public class GatheringDto
 
     /// <summary>Gets or sets the local item id, for its poster.</summary>
     public string? ItemId { get; set; }
-
-    /// <summary>Gets or sets the local user id, for the avatar on a History change.</summary>
-    public string? UserId { get; set; }
-
-    /// <summary>Gets or sets the local username.</summary>
-    public string? UserName { get; set; }
 
     /// <summary>Gets or sets when it was last edited, in UTC.</summary>
     public DateTime EditedAt { get; set; }

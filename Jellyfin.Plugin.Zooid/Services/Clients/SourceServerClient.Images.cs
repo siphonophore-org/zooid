@@ -11,106 +11,10 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Zooid.Services.Clients;
 
 /// <summary>
-/// Reads users, their profile images, and item images from the source.
+/// Reads item images and primary images from the source.
 /// </summary>
 public partial class SourceServerClient
 {
-    /// <summary>
-    /// Gets a source user's full details, including policy and configuration.
-    /// </summary>
-    /// <param name="userId">The source user to read.</param>
-    /// <param name="cancellationToken">Cancels the request.</param>
-    /// <returns>The user, or null when the request failed without an error status.</returns>
-    /// <exception cref="Microsoft.Kiota.Abstractions.ApiException">Thrown when the source answers with an error status, so the Users scan skips pruning.</exception>
-    public async Task<UserDto?> GetUserAsync(Guid userId, CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            var client = GetApiClient();
-            return await client.Users[userId].GetAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException and not Microsoft.Kiota.Abstractions.ApiException { ResponseStatusCode: >= 400 })
-        {
-            _logger.LogError(ex, "Failed to get user details for {UserId}", userId);
-            return null;
-        }
-    }
-
-    /// <summary>
-    /// Opens a source user's profile image as a stream.
-    /// Only a 404 answers null and every other failure throws, since callers clear the image here on null.
-    /// </summary>
-    /// <param name="userId">The source user whose image is read.</param>
-    /// <param name="cancellationToken">Cancels the request.</param>
-    /// <returns>The image stream, or null when the source answers that the user has no image.</returns>
-    /// <exception cref="InvalidOperationException">Thrown when the image could not be read.</exception>
-    public async Task<Stream?> GetUserImageAsync(Guid userId, CancellationToken cancellationToken = default)
-    {
-        HttpResponseMessage? response = null;
-        var ownershipTransferred = false;
-        try
-        {
-            var url = $"{_serverUrl}/Users/{userId}/Images/Primary";
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            AddAuthorizationHeader(request);
-
-            response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-
-            if (!response.IsSuccessStatusCode)
-            {
-                if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
-                {
-                    return null;
-                }
-
-                response.EnsureSuccessStatusCode();
-            }
-
-            var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-            var wrapper = new ResponseDisposingStream(stream, response);
-            ownershipTransferred = true;
-            return wrapper;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            throw new InvalidOperationException($"Failed to get profile image for user {userId}: {ex.Message}", ex);
-        }
-        finally
-        {
-            if (!ownershipTransferred)
-            {
-                DisposeQuiet(response);
-            }
-        }
-    }
-
-    /// <summary>
-    /// Gets the hash and the size of a source user's profile image from one download.
-    /// </summary>
-    /// <param name="userId">The source user whose image is read.</param>
-    /// <param name="cancellationToken">Cancels the download.</param>
-    /// <returns>The hash and the size in bytes, or two nulls when the source answers that the user has no image.</returns>
-    /// <exception cref="InvalidOperationException">Thrown when the image could not be read, so a failure is never taken for a removed image.</exception>
-    public async Task<(string? Hash, long? Size)> GetUserImageHashAndSizeAsync(Guid userId, CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            using var imageStream = await GetUserImageAsync(userId, cancellationToken).ConfigureAwait(false);
-            if (imageStream == null)
-            {
-                return (null, null);
-            }
-
-            var (hash, totalBytes) = await HashUtilities.ComputeSha256HashAsync(imageStream, cancellationToken).ConfigureAwait(false);
-            return (hash, totalBytes);
-        }
-        // The image opener already wraps its failure in an InvalidOperationException.
-        catch (Exception ex) when (ex is not OperationCanceledException and not InvalidOperationException)
-        {
-            throw new InvalidOperationException($"Failed to read profile image for user {userId}: {ex.Message}", ex);
-        }
-    }
-
     /// <summary>
     /// Lists a source item's images with their sizes and dimensions.
     /// </summary>

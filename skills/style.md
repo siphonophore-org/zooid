@@ -41,7 +41,7 @@ Every string is in sentence case, mirroring Jellyfin, such as "Allow media playb
 | Tab, one word | Servers |
 | Section and collapsible title | Sync parameters |
 | Field label | Scheduled speed |
-| Checkbox label | Sync watched state |
+| Checkbox label | Sync images |
 | Button, verb first | Add server |
 | Dialog title | Remove Den |
 | Badge and status chip | Pending deletion |
@@ -84,7 +84,7 @@ The control names its own result. "Remove server" leaves the server's media alon
 * Two to four words. Name the thing the field holds, not the action.
 * Put a unit at the end in lowercase parentheses, such as **Send changes after (seconds)** or **Cache size (GB)**. Use symbols for standard units, such as `GB` and `Mbps`.
 * No colons, periods, or question marks.
-* A checkbox label names the feature it turns on, never "Enable X". Write **Sync watched state**, not **Enable watched state sync**. The one exception is the master switch at the top of a section, which reads **Enable** followed by the section name, such as **Enable history sync**.
+* A checkbox label names the feature it turns on, never "Enable X". Write **Sync images**, not **Enable image sync**. The one exception is the master switch at the top of a section, which reads **Enable** followed by the section name, such as **Enable metadata sync**.
 
 ### Descriptions
 
@@ -101,7 +101,7 @@ A `fieldDescription` sits under every field that is not obvious from its label.
 | How fast files move: downloads to this server, and what it sends to others. | Sets how fast files move in each direction. |
 | Run in order; drag or use the arrows to reorder. | Runs in order. Drag a step to move it. |
 | Server time. 22 to 6 runs overnight; equal hours run all day | Uses the server's clock. Equal hours run all day. |
-| This setting enables the syncing of watched state between servers. | Copies played and unplayed marks. |
+| This setting enables the syncing of images between servers. | Copies posters and backdrops. |
 
 A section intro is one `fieldDescription` right under the section title. It says what the section is for in one sentence.
 
@@ -259,8 +259,8 @@ Every tool page uses Jellyfin's page shell. The tool app takes the page's view o
 * A page has no title of its own. The shell's heading names it, and `setPageTitle` changes the heading when a page needs another.
 * Entry names are short, each with a Material icon.
 * Keep the list in one place, `zooidTools` in the shared module, never copied into each page.
-* Order entries from what is used most to what is set once. Zooid is **Dashboard**, **Queue**, **Content**, **History**, **Metadata**, **People**, **Users**, **Servers**, **Storage**, **Statistics**, **Settings**, **Troubleshooting**.
-* Each sync type has its own entry, with the icon of its Settings section, `video_library`, `history`, `info`, `recent_actors`, and `group`. An entry whose feature is off leaves the sidebar, through its `visibleWhen` rule in `TOOL_VISIBLE` in the shared module.
+* Order entries from what is used most to what is set once. Zooid is **Dashboard**, **Queue**, **Content**, **Metadata**, **People**, **Servers**, **Storage**, **Statistics**, **Settings**, **Troubleshooting**.
+* Each sync type has its own entry, with the icon of its Settings section, `video_library`, `info`, and `recent_actors`. An entry whose feature is off leaves the sidebar, through its `visibleWhen` rule in `TOOL_VISIBLE` in the shared module.
 
 ### Sections
 

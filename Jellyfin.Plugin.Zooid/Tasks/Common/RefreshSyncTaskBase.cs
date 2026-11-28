@@ -560,7 +560,7 @@ public abstract class RefreshSyncTaskBase<TRecord, TSource, TKey> : IScheduledTa
     }
 
     /// <summary>
-    /// Says whether a row belongs to a library or user mapping that is still on, which is every row by default.
+    /// Says whether a row belongs to a library mapping that is still on, which is every row by default.
     /// Rows out of scope are never pruned, so turning a mapping off does not delete its tracking or, for Content, its files.
     /// </summary>
     /// <param name="record">The row to check.</param>

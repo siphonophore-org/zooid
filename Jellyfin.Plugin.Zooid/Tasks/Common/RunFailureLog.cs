@@ -20,7 +20,7 @@ internal static class RunFailureLog
     /// A Refresh failure and a Sync failure of the same sync type are kept side by side.
     /// </summary>
     /// <param name="configManager">Reads and saves the plugin settings.</param>
-    /// <param name="moduleKey">The sync type's mutex key, such as Content or History.</param>
+    /// <param name="moduleKey">The sync type's mutex key, such as Content or People.</param>
     /// <param name="phase">Refresh or Sync.</param>
     /// <param name="reason">Why the run failed.</param>
     /// <param name="logger">Receives a warning when the save fails.</param>
@@ -67,7 +67,7 @@ internal static class RunFailureLog
     /// Clears the recorded failure for one phase of a sync type after a clean run of that phase.
     /// </summary>
     /// <param name="configManager">Reads and saves the plugin settings.</param>
-    /// <param name="moduleKey">The sync type's mutex key, such as Content or History.</param>
+    /// <param name="moduleKey">The sync type's mutex key, such as Content or People.</param>
     /// <param name="phase">Refresh or Sync.</param>
     /// <param name="logger">Receives a warning when the save fails.</param>
     /// <param name="taskName">The task's name, for log entries.</param>

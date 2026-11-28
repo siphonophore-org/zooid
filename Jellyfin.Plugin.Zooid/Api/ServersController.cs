@@ -3,11 +3,9 @@ using System.Linq;
 using System.Net.Mime;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Cleanup;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Tables;
-using Jellyfin.Plugin.Zooid.Services.HistorySync;
 using Jellyfin.Plugin.Zooid.Services.MetadataSync;
 using Jellyfin.Plugin.Zooid.Services.PeopleSync;
 using Jellyfin.Plugin.Zooid.Services.Queue;
-using Jellyfin.Plugin.Zooid.Services.UserSync;
 using Siphonophore.Stolon;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -27,10 +25,8 @@ namespace Jellyfin.Plugin.Zooid.Api;
 public class ServersController : ControllerBase
 {
     private readonly ContentSyncTableManager _content;
-    private readonly HistorySyncTableManager _history;
     private readonly MetadataSyncTableManager _metadata;
     private readonly PeopleSyncTableManager _people;
-    private readonly UserSyncTableManager _users;
     private readonly OutboundHintStore _outbound;
     private readonly InboundHintStore _inbound;
     private readonly Services.Peer.PeerPairingStore _pairings;
@@ -40,30 +36,24 @@ public class ServersController : ControllerBase
     /// Initializes a new instance of the <see cref="ServersController"/> class.
     /// </summary>
     /// <param name="content">Removes the entry's Content rows and finds its links.</param>
-    /// <param name="history">Removes the entry's History rows.</param>
     /// <param name="metadata">Removes the entry's Metadata rows.</param>
     /// <param name="people">Removes the entry's People rows.</param>
-    /// <param name="users">Removes the entry's Users rows.</param>
     /// <param name="outbound">Removes the hints owed to the entry.</param>
     /// <param name="inbound">Removes the hints the entry sent.</param>
     /// <param name="pairings">Forgets the secrets shared with the entry.</param>
     /// <param name="logger">Writes log entries.</param>
     public ServersController(
         ContentSyncTableManager content,
-        HistorySyncTableManager history,
         MetadataSyncTableManager metadata,
         PeopleSyncTableManager people,
-        UserSyncTableManager users,
         OutboundHintStore outbound,
         InboundHintStore inbound,
         Services.Peer.PeerPairingStore pairings,
         ILogger<ServersController> logger)
     {
         ArgumentNullException.ThrowIfNull(content);
-        ArgumentNullException.ThrowIfNull(history);
         ArgumentNullException.ThrowIfNull(metadata);
         ArgumentNullException.ThrowIfNull(people);
-        ArgumentNullException.ThrowIfNull(users);
         ArgumentNullException.ThrowIfNull(outbound);
         ArgumentNullException.ThrowIfNull(inbound);
         ArgumentNullException.ThrowIfNull(pairings);
@@ -72,10 +62,8 @@ public class ServersController : ControllerBase
         _pairings = pairings;
         _inbound = inbound;
         _content = content;
-        _history = history;
         _metadata = metadata;
         _people = people;
-        _users = users;
         _outbound = outbound;
         _logger = logger;
     }
@@ -120,16 +108,14 @@ public class ServersController : ControllerBase
         var removed = new ServerRowsRemoved
         {
             Content = _content.DeleteByServerKey(key),
-            History = _history.DeleteByServerKey(key),
             Metadata = _metadata.DeleteByServerKey(key),
             People = _people.DeleteByServerKey(key),
-            Users = _users.DeleteByServerKey(key),
             Hints = _outbound.DeleteForPeer(key) + (string.IsNullOrWhiteSpace(serverId) ? 0 : _inbound.DeleteForOrigin(serverId))
         };
         _pairings.Remove(key);
         _logger.LogInformation(
-            "Forgot server {Key}: {Content} content, {History} history, {Metadata} metadata, {People} people, {Users} user row(s), {Hints} queued hint(s)",
-            FormatUtilities.SanitizeForLog(key), removed.Content, removed.History, removed.Metadata, removed.People, removed.Users, removed.Hints);
+            "Forgot server {Key}: {Content} content, {Metadata} metadata, {People} people row(s), {Hints} queued hint(s)",
+            FormatUtilities.SanitizeForLog(key), removed.Content, removed.Metadata, removed.People, removed.Hints);
         return Ok(removed);
     }
 }

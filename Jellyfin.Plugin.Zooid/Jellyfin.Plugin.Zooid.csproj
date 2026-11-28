@@ -56,8 +56,6 @@
     <JellyfinString Include="Disabled" />
     <JellyfinString Include="Download" />
     <JellyfinString Include="DownloadManager" />
-    <JellyfinString Include="Favorite" />
-    <JellyfinString Include="Favorites" />
     <JellyfinString Include="File" />
     <JellyfinString Include="General" />
     <JellyfinString Include="Genres" />
@@ -86,13 +84,11 @@
     <JellyfinString Include="LabelNotInstalled" />
     <JellyfinString Include="LabelOriginalTitle" />
     <JellyfinString Include="LabelPassword" />
-    <JellyfinString Include="LabelPlaylist" />
     <JellyfinString Include="LabelSize" />
     <JellyfinString Include="LabelSource" />
     <JellyfinString Include="LabelTagline" />
     <JellyfinString Include="LabelUser" />
     <JellyfinString Include="LabelUsername" />
-    <JellyfinString Include="LabelValue" />
     <JellyfinString Include="LabelYear" />
     <JellyfinString Include="Live" />
     <JellyfinString Include="Name" />
@@ -104,7 +100,6 @@
     <JellyfinString Include="Off" />
     <JellyfinString Include="OptionCommunityRating" Case="sentence" />
     <JellyfinString Include="OptionParentalRating" Case="sentence" />
-    <JellyfinString Include="OptionPlayCount" Case="sentence" />
     <JellyfinString Include="OptionReleaseDate" Case="sentence" />
     <JellyfinString Include="Overview" />
     <JellyfinString Include="People" />

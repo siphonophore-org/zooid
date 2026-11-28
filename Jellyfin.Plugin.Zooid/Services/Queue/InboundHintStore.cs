@@ -40,10 +40,10 @@ public sealed class InboundHintStore : QueueStoreBase
             using var cmd = conn.CreateCommand();
             cmd.CommandText = @"
                 INSERT INTO InboundHints (
-                    HintId, OriginServerId, Kind, Key, ItemPath, ItemId, ItemType, UserId, UserName,
+                    HintId, OriginServerId, Kind, Key, ItemPath, ItemId, ItemType, UserName,
                     VersionServerId, VersionTimestamp, Recorded, ReceivedAt, Attempts, NextAttempt, LastError, ParkedPath
                 ) VALUES (
-                    @hint, @origin, @kind, @key, @itemPath, @itemId, @itemType, @userId, @userName,
+                    @hint, @origin, @kind, @key, @itemPath, @itemId, @itemType, @userName,
                     @versionServer, @versionAt, @recorded, @received, 0, @next, @error, @parked
                 )
                 ON CONFLICT(OriginServerId, Kind, Key) DO UPDATE SET
@@ -52,7 +52,6 @@ public sealed class InboundHintStore : QueueStoreBase
                     ItemPath = CASE WHEN @versionAt >= VersionTimestamp THEN @itemPath ELSE ItemPath END,
                     ItemId = CASE WHEN @versionAt >= VersionTimestamp THEN @itemId ELSE ItemId END,
                     ItemType = CASE WHEN @versionAt >= VersionTimestamp THEN @itemType ELSE ItemType END,
-                    UserId = CASE WHEN @versionAt >= VersionTimestamp THEN @userId ELSE UserId END,
                     UserName = CASE WHEN @versionAt >= VersionTimestamp THEN @userName ELSE UserName END,
                     VersionServerId = CASE WHEN @versionAt >= VersionTimestamp THEN @versionServer ELSE VersionServerId END,
                     VersionTimestamp = CASE WHEN @versionAt >= VersionTimestamp THEN @versionAt ELSE VersionTimestamp END,
@@ -68,8 +67,7 @@ public sealed class InboundHintStore : QueueStoreBase
             Add(cmd, "@key", row.Key);
             Add(cmd, "@itemPath", row.ItemPath);
             Add(cmd, "@itemId", row.ItemId);
-            Add(cmd, "@itemType", WithWaitingParts(conn, row));
-            Add(cmd, "@userId", row.UserId);
+            Add(cmd, "@itemType", row.ItemType);
             Add(cmd, "@userName", row.UserName);
             Add(cmd, "@versionServer", row.VersionServerId);
             Add(cmd, "@versionAt", Stamp(row.VersionTimestamp));
@@ -377,7 +375,6 @@ public sealed class InboundHintStore : QueueStoreBase
         ItemPath = Text(reader, "ItemPath"),
         ItemType = Text(reader, "ItemType"),
         ItemId = Text(reader, "ItemId"),
-        UserId = Text(reader, "UserId"),
         UserName = Text(reader, "UserName"),
         VersionServerId = reader.GetString(reader.GetOrdinal("VersionServerId")),
         VersionTimestamp = Unstamp(reader.GetString(reader.GetOrdinal("VersionTimestamp"))),
@@ -388,34 +385,4 @@ public sealed class InboundHintStore : QueueStoreBase
         LastError = Text(reader, "LastError"),
         ParkedPath = Text(reader, "ParkedPath")
     };
-
-    /// <summary>
-    /// Adds the parts of a history hint still waiting for the same object to the hint that replaces it, so the earlier change is still taken.
-    /// </summary>
-    private static string? WithWaitingParts(SqliteConnection conn, InboundHint row)
-    {
-        if (row.Kind != HintKind.History)
-        {
-            return row.ItemType;
-        }
-
-        var type = HintProtocol.SplitHistoryItemType(row.ItemType, out var parts);
-        if (parts == HistoryParts.None)
-        {
-            return row.ItemType;
-        }
-
-        using var probe = conn.CreateCommand();
-        probe.CommandText = "SELECT ItemType FROM InboundHints WHERE OriginServerId = @owner AND Kind = @kind AND Key = @key";
-        Add(probe, "@owner", OriginKey(row.OriginServerId));
-        Add(probe, "@kind", (int)row.Kind);
-        Add(probe, "@key", row.Key);
-        if (probe.ExecuteScalar() is string waiting)
-        {
-            HintProtocol.SplitHistoryItemType(waiting, out var earlier);
-            parts |= earlier;
-        }
-
-        return HintProtocol.HistoryItemType(type, parts);
-    }
 }

@@ -67,12 +67,6 @@ public class LibraryMapping
     public bool ExcludeFromLinkCache { get; set; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether History in this library is merged and written to both servers.
-    /// Only the Sync direction writes back, so it has no effect in any other.
-    /// </summary>
-    public bool NegotiateHistory { get; set; }
-
-    /// <summary>
     /// Gets or sets the shows and films a Link library holds as permanent copies, per <see cref="Services.Links.AlwaysKeep"/>.
     /// It is left out of JSON while empty, so a mapping that picked nothing keeps the hash it always had.
     /// </summary>

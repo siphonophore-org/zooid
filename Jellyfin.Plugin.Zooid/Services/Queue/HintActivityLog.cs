@@ -75,23 +75,18 @@ public sealed class HintActivityLog : IDisposable
     /// <summary>Describes what a hint concerns, for logs and the dashboard.</summary>
     /// <param name="kind">The sync type the hint belongs to.</param>
     /// <param name="itemPath">The item's path, when the kind concerns an item.</param>
-    /// <param name="userName">The username, when the kind concerns a user.</param>
+    /// <param name="personName">The person's name, for People.</param>
     /// <param name="key">The key, as a fallback.</param>
     /// <param name="language">The language, or <c>null</c> for US English, as the log reads it.</param>
     /// <returns>The description.</returns>
-    public static string Describe(HintKind kind, string? itemPath, string? userName, string key, string? language = null)
+    public static string Describe(HintKind kind, string? itemPath, string? personName, string key, string? language = null)
     {
         var file = string.IsNullOrEmpty(itemPath) ? null : Path.GetFileNameWithoutExtension(itemPath);
         return kind switch
         {
-            HintKind.History => string.IsNullOrEmpty(userName)
-                ? StolonTranslations.Format(TranslationKeys.DescribeHistory, language, file ?? key)
-                : StolonTranslations.Format(TranslationKeys.DescribeHistoryOf, language, file ?? key, userName),
             HintKind.Metadata => StolonTranslations.Format(TranslationKeys.DescribeMetadata, language, file ?? key),
-            HintKind.People => StolonTranslations.Format(TranslationKeys.DescribePerson, language, userName ?? key),
+            HintKind.People => StolonTranslations.Format(TranslationKeys.DescribePerson, language, personName ?? key),
             HintKind.Content => StolonTranslations.Format(TranslationKeys.DescribeFile, language, file ?? key),
-            HintKind.Users => StolonTranslations.Format(TranslationKeys.DescribeUser, language, userName ?? key),
-            HintKind.Playlists => StolonTranslations.Format(TranslationKeys.DescribePlaylist, language, userName ?? key),
             _ => key
         };
     }
@@ -99,44 +94,38 @@ public sealed class HintActivityLog : IDisposable
     /// <summary>Words the subject of a hint as a short title, such as "Metadata for Only A (2021)".</summary>
     /// <param name="kind">The sync type the hint belongs to.</param>
     /// <param name="itemPath">The item's path, when the kind concerns an item.</param>
-    /// <param name="userName">The username, when the kind concerns a user.</param>
+    /// <param name="personName">The person's name, for People.</param>
     /// <param name="key">The key, as a fallback.</param>
     /// <param name="language">The language, or <c>null</c> for US English.</param>
     /// <returns>The subject.</returns>
-    public static string Subject(HintKind kind, string? itemPath, string? userName, string key, string? language = null)
-        => SubjectOf(kind, NameOf(kind, itemPath, userName, key), userName, language);
+    public static string Subject(HintKind kind, string? itemPath, string? personName, string key, string? language = null)
+        => SubjectOf(kind, NameOf(kind, itemPath, personName, key), language);
 
     /// <summary>Words the subject of a hint around a name already chosen, such as a Jellyfin title.</summary>
     /// <param name="kind">The sync type the hint belongs to.</param>
-    /// <param name="name">The item's, person's, or user's name.</param>
-    /// <param name="userName">The username, when watch history is concerned.</param>
+    /// <param name="name">The item's or person's name.</param>
     /// <param name="language">The language, or <c>null</c> for US English.</param>
     /// <returns>The subject.</returns>
-    public static string SubjectOf(HintKind kind, string name, string? userName, string? language = null) => kind switch
+    public static string SubjectOf(HintKind kind, string name, string? language = null) => kind switch
     {
-        HintKind.History => string.IsNullOrEmpty(userName)
-            ? StolonTranslations.Format(TranslationKeys.SubjectHistory, language, name)
-            : StolonTranslations.Format(TranslationKeys.SubjectHistoryOf, language, name, userName),
         HintKind.Metadata => StolonTranslations.Format(TranslationKeys.SubjectMetadata, language, name),
         HintKind.People => StolonTranslations.Format(TranslationKeys.SubjectPerson, language, name),
         HintKind.Content => StolonTranslations.Format(TranslationKeys.SubjectFile, language, name),
-        HintKind.Users => StolonTranslations.Format(TranslationKeys.SubjectUser, language, name),
-        HintKind.Playlists => StolonTranslations.Format(TranslationKeys.SubjectPlaylist, language, name),
         _ => name
     };
 
-    /// <summary>Picks the bare name of what a hint concerns, which is the file, the person, or the user.</summary>
+    /// <summary>Picks the bare name of what a hint concerns, which is the file or the person.</summary>
     /// <param name="kind">The sync type the hint belongs to.</param>
     /// <param name="itemPath">The item's path, when the kind concerns an item.</param>
-    /// <param name="userName">The username, when the kind concerns a user.</param>
+    /// <param name="personName">The person's name, for People.</param>
     /// <param name="key">The key, as a fallback.</param>
     /// <returns>The name.</returns>
-    public static string NameOf(HintKind kind, string? itemPath, string? userName, string key)
+    public static string NameOf(HintKind kind, string? itemPath, string? personName, string key)
     {
         var file = string.IsNullOrEmpty(itemPath) ? null : Path.GetFileNameWithoutExtension(itemPath);
         return kind switch
         {
-            HintKind.People or HintKind.Users or HintKind.Playlists => userName ?? key,
+            HintKind.People => personName ?? key,
             _ => file ?? key
         };
     }

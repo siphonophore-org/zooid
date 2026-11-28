@@ -7,7 +7,7 @@ Servers that both run Zooid tell each other about changes as they happen. A chan
 | ![Queue](screenshots/Queue.png) | ![Queue on a phone](screenshots/Queue%20Phone.png) |
 
 * **No echoes.** A write made because of a hint is never announced back, and a value that already matches is never written. A change announced more than ten times in ten minutes, each time right after it was applied here, is held for the scheduled scan. Deletions always go out.
-* **Conflicts.** History merges three way against what the two servers last agreed on. Everything else goes to the newest edit, and a scan follows **Precedence**.
+* **Conflicts.** A change goes to the newest edit, and a scan follows **Precedence**.
 * **Pairing.** Servers that list each other share a secret, so one server cannot pretend to be another.
 * **Only what is wanted.** A server announces only what the other side maps and has turned on.
 * **Compatible versions only.** Servers on different Zooid versions exchange changes while their protocols overlap. Changes for a server whose protocol does not overlap wait in the queue until it does. See [Versioning](Versioning.md).

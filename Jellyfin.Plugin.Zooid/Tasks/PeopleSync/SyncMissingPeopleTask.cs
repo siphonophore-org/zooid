@@ -68,7 +68,10 @@ public class SyncMissingPeopleTask : SyncQueueTaskBase<PeopleSyncItem, string>
 
     /// <inheritdoc />
     protected override Task AfterApplySucceededAsync(PeopleSyncItem record, CancellationToken cancellationToken)
-        => _applied.RecordAsync(Models.Queue.HintKind.People, HintProtocol.PeopleKey(record?.PersonName ?? string.Empty), HintProtocol.PeopleKey(record?.PersonName ?? string.Empty), SourceFor(record!), cancellationToken);
+    {
+        _applied.Record(Models.Queue.HintKind.People, HintProtocol.PeopleKey(record?.PersonName ?? string.Empty), SourceFor(record!));
+        return Task.CompletedTask;
+    }
 
     /// <inheritdoc />
     public override string Name => "Sync People";

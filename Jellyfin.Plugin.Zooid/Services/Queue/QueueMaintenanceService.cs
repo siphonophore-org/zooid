@@ -13,12 +13,10 @@ using Jellyfin.Plugin.Zooid.Services.ContentSync.Cleanup;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Downloads;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Tables;
 using Jellyfin.Plugin.Zooid.Services.Database;
-using Jellyfin.Plugin.Zooid.Services.Playlists;
 using Jellyfin.Plugin.Zooid.Tasks.Common;
 using Jellyfin.Plugin.Zooid.Utilities;
 using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Controller.Library;
-using MediaBrowser.Controller.Playlists;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -50,7 +48,6 @@ public sealed class QueueMaintenanceService : IHostedService, IDisposable
     private readonly MaintenanceStore _store;
     private readonly IPluginConfigurationManager _configManager;
     private readonly ILibraryManager _libraryManager;
-    private readonly IUserManager _userManager;
     private readonly IServiceProvider _services;
     private readonly ILogger<QueueMaintenanceService> _logger;
     private CancellationTokenSource? _stopping;
@@ -64,7 +61,6 @@ public sealed class QueueMaintenanceService : IHostedService, IDisposable
     /// <param name="store">Runs bulk statements over the sync tables.</param>
     /// <param name="configManager">Reads the Recycling bin settings and the run failures.</param>
     /// <param name="libraryManager">Tells which items still exist.</param>
-    /// <param name="userManager">Tells which users still exist.</param>
     /// <param name="services">Resolves the content table and the activity writer when a step needs them.</param>
     /// <param name="logger">Writes what each step did or could not do.</param>
     public QueueMaintenanceService(
@@ -73,7 +69,6 @@ public sealed class QueueMaintenanceService : IHostedService, IDisposable
         MaintenanceStore store,
         IPluginConfigurationManager configManager,
         ILibraryManager libraryManager,
-        IUserManager userManager,
         IServiceProvider services,
         ILogger<QueueMaintenanceService> logger)
     {
@@ -82,7 +77,6 @@ public sealed class QueueMaintenanceService : IHostedService, IDisposable
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(configManager);
         ArgumentNullException.ThrowIfNull(libraryManager);
-        ArgumentNullException.ThrowIfNull(userManager);
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(logger);
 
@@ -92,7 +86,6 @@ public sealed class QueueMaintenanceService : IHostedService, IDisposable
         _store = store;
         _configManager = configManager;
         _libraryManager = libraryManager;
-        _userManager = userManager;
         _logger = logger;
     }
 
@@ -139,7 +132,6 @@ public sealed class QueueMaintenanceService : IHostedService, IDisposable
         Step("requeue errored rows", () => _store.RequeueErrored(now - ErroredRetryAfter));
         Step("forget old removals", () => _services.GetService<RemovedItemsStore>()?.Trim(now - RemovedItemsStore.Kept) ?? 0);
         Step("prune versions of removed items", PruneMissingVersions);
-        Step("forget copies of deleted playlists", ForgetDeletedPlaylistCopies);
         Step("remove finished replacement backups", RemoveFinishedReplacementBackups);
     }
 
@@ -208,28 +200,10 @@ public sealed class QueueMaintenanceService : IHostedService, IDisposable
         var key = kind.Label switch
         {
             "file" => one ? TranslationKeys.FailingFileOne : TranslationKeys.FailingFileMany,
-            "watch history" => one ? TranslationKeys.FailingHistoryOne : TranslationKeys.FailingHistoryMany,
             "metadata" => one ? TranslationKeys.FailingMetadataOne : TranslationKeys.FailingMetadataMany,
-            "person" => one ? TranslationKeys.FailingPersonOne : TranslationKeys.FailingPersonMany,
-            _ => one ? TranslationKeys.FailingUserOne : TranslationKeys.FailingUserMany
+            _ => one ? TranslationKeys.FailingPersonOne : TranslationKeys.FailingPersonMany
         };
         return StolonTranslations.Format(key, language, kind.Count);
-    }
-
-    /// <summary>Forgets the copies of playlists that no longer exist here.</summary>
-    private int ForgetDeletedPlaylistCopies()
-    {
-        var forgotten = 0;
-        foreach (var id in PlaylistCopyStore.Ids())
-        {
-            if (_libraryManager.GetItemById(id) is not Playlist)
-            {
-                PlaylistCopyStore.Remove(id);
-                forgotten++;
-            }
-        }
-
-        return forgotten;
     }
 
     /// <summary>
@@ -375,7 +349,7 @@ public sealed class QueueMaintenanceService : IHostedService, IDisposable
     }
 
     /// <summary>
-    /// Removes the stamps of items and users that no longer exist. People are kept, since a missing person may not be scanned in yet.
+    /// Removes the stamps of items that no longer exist. People are kept, since a missing person may not be scanned in yet.
     /// </summary>
     private int PruneMissingVersions()
     {
@@ -386,14 +360,6 @@ public sealed class QueueMaintenanceService : IHostedService, IDisposable
             removed += _versions.Remove(kind, gone);
         }
 
-        var goneHistory = _versions.GetKeys(HintKind.History)
-            .Where(key => HintProtocol.TryParseHistoryKey(key, out var userId, out var itemId)
-                && (_userManager.GetUserById(userId) is null || _libraryManager.GetItemById(itemId) is null))
-            .ToList();
-
-        removed += _versions.Remove(HintKind.History, goneHistory);
-        var goneUsers = _versions.GetKeys(HintKind.Users).Where(k => Guid.TryParse(k, out var id) && _userManager.GetUserById(id) is null).ToList();
-        removed += _versions.Remove(HintKind.Users, goneUsers);
         return removed;
     }
 }

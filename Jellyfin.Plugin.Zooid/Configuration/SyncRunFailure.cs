@@ -17,7 +17,7 @@ public sealed class SyncRunFailure
     public bool Reported { get; set; }
 
     /// <summary>
-    /// Gets or sets the sync type's key, "Content", "History", "Metadata", "People", or "User".
+    /// Gets or sets the sync type's key, "Content", "Metadata", or "People".
     /// </summary>
     public string ModuleKey { get; set; } = string.Empty;
 

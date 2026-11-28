@@ -16,12 +16,11 @@ public sealed class InboundHintTests
     {
         HintId = "origin:42",
         OriginServerId = "origin",
-        Kind = HintKind.History,
-        Key = "user|item",
+        Kind = HintKind.Metadata,
+        Key = "item",
         ItemPath = "/media/movies/film.mkv",
         ItemId = "item",
         ItemType = "Movie",
-        UserId = "user",
         UserName = "alice",
         VersionServerId = "editor",
         VersionTimestamp = Edited,
@@ -38,9 +37,9 @@ public sealed class InboundHintTests
     {
         var row = InboundHint.FromHint(Hint(), Received);
 
-        Assert.Equal(("origin:42", "origin", HintKind.History, "user|item"), (row.HintId, row.OriginServerId, row.Kind, row.Key));
+        Assert.Equal(("origin:42", "origin", HintKind.Metadata, "item"), (row.HintId, row.OriginServerId, row.Kind, row.Key));
         Assert.Equal(("/media/movies/film.mkv", "item", "Movie"), (row.ItemPath, row.ItemId, row.ItemType));
-        Assert.Equal(("user", "alice"), (row.UserId, row.UserName));
+        Assert.Equal("alice", row.UserName);
         Assert.Equal(("editor", Edited), (row.VersionServerId, row.VersionTimestamp));
         Assert.False(row.Recorded);
     }
@@ -78,7 +77,6 @@ public sealed class InboundHintTests
         Assert.Null(row.ItemPath);
         Assert.Null(row.ItemId);
         Assert.Null(row.ItemType);
-        Assert.Null(row.UserId);
         Assert.Null(row.UserName);
         Assert.True(row.Recorded);
     }

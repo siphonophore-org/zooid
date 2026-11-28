@@ -306,10 +306,6 @@ export default function (view) {
                 ['AccessContentListing', 'ok', t.tr('AccessContentAll')],
                 ['AccessFileDownloads', downloads[0], downloads[1]],
                 ['AccessMetadata', 'ok', t.tr('PermissionEveryItem')],
-                ['AccessWatchHistory', 'ok', t.tr('AccessMappedUsers')],
-                ['AccessUserSettings', 'ok', t.tr('AccessMappedUsers')],
-                ['Playlists', 'ok', t.tr('AccessPlaylistsAll')],
-                ['AccessTwoWayHistory', 'ok', t.tr('AccessTwoWayAll')],
                 ['AccessPushAndSync', 'ok', t.tr('AccessPushAll')]
             ];
         }
@@ -317,10 +313,6 @@ export default function (view) {
             ['AccessContentListing', 'limited', t.format('AccessContentLimited', who)],
             ['AccessFileDownloads', downloads[0], downloads[1]],
             ['AccessMetadata', 'limited', t.format('AccessMetadataLimited', who)],
-            ['AccessWatchHistory', 'limited', t.format('AccessHistoryLimited', who)],
-            ['AccessUserSettings', 'limited', t.format('AccessSettingsLimited', who)],
-            ['Playlists', 'limited', t.format('AccessPlaylistsLimited', who)],
-            ['AccessTwoWayHistory', 'limited', t.format('AccessTwoWayLimited', who)],
             ['AccessPushAndSync', 'limited', t.format('AccessPushLimited', who)]
         ];
     }
@@ -367,7 +359,7 @@ export default function (view) {
         setVisible('accessHeadline', known);
         if (!known) {
             var empty = getEl('accessRows');
-            if (empty) empty.innerHTML = placeholderRows(['AccessSyncRoutes', 'AccessContentListing', 'AccessFileDownloads', 'AccessMetadata', 'AccessWatchHistory', 'AccessUserSettings', 'Playlists', 'AccessTwoWayHistory', 'AccessPushAndSync']);
+            if (empty) empty.innerHTML = placeholderRows(['AccessSyncRoutes', 'AccessContentListing', 'AccessFileDownloads', 'AccessMetadata', 'AccessPushAndSync']);
         }
         if (known) {
             var headline = getEl('accessHeadline');
@@ -384,7 +376,7 @@ export default function (view) {
                 var reach = !endpoints ? ['limited', ZooidShared.t.tr('AccessCheckingRoutes')] : endpoints[1] !== 'ok' ? ['no', ZooidShared.t.tr('AccessNeedsRoutes')] : null;
                 if (reach) {
                     list = list.map(function (row) {
-                        return row[0] === 'AccessTwoWayHistory' || row[0] === 'AccessPushAndSync' ? [row[0], reach[0], reach[1]] : row;
+                        return row[0] === 'AccessPushAndSync' ? [row[0], reach[0], reach[1]] : row;
                     });
                 }
                 if (endpoints) list.unshift(endpoints);
@@ -1150,7 +1142,7 @@ export default function (view) {
 
     // The fields of a library mapping edited on the Storage page. This page never shows them, and a save
     // here carries them through from the stored mapping so it never drops them.
-    var STORAGE_FIELDS = ['StorageMode', 'ExcludeFromLinkCache', 'PermanentItems', 'FilterMode', 'FilteredItems', 'NegotiateHistory'];
+    var STORAGE_FIELDS = ['StorageMode', 'ExcludeFromLinkCache', 'PermanentItems', 'FilterMode', 'FilteredItems'];
 
     function sameId(a, b) {
         return !!a && !!b && String(a).replace(/-/g, '').toLowerCase() === String(b).replace(/-/g, '').toLowerCase();

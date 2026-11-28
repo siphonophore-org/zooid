@@ -91,7 +91,7 @@ public class SourceServerClientApiTests
     }
 
     // =====================================================================
-    // Library item enumeration (Content / Metadata / History discovery)
+    // Library item enumeration (Content and Metadata discovery)
     // =====================================================================
 
     [ApiFact]
@@ -271,27 +271,8 @@ public class SourceServerClientApiTests
         Assert.StartsWith("image/", response.Content.Headers.ContentType?.MediaType ?? string.Empty, System.StringComparison.OrdinalIgnoreCase);
     }
 
-    [ApiFact]
-    public async Task GetUserImageHashAndSize_ReturnsConsistentPair()
-    {
-        Assert.NotEmpty(_fx.Users);
-
-        var (hash, size) = await _fx.Client.GetUserImageHashAndSizeAsync(_fx.Users[0].Id!.Value);
-
-        if (hash == null)
-        {
-            // No profile image (or fetch failed), both halves must agree.
-            Assert.Null(size);
-        }
-        else
-        {
-            Assert.Equal(32, hash.Length);
-            Assert.True(size > 0);
-        }
-    }
-
     // =====================================================================
-    // History (user-data paths)
+    // User data (watched filter)
     // =====================================================================
 
     [ApiFact]

@@ -11,13 +11,10 @@ using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.ContentSync;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Tables;
 using Jellyfin.Plugin.Zooid.Services.Database;
-using Jellyfin.Plugin.Zooid.Services.HistorySync;
 using Jellyfin.Plugin.Zooid.Services.MetadataSync;
 using Jellyfin.Plugin.Zooid.Services.Peer;
 using Jellyfin.Plugin.Zooid.Services.PeopleSync;
-using Jellyfin.Plugin.Zooid.Services.Playlists;
 using Jellyfin.Plugin.Zooid.Services.Queue;
-using Jellyfin.Plugin.Zooid.Services.UserSync;
 using Siphonophore.Stolon;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Library;
@@ -41,7 +38,6 @@ public sealed class ControllerTestHarness : IDisposable
     /// <summary>The Jellyfin ID of the peer <see cref="AddPeer"/> lists.</summary>
     public const string PeerId = "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f";
 
-    private PlaylistCopyStore? _playlistCopies;
     private OutboundHintWorker? _outboundWorker;
     private InboundHintWorker? _inboundWorker;
 
@@ -55,10 +51,8 @@ public sealed class ControllerTestHarness : IDisposable
         Database = new SyncDatabase(NullLogger<SyncDatabase>.Instance, TempDir);
         Provider = new FixedProvider(Database);
         Content = new ContentSyncTableManager(Provider, NullLogger<ContentSyncTableManager>.Instance);
-        History = new HistorySyncTableManager(Provider, NullLogger<HistorySyncTableManager>.Instance);
         Metadata = new MetadataSyncTableManager(Provider, NullLogger<MetadataSyncTableManager>.Instance);
         People = new PeopleSyncTableManager(Provider, NullLogger<PeopleSyncTableManager>.Instance);
-        Users = new UserSyncTableManager(Provider, NullLogger<UserSyncTableManager>.Instance);
         Outbound = new OutboundHintStore(Provider, NullLogger<OutboundHintStore>.Instance);
         Inbound = new InboundHintStore(Provider, NullLogger<InboundHintStore>.Instance);
         Versions = new VersionStore(Provider, NullLogger<VersionStore>.Instance);
@@ -97,17 +91,11 @@ public sealed class ControllerTestHarness : IDisposable
     /// <summary>Gets the Content sync table.</summary>
     public ContentSyncTableManager Content { get; }
 
-    /// <summary>Gets the History sync table.</summary>
-    public HistorySyncTableManager History { get; }
-
     /// <summary>Gets the Metadata sync table.</summary>
     public MetadataSyncTableManager Metadata { get; }
 
     /// <summary>Gets the People sync table.</summary>
     public PeopleSyncTableManager People { get; }
-
-    /// <summary>Gets the Users sync table.</summary>
-    public UserSyncTableManager Users { get; }
 
     /// <summary>Gets the hints owed to peers.</summary>
     public OutboundHintStore Outbound { get; }
@@ -117,12 +105,6 @@ public sealed class ControllerTestHarness : IDisposable
 
     /// <summary>Gets the stamps of edited objects.</summary>
     public VersionStore Versions { get; }
-
-    /// <summary>
-    /// Gets the playlist copies, built on first use. The store registers itself process wide, so only a
-    /// test class in <see cref="PlaylistCopyStoreCollection"/> may read this.
-    /// </summary>
-    public PlaylistCopyStore PlaylistCopies => _playlistCopies ??= new PlaylistCopyStore(Provider, NullLogger<PlaylistCopyStore>.Instance);
 
     /// <summary>Gets the record of removed items.</summary>
     public RemovedItemsStore Removed { get; }
@@ -172,7 +154,7 @@ public sealed class ControllerTestHarness : IDisposable
 
     /// <summary>Gets the worker that applies hints, built on first use and never started.</summary>
     public InboundHintWorker InboundWorker
-        => _inboundWorker ??= new InboundHintWorker(Inbound, Config, Clients, null!, null!, null!, null!, null!, Triage, Host, NullLogger<InboundHintWorker>.Instance);
+        => _inboundWorker ??= new InboundHintWorker(Inbound, Config, Clients, null!, null!, null!, Triage, Host, NullLogger<InboundHintWorker>.Instance);
 
     /// <summary>Gets the handler every client to another server sends through.</summary>
     public StubHandler PeerHandler { get; }
@@ -263,17 +245,15 @@ public sealed class ControllerTestHarness : IDisposable
         => WithContext(new ConfigurationController(Library, TaskManager, HttpClients, Config, Provider, Clients, NullLogger<ConfigurationController>.Instance), services ?? Services());
 
     /// <summary>
-    /// Builds the Change queue controller over the harness. It reads <see cref="PlaylistCopies"/>, so only a
-    /// test class in <see cref="PlaylistCopyStoreCollection"/> may call this.
+    /// Builds the Change queue controller over the harness.
     /// </summary>
     /// <returns>The controller and the observer it reads.</returns>
     public (HintsController Controller, LocalChangeObserver Observer) Hints()
     {
-        var (userData, _) = InterfaceStub.Create<IUserDataManager>();
         var (accessor, _) = InterfaceStub.Create<IHttpContextAccessor>();
         var publisher = new LocalHintPublisher(Config, Outbound, Versions, OutboundWorker, Host, NullLogger<LocalHintPublisher>.Instance);
-        var observer = new LocalChangeObserver(userData, UserManager, Library, accessor, Config, publisher, OutboundWorker, new ApplyGuard(), Versions, new HintSuppression(), InboundWorker, Host, PlaylistCopies, NullLogger<LocalChangeObserver>.Instance);
-        var controller = new HintsController(Outbound, Inbound, OutboundWorker, InboundWorker, observer, Config, Clients, Host, Versions, Library, UserManager);
+        var observer = new LocalChangeObserver(Library, accessor, Config, publisher, OutboundWorker, new ApplyGuard(), Versions, new HintSuppression(), InboundWorker, Host, NullLogger<LocalChangeObserver>.Instance);
+        var controller = new HintsController(Outbound, Inbound, OutboundWorker, InboundWorker, observer, Config, Clients, Host, Versions, Library);
         return (WithContext(controller), observer);
     }
 
@@ -286,10 +266,8 @@ public sealed class ControllerTestHarness : IDisposable
     /// <returns>The controller.</returns>
     public PeerController PeerRoutes(string? presentedSecret = null, Guid? scopedUser = null, IServiceProvider? services = null)
     {
-        var (historyStore, _) = InterfaceStub.Create<IUserHistoryStore>();
-        var history = new PeerHistoryService(historyStore, NullLogger<PeerHistoryService>.Instance);
         var controller = WithContext(
-            new PeerController(history, Config, Host, Inbound, Outbound, Versions, InboundWorker, OutboundWorker, Pairings, Clients, Triage, new PeerItemLookup(Library, LocalItems), NullLogger<PeerController>.Instance),
+            new PeerController(Config, Host, Inbound, Outbound, Versions, InboundWorker, OutboundWorker, Pairings, Clients, Triage, new PeerItemLookup(Library, LocalItems), NullLogger<PeerController>.Instance),
             services ?? Services());
         if (presentedSecret is not null)
         {
@@ -313,10 +291,8 @@ public sealed class ControllerTestHarness : IDisposable
     {
         var services = new ServiceCollection()
             .AddSingleton(Content)
-            .AddSingleton(History)
             .AddSingleton(Metadata)
             .AddSingleton(People)
-            .AddSingleton(Users)
             .AddSingleton(Removed);
         more?.Invoke(services);
         return services.BuildServiceProvider();

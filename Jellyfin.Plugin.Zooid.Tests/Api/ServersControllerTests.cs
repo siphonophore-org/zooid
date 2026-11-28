@@ -6,11 +6,9 @@ using System.Reflection;
 using Jellyfin.Plugin.Zooid.Api;
 using Jellyfin.Plugin.Zooid.Models.Common;
 using Jellyfin.Plugin.Zooid.Models.ContentSync;
-using Jellyfin.Plugin.Zooid.Models.HistorySync;
 using Jellyfin.Plugin.Zooid.Models.MetadataSync;
 using Jellyfin.Plugin.Zooid.Models.PeopleSync;
 using Jellyfin.Plugin.Zooid.Models.Queue;
-using Jellyfin.Plugin.Zooid.Models.UserSync;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
 using MediaBrowser.Model.Entities;
 using Microsoft.AspNetCore.Authorization;
@@ -70,10 +68,8 @@ public sealed class ServersControllerTests : IDisposable
 
         var removed = Assert.IsType<ServerRowsRemoved>(Assert.IsType<OkObjectResult>(result.Result).Value);
         Assert.Equal(1, removed.Content);
-        Assert.Equal(1, removed.History);
         Assert.Equal(1, removed.Metadata);
         Assert.Equal(1, removed.People);
-        Assert.Equal(1, removed.Users);
         Assert.Equal(1, removed.Hints);
     }
 
@@ -91,10 +87,8 @@ public sealed class ServersControllerTests : IDisposable
         Controller().ForgetRows(Gone, serverId: null);
 
         Assert.Equal(Kept, Assert.Single(_harness.Content.GetAllStrict()).ServerKey);
-        Assert.Equal(Kept, Assert.Single(_harness.History.GetAllStrict()).ServerKey);
         Assert.Equal(Kept, Assert.Single(_harness.Metadata.GetAllStrict()).ServerKey);
         Assert.Equal(Kept, Assert.Single(_harness.People.GetAllStrict()).ServerKey);
-        Assert.Equal(Kept, Assert.Single(_harness.Users.GetAllStrict()).ServerKey);
         Assert.Equal(Kept, Assert.Single(_harness.Outbound.GetAll()).PeerKey);
     }
 
@@ -152,7 +146,7 @@ public sealed class ServersControllerTests : IDisposable
         var result = Controller().ForgetRows("never-seen", ControllerTestHarness.PeerId);
 
         var removed = Assert.IsType<ServerRowsRemoved>(Assert.IsType<OkObjectResult>(result.Result).Value);
-        Assert.Equal(0, removed.Content + removed.History + removed.Metadata + removed.People + removed.Users + removed.Hints);
+        Assert.Equal(0, removed.Content + removed.Metadata + removed.People + removed.Hints);
         Assert.Equal(1, _harness.Content.Count());
     }
 
@@ -233,15 +227,13 @@ public sealed class ServersControllerTests : IDisposable
         var h = _harness;
         var logger = NullLogger<ServersController>.Instance;
 
-        Assert.Throws<ArgumentNullException>(() => new ServersController(null!, h.History, h.Metadata, h.People, h.Users, h.Outbound, h.Inbound, h.Pairings, logger));
-        Assert.Throws<ArgumentNullException>(() => new ServersController(h.Content, null!, h.Metadata, h.People, h.Users, h.Outbound, h.Inbound, h.Pairings, logger));
-        Assert.Throws<ArgumentNullException>(() => new ServersController(h.Content, h.History, null!, h.People, h.Users, h.Outbound, h.Inbound, h.Pairings, logger));
-        Assert.Throws<ArgumentNullException>(() => new ServersController(h.Content, h.History, h.Metadata, null!, h.Users, h.Outbound, h.Inbound, h.Pairings, logger));
-        Assert.Throws<ArgumentNullException>(() => new ServersController(h.Content, h.History, h.Metadata, h.People, null!, h.Outbound, h.Inbound, h.Pairings, logger));
-        Assert.Throws<ArgumentNullException>(() => new ServersController(h.Content, h.History, h.Metadata, h.People, h.Users, null!, h.Inbound, h.Pairings, logger));
-        Assert.Throws<ArgumentNullException>(() => new ServersController(h.Content, h.History, h.Metadata, h.People, h.Users, h.Outbound, null!, h.Pairings, logger));
-        Assert.Throws<ArgumentNullException>(() => new ServersController(h.Content, h.History, h.Metadata, h.People, h.Users, h.Outbound, h.Inbound, null!, logger));
-        Assert.Throws<ArgumentNullException>(() => new ServersController(h.Content, h.History, h.Metadata, h.People, h.Users, h.Outbound, h.Inbound, h.Pairings, null!));
+        Assert.Throws<ArgumentNullException>(() => new ServersController(null!, h.Metadata, h.People, h.Outbound, h.Inbound, h.Pairings, logger));
+        Assert.Throws<ArgumentNullException>(() => new ServersController(h.Content, null!, h.People, h.Outbound, h.Inbound, h.Pairings, logger));
+        Assert.Throws<ArgumentNullException>(() => new ServersController(h.Content, h.Metadata, null!, h.Outbound, h.Inbound, h.Pairings, logger));
+        Assert.Throws<ArgumentNullException>(() => new ServersController(h.Content, h.Metadata, h.People, null!, h.Inbound, h.Pairings, logger));
+        Assert.Throws<ArgumentNullException>(() => new ServersController(h.Content, h.Metadata, h.People, h.Outbound, null!, h.Pairings, logger));
+        Assert.Throws<ArgumentNullException>(() => new ServersController(h.Content, h.Metadata, h.People, h.Outbound, h.Inbound, null!, logger));
+        Assert.Throws<ArgumentNullException>(() => new ServersController(h.Content, h.Metadata, h.People, h.Outbound, h.Inbound, h.Pairings, null!));
     }
 
     /// <summary>
@@ -287,15 +279,13 @@ public sealed class ServersControllerTests : IDisposable
     private void Seed(string serverKey)
     {
         _harness.Content.Upsert(ContentRow(serverKey, "item-" + serverKey, "/nowhere/" + serverKey + ".mkv", StorageMode.Copy));
-        _harness.History.Upsert(new HistorySyncItem { SourceUserId = "user-" + serverKey, LocalUserId = "local", SourceItemId = "item-" + serverKey, SourceLibraryId = "lib", LocalLibraryId = "local", StatusDate = DateTime.UtcNow, ServerKey = serverKey });
         _harness.Metadata.Upsert(new MetadataSyncItem { SourceLibraryId = "lib-" + serverKey, LocalLibraryId = "local", SourceItemId = "item-" + serverKey, StatusDate = DateTime.UtcNow, ServerKey = serverKey });
         _harness.People.Upsert(new PeopleSyncItem { PersonName = "Person " + serverKey, StatusDate = DateTime.UtcNow, ServerKey = serverKey });
-        _harness.Users.Upsert(new UserSyncItem { SourceUserId = "user-" + serverKey, LocalUserId = "local", PropertyCategory = UserPropertyCategory.Policy, StatusDate = DateTime.UtcNow, ServerKey = serverKey });
         _harness.Outbound.Enqueue(new OutboundHint { PeerKey = serverKey, Kind = HintKind.Metadata, Key = "obj", ItemId = "obj", VersionServerId = "me", VersionTimestamp = DateTime.UtcNow }, "me");
     }
 
     private ServersController Controller()
-        => new(_harness.Content, _harness.History, _harness.Metadata, _harness.People, _harness.Users, _harness.Outbound, _harness.Inbound, _harness.Pairings, NullLogger<ServersController>.Instance)
+        => new(_harness.Content, _harness.Metadata, _harness.People, _harness.Outbound, _harness.Inbound, _harness.Pairings, NullLogger<ServersController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };

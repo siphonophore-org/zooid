@@ -89,7 +89,7 @@ public sealed class ScanWatermarkStoreTests : IDisposable
         _store.Set("content", "server-a", new ScanWatermark("scope-1", Listed, Full));
 
         Assert.Null(_store.Get("content", "server-b"));
-        Assert.Null(_store.Get("history", "server-a"));
+        Assert.Null(_store.Get("people", "server-a"));
         Assert.Null(_store.Get("CONTENT", "server-a"));
     }
 
@@ -103,16 +103,16 @@ public sealed class ScanWatermarkStoreTests : IDisposable
     {
         _store.Set("content", "server-a", new ScanWatermark("s", Listed, Full));
         _store.Set("content", "server-b", new ScanWatermark("s", Listed, Full));
-        _store.Set("history", "server-a", new ScanWatermark("s", Listed, Full));
+        _store.Set("people", "server-a", new ScanWatermark("s", Listed, Full));
 
         var clearedTask = _store.Clear("content");
-        var keptOther = _store.Get("history", "server-a");
+        var keptOther = _store.Get("people", "server-a");
         var clearedRest = _store.Clear();
 
         Assert.Equal(2, clearedTask);
         Assert.NotNull(keptOther);
         Assert.Equal(1, clearedRest);
-        Assert.Null(_store.Get("history", "server-a"));
+        Assert.Null(_store.Get("people", "server-a"));
         Assert.Equal(0, _store.Clear("content"));
     }
 

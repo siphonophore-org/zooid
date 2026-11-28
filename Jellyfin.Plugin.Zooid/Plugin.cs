@@ -5,7 +5,6 @@ using Jellyfin.Plugin.Zooid.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Downloads;
 using Jellyfin.Plugin.Zooid.Services.Database;
-using Jellyfin.Plugin.Zooid.Services.HistorySync;
 using Siphonophore.Stolon;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Model.Plugins;
@@ -43,8 +42,6 @@ public sealed class Plugin : PluginBase<Plugin, PluginConfiguration>
         _logger = logger;
 
         _secrets = new Lazy<SecretProtector>(() => StableSecretProtection.CreateProtector(applicationPaths, SecretsName, logger));
-
-        HistorySyncMergeService.EnabledFields = () => Configuration.GetHistoryFields();
 
         DiskSpaceService.Logger = logger;
 
@@ -182,7 +179,7 @@ public sealed class Plugin : PluginBase<Plugin, PluginConfiguration>
     public override Guid Id => Guid.Parse("d25d4326-c40f-450a-95d1-377254a318ac");
 
     /// <inheritdoc />
-    public override string Description => "Sync media, watch history, metadata, people, user settings, and playlists between Jellyfin servers.";
+    public override string Description => "Sync media, metadata, and people between Jellyfin servers.";
 
     /// <inheritdoc />
     public override IEnumerable<PluginPageInfo> GetPages()
@@ -219,7 +216,7 @@ public sealed class Plugin : PluginBase<Plugin, PluginConfiguration>
         };
 
         // One tool per sync type, each its own page and script.
-        foreach (var type in new[] { "content", "history", "metadata", "people", "users" })
+        foreach (var type in new[] { "content", "metadata", "people" })
         {
             yield return new PluginPageInfo
             {
@@ -278,20 +275,8 @@ public sealed class Plugin : PluginBase<Plugin, PluginConfiguration>
 
         yield return new PluginPageInfo
         {
-            Name = "zooid_sync_history.js",
-            EmbeddedResourcePath = $"{ns}.Web.zooid_sync_history.js"
-        };
-
-        yield return new PluginPageInfo
-        {
             Name = "zooid_sync_metadata.js",
             EmbeddedResourcePath = $"{ns}.Web.zooid_sync_metadata.js"
-        };
-
-        yield return new PluginPageInfo
-        {
-            Name = "zooid_sync_users.js",
-            EmbeddedResourcePath = $"{ns}.Web.zooid_sync_users.js"
         };
 
         yield return new PluginPageInfo

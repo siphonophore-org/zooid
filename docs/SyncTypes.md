@@ -1,23 +1,20 @@
 # Sync Types
 
-Two scheduled tasks do the work, and two daily housekeeping tasks, **Empty Recycling Bin** and **Clean Temporary Directory**, tidy up after them. **Sync Content** refreshes and downloads files, handles removed files, and mirrors collections. **Sync Information** compares and applies metadata, people, user settings, and history, then copies playlists.
+Two scheduled tasks do the work, and two daily housekeeping tasks, **Empty Recycling Bin** and **Clean Temporary Directory**, tidy up after them. **Sync Content** refreshes and downloads files, handles removed files, and mirrors collections. **Sync Information** compares and applies metadata and people.
 
 | Type | Matched by | Live with Push or Sync | Details |
 | :--- | :--- | :--- | :--- |
 | Content | File path under the library root | New files | [Content](Content.md), and [Links](Links.md) for libraries that stream instead of copy |
-| History | File path and user mapping | Yes, merged three way | [History](History.md) |
 | Metadata | File path | Yes, by **Precedence** | [Metadata](Metadata.md) |
 | People | Name | Yes, by **Precedence** | [People](People.md) |
-| Users | User mapping | No, scheduled only | [Users](Users.md) |
-| Playlists | Owner mapping, items by file path | Yes, including deletions | [Playlists](Playlists.md) |
 
-Content, History, Metadata, People, and Users each have their own tool, **Content**, **History**, **Metadata**, **People**, and **Users**, with that type's table. A tool shows while its type is on. Playlists have no table. Their live changes show in the **Queue** tool, with every other live change.
+Content, Metadata, and People each have their own tool, **Content**, **Metadata**, and **People**, with that type's table. A tool shows while its type is on. Live changes show in the **Queue** tool.
 
 ## The Sync Table
 
 Each row is one item and its status, such as **Synced**, **Queued**, **Errored**, or **Ignored**. Filter the table by status. Select rows to act on them together from the toolbar. **Ignore** keeps a row from syncing, and **Queue** marks it to sync on the next run.
 
-Select a row to open its details in a sidecar that slides in from the trailing edge. Its title and close button stay at the top, and its buttons, such as **Ignore** and **Queue**, stay at the bottom. The details scroll between them. They show what was found on each server and what happens next. A History, Metadata, People, or Users row compares the two servers in a table that grows with its rows.
+Select a row to open its details in a sidecar that slides in from the trailing edge. Its title and close button stay at the top, and its buttons, such as **Ignore** and **Queue**, stay at the bottom. The details scroll between them. They show what was found on each server and what happens next. A Metadata or People row compares the two servers in a table that grows with its rows.
 
 An action that removes something asks first, in a small dialog whose title names the action and its target. Deleting one file shows **Delete file** with the file's poster and name.
 
@@ -29,7 +26,7 @@ An action that removes something asks first, in a small dialog whose title names
 
 A server can pull from one source, pull from several ranked sources, sync with one server, sync with several, and sync with servers that have servers of their own that it has never heard of. The same rules cover all of them.
 
-**Who is heard.** When more than one server holds the same thing, one of them speaks for it on each scan. Metadata, People, Users, and Playlists each have a **Precedence** setting in **Settings**.
+**Who is heard.** When more than one server holds the same thing, one of them speaks for it on each scan. Metadata and People each have a **Precedence** setting in **Settings**.
 
 | Setting | Who speaks |
 | :--- | :--- |
@@ -41,9 +38,6 @@ Content has no **Precedence** setting. The order of the servers on the **Servers
 | Type | How the newest change is known |
 | :--- | :--- |
 | Metadata, People | Each hand made edit is stamped with the server that made it and when. A copy carries the stamp of the edit it came from, so a copy never looks newer than its original |
-| Playlists | The same stamps, and a deletion is stamped too |
-| Users | Jellyfin raises nothing when a user's settings are saved, so a server is known to have changed them when they differ from what was last seen of it |
-| History | Never one server over another. Each server's history of a file is merged in. See [History](History.md#several-servers) |
 
 **One hop.** A server announces the changes made on it, and never passes on one it received. A change reaches every server that syncs with the server it was made on as it happens. A server further away takes it on its next scan of a server that has it, still stamped with where it was made.
 

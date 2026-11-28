@@ -51,15 +51,12 @@ The agreed name for every concept in this plugin. The UI, the docs, messages, an
 
 | Term | Meaning | In Code | Not |
 | :--- | :--- | :--- | :--- |
-| Sync type | Content, History, Metadata, People, Users, or Playlists | Module | Feature, module |
+| Sync type | Content, Metadata, or People | Module | Feature, module |
 | Content | Media files | `ContentSync` | Media, files |
-| History | Watch history, such as played state, position, and favorites | `HistorySync` | Watch state, user data |
 | Metadata | Item details and images | `MetadataSync` | Info |
 | People | People's details and images | `PeopleSync` | Persons, cast |
-| Users | User settings | `UserSync` | Accounts, profiles |
-| Playlists | Playlists and their items | `PlaylistSync` | Lists |
 | Sync Content | The scheduled task that refreshes and downloads files | | Content task |
-| Sync Information | The scheduled task for metadata, people, users, history, and playlists | | Info task |
+| Sync Information | The scheduled task for metadata and people | | Info task |
 | Scan | A scheduled pass that compares everything with every source | Refresh | Poll, crawl |
 | Full scan | A scan that also checks each synced file on disk | | Deep scan |
 | Sync table | The table of tracked items for one sync type, on that type's tool | `ISyncTableManager` | Grid, list |

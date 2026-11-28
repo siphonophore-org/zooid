@@ -71,7 +71,7 @@ export default function (view) {
     }
 
     // Each table's reset button, by the name the counts route gives the table.
-    var TABLE_BUTTONS = { Content: 'btnResetContentTable', History: 'btnResetHistoryTable', Metadata: 'btnResetMetadataTable', People: 'btnResetPeopleTable', Playlists: 'btnResetPlaylistTable', Users: 'btnResetUserTable' };
+    var TABLE_BUTTONS = { Content: 'btnResetContentTable', Metadata: 'btnResetMetadataTable', People: 'btnResetPeopleTable' };
 
     // paintTables
     // Colors each table's tile by what it holds: the accent while it has rows a reset would forget, gray while it is
@@ -104,11 +104,8 @@ export default function (view) {
     // Wires the reset buttons. Stolon calls it once, the first time the page shows.
     function bindPage() {
         bindClick('btnResetContentTable', function() { resetTable('Content', ZooidShared.t.tr('TitleResetContentTable'), ZooidShared.t.tr('ToastContentTableReset'), ZooidShared.t.tr('ErrorResetContentTable')); });
-        bindClick('btnResetHistoryTable', function() { resetTable('History', ZooidShared.t.tr('TitleResetHistoryTable'), ZooidShared.t.tr('ToastHistoryTableReset'), ZooidShared.t.tr('ErrorResetHistoryTable')); });
         bindClick('btnResetMetadataTable', function() { resetTable('Metadata', ZooidShared.t.tr('TitleResetMetadataTable'), ZooidShared.t.tr('ToastMetadataTableReset'), ZooidShared.t.tr('ErrorResetMetadataTable')); });
         bindClick('btnResetPeopleTable', function() { resetTable('People', ZooidShared.t.tr('TitleResetPeopleTable'), ZooidShared.t.tr('ToastPeopleTableReset'), ZooidShared.t.tr('ErrorResetPeopleTable')); });
-        bindClick('btnResetPlaylistTable', function() { resetTable('Playlists', ZooidShared.t.tr('TitleResetPlaylistTable'), ZooidShared.t.tr('ToastPlaylistTableReset'), ZooidShared.t.tr('ErrorResetPlaylistTable')); });
-        bindClick('btnResetUserTable', function() { resetTable('Users', ZooidShared.t.tr('TitleResetUserTable'), ZooidShared.t.tr('ToastUserTableReset'), ZooidShared.t.tr('ErrorResetUserTable')); });
         bindClick('btnResetEntireDatabase', resetEntireDatabase);
     }
 }

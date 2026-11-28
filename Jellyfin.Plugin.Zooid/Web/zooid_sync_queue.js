@@ -163,14 +163,10 @@ export function createQueueModule(ctx) {
             });
         },
 
-        // Hides an image that failed to load and shows its placeholder, or only hides an avatar.
+        // Hides an image that failed to load and shows its placeholder.
         _onImageError: function(e) {
             var img = e.target;
             if (!img || img.tagName !== 'IMG') return;
-            if (img.classList.contains('zooid-queue-avatar')) {
-                img.classList.add('zooid-broken');
-                return;
-            }
             img.classList.add('stolon-hidden');
             if (img.nextElementSibling) img.nextElementSibling.classList.remove('stolon-hidden');
         },
@@ -287,18 +283,18 @@ export function createQueueModule(ctx) {
             var rows = [];
             (data.Gathering || []).forEach(function(g) {
                 rows.push({ lane: 'gathering', state: 'Gathering', dir: 'out', at: g.EditedAt, kind: g.Kind, recorded: g.Recorded,
-                    title: g.Title || g.Change, subtitle: g.Subtitle, itemType: g.ItemType, itemId: g.ItemId, userId: g.UserId, userName: g.UserName, dueAt: g.DueAt, what: QueueModule._what(g.Kind) });
+                    title: g.Title || g.Change, subtitle: g.Subtitle, itemType: g.ItemType, itemId: g.ItemId, dueAt: g.DueAt, what: QueueModule._what(g.Kind) });
             });
             (data.Outbound || []).forEach(function(r) {
                 var state = QueueModule._stateName(r.State);
                 rows.push({ lane: 'out', state: state, dir: 'out', at: r.SentAt || r.CreatedAt, kind: r.Kind, recorded: r.Recorded, id: r.Id, peerKey: r.PeerKey, peerName: r.PeerName || r.PeerKey,
-                    title: r.Title || QueueModule._fileName(r.ItemPath) || r.UserName || r.Key, subtitle: r.Subtitle, itemType: r.ItemType, itemId: r.ItemId, userId: r.UserId, userName: r.UserName,
+                    title: r.Title || QueueModule._fileName(r.ItemPath) || r.UserName || r.Key, subtitle: r.Subtitle, itemType: r.ItemType, itemId: r.ItemId,
                     attempts: r.Attempts, lastError: r.LastError, nextAttempt: r.NextAttempt, sentAt: r.SentAt, what: QueueModule._what(r.Kind) });
             });
             (data.Inbound || []).forEach(function(r) {
                 var origin = QueueModule._origin(r.OriginServerId);
                 rows.push({ lane: 'in', state: 'Received', dir: 'in', at: r.ReceivedAt, kind: r.Kind, recorded: r.Recorded, id: r.Id, peerKey: origin ? origin.Key : null, peerName: origin ? (origin.Name || origin.ServerName || origin.Url) : r.OriginServerId,
-                    title: QueueModule._fileName(r.ItemPath) || r.UserName || r.Key, subtitle: null, itemType: r.ItemType, originItemId: r.ItemId, userName: r.UserName,
+                    title: QueueModule._fileName(r.ItemPath) || r.UserName || r.Key, subtitle: null, itemType: r.ItemType, originItemId: r.ItemId,
                     attempts: r.Attempts, lastError: r.LastError, receivedAt: r.ReceivedAt, parked: r.Parked === true, what: QueueModule._what(r.Kind) });
             });
             rows.sort(function(a, b) { return new Date(b.at || 0) - new Date(a.at || 0); });
@@ -325,19 +321,17 @@ export function createQueueModule(ctx) {
         _row: function(r) {
             var esc = ZooidShared.escapeHtml;
             var isPerson = r.kind === 'People' || r.kind === 2;
-            var isUser = r.kind === 'Users' || r.kind === 4;
-            var isPlaylist = r.kind === 'Playlists' || r.kind === 5;
             // Jellyfin's own shapes: a person is round, an episode or a home video is wide, the rest are posters.
-            var shape = isPerson || isUser ? ' zooid-round' : QueueModule._isWide(r.itemType) ? ' zooid-wide' : '';
-            var icon = isPlaylist ? 'queue_music' : isUser || isPerson ? 'person' : QueueModule._isWide(r.itemType) ? 'tv' : 'movie';
+            var shape = isPerson ? ' zooid-round' : QueueModule._isWide(r.itemType) ? ' zooid-wide' : '';
+            var icon = isPerson ? 'person' : QueueModule._isWide(r.itemType) ? 'tv' : 'movie';
             var holder = '<div class="zooid-queue-thumb-holder' + shape + '"><span class="material-icons">' + icon + '</span></div>';
             var hiddenHolder = holder.replace('class="', 'class="hidden ');
             var thumb;
-            if (r.itemId && !isUser) {
+            if (r.itemId) {
                 var url = ApiClient.getImageUrl(r.itemId, { type: 'Primary', maxHeight: 128 });
                 thumb = '<img class="zooid-queue-thumb' + shape + '" loading="lazy" src="' + esc(url) + '" alt="" />' +
                     hiddenHolder;
-            } else if (r.originItemId && r.peerKey && !isUser) {
+            } else if (r.originItemId && r.peerKey) {
                 var cacheKey = r.peerKey + '|' + r.originItemId;
                 var cached = QueueModule._proxyCache[cacheKey];
                 if (cached) {
@@ -353,13 +347,8 @@ export function createQueueModule(ctx) {
                 thumb = holder;
             }
 
-            var who = '';
-            if (r.userName && (r.kind === 'History' || r.kind === 0)) {
-                var avatar = r.userId ? '<img class="zooid-queue-avatar" src="' + esc(ApiClient.getUserImageUrl(r.userId, { type: 'Primary', height: 32 })) + '" alt="" />' : '<i class="zooid-queue-avatar"></i>';
-                who = '<span class="zooid-queue-who">' + avatar + esc(r.userName) + '</span>';
-            }
             var where = r.dir === 'in' ? esc(t.format('QueueFrom', r.peerName || t.tr('QueueSomeServer'))) : (r.peerName ? esc(t.format('QueueTo', r.peerName)) : '');
-            var sub = who + '<span>' + esc(r.what) + (where ? ' · ' + where : '') + '</span>';
+            var sub = '<span>' + esc(r.what) + (where ? ' · ' + where : '') + '</span>';
             var badges = '<span class="stolon-badge ' + QueueModule._kindColor(r.kind) + '">' + esc(QueueModule._kindLabelTitle(r.kind)) + '</span>' +
                 (r.recorded === false ? '<span class="stolon-badge stolon-gray">' + esc(t.tr('BadgeProvider')) + '</span>' : '');
 
@@ -428,21 +417,21 @@ export function createQueueModule(ctx) {
         },
 
         _what: function(kind) {
-            return keyed({ 0: 'KindWhatHistory', 1: 'KindWhatMetadata', 2: 'KindWhatPeople', 3: 'KindWhatContent', 4: 'KindWhatUsers', 5: 'KindWhatPlaylists',
-                History: 'KindWhatHistory', Metadata: 'KindWhatMetadata', People: 'KindWhatPeople', Content: 'KindWhatContent', Users: 'KindWhatUsers', Playlists: 'KindWhatPlaylists' }, kind, String(kind));
+            return keyed({ 0: 'KindWhatContent', 1: 'KindWhatMetadata', 2: 'KindWhatPeople',
+                Content: 'KindWhatContent', Metadata: 'KindWhatMetadata', People: 'KindWhatPeople' }, kind, String(kind));
         },
 
         _kindLabel: function(kind) {
-            return keyed({ History: 'KindWhatHistory', Metadata: 'KindWhatMetadata', People: 'KindPeopleLower', Content: 'KindFilesLower', Users: 'KindWhatUsers', Playlists: 'KindPlaylistsLower' }, kind, String(kind).toLowerCase());
+            return keyed({ Metadata: 'KindWhatMetadata', People: 'KindPeopleLower', Content: 'KindFilesLower' }, kind, String(kind).toLowerCase());
         },
 
         _kindLabelTitle: function(kind) {
-            return keyed({ 0: 'AccessWatchHistory', 1: 'LabelMetadata', 2: 'Person', 3: 'File', 4: 'HeaderUser', 5: 'LabelPlaylist',
-                History: 'AccessWatchHistory', Metadata: 'LabelMetadata', People: 'Person', Content: 'File', Users: 'HeaderUser', Playlists: 'LabelPlaylist' }, kind, String(kind));
+            return keyed({ 0: 'File', 1: 'LabelMetadata', 2: 'Person',
+                Content: 'File', Metadata: 'LabelMetadata', People: 'Person' }, kind, String(kind));
         },
 
         _kindColor: function(kind) {
-            return { 0: 'purple', 1: 'blue', 2: 'green', 3: 'orange', 4: 'gray', 5: 'yellow', History: 'purple', Metadata: 'blue', People: 'green', Content: 'orange', Users: 'gray', Playlists: 'yellow' }[kind] || 'gray';
+            return { 0: 'orange', 1: 'blue', 2: 'green', Content: 'orange', Metadata: 'blue', People: 'green' }[kind] || 'gray';
         },
 
         _stateName: function(state) {

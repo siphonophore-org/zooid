@@ -31,8 +31,6 @@ public sealed class HintPipelineTests : IDisposable
 {
     private const string OriginId = "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f";
     private static readonly Guid ItemId = Guid.Parse("11111111111111111111111111111111");
-    private static readonly Guid UserId = Guid.Parse("22222222222222222222222222222222");
-    private static readonly Guid LocalUserId = Guid.Parse("33333333333333333333333333333333");
 
     private readonly string _tempDir;
     private readonly SyncDatabase _database;
@@ -53,7 +51,6 @@ public sealed class HintPipelineTests : IDisposable
         _outbound = new OutboundHintStore(provider, NullLogger<OutboundHintStore>.Instance);
         _config.Configuration.EnableMetadataSync = true;
         _config.Configuration.EnableContentSync = true;
-        _config.Configuration.EnableHistorySync = true;
         _config.Configuration.EnablePeopleSync = true;
     }
 
@@ -98,40 +95,10 @@ public sealed class HintPipelineTests : IDisposable
         Assert.Equal(HintCode.NotMapped, triage.Assess(origin, Hint(HintKind.Metadata, "/elsewhere/a.mkv"), OriginId, DateTime.UtcNow).Code);
         Assert.Equal(HintCode.Invalid, triage.Assess(origin, Hint(HintKind.Metadata, "/media/movies/a.mkv"), "someone-else", DateTime.UtcNow).Code);
         Assert.Equal(HintCode.FutureVersion, triage.Assess(origin, Hint(HintKind.Metadata, "/media/movies/a.mkv", DateTime.UtcNow.AddHours(1)), OriginId, DateTime.UtcNow).Code);
-        Assert.Equal(HintCode.Unsupported, triage.Assess(origin, Hint(HintKind.Users, null, key: "u"), OriginId, DateTime.UtcNow).Code);
+        Assert.Equal(HintCode.Unsupported, triage.Assess(origin, Hint((HintKind)99, null, key: "u"), OriginId, DateTime.UtcNow).Code);
 
         _config.Configuration.EnableMetadataSync = false;
         Assert.Equal(HintCode.ModuleOff, triage.Assess(origin, Hint(HintKind.Metadata, "/media/movies/a.mkv"), OriginId, DateTime.UtcNow).Code);
-    }
-
-    [Fact]
-    public void Triage_Playlists_NeedTheModuleAndAMappedOwner()
-    {
-        var triage = Triage();
-        var origin = Origin();
-        var hint = PlaylistHint(UserId);
-
-        Assert.Equal(HintCode.ModuleOff, triage.Assess(origin, hint, OriginId, DateTime.UtcNow).Code);
-
-        _config.Configuration.EnablePlaylistSync = true;
-        Assert.Equal(HintCode.Queued, triage.Assess(origin, hint, OriginId, DateTime.UtcNow).Code);
-        Assert.Equal(HintCode.NotMapped, triage.Assess(origin, PlaylistHint(Guid.NewGuid()), OriginId, DateTime.UtcNow).Code);
-    }
-
-    [Fact]
-    public void Triage_Playlists_PullOriginAlwaysWins_SyncOriginDecidesByVersion()
-    {
-        _config.Configuration.EnablePlaylistSync = true;
-        var triage = Triage();
-        var hint = PlaylistHint(UserId, DateTime.UtcNow.AddMinutes(-10));
-        _versions.Set(new ObjectVersion { Kind = HintKind.Playlists, Key = hint.Key, ServerId = "local", Timestamp = DateTime.UtcNow.AddMinutes(-1) });
-
-        var pull = Origin();
-        Assert.Equal(HintCode.Queued, triage.Assess(pull, hint, OriginId, DateTime.UtcNow).Code);
-
-        var sync = Origin();
-        sync.Mode = ServerMode.Sync;
-        Assert.Equal(HintCode.Superseded, triage.Assess(sync, hint, OriginId, DateTime.UtcNow).Code);
     }
 
     [Fact]
@@ -181,15 +148,9 @@ public sealed class HintPipelineTests : IDisposable
     }
 
     [Fact]
-    public void Triage_ChecksHistoryUsersAndPeople()
+    public void Triage_ChecksPeople()
     {
         var triage = Triage();
-        var unmapped = Hint(HintKind.History, "/media/movies/a.mkv", key: HintProtocol.HistoryKey(Guid.NewGuid(), ItemId));
-        Assert.Equal(HintCode.NotMapped, triage.Assess(Origin(), unmapped, OriginId, DateTime.UtcNow).Code);
-
-        var mapped = Hint(HintKind.History, "/media/movies/a.mkv", key: HintProtocol.HistoryKey(UserId, ItemId));
-        Assert.Equal(HintCode.NoLocalItem, triage.Assess(Origin(), mapped, OriginId, DateTime.UtcNow).Code);
-
         var person = triage.Assess(Origin(), Hint(HintKind.People, null, key: "Jane Doe"), OriginId, DateTime.UtcNow);
         Assert.Equal(HintCode.NoLocalItem, person.Code);
         Assert.Equal(HintTriage.PersonParkKey("jane doe"), person.ParkKey);
@@ -204,12 +165,10 @@ public sealed class HintPipelineTests : IDisposable
         var interest = PeerInterest.For(_config.Configuration, origin);
 
         Assert.DoesNotContain(HintKind.Content, interest.Kinds);
-        Assert.True(interest.Wants(HintKind.Metadata, "/media/movies/a.mkv", Guid.Empty));
-        Assert.False(interest.Wants(HintKind.Metadata, "/media/shows/a.mkv", Guid.Empty));
-        Assert.False(interest.Wants(HintKind.Content, "/media/movies/a.mkv", Guid.Empty));
-        Assert.True(interest.Wants(HintKind.History, "/media/movies/a.mkv", UserId));
-        Assert.False(interest.Wants(HintKind.History, "/media/movies/a.mkv", Guid.NewGuid()));
-        Assert.True(interest.Wants(HintKind.People, null, Guid.Empty));
+        Assert.True(interest.Wants(HintKind.Metadata, "/media/movies/a.mkv"));
+        Assert.False(interest.Wants(HintKind.Metadata, "/media/shows/a.mkv"));
+        Assert.False(interest.Wants(HintKind.Content, "/media/movies/a.mkv"));
+        Assert.True(interest.Wants(HintKind.People, null));
     }
 
     [Fact]
@@ -224,8 +183,8 @@ public sealed class HintPipelineTests : IDisposable
 
         Assert.NotEqual(before.Revision, after.Revision);
         Assert.Equal(after.Revision, PeerInterest.For(_config.Configuration, origin).Revision);
-        Assert.True(after.Wants(HintKind.Metadata, "/media/movies/Wanted/film.mkv", Guid.Empty));
-        Assert.False(after.Wants(HintKind.Metadata, "/media/movies/Other/film.mkv", Guid.Empty));
+        Assert.True(after.Wants(HintKind.Metadata, "/media/movies/Wanted/film.mkv"));
+        Assert.False(after.Wants(HintKind.Metadata, "/media/movies/Other/film.mkv"));
     }
 
     [Theory]
@@ -459,8 +418,8 @@ public sealed class HintPipelineTests : IDisposable
         });
 
         Assert.Equal(2, removed);
-        Assert.False(worker.PeerWants(peer.Key, HintKind.Metadata, "/media/movies/a.mkv", Guid.Empty, "obj"));
-        Assert.True(worker.PeerWants(peer.Key, HintKind.Metadata, "/media/movies/a.mkv", Guid.Empty, "fine"));
+        Assert.False(worker.PeerWants(peer.Key, HintKind.Metadata, "/media/movies/a.mkv", "obj"));
+        Assert.True(worker.PeerWants(peer.Key, HintKind.Metadata, "/media/movies/a.mkv", "fine"));
     }
 
     [Fact]
@@ -575,8 +534,8 @@ public sealed class HintPipelineTests : IDisposable
 
     private PeerController Controller(PeerPairingStore pairings, string presented)
     {
-        var inboundWorker = new InboundHintWorker(_inbound, _config, null!, null!, null!, null!, null!, null!, Triage(), null!, NullLogger<InboundHintWorker>.Instance);
-        var controller = new PeerController(null!, _config, null!, _inbound, _outbound, _versions, inboundWorker, null!, pairings, null!, Triage(), null!, NullLogger<PeerController>.Instance)
+        var inboundWorker = new InboundHintWorker(_inbound, _config, null!, null!, null!, null!, Triage(), null!, NullLogger<InboundHintWorker>.Instance);
+        var controller = new PeerController(_config, null!, _inbound, _outbound, _versions, inboundWorker, null!, pairings, null!, Triage(), null!, NullLogger<PeerController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
@@ -596,10 +555,6 @@ public sealed class HintPipelineTests : IDisposable
         LibraryMappings =
         {
             new LibraryMapping { SourceLibraryId = "lib", SourceRootPath = "/media/movies", LocalLibraryId = "local", LocalRootPath = "/local/movies" }
-        },
-        UserMappings =
-        {
-            new UserMapping { SourceUserId = UserId.ToString("N"), LocalUserId = LocalUserId.ToString("N") }
         }
     };
 
@@ -610,19 +565,6 @@ public sealed class HintPipelineTests : IDisposable
         Kind = kind,
         Key = key ?? ItemId.ToString("N"),
         ItemPath = path,
-        VersionServerId = OriginId,
-        VersionTimestamp = at ?? DateTime.UtcNow.AddMinutes(-1)
-    };
-
-    private static SyncHint PlaylistHint(Guid owner, DateTime? at = null) => new()
-    {
-        HintId = OriginId + ":p",
-        OriginServerId = OriginId,
-        Kind = HintKind.Playlists,
-        Key = "44444444444444444444444444444444",
-        ItemId = "55555555555555555555555555555555",
-        ItemType = "Playlist",
-        UserId = owner.ToString("N"),
         VersionServerId = OriginId,
         VersionTimestamp = at ?? DateTime.UtcNow.AddMinutes(-1)
     };

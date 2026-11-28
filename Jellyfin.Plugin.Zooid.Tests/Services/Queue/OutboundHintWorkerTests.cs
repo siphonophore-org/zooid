@@ -72,7 +72,6 @@ public sealed class OutboundHintWorkerTests : IDisposable
             ItemPath = QueueSamples.LocalPath("a.mkv"),
             ItemId = itemId,
             ItemType = itemType,
-            UserId = QueueSamples.LocalUserId.ToString("N"),
             VersionServerId = Me,
             VersionTimestamp = Edited
         };
@@ -117,7 +116,7 @@ public sealed class OutboundHintWorkerTests : IDisposable
     public void PeerAccepts_PeerNeverAsked_AcceptsEverything()
     {
         Assert.True(_worker.PeerAccepts("never-seen", HintKind.Metadata));
-        Assert.True(_worker.PeerWants("never-seen", HintKind.Metadata, QueueSamples.LocalPath("a.mkv"), Guid.Empty, "item"));
+        Assert.True(_worker.PeerWants("never-seen", HintKind.Metadata, QueueSamples.LocalPath("a.mkv"), "item"));
         Assert.Empty(_worker.PeerStates);
     }
 
@@ -201,7 +200,7 @@ public sealed class OutboundHintWorkerTests : IDisposable
         await _worker.DeliverAsync(CancellationToken.None);
 
         Assert.Empty(_outbound.GetAll());
-        Assert.Equal(stillWanted, _worker.PeerWants("peer", HintKind.Metadata, QueueSamples.LocalPath("a.mkv"), Guid.Empty, "item"));
+        Assert.Equal(stillWanted, _worker.PeerWants("peer", HintKind.Metadata, QueueSamples.LocalPath("a.mkv"), "item"));
     }
 
     /// <summary>
@@ -422,14 +421,14 @@ public sealed class OutboundHintWorkerTests : IDisposable
     {
         AddPeer();
         Queue();
-        _factory.Peer("peer").OnJson("/Sync/Peer/Interest", new PeerInterest { Kinds = { HintKind.History }, Revision = "r1" });
+        _factory.Peer("peer").OnJson("/Sync/Peer/Interest", new PeerInterest { Kinds = { HintKind.People }, Revision = "r1" });
 
         await _worker.DeliverAsync(CancellationToken.None);
 
         Assert.Empty(_outbound.GetAll());
         Assert.Equal(0, _factory.Peer("peer").CountOf(QueuePath));
         Assert.False(_worker.PeerAccepts("peer", HintKind.Metadata));
-        Assert.True(_worker.PeerAccepts("peer", HintKind.History));
+        Assert.True(_worker.PeerAccepts("peer", HintKind.People));
     }
 
     /// <summary>
@@ -452,29 +451,27 @@ public sealed class OutboundHintWorkerTests : IDisposable
         await _worker.DeliverAsync(CancellationToken.None);
 
         Assert.Equal(0, _suppression.Count);
-        Assert.True(_worker.PeerWants("peer", HintKind.Metadata, QueueSamples.LocalPath("a.mkv"), Guid.Empty, "item"));
+        Assert.True(_worker.PeerWants("peer", HintKind.Metadata, QueueSamples.LocalPath("a.mkv"), "item"));
     }
 
     /// <summary>
-    /// A row whose item or person no longer exists here is removed unsent, and a playlist deletion is sent all the same.
-    /// True: a peer is not told to fetch something that is gone, and still hears of a deleted playlist.
-    /// False: hints for deleted items fail on the peer, or a deletion is never announced because its playlist is gone.
+    /// A row whose item or person no longer exists here is removed unsent.
+    /// True: a peer is not told to fetch something that is gone.
+    /// False: hints for deleted items fail on the peer.
     /// </summary>
     [Fact]
-    public async Task DeliverAsync_ObjectGoneHere_DropsTheRowButSendsAPlaylistDeletion()
+    public async Task DeliverAsync_ObjectGoneHere_DropsTheRow()
     {
         AddPeer();
         var gone = Guid.NewGuid().ToString("N");
         Queue("gone-item", itemId: gone);
         Queue("Gone Person", kind: HintKind.People);
-        var deletion = Queue(HintProtocol.PlaylistKey(Guid.NewGuid()), kind: HintKind.Playlists, itemId: Guid.NewGuid().ToString("N"), itemType: HintProtocol.PlaylistDeleted);
         Answers(_factory.Peer("peer"), HintCode.Queued);
 
         await _worker.DeliverAsync(CancellationToken.None);
 
-        var request = QueuePeerHandler.Read<QueueRequest>(_factory.Peer("peer").LastBody(QueuePath)!);
-        Assert.Equal(deletion.HintId, Assert.Single(request.Items).HintId);
-        Assert.Equal(deletion.Id, Only().Id);
+        Assert.Empty(_outbound.GetAll());
+        Assert.Equal(0, _factory.Peer("peer").CountOf(QueuePath));
         Assert.Contains(_library.Calls, call => call.Name == nameof(ILibraryManager.GetItemById));
         Assert.Contains(_library.Calls, call => call.Name == nameof(ILibraryManager.GetPerson));
     }

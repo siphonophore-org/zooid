@@ -30,7 +30,7 @@ public class InboundHintDto
     /// <summary>Gets or sets the item's Jellyfin type.</summary>
     public string? ItemType { get; set; }
 
-    /// <summary>Gets or sets the username on the origin.</summary>
+    /// <summary>Gets or sets the person's name, for a People hint.</summary>
     public string? UserName { get; set; }
 
     /// <summary>Gets or sets when the hint arrived, in UTC.</summary>

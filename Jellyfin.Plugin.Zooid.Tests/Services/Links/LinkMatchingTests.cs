@@ -38,7 +38,7 @@ public class LinkMatchingTests
 
     /// <summary>
     /// A path that misses finds this server's link standing in for it.
-    /// True: history, metadata, and the rest match an item held here as a link.
+    /// True: metadata and the rest match an item held here as a link.
     /// False: a linked item would look missing to every module that matches by path.
     /// </summary>
     [Fact]
@@ -131,7 +131,7 @@ public class LinkMatchingTests
 
     /// <summary>
     /// A path index gets each link again under its copy's path.
-    /// True: the history and metadata refreshes find a linked item by the translated source path.
+    /// True: the metadata refresh finds a linked item by the translated source path.
     /// False: those refreshes would skip every linked item.
     /// </summary>
     [Fact]
@@ -149,7 +149,7 @@ public class LinkMatchingTests
     /// <summary>
     /// An alias never replaces a real file at the same path.
     /// True: a real copy always wins in the index, whatever order the library returned items in.
-    /// False: a link could hide a real file from history and metadata.
+    /// False: a link could hide a real file from metadata.
     /// </summary>
     [Fact]
     public void AddAliases_RealFileWins()
@@ -180,7 +180,7 @@ public class LinkMatchingTests
 
     /// <summary>
     /// A link translates back to the source with the source file's real extension.
-    /// True: the peer matches its own copy by path when history is recorded against it.
+    /// True: the peer matches its own copy by path when metadata is recorded against it.
     /// False: the recorded source path would end in .strm and match nothing on the peer.
     /// </summary>
     [Fact]
@@ -193,7 +193,7 @@ public class LinkMatchingTests
 
     /// <summary>
     /// Any other path translates exactly as before.
-    /// True: history recorded for real files and user .strm files is unchanged.
+    /// True: metadata recorded for real files and user .strm files is unchanged.
     /// False: existing source paths would change.
     /// </summary>
     [Theory]
@@ -209,7 +209,7 @@ public class LinkMatchingTests
     /// <summary>
     /// A row written for a link records the path its copy would have.
     /// True: a recorded row and a refreshed row for the same link share one priority key, so only one server claims it.
-    /// False: the two rows would never collide and two servers could both write history to the link.
+    /// False: the two rows would never collide and two servers could both write metadata to the link.
     /// </summary>
     [Fact]
     public void RowPathFor_LinkRecordsItsCopyPath()

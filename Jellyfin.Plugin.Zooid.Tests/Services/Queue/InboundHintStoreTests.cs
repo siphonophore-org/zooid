@@ -84,7 +84,7 @@ public sealed class InboundHintStoreTests : IDisposable
     /// <summary>
     /// A stored hint reads back with every field it arrived with.
     /// True: the apply works from exactly what the origin sent.
-    /// False: a user, path, or stamp is lost between arrival and apply.
+    /// False: a name, path, or stamp is lost between arrival and apply.
     /// </summary>
     [Fact]
     public void Enqueue_NewHint_ReadsBackEveryField()
@@ -94,12 +94,11 @@ public sealed class InboundHintStoreTests : IDisposable
             {
                 HintId = "origin-a:1",
                 OriginServerId = "origin-a",
-                Kind = HintKind.History,
-                Key = "user|item",
+                Kind = HintKind.People,
+                Key = "Jane Doe",
                 ItemPath = "/media/movies/a.mkv",
                 ItemId = "item",
                 ItemType = "Movie",
-                UserId = "user",
                 UserName = "viewer",
                 VersionServerId = "origin-a",
                 VersionTimestamp = Now.AddMinutes(-5),
@@ -114,12 +113,11 @@ public sealed class InboundHintStoreTests : IDisposable
         Assert.True(stored.Id > 0);
         Assert.Equal("origin-a:1", stored.HintId);
         Assert.Equal("origin-a", stored.OriginServerId);
-        Assert.Equal(HintKind.History, stored.Kind);
-        Assert.Equal("user|item", stored.Key);
+        Assert.Equal(HintKind.People, stored.Kind);
+        Assert.Equal("Jane Doe", stored.Key);
         Assert.Equal("/media/movies/a.mkv", stored.ItemPath);
         Assert.Equal("item", stored.ItemId);
         Assert.Equal("Movie", stored.ItemType);
-        Assert.Equal("user", stored.UserId);
         Assert.Equal("viewer", stored.UserName);
         Assert.Equal("origin-a", stored.VersionServerId);
         Assert.Equal(Now.AddMinutes(-5), stored.VersionTimestamp);
@@ -185,39 +183,9 @@ public sealed class InboundHintStoreTests : IDisposable
     }
 
     /// <summary>
-    /// A history hint that replaces a waiting one carries the parts of both.
-    /// True: a play still waiting to apply is not lost when a favorite arrives for the same item.
-    /// False: the later hint applies only its own part and the earlier change waits for a scan.
-    /// </summary>
-    [Fact]
-    public void Enqueue_HistoryPartsForAWaitingRow_AddsTheEarlierParts()
-    {
-        Stored(kind: HintKind.History, key: "user|item", at: Now.AddMinutes(-5), itemType: "Movie+Played");
-
-        _inbound.Enqueue(Row(kind: HintKind.History, key: "user|item", at: Now.AddMinutes(-1), itemType: "Movie+Favorite"));
-
-        Assert.Equal("Movie+Played+Favorite", _inbound.GetAll().Single().ItemType);
-    }
-
-    /// <summary>
-    /// A history hint that names no parts replaces the waiting type as it is.
-    /// True: a hint from a sender that does not say what changed applies everything, as it always did.
-    /// False: it is narrowed to the parts of an older hint and misses a change.
-    /// </summary>
-    [Fact]
-    public void Enqueue_HistoryWithoutParts_ReplacesTheWaitingType()
-    {
-        Stored(kind: HintKind.History, key: "user|item", at: Now.AddMinutes(-5), itemType: "Movie+Played");
-
-        _inbound.Enqueue(Row(kind: HintKind.History, key: "user|item", at: Now.AddMinutes(-1), itemType: "Movie"));
-
-        Assert.Equal("Movie", _inbound.GetAll().Single().ItemType);
-    }
-
-    /// <summary>
-    /// An item type with a plus sign is only read as parts for history.
-    /// True: a metadata hint's type is stored exactly as sent.
-    /// False: types of other kinds are rewritten on arrival.
+    /// A hint that replaces a waiting one stores its item type exactly as sent.
+    /// True: a metadata hint's type is never merged with the one it replaces.
+    /// False: types are rewritten on arrival.
     /// </summary>
     [Fact]
     public void Enqueue_MetadataTypeForAWaitingRow_IsNotMerged()

@@ -21,7 +21,6 @@ public sealed class OutboundHintTests
         ItemPath = "/local/movies/film.mkv",
         ItemId = "item",
         ItemType = "Movie",
-        UserId = "user",
         UserName = "alice",
         VersionServerId = "editor",
         VersionTimestamp = Edited,
@@ -43,7 +42,7 @@ public sealed class OutboundHintTests
 
         Assert.Equal(("me:7", "this-server", HintKind.Content, "file-key"), (hint.HintId, hint.OriginServerId, hint.Kind, hint.Key));
         Assert.Equal(("/local/movies/film.mkv", "item", "Movie"), (hint.ItemPath, hint.ItemId, hint.ItemType));
-        Assert.Equal(("user", "alice"), (hint.UserId, hint.UserName));
+        Assert.Equal("alice", hint.UserName);
         Assert.Equal(("editor", Edited), (hint.VersionServerId, hint.VersionTimestamp));
         Assert.True(hint.Recorded);
     }
@@ -96,7 +95,6 @@ public sealed class OutboundHintTests
         Assert.Null(hint.ItemPath);
         Assert.Null(hint.ItemId);
         Assert.Null(hint.ItemType);
-        Assert.Null(hint.UserId);
         Assert.Null(hint.UserName);
     }
 }

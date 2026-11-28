@@ -185,7 +185,7 @@ public sealed class ConfigurationControllerContentSyncTests : IDisposable
         {
             new() { ModuleKey = "content", Phase = "Old", Reason = "old", Timestamp = newest.AddDays(-1) },
             new() { ModuleKey = "Content", Phase = "Download", Reason = "the source refused", Timestamp = newest },
-            new() { ModuleKey = "History", Phase = "Apply", Reason = "other", Timestamp = newest.AddDays(1) }
+            new() { ModuleKey = "People", Phase = "Apply", Reason = "other", Timestamp = newest.AddDays(1) }
         };
 
         var result = _harness.Configuration().GetSyncStatus(_harness.Content);

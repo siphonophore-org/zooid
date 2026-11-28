@@ -43,22 +43,22 @@ function titles(view) {
     return Array.from(view.querySelectorAll('.stolon-collapsible-title')).map(function (el) { return el.textContent; });
 }
 
-test('each sync type the route answers with gets its own section, in order, with the Users heading for User', async function () {
-    var opened = await openPage({ statistics: { Types: [{ Key: 'Content', Runs: [run(1, 2, 3)] }, { Key: 'People', Runs: [] }, { Key: 'User', Runs: [] }] } });
-    assert.deepEqual(titles(opened.view), ['Content', 'People', 'Users']);
+test('each sync type the route answers with gets its own section, in order, with the Metadata heading for Metadata', async function () {
+    var opened = await openPage({ statistics: { Types: [{ Key: 'Content', Runs: [run(1, 2, 3)] }, { Key: 'Metadata', Runs: [] }, { Key: 'People', Runs: [] }] } });
+    assert.deepEqual(titles(opened.view), ['Content', 'Metadata', 'People']);
     assert.equal(opened.view.querySelectorAll('.stolon-bar-chart').length, 3);
     assert.equal(opened.view.querySelector('#statisticsDisabled').classList.contains('stolon-hidden'), true);
     assert.equal(opened.view.querySelector('#statisticsIntro').classList.contains('stolon-hidden'), false);
 });
 
 test('a sync type with no scan yet says so in place of its chart', async function () {
-    var opened = await openPage({ statistics: { Types: [{ Key: 'History', Runs: [] }] } });
+    var opened = await openPage({ statistics: { Types: [{ Key: 'People', Runs: [] }] } });
     assert.match(opened.view.querySelector('#statisticsSections').textContent, /No scan has finished yet\./);
 });
 
 test('the link streams chart shows under Content when content sync is on, and only when the route lists link streams', async function () {
     var days = { Days: ['2026-04-01', '2026-04-02'], Servers: [{ Key: 'den', Name: 'Den', Streams: [2, 0] }, { Key: 'attic', Name: 'Attic', Streams: [0, 1] }] };
-    var withLinks = await openPage({ statistics: { Types: [{ Key: 'Content', Runs: [run(1, 0, 0)] }, { Key: 'History', Runs: [] }], LinkStreams: days } });
+    var withLinks = await openPage({ statistics: { Types: [{ Key: 'Content', Runs: [run(1, 0, 0)] }, { Key: 'People', Runs: [] }], LinkStreams: days } });
     assert.equal(withLinks.view.querySelectorAll('.stolon-line-chart').length, 1);
     assert.deepEqual(Array.from(withLinks.view.querySelectorAll('.stolon-subsection-title')).map(function (el) { return el.textContent; }), ['Link streams']);
     assert.match(withLinks.view.querySelector('.stolon-line-chart').textContent, /Den/);
@@ -69,8 +69,8 @@ test('the link streams chart shows under Content when content sync is on, and on
 
 test('a server with content sync off shows the link streams in a section of their own', async function () {
     var days = { Days: ['2026-04-01'], Servers: [{ Key: 'den', Name: 'Den', Streams: [3] }] };
-    var other = await openPage({ statistics: { Types: [{ Key: 'History', Runs: [] }], LinkStreams: days } });
-    assert.deepEqual(titles(other.view), ['History', 'Link streams']);
+    var other = await openPage({ statistics: { Types: [{ Key: 'People', Runs: [] }], LinkStreams: days } });
+    assert.deepEqual(titles(other.view), ['People', 'Link streams']);
     assert.equal(other.view.querySelectorAll('.stolon-line-chart').length, 1);
     assert.equal(other.view.querySelectorAll('.stolon-subsection-title').length, 0);
     var alone = await openPage({ statistics: { Types: [], LinkStreams: days } });

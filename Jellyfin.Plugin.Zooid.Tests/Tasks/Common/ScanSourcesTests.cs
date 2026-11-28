@@ -233,12 +233,12 @@ public sealed class ScanSourcesTests
     [Fact]
     public void RecordCompletedAndSave_RecordsThenSaves()
     {
-        Action<PluginConfiguration, DateTime> record = (config, at) => config.LastHistorySyncTime = at;
+        Action<PluginConfiguration, DateTime> record = (config, at) => config.LastMetadataSyncTime = at;
 
         TaskInternals.Call("ScanSources", "RecordCompletedAndSave", _config, record, NullLogger.Instance, "Test Task");
 
-        Assert.NotNull(_config.Configuration.LastHistorySyncTime);
-        Assert.Equal(DateTimeKind.Utc, _config.Configuration.LastHistorySyncTime!.Value.Kind);
+        Assert.NotNull(_config.Configuration.LastMetadataSyncTime);
+        Assert.Equal(DateTimeKind.Utc, _config.Configuration.LastMetadataSyncTime!.Value.Kind);
         Assert.Equal(1, _config.Saves);
     }
 

@@ -22,6 +22,9 @@ public sealed class InboundHintWorkerTests : IDisposable
     private const string Me = "this-server";
     private const string CompletePath = "/Sync/Peer/Complete";
 
+    /// <summary>A kind this build does not apply, so its hints finish as unsupported.</summary>
+    private const HintKind Unsupported = (HintKind)99;
+
     private readonly QueueTestDatabase _db = new();
     private readonly FakeConfigManager _config = QueueSamples.Config();
     private readonly QueueClientFactory _factory = new();
@@ -37,10 +40,9 @@ public sealed class InboundHintWorkerTests : IDisposable
     {
         _inbound = new InboundHintStore(_db.Provider, NullLogger<InboundHintStore>.Instance);
         var triage = new HintTriage(_config, _local, new VersionStore(_db.Provider, NullLogger<VersionStore>.Instance));
-        var history = new HistoryHintHandler(null!, null!, null!, null!, null!, null!, null!, _config, triage, null!, NullLogger<HistoryHintHandler>.Instance);
         var items = new ItemHintHandler(new QueueServices(), _config, triage, QueueSamples.Resolver(_db.Provider, _config), null!, null!, NullLogger<ItemHintHandler>.Instance);
         var content = new ContentHintHandler(new QueueServices(), _config, new ContentSyncTableManager(_db.Provider, NullLogger<ContentSyncTableManager>.Instance), null!, NullLogger<ContentHintHandler>.Instance);
-        _worker = new InboundHintWorker(_inbound, _config, _factory, history, items, content, null!, _activity.Log, triage, QueueSamples.Host(Me), NullLogger<InboundHintWorker>.Instance);
+        _worker = new InboundHintWorker(_inbound, _config, _factory, items, content, _activity.Log, triage, QueueSamples.Host(Me), NullLogger<InboundHintWorker>.Instance);
     }
 
     /// <inheritdoc/>
@@ -99,7 +101,7 @@ public sealed class InboundHintWorkerTests : IDisposable
     public async Task ApplyAsync_HintThatCannotApplyHere_IsFinishedAndReportedToItsOrigin()
     {
         AddOrigin();
-        var row = Receive(HintKind.Users);
+        var row = Receive(Unsupported);
 
         var finished = await _worker.ApplyAsync(CancellationToken.None);
 
@@ -125,9 +127,9 @@ public sealed class InboundHintWorkerTests : IDisposable
     public async Task ApplyAsync_SeveralHintsFromOneOrigin_AreReportedTogether()
     {
         AddOrigin();
-        Receive(HintKind.Users, id: "1");
-        Receive(HintKind.Users, id: "2");
-        Receive(HintKind.Users, id: "3");
+        Receive(Unsupported, id: "1");
+        Receive(Unsupported, id: "2");
+        Receive(Unsupported, id: "3");
 
         var finished = await _worker.ApplyAsync(CancellationToken.None);
 
@@ -147,7 +149,7 @@ public sealed class InboundHintWorkerTests : IDisposable
     public async Task ApplyAsync_OriginCannotBeToldOfTheCompletion_StillFinishesTheHint(bool answers)
     {
         AddOrigin();
-        Receive(HintKind.Users);
+        Receive(Unsupported);
         if (answers)
         {
             Origin.OnStatus(CompletePath, HttpStatusCode.Forbidden);
@@ -179,7 +181,7 @@ public sealed class InboundHintWorkerTests : IDisposable
             AddOrigin(ServerMode.Push);
         }
 
-        Receive(HintKind.Users);
+        Receive(Unsupported);
         var before = DateTime.UtcNow;
 
         var finished = await _worker.ApplyAsync(CancellationToken.None);
@@ -200,7 +202,7 @@ public sealed class InboundHintWorkerTests : IDisposable
     [Fact]
     public async Task ApplyAsync_OriginStillNotSetUpOnTheLastAttempt_RemovesTheHint()
     {
-        Receive(HintKind.Users, failedAttempts: HintProtocol.MaxInboundAttempts - 1);
+        Receive(Unsupported, failedAttempts: HintProtocol.MaxInboundAttempts - 1);
 
         var finished = await _worker.ApplyAsync(CancellationToken.None);
 
@@ -221,7 +223,7 @@ public sealed class InboundHintWorkerTests : IDisposable
     {
         AddOrigin();
         _factory.Refuse("origin", "the address is private");
-        Receive(HintKind.Users, failedAttempts: failedAttempts);
+        Receive(Unsupported, failedAttempts: failedAttempts);
 
         var finished = await _worker.ApplyAsync(CancellationToken.None);
 
@@ -237,15 +239,13 @@ public sealed class InboundHintWorkerTests : IDisposable
     /// </summary>
     [Theory]
     [InlineData(HintKind.Metadata)]
-    [InlineData(HintKind.History)]
     public async Task ApplyAsync_ApplyFailsForNow_DefersThatHintAndFinishesTheRest(HintKind kind)
     {
         AddOrigin();
         _local.AddItem(QueueSamples.LocalPath("a.mkv"));
         Origin.OnStatus("/Items", HttpStatusCode.InternalServerError);
-        var key = kind == HintKind.History ? HintProtocol.HistoryKey(QueueSamples.UserId, QueueSamples.ItemId) : QueueSamples.ItemId.ToString("N");
-        var failing = Receive(kind, "/media/movies/a.mkv", key, id: "1");
-        Receive(HintKind.Users, id: "2");
+        var failing = Receive(kind, "/media/movies/a.mkv", QueueSamples.ItemId.ToString("N"), id: "1");
+        Receive(Unsupported, id: "2");
 
         var finished = await _worker.ApplyAsync(CancellationToken.None);
 
@@ -370,7 +370,7 @@ public sealed class InboundHintWorkerTests : IDisposable
     {
         AddOrigin();
         Receive(HintKind.Content, "/media/movies/a.mkv", QueueSamples.ItemId.ToString("N"), id: "1");
-        Receive(HintKind.Users, id: "2");
+        Receive(Unsupported, id: "2");
 
         var finished = await _worker.ApplyNowAsync(CancellationToken.None);
 
@@ -407,7 +407,7 @@ public sealed class InboundHintWorkerTests : IDisposable
     public async Task ApplyAsync_CancelledToken_ThrowsAndLeavesRowsAlone()
     {
         AddOrigin();
-        Receive(HintKind.Users);
+        Receive(Unsupported);
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
 

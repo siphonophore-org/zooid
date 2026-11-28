@@ -294,7 +294,7 @@ Release notes live in the `changelog` of `build.yaml`, under four keys. The rele
 ```yaml
 changelog:
   added:
-    - Precedence, for metadata, people, playlists, and user settings. Newest lets a lower ranked server be heard
+    - Precedence, for metadata and people. Newest lets a lower ranked server be heard
   fixed:
     - A scan only heard the highest ranked server. Every server that holds an item is heard
 ```

@@ -6,11 +6,11 @@ using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Database;
-using Jellyfin.Plugin.Zooid.Services.UserSync;
-using Jellyfin.Plugin.Zooid.Tasks.HistorySync;
+using Jellyfin.Plugin.Zooid.Services.PeopleSync;
+using Jellyfin.Plugin.Zooid.Services.Queue;
 using Jellyfin.Plugin.Zooid.Tasks.Information;
-using Jellyfin.Plugin.Zooid.Tasks.PlaylistSync;
-using Jellyfin.Plugin.Zooid.Tasks.UserSync;
+using Jellyfin.Plugin.Zooid.Tasks.MetadataSync;
+using Jellyfin.Plugin.Zooid.Tasks.PeopleSync;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
 using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Controller.Library;
@@ -40,9 +40,6 @@ public sealed class SyncInformationTaskTests : IDisposable
         var config = _config.Configuration;
         config.EnableMetadataSync = false;
         config.EnablePeopleSync = false;
-        config.EnableUserSync = false;
-        config.EnableHistorySync = false;
-        config.EnablePlaylistSync = false;
     }
 
     public void Dispose()
@@ -59,17 +56,22 @@ public sealed class SyncInformationTaskTests : IDisposable
 
     private SyncInformationTask Task() => new(_services, _config, NullLogger<SyncInformationTask>.Instance);
 
-    private void RegisterUserTaskServices()
+    private void RegisterPeopleTaskServices()
     {
+        var provider = new FixedProvider(_database);
+        var resolver = QueueSamples.Resolver(provider, _config);
+        var versions = new VersionStore(provider, NullLogger<VersionStore>.Instance);
+        var worker = new OutboundHintWorker(new OutboundHintStore(provider, NullLogger<OutboundHintStore>.Instance), _config, null!, null!, null!, new HintSuppression(), null!, NullLogger<OutboundHintWorker>.Instance);
+        var publisher = new LocalHintPublisher(_config, new OutboundHintStore(provider, NullLogger<OutboundHintStore>.Instance), versions, worker, QueueSamples.Host("this-server"), NullLogger<LocalHintPublisher>.Instance);
         _services.SuppliesLoggers = true;
         _services
             .With<IPluginConfigurationManager>(_config)
             .With<ISourceServerClientFactory>(new FakeClientFactory())
-            .With(InterfaceStub.Create<IUserManager>().Proxy)
+            .With(InterfaceStub.Create<ILibraryManager>().Proxy)
             .With(InterfaceStub.Create<IProviderManager>().Proxy)
-            .With(InterfaceStub.Create<IServerConfigurationManager>().Proxy)
-            .With(new UserSyncTableService(NullLogger<UserSyncTableService>.Instance))
-            .With(new UserSyncTableManager(new FixedProvider(_database), NullLogger<UserSyncTableManager>.Instance));
+            .With(new PeopleSyncTableManager(provider, NullLogger<PeopleSyncTableManager>.Instance))
+            .With(new ScanConflictSettler(resolver, publisher))
+            .With(new AppliedVersionRecorder(new ApplyGuard(), resolver));
     }
 
     /// <summary>
@@ -94,16 +96,16 @@ public sealed class SyncInformationTaskTests : IDisposable
     /// False: the apply runs on stale rows, or a clean run is reported as failed.
     /// </summary>
     [Fact]
-    public async Task ExecuteAsync_UsersOn_BuildsTheScanThenTheApply()
+    public async Task ExecuteAsync_PeopleOn_BuildsTheScanThenTheApply()
     {
-        _config.Configuration.EnableUserSync = true;
-        RegisterUserTaskServices();
+        _config.Configuration.EnablePeopleSync = true;
+        RegisterPeopleTaskServices();
         var progress = new TaskProgress();
 
         await Task().ExecuteAsync(progress, CancellationToken.None);
 
         var loggers = _services.Requested.Where(t => t.IsGenericType && t.GetGenericTypeDefinition() == typeof(ILogger<>)).ToArray();
-        Assert.Equal(new[] { typeof(ILogger<RefreshUserSyncTableTask>), typeof(ILogger<SyncMissingUserTask>) }, loggers);
+        Assert.Equal(new[] { typeof(ILogger<RefreshPeopleSyncTableTask>), typeof(ILogger<SyncMissingPeopleTask>) }, loggers);
         Assert.Equal(100.0, progress.Values[^1]);
     }
 
@@ -113,15 +115,15 @@ public sealed class SyncInformationTaskTests : IDisposable
     /// False: a sync type the administrator turned off still scans its sources.
     /// </summary>
     [Fact]
-    public async Task ExecuteAsync_OnlyUsersOn_BuildsNoOtherSyncType()
+    public async Task ExecuteAsync_OnlyPeopleOn_BuildsNoOtherSyncType()
     {
-        _config.Configuration.EnableUserSync = true;
-        RegisterUserTaskServices();
+        _config.Configuration.EnablePeopleSync = true;
+        RegisterPeopleTaskServices();
 
         await Task().ExecuteAsync(new TaskProgress(), CancellationToken.None);
 
-        Assert.DoesNotContain(typeof(ILogger<RefreshHistorySyncTableTask>), _services.Requested);
-        Assert.DoesNotContain(typeof(ILogger<SyncPlaylistsTask>), _services.Requested);
+        Assert.DoesNotContain(typeof(ILogger<RefreshMetadataSyncTableTask>), _services.Requested);
+        Assert.DoesNotContain(typeof(ILogger<SyncMissingMetadataTask>), _services.Requested);
     }
 
     /// <summary>
@@ -132,33 +134,33 @@ public sealed class SyncInformationTaskTests : IDisposable
     [Fact]
     public async Task ExecuteAsync_ScansFail_SkipsEachApplyAndFailsTheTask()
     {
-        _config.Configuration.EnableUserSync = true;
-        _config.Configuration.EnableHistorySync = true;
+        _config.Configuration.EnableMetadataSync = true;
+        _config.Configuration.EnablePeopleSync = true;
 
         var thrown = await Assert.ThrowsAsync<AggregateException>(() => Task().ExecuteAsync(new TaskProgress(), CancellationToken.None));
 
         Assert.Equal(2, thrown.InnerExceptions.Count);
-        Assert.Contains(nameof(RefreshUserSyncTableTask), thrown.InnerExceptions[0].Message, StringComparison.Ordinal);
-        Assert.Contains(nameof(RefreshHistorySyncTableTask), thrown.InnerExceptions[1].Message, StringComparison.Ordinal);
+        Assert.Contains(nameof(RefreshMetadataSyncTableTask), thrown.InnerExceptions[0].Message, StringComparison.Ordinal);
+        Assert.Contains(nameof(RefreshPeopleSyncTableTask), thrown.InnerExceptions[1].Message, StringComparison.Ordinal);
     }
 
     /// <summary>
-    /// The bar is split evenly across the steps, with two for a scan and apply pair and one for Playlists, and a failed step ends its own share.
-    /// True: with Users and Playlists on, the failed Users scan ends at a third and Playlists ends at 100.
-    /// False: the bar stops at the failed step, or Playlists is given a share for an apply it does not have.
+    /// The bar is split evenly across the steps, two for each scan and apply pair, and a failed scan ends its pair's first share.
+    /// True: with Metadata and People on, the failed Metadata scan ends at a quarter and the failed People scan at three quarters.
+    /// False: the bar stops at the failed step, or a skipped apply is never counted.
     /// </summary>
     [Fact]
     public async Task ExecuteAsync_StepsFail_ProgressFollowsTheEvenShares()
     {
-        _config.Configuration.EnableUserSync = true;
-        _config.Configuration.EnablePlaylistSync = true;
+        _config.Configuration.EnableMetadataSync = true;
+        _config.Configuration.EnablePeopleSync = true;
         var progress = new TaskProgress();
 
         await Assert.ThrowsAsync<AggregateException>(() => Task().ExecuteAsync(progress, CancellationToken.None));
 
         Assert.Equal(3, progress.Values.Count);
-        Assert.Equal(100.0 / 3, progress.Values[0], 6);
-        Assert.Equal(100.0, progress.Values[1], 6);
+        Assert.Equal(25.0, progress.Values[0], 6);
+        Assert.Equal(75.0, progress.Values[1], 6);
         Assert.Equal(100.0, progress.Values[2]);
     }
 
@@ -170,7 +172,7 @@ public sealed class SyncInformationTaskTests : IDisposable
     [Fact]
     public async Task ExecuteAsync_CancelledToken_ThrowsBeforeAnyStep()
     {
-        _config.Configuration.EnableUserSync = true;
+        _config.Configuration.EnablePeopleSync = true;
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 

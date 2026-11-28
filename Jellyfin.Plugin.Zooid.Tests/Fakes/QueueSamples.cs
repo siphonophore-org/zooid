@@ -132,8 +132,6 @@ public static class QueueSamples
     {
         config.EnableMetadataSync = true;
         config.EnableContentSync = true;
-        config.EnableHistorySync = true;
         config.EnablePeopleSync = true;
-        config.EnablePlaylistSync = true;
     }
 }

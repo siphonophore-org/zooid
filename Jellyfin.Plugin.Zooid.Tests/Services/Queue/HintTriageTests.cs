@@ -66,7 +66,6 @@ public sealed class HintTriageTests : IDisposable
     [InlineData("ItemPath", HintTriage.MaxPathLength + 1)]
     [InlineData("ItemId", HintTriage.MaxIdLength + 1)]
     [InlineData("ItemType", HintTriage.MaxIdLength + 1)]
-    [InlineData("UserId", HintTriage.MaxIdLength + 1)]
     [InlineData("UserName", HintTriage.MaxIdLength + 1)]
     [InlineData("OriginServerId", HintTriage.MaxIdLength + 1)]
     [InlineData("VersionServerId", HintTriage.MaxIdLength + 1)]
@@ -173,15 +172,13 @@ public sealed class HintTriageTests : IDisposable
     /// </summary>
     [Theory]
     [InlineData(HintKind.Content)]
-    [InlineData(HintKind.History)]
+    [InlineData(HintKind.Metadata)]
     [InlineData(HintKind.People)]
-    [InlineData(HintKind.Playlists)]
     public void Assess_SyncTypeOff_IsModuleOff(HintKind kind)
     {
         _config.Configuration.EnableContentSync = false;
-        _config.Configuration.EnableHistorySync = false;
+        _config.Configuration.EnableMetadataSync = false;
         _config.Configuration.EnablePeopleSync = false;
-        _config.Configuration.EnablePlaylistSync = false;
 
         var assessment = Assess(Hint(kind));
 
@@ -217,75 +214,6 @@ public sealed class HintTriageTests : IDisposable
     }
 
     /// <summary>
-    /// A history hint whose key is not a user id and an item id is invalid.
-    /// True: a malformed history key never reaches the user mapping.
-    /// False: half a key is matched against the wrong user.
-    /// </summary>
-    [Theory]
-    [InlineData("not-a-key")]
-    [InlineData("22222222222222222222222222222222|")]
-    [InlineData("|11111111111111111111111111111111")]
-    [InlineData("22222222222222222222222222222222|not-an-id")]
-    public void Assess_HistoryKeyMalformed_IsInvalid(string key)
-    {
-        var assessment = Assess(Hint(HintKind.History, key: key));
-
-        Assert.Equal(HintCode.Invalid, assessment.Code);
-    }
-
-    /// <summary>
-    /// A history hint for a user whose mapping names no valid local user is not mapped.
-    /// True: history is never written to a user that does not exist here.
-    /// False: a broken mapping passes triage and the apply fails on every retry.
-    /// </summary>
-    [Fact]
-    public void Assess_HistoryUserMappedToAnInvalidLocalUser_IsNotMapped()
-    {
-        var origin = QueueSamples.Server();
-        origin.UserMappings[0].LocalUserId = "not-an-id";
-
-        var assessment = Assess(Hint(HintKind.History, key: HintProtocol.HistoryKey(QueueSamples.UserId, QueueSamples.ItemId)), origin);
-
-        Assert.Equal(HintCode.NotMapped, assessment.Code);
-    }
-
-    /// <summary>
-    /// A history hint outside every mapped library, or inside a filtered folder, is declined by path.
-    /// True: history follows the same library rules as the items it belongs to.
-    /// False: plays of unmapped or filtered items are stored and never apply.
-    /// </summary>
-    [Theory]
-    [InlineData("/elsewhere/a.mkv", HintCode.NotMapped)]
-    [InlineData("/media/movies/Hidden/a.mkv", HintCode.Filtered)]
-    public void Assess_HistoryPathUnmappedOrFiltered_IsDeclined(string path, HintCode expected)
-    {
-        var origin = QueueSamples.Server();
-        origin.LibraryMappings[0].FilterMode = LibraryFilterMode.Blacklist;
-        origin.LibraryMappings[0].FilteredItems.Add(new FilteredItem { Path = "/media/movies/Hidden" });
-
-        var assessment = Assess(Hint(HintKind.History, path, HintProtocol.HistoryKey(QueueSamples.UserId, QueueSamples.ItemId)), origin);
-
-        Assert.Equal(expected, assessment.Code);
-    }
-
-    /// <summary>
-    /// A history hint is weighed against the stamp held for the local user and the local item.
-    /// True: a play this server already holds is answered as current and not applied again.
-    /// False: the stamp is looked up under the origin's ids, never found, and every hint is queued.
-    /// </summary>
-    [Fact]
-    public void Assess_HistoryStampAlreadyHeld_IsAlreadyCurrent()
-    {
-        var local = _local.AddItem(QueueSamples.LocalPath("a.mkv"));
-        var at = Now.AddMinutes(-10);
-        _versions.Set(new ObjectVersion { Kind = HintKind.History, Key = HintProtocol.HistoryKey(QueueSamples.LocalUserId, local.Id), ServerId = OriginId, Timestamp = at });
-
-        var assessment = Assess(Hint(HintKind.History, key: HintProtocol.HistoryKey(QueueSamples.UserId, QueueSamples.ItemId), at: at));
-
-        Assert.Equal(HintCode.AlreadyCurrent, assessment.Code);
-    }
-
-    /// <summary>
     /// A people hint for a person who exists here is queued, or answered as current when its stamp is held.
     /// True: a person's edit applies once.
     /// False: the same edit is applied on every delivery, or never.
@@ -309,28 +237,6 @@ public sealed class HintTriageTests : IDisposable
     }
 
     /// <summary>
-    /// A playlist hint whose key or playlist id is not an id is invalid, and one whose owner is not an id is not mapped.
-    /// True: a malformed playlist hint is answered before any playlist is read.
-    /// False: the apply fails later on an id it cannot parse.
-    /// </summary>
-    [Theory]
-    [InlineData("not-an-id", "55555555555555555555555555555555", "22222222222222222222222222222222", HintCode.Invalid)]
-    [InlineData("44444444444444444444444444444444", "not-an-id", "22222222222222222222222222222222", HintCode.Invalid)]
-    [InlineData("44444444444444444444444444444444", null, "22222222222222222222222222222222", HintCode.Invalid)]
-    [InlineData("44444444444444444444444444444444", "55555555555555555555555555555555", "not-an-id", HintCode.NotMapped)]
-    [InlineData("44444444444444444444444444444444", "55555555555555555555555555555555", null, HintCode.NotMapped)]
-    public void Assess_PlaylistIdsMalformed_AreDeclined(string key, string? itemId, string? userId, HintCode expected)
-    {
-        var hint = Hint(HintKind.Playlists, path: null, key: key);
-        hint.ItemId = itemId;
-        hint.UserId = userId;
-
-        var assessment = Assess(hint);
-
-        Assert.Equal(expected, assessment.Code);
-    }
-
-    /// <summary>
     /// The park key of a missing person is built from the folded name, and of a missing item from its local path.
     /// True: the hint wakes when that person or that item appears.
     /// False: the hint waits under a key nothing wakes.
@@ -342,11 +248,9 @@ public sealed class HintTriageTests : IDisposable
 
         var person = _triage.MissingLocal(origin, HintKind.People, null, "Jane Doe");
         var metadata = _triage.MissingLocal(origin, HintKind.Metadata, "/media/movies/a.mkv", "key");
-        var history = _triage.MissingLocal(origin, HintKind.History, "/media/movies/a.mkv", "key");
 
         Assert.Equal("person:JANE DOE", person);
         Assert.Equal("path:" + QueueSamples.LocalPath("a.mkv"), metadata);
-        Assert.Equal(metadata, history);
     }
 
     /// <summary>
@@ -366,7 +270,6 @@ public sealed class HintTriageTests : IDisposable
         Assert.Null(_triage.MissingLocal(origin, HintKind.Metadata, "/elsewhere/a.mkv", "key"));
         Assert.Null(_triage.MissingLocal(origin, HintKind.Metadata, null, "key"));
         Assert.Null(_triage.MissingLocal(origin, HintKind.Content, "/media/movies/missing.mkv", "key"));
-        Assert.Null(_triage.MissingLocal(origin, HintKind.Playlists, "/media/movies/missing.mkv", "key"));
     }
 
     /// <summary>

@@ -20,7 +20,7 @@ internal static class SyncModuleMutex
     private static readonly object _lock = new();
 
     /// <summary>
-    /// Returns the one semaphore for a sync type key, such as Content or History, so tasks that share the key run one at a time.
+    /// Returns the one semaphore for a sync type key, such as Content or People, so tasks that share the key run one at a time.
     /// </summary>
     /// <param name="moduleKey">The sync type's key.</param>
     /// <returns>The semaphore, which admits one holder.</returns>

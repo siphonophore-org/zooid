@@ -2,7 +2,7 @@ namespace Jellyfin.Plugin.Zooid.Models.Configuration;
 
 /// <summary>
 /// Represents a mapping between a source server user and a local user.
-/// Used for syncing watch history and user data between servers.
+/// Used for links and watched filters between servers.
 /// </summary>
 public class UserMapping
 {

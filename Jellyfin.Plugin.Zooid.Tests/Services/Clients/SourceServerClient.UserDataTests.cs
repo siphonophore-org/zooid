@@ -12,100 +12,17 @@ using Xunit;
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Clients;
 
 /// <summary>
-/// History reads must return every changed or played item, and must fail loudly when the source cannot answer, so a failure is never read as nothing played.
+/// User data reads must return every played item, and must fail loudly when the source cannot answer, so a failure is never read as nothing played.
 /// </summary>
-public sealed class SourceServerClientHistoryTests
+public sealed class SourceServerClientUserDataTests
 {
     private static readonly Guid User = Guid.Parse("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
     private static readonly Guid Library = Guid.Parse("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
 
     /// <summary>
-    /// The changed item listing asks for the user, the library, the kinds, and the time, and returns each id once.
-    /// True: an incremental History scan reads only what changed for that user.
-    /// False: the scan would read another user's changes, or everything on every run.
-    /// </summary>
-    [Fact]
-    public async Task GetItemIdsChangedForUserAsync_OnePage_ReturnsTheIdsAndAsksForTheChangeWindow()
-    {
-        var first = Guid.NewGuid();
-        var second = Guid.NewGuid();
-        var server = new ClientStubServer().OnJson("/Items", ClientJson.Page(3, ClientJson.Item(first), ClientJson.Item(second), ClientJson.Item(first)));
-        using var client = server.Client();
-
-        var ids = await client.GetItemIdsChangedForUserAsync(User, Library, new[] { BaseItemKind.Movie, BaseItemKind.Episode }, new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc));
-
-        Assert.Equal(new[] { first, second }.OrderBy(g => g), ids.OrderBy(g => g));
-        var query = Assert.Single(server.Seen).Query;
-        Assert.Contains("userId=" + User, query, StringComparison.Ordinal);
-        Assert.Contains("parentId=" + Library, query, StringComparison.Ordinal);
-        Assert.Contains("includeItemTypes=Movie&includeItemTypes=Episode", query, StringComparison.Ordinal);
-        Assert.Contains("minDateLastSavedForUser=2026-01-02T03:04:05.0000000+00:00", query, StringComparison.Ordinal);
-        Assert.Contains("startIndex=0", query, StringComparison.Ordinal);
-        Assert.Contains("limit=1000", query, StringComparison.Ordinal);
-    }
-
-    /// <summary>
-    /// A full page is followed by a request for the next one, until the reported total is reached.
-    /// True: a user with more changes than one page holds has all of them read.
-    /// False: changes past the first thousand would never sync.
-    /// </summary>
-    [Fact]
-    public async Task GetItemIdsChangedForUserAsync_FullPage_ReadsTheNextPage()
-    {
-        var server = new ClientStubServer().On("/Items", request => ClientStubServer.Json(
-            request.Query.Contains("startIndex=0", StringComparison.Ordinal) ? ClientJson.PageOf(1000, 1002) : ClientJson.PageOf(2, 1002)));
-        using var client = server.Client();
-
-        var ids = await client.GetItemIdsChangedForUserAsync(User, Library, new[] { BaseItemKind.Movie }, DateTime.UnixEpoch);
-
-        Assert.Equal(1002, ids.Count);
-        Assert.Equal(2, server.Seen.Count);
-        Assert.Contains("startIndex=1000", server.Seen[1].Query, StringComparison.Ordinal);
-    }
-
-    /// <summary>
-    /// A source that answers with an error, cannot be reached, or gives no list fails the listing.
-    /// True: the scan stops and keeps its rows.
-    /// False: a failed listing would read as no changes, and real changes would be skipped for good.
-    /// </summary>
-    [Theory]
-    [InlineData("error")]
-    [InlineData("unreachable")]
-    [InlineData("no-list")]
-    public async Task GetItemIdsChangedForUserAsync_NoAnswer_Throws(string failure)
-    {
-        var server = new ClientStubServer();
-        _ = failure switch
-        {
-            "error" => server.OnStatus("/Items", HttpStatusCode.InternalServerError),
-            "unreachable" => server.OnThrow("/Items", new HttpRequestException("down")),
-            _ => server.OnJson("/Items", "{}")
-        };
-        using var client = server.Client();
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() => client.GetItemIdsChangedForUserAsync(User, Library, new[] { BaseItemKind.Movie }, DateTime.UnixEpoch));
-    }
-
-    /// <summary>
-    /// The changed item listing refuses a missing list of kinds, and a cancelled token stops it.
-    /// True: a bad call fails at once and a cancelled scan ends.
-    /// False: a null would reach the source as a query for every kind, or a cancelled scan would be wrapped as a failure.
-    /// </summary>
-    [Fact]
-    public async Task GetItemIdsChangedForUserAsync_NullKindsOrCancelled_Throws()
-    {
-        using var client = new ClientStubServer().Client();
-        using var cancelled = new CancellationTokenSource();
-        await cancelled.CancelAsync();
-
-        await Assert.ThrowsAsync<ArgumentNullException>(() => client.GetItemIdsChangedForUserAsync(User, Library, null!, DateTime.UnixEpoch));
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.GetItemIdsChangedForUserAsync(User, Library, new[] { BaseItemKind.Movie }, DateTime.UnixEpoch, cancelled.Token));
-    }
-
-    /// <summary>
     /// A batch read asks for the ids with user data, and an empty batch asks for nothing.
-    /// True: the scan reads the history of exactly the items it holds.
-    /// False: an empty batch would query the whole library, or the answer would carry no history.
+    /// True: the check reads the user data of exactly the items it asks for.
+    /// False: an empty batch would query the whole library, or the answer would carry no user data.
     /// </summary>
     [Fact]
     public async Task GetItemsWithUserDataByIdsAsync_Ids_AreAskedForWithUserData()
@@ -128,7 +45,7 @@ public sealed class SourceServerClientHistoryTests
     /// <summary>
     /// An error status is rethrown, and a failure without a status returns null.
     /// True: the scan stops before it prunes on an HTTP error, and skips one batch on a network fault.
-    /// False: an HTTP error would read as items with no history, and their rows would be pruned.
+    /// False: an HTTP error would read as items with no user data.
     /// </summary>
     [Fact]
     public async Task GetItemsWithUserDataByIdsAsync_Failures_ThrowOnStatusAndReturnNullOtherwise()
@@ -148,7 +65,7 @@ public sealed class SourceServerClientHistoryTests
 
     /// <summary>
     /// One page of played items asks for played items of the four media kinds from an index.
-    /// True: the History scan pages through what the user has played.
+    /// True: the watched filter pages through what the user has played.
     /// False: unplayed items or folders would come back as played.
     /// </summary>
     [Fact]
@@ -208,7 +125,7 @@ public sealed class SourceServerClientHistoryTests
     /// <summary>
     /// A user with nothing played gets an empty set.
     /// True: an empty answer is a valid answer.
-    /// False: a user who played nothing would fail every History scan.
+    /// False: a user who played nothing would fail every Content scan.
     /// </summary>
     [Fact]
     public async Task GetUserPlayedItemIdsAsync_NothingPlayed_ReturnsEmpty()
