@@ -1,7 +1,9 @@
-namespace Jellyfin.Plugin.Zooid.Services.Links;
+using Jellyfin.Plugin.Zooid.Services.Links;
+
+namespace Jellyfin.Plugin.Zooid.Tests.Fakes;
 
 /// <summary>
-/// No path is a link. Stands in where links do not matter, such as tests of the copy path.
+/// No path is a link, for tests where links do not matter, such as tests of the copy path.
 /// </summary>
 public sealed class NoLinks : ILinkRegistry
 {
