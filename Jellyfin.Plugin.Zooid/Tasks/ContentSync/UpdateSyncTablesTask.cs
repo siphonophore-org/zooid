@@ -431,7 +431,10 @@ public class UpdateSyncTablesTask
     /// </summary>
     private List<ContentRefreshWork> KeepOneFolderPerFilm(List<ContentRefreshWork> offers)
     {
-        var dropped = FilmFoldersToDrop(offers, offer => LocalPathOf(offer, offer.SourceItem.Path!) is { } here ? (Manager as ContentSyncTableManager)?.GetByLocalPath(here) : null, DateTime.UtcNow);
+        SyncItem? HeldAt(ContentRefreshWork offer) => LocalPathOf(offer, offer.SourceItem.Path!) is { } here ? (Manager as ContentSyncTableManager)?.GetByLocalPath(here) : null;
+        var now = DateTime.UtcNow;
+        var dropped = FilmFoldersToDrop(offers, HeldAt, now);
+        dropped.UnionWith(VersionsOverTheLimit(offers.Where(o => !dropped.Contains(o)).ToList(), HeldAt, now));
         if (dropped.Count > 0)
         {
             Logger.LogDebug("{Task}: {Count} file(s) of films another connection offers under another folder name were left out by the version rule", Name, dropped.Count);
@@ -479,6 +482,40 @@ public class UpdateSyncTablesTask
             {
                 dropped.Add(x.Offer);
             }
+        }
+
+        return dropped;
+    }
+
+    /// <summary>
+    /// Finds the versions of a film beyond its mapping's Versions per title, the weakest by the version rule.
+    /// A mapping left at As it came keeps every version.
+    /// </summary>
+    /// <param name="offers">Every offer still kept.</param>
+    /// <param name="heldAt">Finds the row this server holds where an offer would land, or null.</param>
+    /// <param name="now">The current time.</param>
+    /// <returns>The offers to leave out.</returns>
+    public static HashSet<ContentRefreshWork> VersionsOverTheLimit(IReadOnlyList<ContentRefreshWork> offers, Func<ContentRefreshWork, SyncItem?> heldAt, DateTime now)
+    {
+        ArgumentNullException.ThrowIfNull(offers);
+        ArgumentNullException.ThrowIfNull(heldAt);
+        var dropped = new HashSet<ContentRefreshWork>();
+        var titles = offers
+            .Where(o => o.Mapping.VersionsPerTitle > 0 && o.SourceItem.Type == BaseItemDto_Type.Movie && !string.IsNullOrEmpty(o.SourceItem.Path))
+            .Select(o => (Offer: o, Folder: PathPlacement.TitleFolder(o.Mapping.SourceRootPath, o.SourceItem.Path!)))
+            .Where(x => x.Folder is not null)
+            .GroupBy(x => x.Offer.Mapping.LocalLibraryId + "|" + x.Folder, StringComparer.OrdinalIgnoreCase);
+        foreach (var title in titles)
+        {
+            var offered = title.Select(x => x.Offer).ToList();
+            var slots = offered[0].Mapping.VersionsPerTitle;
+            if (offered.Count <= slots)
+            {
+                continue;
+            }
+
+            var keep = VersionChooser.Choose(offered[0].Mapping.VersionRule, offered.Select((offer, rank) => Candidate(offer, rank, heldAt(offer), now)).ToList(), slots, now).ToHashSet(StringComparer.Ordinal);
+            dropped.UnionWith(offered.Where(o => !keep.Contains(CandidateId(o))));
         }
 
         return dropped;
