@@ -41,7 +41,7 @@ A library mapping pairs one offered library with a library here. Each mapping in
 
 * **Their library** is the offered library the files come from.
 * **Local library** is the library here that fills.
-* **Their folders** lists the folders of **Their library** on the other server, each with a checkbox. A new mapping takes every folder, and one picked out is left alone. A folder added to their library later shows here unpicked, until it is picked and saved.
+* **Their folders** lists the folders of **Their library** on the other server, each with a checkbox. A new mapping, and one saved before the folders could be picked, takes every folder. A folder picked out is left alone. A folder added to their library later shows here unpicked, until it is picked and saved.
 * **Local folders** are the folders here the files go under, the main one first. With none, the files go under the local library's first folder. Two or more split the library across them. See [Splits](#splits).
 * **Split rule** is **Balanced** or **Fill in order**, and shows once a mapping has two local folders or more.
 * **Version rule** is **Highest quality**, **Smallest**, **Newest**, **Ranked**, or **Keep what I have**. See [Versions](#versions).

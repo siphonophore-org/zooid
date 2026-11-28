@@ -77,7 +77,8 @@ export function pendingRoute(row, verb, ignored) {
 export function mappingRows(mappings) {
     return (mappings || []).map(function (m) {
         var local = [m.LocalRootPath].concat(m.SplitRootPaths || []).map(function (p) { return String(p || '').trim(); }).filter(Boolean);
-        var source = (m.SourceRootPaths && m.SourceRootPaths.length ? m.SourceRootPaths : [m.SourceRootPath]).map(function (p) { return String(p || '').trim(); }).filter(Boolean);
+        // A mapping saved with no folder list took every item of the library, so its card picks every folder.
+        var source = (m.SourceRootPaths || []).map(function (p) { return String(p || '').trim(); }).filter(Boolean);
         return Object.assign({}, m, {
             IsEnabled: m.IsEnabled !== false,
             LocalFolders: local,
@@ -122,7 +123,8 @@ export function mappingsToSave(rows, theirs, locals) {
         // Their folders the row picked, kept in the library's order. A row with none picked, or one moved to another
         // library, takes every folder of the library.
         var picked = moved ? [] : theirFolders.filter(function (f) { return (row.SourceFolders || []).indexOf(f) >= 0; });
-        var source = picked.length ? picked : theirFolders.length ? theirFolders.slice() : (row.SourceFolders || []);
+        // Without their library's folders, the row keeps the folders it was saved with.
+        var source = picked.length ? picked : theirFolders.length ? theirFolders.slice() : (row.SourceFolders || []).slice();
         mapping.IsEnabled = row.IsEnabled !== false;
         mapping.SourceLibraryName = their ? their.Name : (row.SourceLibraryName || '');
         mapping.SourceRootPath = source[0] || row.SourceRootPath || '';
@@ -975,9 +977,11 @@ export default function (view) {
                     function showFor(libraryId) {
                         if (shownFor === libraryId && list) return;
                         var locations = locationsOf(libraryId);
-                        // A new library starts with every folder picked.
-                        if (shownFor !== null) picked = locations.slice();
-                        if (!picked.some(function (f) { return locations.indexOf(f) >= 0; })) picked = locations.slice();
+                        // A new library starts with every folder picked. A library whose folders are not known keeps the picks it has.
+                        if (locations.length > 0) {
+                            if (shownFor !== null) picked = locations.slice();
+                            if (!picked.some(function (f) { return locations.indexOf(f) >= 0; })) picked = locations.slice();
+                        }
                         shownFor = libraryId;
                         if (list) list.destroy();
                         holder.textContent = '';

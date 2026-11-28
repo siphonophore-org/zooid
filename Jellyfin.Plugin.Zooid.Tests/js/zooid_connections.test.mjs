@@ -438,7 +438,7 @@ test('a connection that takes the default libraries hides its own list and saves
     assert.equal(list.closest('.stolon-hidden'), null);
 });
 
-test('a mapping card lists their folders with the saved ones picked, saves a folder ticked, and picks every folder of a library it moves to', async function () {
+test('a mapping card saved with no folder list picks every folder, saves a folder unticked, and picks every folder of a library it moves to', async function () {
     var opened = await openPage({
         routes: {
             'POST Zooid/GetSourceLibraries': [
@@ -452,14 +452,14 @@ test('a mapping card lists their folders with the saved ones picked, saves a fol
     function folderRows() {
         return Array.from(editor.querySelectorAll('.stolon-check-row')).filter(function (r) { return /^\/srv\//.test(r.textContent.trim()); });
     }
-    assert.deepEqual(folderRows().map(function (r) { return [r.textContent.trim(), r.querySelector('input').checked]; }), [['/srv/movies', true], ['/srv/movies2', false]]);
+    assert.deepEqual(folderRows().map(function (r) { return [r.textContent.trim(), r.querySelector('input').checked]; }), [['/srv/movies', true], ['/srv/movies2', true]]);
     var second = folderRows()[1].querySelector('input');
-    second.checked = true;
+    second.checked = false;
     second.dispatchEvent(new Event('change', { bubbles: true }));
     button(editor, 'Save').click();
     await settle(30);
     var mapping = opened.saves[opened.saves.length - 1].Servers.find(function (x) { return x.Key === 'den'; }).LibraryMappings[0];
-    assert.deepEqual(mapping.SourceRootPaths, ['/srv/movies', '/srv/movies2']);
+    assert.deepEqual(mapping.SourceRootPaths, ['/srv/movies']);
     var their = field(editor, 'Their library');
     type(their, 'their2');
     await settle(30);
@@ -537,6 +537,10 @@ test('mappingsToSave keeps the picked folders of their library in its order, tak
     rows[0].SourceFolders = [];
     var all = mod.mappingsToSave(rows, theirs, locals)[0];
     assert.deepEqual(all.SourceRootPaths, ['/srv/a1', '/srv/a2', '/srv/a3']);
+    rows[0].SourceFolders = ['/srv/a3', '/srv/a1'];
+    var unknown = mod.mappingsToSave(rows, [], locals)[0];
+    assert.deepEqual(unknown.SourceRootPaths, ['/srv/a3', '/srv/a1'], 'a library missing from their list keeps its saved folders');
+    assert.deepEqual(mod.mappingRows([{ SourceLibraryId: 'a', SourceRootPath: '/srv/a1' }])[0].SourceFolders, [], 'a mapping saved with no folder list picks none, so its card picks every folder');
 });
 
 test('applyConnectionEdit moves a connection to its rank and leaves other entries in place', async function () {
