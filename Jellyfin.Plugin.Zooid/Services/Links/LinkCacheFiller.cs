@@ -15,6 +15,7 @@ using Jellyfin.Plugin.Zooid.Models.ContentSync;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Connections;
+using Jellyfin.Plugin.Zooid.Services.ContentSync.Downloads;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Tables;
 using Jellyfin.Plugin.Zooid.Utilities;
 using Siphonophore.Stolon;
@@ -406,12 +407,12 @@ public sealed class LinkCacheFiller : BackgroundService
                 var file = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
                 await using (file.ConfigureAwait(false))
                 {
-                    var speed = config.GetEffectiveDownloadSpeedBytes();
+                    // Link cache fills share the download speed with Copy downloads and pool fills.
                     await StreamUtilities.CopyWithIdleTimeoutAsync(
                         new CappedReadStream(body, row.SourceSize),
                         file,
                         StreamUtilities.DefaultIdleTimeout,
-                        (from, to, token) => StreamUtilities.CopyWithSpeedLimitAsync(from, to, speed, token),
+                        (from, to, token) => StreamUtilities.CopyThrottledAsync(from, to, DownloadService.SharedSpeed, config.GetEffectiveDownloadSpeedBytes, cancellationToken: token),
                         cancellationToken).ConfigureAwait(false);
                 }
             }
