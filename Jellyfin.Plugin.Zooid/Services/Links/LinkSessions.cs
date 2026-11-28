@@ -262,6 +262,17 @@ public sealed class LinkSessions
         }
     }
 
+    /// <summary>Counts every stream this server is serving, to any linking server.</summary>
+    /// <returns>The number of streams.</returns>
+    public int Count()
+    {
+        lock (_lock)
+        {
+            Prune();
+            return _streams.Count;
+        }
+    }
+
     /// <summary>Counts the streams one viewer on a linking server holds.</summary>
     /// <param name="peerKey">The linking server's key.</param>
     /// <param name="viewerId">The opaque ID of the viewer whose streams are counted.</param>

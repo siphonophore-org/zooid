@@ -90,6 +90,7 @@
     <JellyfinString Include="Off" />
     <JellyfinString Include="OptionCommunityRating" Case="sentence" />
     <JellyfinString Include="OptionParentalRating" Case="sentence" />
+    <JellyfinString Include="OptionRandom" />
     <JellyfinString Include="OptionReleaseDate" Case="sentence" />
     <JellyfinString Include="Overview" />
     <JellyfinString Include="People" />

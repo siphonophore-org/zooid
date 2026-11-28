@@ -69,6 +69,19 @@ public sealed class Plugin : PluginBase<Plugin, PluginConfiguration>
                 _logger.LogWarning(ex, "Could not empty the link cache at {Root}", FormatUtilities.SanitizeForLog(before));
             }
         }
+
+        // A pool turned off or moved is emptied, and set up again when next on.
+        if (Services.Depots.PoolStore.SettleOnSave(incoming, stored, Path.GetDirectoryName(before) ?? string.Empty, Path.GetDirectoryName(LinkCacheRoot(incoming)) ?? string.Empty) is { } poolBefore)
+        {
+            try
+            {
+                Services.Depots.PoolStore.WipeFolder(poolBefore);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogWarning(ex, "Could not empty the pool cache at {Root}", FormatUtilities.SanitizeForLog(poolBefore));
+            }
+        }
     }
 
     /// <summary>
@@ -88,7 +101,7 @@ public sealed class Plugin : PluginBase<Plugin, PluginConfiguration>
         => Services.Links.LinkCache.RootFor(config.LinkCachePath, Path.Combine(ApplicationPaths.CachePath, Services.Links.LinkCache.DefaultFolder));
 
     /// <summary>
-    /// Empties the link cache when the plugin is uninstalled, removing only the cache's own files.
+    /// Empties the link cache and the pool cache when the plugin is uninstalled, removing only their own files.
     /// </summary>
     public override void OnUninstalling()
     {
@@ -97,10 +110,11 @@ public sealed class Plugin : PluginBase<Plugin, PluginConfiguration>
             try
             {
                 Services.Links.LinkCache.WipeFolder(root);
+                Services.Depots.PoolStore.WipeFolder(Path.GetDirectoryName(root) ?? string.Empty);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                _logger.LogWarning(ex, "Could not empty the link cache at {Root} while uninstalling", FormatUtilities.SanitizeForLog(root));
+                _logger.LogWarning(ex, "Could not empty the link cache or the pool cache beside {Root} while uninstalling", FormatUtilities.SanitizeForLog(root));
             }
         }
 

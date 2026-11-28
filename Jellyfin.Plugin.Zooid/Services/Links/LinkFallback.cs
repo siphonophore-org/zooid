@@ -22,6 +22,16 @@ public static class LinkFallback
     }
 
     /// <summary>
+    /// The route a link's playback is reported on: the one it streams from, except a holder, which has no users,
+    /// so the link's own server hears of the play.
+    /// </summary>
+    /// <param name="link">The link played.</param>
+    /// <param name="route">The route its viewer streams from, or null for the link's own server.</param>
+    /// <returns>The route to report to.</returns>
+    public static LinkRoute ReportedTo(LinkEntry link, LinkRoute? route)
+        => route is null or HolderRoute ? PrimaryOf(link) : route;
+
+    /// <summary>
     /// The other servers this one pulls from whose enabled library mappings cover the folder a link
     /// sits in, on any of a split's paths, highest ranked first, each with the path the file would have there.
     /// </summary>

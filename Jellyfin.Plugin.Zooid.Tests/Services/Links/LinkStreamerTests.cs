@@ -235,6 +235,125 @@ public class LinkStreamerTests
         Assert.Equal(File, body.ToArray());
     }
 
+    private static readonly byte[] Large = Enumerable.Range(0, (Jellyfin.Plugin.Zooid.Services.Files.PieceList.PieceSize * 2) + (Jellyfin.Plugin.Zooid.Services.Files.PieceList.PieceSize / 2)).Select(i => (byte)(i % 253)).ToArray();
+
+    /// <summary>
+    /// A holder's pool file is asked for in whole pieces, each checked against the source's piece list, and the player gets exactly its range.
+    /// True: a seek plays from a holder, and only bytes the source vouches for reach the player.
+    /// False: a holder could send any bytes, or a seek would get the wrong part of the file.
+    /// </summary>
+    [Fact]
+    public async Task Holder_StreamsCheckedPiecesOfTheRange()
+    {
+        using var peers = new PoolSourceHandler(Large);
+        var link = Link with { LinkId = "11111111111111111111111111111111", Size = Large.Length };
+        var route = new HolderRoute("d", link.LinkId, peers.Pieces.FileId);
+        var streamer = HolderStreamer(peers, new NoStandIn());
+        var start = Jellyfin.Plugin.Zooid.Services.Files.PieceList.PieceSize + 10;
+        var end = (Jellyfin.Plugin.Zooid.Services.Files.PieceList.PieceSize * 2) + 5;
+        var (context, body, _) = Request($"bytes={start}-{end}");
+
+        await streamer.StreamAsync(context, link, new LinkGrant(Guid.NewGuid(), false, route), "/src/Film.mkv");
+        var (again, _, _) = Request("bytes=0-9");
+        await streamer.StreamAsync(again, link, new LinkGrant(Guid.NewGuid(), false, route), "/src/Film.mkv");
+
+        Assert.Equal(Large[start..(end + 1)], body.ToArray());
+        Assert.Equal(StatusCodes.Status206PartialContent, context.Response.StatusCode);
+        Assert.Equal($"bytes {start}-{end}/{Large.Length}", context.Response.Headers["Content-Range"].ToString());
+        var pool = peers.Requests.Where(r => r.Path.StartsWith(SourceServerClient.PoolFilePath, StringComparison.Ordinal)).ToList();
+        Assert.Equal($"bytes={Jellyfin.Plugin.Zooid.Services.Files.PieceList.PieceSize}-{Large.Length - 1}", pool[0].Range);
+        Assert.Single(peers.Requests, r => r.Path.StartsWith(SourceServerClient.PiecesPath, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A piece that does not match drops the holder for the play, and another server sends the rest from where the good pieces ended.
+    /// True: a bad holder is caught and the play goes on without a wrong byte.
+    /// False: a player would get corrupt bytes, or the play would stop.
+    /// </summary>
+    [Fact]
+    public async Task Holder_BadPiece_AnotherSendsTheRest()
+    {
+        using var peers = new PoolSourceHandler(Large);
+        var bad = (byte[])Large.Clone();
+        bad[Jellyfin.Plugin.Zooid.Services.Files.PieceList.PieceSize + 1] ^= 1;
+        peers.HolderData = bad;
+        var link = Link with { LinkId = "11111111111111111111111111111111", Size = Large.Length };
+        var grants = new LinkGrants();
+        var user = Guid.NewGuid();
+        grants.Grant(link.LinkId, user, new HolderRoute("d", link.LinkId, peers.Pieces.FileId));
+        var (context, body, aborted) = Request();
+
+        await HolderStreamer(peers, new StandIn(new LinkRoute("a", link.LinkId)), grants).StreamAsync(context, link, new LinkGrant(user, false, grants.RouteFor(link.LinkId, user)), "/src/Film.mkv");
+
+        Assert.Equal(Large, body.ToArray());
+        Assert.False(aborted());
+        Assert.Equal(new LinkRoute("a", link.LinkId), grants.RouteFor(link.LinkId, user));
+        Assert.Equal($"bytes={Jellyfin.Plugin.Zooid.Services.Files.PieceList.PieceSize}-{Large.Length - 1}", peers.Requests.Last(r => r.Path.StartsWith("/Zooid/Peer/Stream/", StringComparison.Ordinal)).Range);
+    }
+
+    /// <summary>
+    /// A holder is not used while the source has no piece list for the file, and the source plays it instead.
+    /// True: nothing a source cannot vouch for reaches a player.
+    /// False: a holder's unchecked bytes would play.
+    /// </summary>
+    [Fact]
+    public async Task Holder_SourceHasNoPieceList_IsNotUsed()
+    {
+        using var peers = new PoolSourceHandler(Large) { PiecesPending = true };
+        var link = Link with { LinkId = "11111111111111111111111111111111", Size = Large.Length };
+        var (context, body, _) = Request();
+
+        await HolderStreamer(peers, new StandIn(new LinkRoute("a", link.LinkId))).StreamAsync(context, link, new LinkGrant(Guid.NewGuid(), false, new HolderRoute("d", link.LinkId, peers.Pieces.FileId)), "/src/Film.mkv");
+
+        Assert.Equal(Large, body.ToArray());
+        Assert.DoesNotContain(peers.Requests, r => r.Path.StartsWith(SourceServerClient.PoolFilePath, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A holder that refuses hands the play to another server.
+    /// True: a holder at its stream limit or out of Monthly data does not stop a play.
+    /// False: the play would fail although its source can serve it.
+    /// </summary>
+    [Fact]
+    public async Task Holder_Refuses_AnotherServes()
+    {
+        using var peers = new PoolSourceHandler(Large) { HolderStatus = HttpStatusCode.TooManyRequests };
+        var link = Link with { LinkId = "11111111111111111111111111111111", Size = Large.Length };
+        var (context, body, _) = Request("bytes=0-99");
+
+        await HolderStreamer(peers, new StandIn(new LinkRoute("a", link.LinkId))).StreamAsync(context, link, new LinkGrant(Guid.NewGuid(), false, new HolderRoute("d", link.LinkId, peers.Pieces.FileId)), "/src/Film.mkv");
+
+        Assert.Equal(Large[..100], body.ToArray());
+    }
+
+    /// <summary>
+    /// The bytes a player asks for are read from one range, or the whole file with none, and a range that cannot be checked reads as none.
+    /// True: a holder serves single ranges, open ended and suffix ones included.
+    /// False: a multi range or one past the end would be served from bytes nobody checked.
+    /// </summary>
+    [Theory]
+    [InlineData(null, 0L, 99L)]
+    [InlineData("bytes=10-", 10L, 99L)]
+    [InlineData("bytes=-10", 90L, 99L)]
+    [InlineData("bytes=10-500", 10L, 99L)]
+    [InlineData("bytes=0-1,5-6", -1L, -1L)]
+    [InlineData("bytes=200-", -1L, -1L)]
+    [InlineData("items=0-1", -1L, -1L)]
+    public void WantedOf_ReadsOneRange(string? range, long start, long end)
+    {
+        var wanted = LinkStreamer.WantedOf(range, 100);
+
+        Assert.Equal(start < 0 ? null : (start, end), wanted);
+    }
+
+    private static LinkStreamer HolderStreamer(PoolSourceHandler peers, ILinkAccess access, LinkGrants? grants = null)
+    {
+        var source = new SourceServer { Key = "a", Name = "a", Url = "http://a", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { ServerId = "SRC", Accepted = true } };
+        var holder = new SourceServer { Key = "d", Name = "d", Url = "http://d", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { ServerId = "DEP", Accepted = true } };
+        var config = new PluginConfiguration { Servers = { source, holder } };
+        return new LinkStreamer(new FakeConfig(config), new LinkStubClientFactory(peers), TestIdentity.Create(), access, grants ?? new LinkGrants(), new LinkHealth(), NullLogger<LinkStreamer>.Instance, LinkStreamer.StallTimeout);
+    }
+
     private static LinkStreamer Streamer(Streams peers, ILinkAccess access, LinkGrants? grants = null, LinkHealth? health = null, TimeSpan? stall = null)
     {
         var host = TestIdentity.Create();

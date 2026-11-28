@@ -86,6 +86,23 @@ public class DepotPlannerTests
     }
 
     /// <summary>
+    /// A swap is named as one, and a fill into empty room is not.
+    /// True: a depot starts its swap wait only after it really swapped.
+    /// False: every fill would hold back the next swap, or swaps would never wait.
+    /// </summary>
+    [Fact]
+    public void Plan_Swaps_NameOnlyTheSwappedFill()
+    {
+        var titles = new[] { T("old1"), T("old2"), T("new1", newness: 1.0) };
+        var full = DepotPlanner.Plan(titles, new[] { D("a", 20 * G, held: new[] { "old1", "old2" }) }, 1, Now);
+        var empty = DepotPlanner.Plan(titles, new[] { D("a", 30 * G) }, 1, Now);
+
+        Assert.Equal(new[] { ("a", "new1") }, full.Swaps);
+        Assert.Equal(3, empty.Fills.Count);
+        Assert.Empty(empty.Swaps);
+    }
+
+    /// <summary>
     /// A series swaps at most once a month.
     /// True: big titles cycle slowest.
     /// False: a series could be swapped daily.
