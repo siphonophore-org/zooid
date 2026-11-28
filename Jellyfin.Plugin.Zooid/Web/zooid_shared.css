@@ -581,3 +581,9 @@ div:not(.zooid-form-row) + .zooid-form-row {
 /* Large checkboxes side by side, each taking an even share of the row and wrapping when it runs out */
 /* Example: <div class="zooid-check-tiles"><label class="stolon-check-row stolon-checkbox stolon-large">...</label></div> */
 .zooid-check-tiles { display: flex; flex-wrap: wrap; gap: var(--stolon-gap-narrow); margin-bottom: var(--stolon-gap-narrow); }
+
+/* zooid-mapping-cards */
+/* A mapping card's folder lists take the card's full width, so long paths read whole */
+/* Example: <div class="zooid-mapping-cards"><div class="stolon-repeater">...<div data-key="SourceFolders">...</div></div></div> */
+.zooid-mapping-cards [data-key="SourceFolders"],
+.zooid-mapping-cards [data-key="LocalFolders"] { grid-column: 1 / -1; }

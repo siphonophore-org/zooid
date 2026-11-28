@@ -47,7 +47,7 @@ var LOCAL_USERS = [
 // Each server's own libraries, as GetSourceLibraries answers.
 var SOURCE_LIBRARIES = {
     basement: [
-        { Id: 'b2000000000000000000000000000001', Name: 'Movies', Locations: ['/data/movies'] },
+        { Id: 'b2000000000000000000000000000001', Name: 'Movies', Locations: ['/data/movies', '/data/movies-4k'] },
         { Id: 'b2000000000000000000000000000002', Name: 'Shows', Locations: ['/data/shows'] },
         { Id: 'b2000000000000000000000000000003', Name: 'Family Movies', Locations: ['/data/family'] }
     ],
@@ -80,13 +80,13 @@ var SERVERS = [
     server({ Key: 'e1000000000000000000000000000001', Name: 'Basement', Url: 'http://basement:8096', ServerName: 'Basement', ServerId: 'k7q2m4xwz5r3b6n2c4d5e6f7g2h3j4k5', Mode: 'Sync',
         AllowLinking: true, LinkMaxStreams: 4, ReaderRating: 'High', AlternativeUrls: [{ Url: 'http://10.0.0.20:8096', AllowPrivateNetwork: true }],
         LibraryMappings: [
-            libraryMapping('basement', 0, 0),
+            libraryMapping('basement', 0, 0, { SourceRootPaths: ['/data/movies', '/data/movies-4k'], SplitRootPaths: ['/mnt/disk2/movies'] }),
             libraryMapping('basement', 1, 1, { StorageMode: 'Link',
                 PermanentItems: [{ ItemId: '71000000000000000000000000000001', Name: 'The Lighthouse Keepers', Year: 2021, Path: '/data/shows/The Lighthouse Keepers', Type: 'Series' }] }),
             libraryMapping('basement', 2, 2, { FilterMode: 'Blacklist', FilteredItems: [{ ItemId: '72000000000000000000000000000001', Name: 'Midnight Creatures', Year: 2019, Path: '/data/family/Midnight Creatures (2019)', Type: 'Movie' }] })
         ] }),
     server({ Key: 'e1000000000000000000000000000002', Name: 'Cabin', Url: 'https://cabin.example.com', ServerName: 'Cabin', ServerId: 'c2d3e4f5g6h7j2k3m4n5p6q7r2s3t4u5', Mode: 'Pull',
-        AllowPrivateNetwork: false, LibraryMappings: [libraryMapping('cabin', 0, 0)] }),
+        AllowPrivateNetwork: false, OfferDefaultLibraries: true, LibraryMappings: [libraryMapping('cabin', 0, 0)] }),
     server({ Key: 'e1000000000000000000000000000003', Name: 'Office', Url: 'https://office.example.com', ServerName: 'Office', ServerId: 'p3s5t7u2v4w6x2y3z4a5b6c7d2e3f4g5', Mode: 'Push',
         AllowPrivateNetwork: false, LibraryMappings: [libraryMapping('office', 0, 0)] }),
     server({ Key: 'e1000000000000000000000000000004', Name: 'Loft', Url: 'https://loft.example.com', ServerName: 'Loft', ServerId: 'q2r3s4t5u6v7w2x3y4z5a6b7c2d3e4f5', Mode: 'Sync', Role: 'Depot',
@@ -96,7 +96,8 @@ function serverKeyName(key) { return { e1000000000000000000000000000001: 'baseme
 
 var config = {
     Servers: SERVERS,
-    Role: 'Server', OwnUrls: ['https://livingroom.example.com', 'http://10.0.0.10:8096'], PlaysAsUserId: LOCAL_USERS[1].Id, ManagerServerId: '', BlockedServerIds: ['z7y6x5w4v3u2t7s6r5q4p3n2m7k6j5h4'],
+    Role: 'Server', OwnUrls: ['https://livingroom.example.com', 'http://10.0.0.10:8096'], PlaysAsUserId: LOCAL_USERS[1].Id, ManagerServerId: '',
+    DefaultOfferedLibraryIds: [LOCAL_LIBRARIES[0].ItemId, LOCAL_LIBRARIES[1].ItemId], BlockedServerIds: ['z7y6x5w4v3u2t7s6r5q4p3n2m7k6j5h4'],
     PoolSharePercent: 40, HoldersPerTitle: 2, PoolFillSpeedMbps: 100, MonthlyDataGb: 2000,
     EnableContentSync: true, TempDownloadPath: '/cache/zooid', IncludeCompanionFiles: true, TakeLinkImagesFromSource: true, StreamLinksDirectly: true, LinkMaxStreamsTotal: 6,
     LinkCacheSizing: 'Fixed', LinkCacheSizeGb: 500, LinkCachePercent: 50, LinkCachePath: '/cache/links', LinkCacheRetentionDays: 30, LinkCachePreCacheEpisodes: 2, LinkCacheRemovalOrder: 'LastPlayed',
@@ -338,6 +339,9 @@ function route(path, q, method, body) {
     if (path === 'Connections/Rows') return page(connectionRows(), q);
     if (path === 'PoolCache') return { Enabled: true, SetUp: true, Online: true, UsedBytes: 182e9, LimitBytes: 200e9, Titles: 64, MonthUsedBytes: 412e9, MonthLimitBytes: 2000e9 };
     if (path === 'PoolCache/Titles') return page(POOL_TITLES, q);
+    if (path === 'PoolCache/Space') return page([{ ServerId: 'me', Name: 'Living Room', IsThisServer: true, IsDepot: false, HasPool: true, UsedBytes: 182e9, PoolBytes: 200e9 }].concat(SERVERS.map(function (s, i) {
+        return { ServerId: s.Identity.ServerId, Name: s.Name, IsThisServer: false, IsDepot: s.Identity.Role === 'Depot', HasPool: i !== 2, UsedBytes: [640e9, 90e9, 0, 3.1e12][i], PoolBytes: [800e9, 250e9, 0, 4e12][i] };
+    })), q);
     if (path === 'GetSourceLibraries') return SOURCE_LIBRARIES[serverKeyName(body.ServerKey)] || [];
     if (path === 'Library/VirtualFolders') return LOCAL_LIBRARIES;
     if (path === 'Users') return LOCAL_USERS;

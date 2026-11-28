@@ -1147,6 +1147,7 @@ export default function (view) {
             containerId: 'storageSpaceTableContainer',
             endpoint: 'PoolCache/Space',
             pagination: { pageSize: 50 },
+            search: { enabled: false },
             emptyState: { message: tr('SpaceNoPool') },
             columns: [
                 {

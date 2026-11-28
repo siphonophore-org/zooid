@@ -264,6 +264,20 @@ export default function (view) {
         return { element: row, button: button, line: line };
     }
 
+    // tile
+    // Puts a large checkbox in a row of its own, since a large checkbox grows to fill the row it sits in.
+    //
+    // Inputs
+    // checkbox [object]: The large checkbox's handle.
+    //
+    // Output
+    // [HTMLElement]: The row.
+    function tile(checkbox) {
+        var row = make('div', 'zooid-check-tiles');
+        row.appendChild(checkbox.element);
+        return row;
+    }
+
     // rowButton
     // Builds an icon button for a table row.
     function rowButton(icon, label, onClick) {
@@ -822,7 +836,7 @@ export default function (view) {
         var name = zooidModule.createInputField({ label: tr('LabelName'), help: tr('HelpServerName'), value: server.Name || '', placeholder: server.ServerName || server.Url || '' });
         var enabled = zooidModule.createCheckbox({ size: 'large', label: tr('OptionEnabled'), description: tr('HelpServerEnabled'), checked: server.IsEnabled !== false });
         general.content.appendChild(name.element);
-        general.content.appendChild(enabled.element);
+        general.content.appendChild(tile(enabled));
         general.content.appendChild(make('h3', 'stolon-subsection-title', null, tr('HeaderDirection')));
         var direction = zooidModule.createChoiceGroup(null, {
             label: tr('HeaderDirection'),
@@ -871,7 +885,7 @@ export default function (view) {
             checked: server.OfferDefaultLibraries === true,
             onChange: reflectOffered
         });
-        offeredSection.content.appendChild(offerDefault.element);
+        offeredSection.content.appendChild(tile(offerDefault));
         var offered = zooidModule.createCheckboxList({
             items: localLibraries,
             idKey: 'Id',
@@ -1008,18 +1022,21 @@ export default function (view) {
                         { key: 'LocalLibraryId', label: tr('LabelLocalLibrary'), type: 'select', required: true, options: localLibraries.map(function (l) { return { value: l.Id, label: l.Name }; }) },
                         { key: 'SourceFolders', label: tr('LabelTheirFolders'), type: 'custom', render: function (value, change) { return sourceFolders(value, change); } },
                         { key: 'LocalFolders', label: tr('LabelLocalFolders'), type: 'custom', render: function (value, change) {
-                            var list = zooidModule.createStringList({ value: value || [], reorder: true, placeholder: '/media/movies', inputLabel: tr('LabelLocalFolders'), emptyText: tr('EmptyLocalFolders'), onChange: function () { change(); } });
+                            var list = zooidModule.createStringList({ values: value || [], reorder: true, placeholder: '/media/movies', inputLabel: tr('LabelLocalFolders'), emptyText: tr('EmptyLocalFolders'), onChange: function () { change(); } });
                             return { element: list.element, input: null, getValue: list.getValue, setValue: list.setValue, destroy: list.destroy };
                         } },
                         { key: 'SplitRule', label: tr('LabelSplitRule'), type: 'select', options: choices(SPLIT_RULES, ['SplitRuleBalanced', 'SplitRuleFillInOrder']), visible: function (item) { return (item.LocalFolders || []).length > 1; } },
                         { key: 'VersionRule', label: tr('LabelVersionRule'), type: 'select', options: choices(VERSION_RULES, ['VersionRuleHighestQuality', 'VersionRuleSmallest', 'OptionNewest', 'OptionRanked', 'VersionRuleKeepWhatIHave']) },
                         { key: 'VersionsPerTitle', label: tr('LabelVersionsPerTitle'), type: 'select', options: [{ value: '0', label: tr('VersionsAsTheyCame') }].concat([1, 2, 3, 4, 5].map(function (n) { return { value: String(n), label: String(n) }; })) },
                         { key: 'IsEnabled', label: '', type: 'custom', render: function (value, change) {
-                            return zooidModule.createCheckbox({ size: 'large', label: tr('OptionEnabled'), checked: value !== false, onChange: function () { change(); } });
+                            var box = zooidModule.createCheckbox({ size: 'large', label: tr('OptionEnabled'), checked: value !== false, onChange: function () { change(); } });
+                            return { element: tile(box), input: box.input, getValue: box.getValue, setValue: box.setValue, destroy: box.destroy };
                         } }
                     ]
                 });
-                mappingsSection.content.appendChild(mappings.element);
+                var cards = make('div', 'zooid-mapping-cards');
+                cards.appendChild(mappings.element);
+                mappingsSection.content.appendChild(cards);
             }, function () {
                 mappingsNote.textContent = tr('ErrorLoadTheirLibraries');
                 mappingsSection.content.appendChild(retry.element);

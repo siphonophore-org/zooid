@@ -466,6 +466,19 @@ test('a mapping card lists their folders with the saved ones picked, saves a fol
     assert.deepEqual(folderRows().map(function (r) { return [r.textContent.trim(), r.querySelector('input').checked]; }), [['/srv/series', true], ['/srv/series2', true]]);
 });
 
+test('a mapping card shows its local folders, the main one first and then each split folder', async function () {
+    var opened = await openPage({ edit: function (c) { var m = c.Servers[0].LibraryMappings[0]; m.LocalRootPath = '/media/films'; m.SplitRootPaths = ['/mnt/disk2/films']; } });
+    var editor = await openEditor(opened, 'Den');
+    await settle(30);
+    var text = editor.textContent;
+    assert.ok(text.indexOf('/media/films') >= 0 && text.indexOf('/mnt/disk2/films') > text.indexOf('/media/films'), 'both folders show, main first');
+    button(editor, 'Save').click();
+    await settle(30);
+    var mapping = opened.saves[opened.saves.length - 1].Servers.find(function (x) { return x.Key === 'den'; }).LibraryMappings[0];
+    assert.equal(mapping.LocalRootPath, '/media/films');
+    assert.deepEqual(mapping.SplitRootPaths, ['/mnt/disk2/films']);
+});
+
 test('disconnecting asks first, then cuts the connection, and the editor says what Disconnect and Block do', async function () {
     var opened = await openPage();
     var editor = await openEditor(opened, 'Den');
