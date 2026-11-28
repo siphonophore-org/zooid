@@ -27,7 +27,7 @@ Test each behavior at the lowest layer that can prove it. Go up a layer only for
 | A controller or route attribute | Controller |
 | A config page script | JavaScript |
 | A `SourceServerClient` call | API integration |
-| Hints, peers, links, or pairing | Pool scenario |
+| Hints, connections, signed calls, or links | Pool scenario |
 | How content or links follow file changes | Matrix |
 
 ## Layout
@@ -195,7 +195,7 @@ def scenario_reorder_rehomes(creds, apis):
 * Never sign in as admin from another script during a run. It revokes the harness token.
 * Never open `sync.db` with sqlite on the host while the pool is up.
 * Run `reset`, then `test`, before every release.
-* `GET /Sync/Items` returns at most 200 rows a page. A scenario that needs more pages through them.
+* `GET /Zooid/Items` returns at most 200 rows a page. A scenario that needs more pages through them.
 * When one scenario fails, read the server logs for that moment before anything else. Then run it alone with `scenarios`. Call it a timing fault only when the logs show the cause and the scenario passes alone, and report it either way.
 * A run on an earlier build proves nothing about this one. Run the pool again after any change to C#, to the Stolon version, or to a page script.
 

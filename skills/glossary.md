@@ -52,7 +52,7 @@ The agreed name for every concept in this plugin. The UI, the docs, messages, an
 | Split rule | How a split picks the path for a new title folder: **Balanced** or **Fill in order** | `SplitRule` | Strategy, mode |
 | Title folder | The first folder under a mapped path, which holds one show or film. It is never split | `PathPlacement.TitleFolder` | Item folder |
 | Version rule | Which version of a title a mapping keeps when connections offer different files | `VersionRule` | Precedence, quality mode |
-| Versions per title | How many versions a mapping keeps side by side, or **As it came** | `VersionsPerTitle` | Keep both |
+| Versions per title | How many versions a mapping keeps side by side, or **As they came** | `VersionsPerTitle` | Keep both |
 | Storage | How a library mapping keeps its files, as **Copy** or **Link** | | Mode, sync type |
 | Copy | A full file downloaded to this server | | Download, local file |
 | Library filter | **Allow all**, a **Whitelist**, or a **Blacklist** of files, collections, and playlists | `LibraryFilterMode` | Rule, include list |
