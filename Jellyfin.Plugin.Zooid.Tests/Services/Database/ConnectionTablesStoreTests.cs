@@ -106,4 +106,26 @@ public sealed class ConnectionTablesStoreTests : IDisposable
         Assert.Equal(1, store.Forget("/m", "Dune (2021)/Dune.mkv"));
         Assert.False(store.WasDeleted("/m", "Dune (2021)"));
     }
+
+    /// <summary>
+    /// The whole-table reads match the single lookups, so a scan can check every file from memory.
+    /// True: a scan reads deletions and placements once.
+    /// False: the cached answer would differ from the stored one.
+    /// </summary>
+    [Fact]
+    public void All_MatchesLookups()
+    {
+        var deletions = new HandDeletionStore(new FixedProvider(_database), NullLogger<HandDeletionStore>.Instance);
+        var placements = new TitlePlacementStore(new FixedProvider(_database), NullLogger<TitlePlacementStore>.Instance);
+        deletions.Record("/m", "Dune (2021)", null, At);
+        deletions.Record("/m", "Arrival (2016)/a.mkv", null, At);
+        placements.Set("k", "Friends", "/disk2", null);
+
+        var all = deletions.All();
+
+        Assert.True(HandDeletionStore.Contains(all, "/m", "Dune (2021)/Dune.mkv"));
+        Assert.True(HandDeletionStore.Contains(all, "/m", "Arrival (2016)/a.mkv"));
+        Assert.False(HandDeletionStore.Contains(all, "/m", "Arrival (2016)/b.mkv"));
+        Assert.Equal("/disk2", placements.All("k")["Friends"]);
+    }
 }
