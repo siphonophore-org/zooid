@@ -965,24 +965,33 @@ public class UpdateSyncTablesTask
         var sourceItemId = source.SourceItem.Id!.Value.ToString("N", CultureInfo.InvariantCulture);
         var sourceSize = MediaItemUtilities.GetItemSize(source.SourceItem);
         var sourceCreateDate = source.SourceItem.DateCreated?.DateTime ?? DateTime.UtcNow;
+        existing.TryGetValue(sourceItemId, out var existingItem);
         var localPath = LocalPathOf(source, sourcePath);
         if (localPath is null)
         {
             Logger.LogInformation("No path of the split for {Library} has room for {Path}. It waits until one does", FormatUtilities.SanitizeForLog(source.Mapping.LocalLibraryName), FormatUtilities.SanitizeForLog(sourcePath));
-            return Task.FromResult<SyncItem?>(null);
+            var waitAt = existingItem?.LocalPath ?? PathUtilities.TranslatePath(sourcePath, source.Mapping.SourceRootPath, source.Mapping.LocalRootPath);
+            return Task.FromResult<SyncItem?>(existingItem?.Status == SyncStatus.Synced
+                ? existingItem
+                : BuildWaiting(source.Mapping, source.SourceItem, sourceItemId, sourceSize, sourceCreateDate, waitAt, existingItem, NoRoomReason));
+        }
+
+        // A title that waited for room is taken as a new offer once a path has room.
+        if (existingItem is { Status: SyncStatus.Ignored, Reason: NoRoomReason })
+        {
+            existingItem.Status = SyncStatus.Pending;
+            existingItem.Reason = null;
         }
 
         var storage = AlwaysKeep.StorageFor(source.Mapping, sourcePath);
         var picked = source.Mapping.StorageMode == StorageMode.Link && storage == StorageMode.Copy;
-
-        existing.TryGetValue(sourceItemId, out var existingItem);
 
         // A file a user deleted here by hand stays away until a user queues it again.
         if (HandDeletedRoot(source.Mapping, localPath) is { } deletedUnder)
         {
             if (existingItem?.Status != SyncStatus.Queued)
             {
-                return Task.FromResult<SyncItem?>(BuildHandDeleted(source.Mapping, source.SourceItem, sourceItemId, sourceSize, sourceCreateDate, localPath, existingItem));
+                return Task.FromResult<SyncItem?>(BuildWaiting(source.Mapping, source.SourceItem, sourceItemId, sourceSize, sourceCreateDate, localPath, existingItem, HandDeletedReason));
             }
 
             _deletions!.Forget(deletedUnder, HandDeletionObserver.KeyOf(deletedUnder, localPath)!);
@@ -1777,6 +1786,9 @@ public class UpdateSyncTablesTask
     /// </summary>
     public const string HandDeletedReason = "Deleted here by hand";
 
+    /// <summary>The reason a title waits because no path of its split has room. The next scan with room takes it.</summary>
+    public const string NoRoomReason = "No room";
+
     /// <summary>
     /// Finds the mapping path a local file sits under, when that file or its title was deleted here by hand.
     /// </summary>
@@ -1799,9 +1811,9 @@ public class UpdateSyncTablesTask
     }
 
     /// <summary>
-    /// Builds an Ignored row for a file deleted here by hand, so the table shows why it is not copied.
+    /// Builds an Ignored row for a file that waits, deleted here by hand or with no room on its split, so the table shows why it is not copied.
     /// </summary>
-    private static SyncItem BuildHandDeleted(LibraryMapping mapping, BaseItemDto sourceItem, string sourceItemId, long sourceSize, DateTime sourceCreateDate, string localPath, SyncItem? existing)
+    private static SyncItem BuildWaiting(LibraryMapping mapping, BaseItemDto sourceItem, string sourceItemId, long sourceSize, DateTime sourceCreateDate, string localPath, SyncItem? existing, string reason)
     {
         var item = existing ?? new SyncItem
         {
@@ -1816,7 +1828,7 @@ public class UpdateSyncTablesTask
         item.LocalPath = localPath;
         item.Status = SyncStatus.Ignored;
         item.PendingType = null;
-        item.Reason = HandDeletedReason;
+        item.Reason = reason;
         item.StatusDate = existing?.Status == SyncStatus.Ignored ? existing.StatusDate : DateTime.UtcNow;
         return item;
     }
