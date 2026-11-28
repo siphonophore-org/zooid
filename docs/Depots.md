@@ -156,12 +156,12 @@ A holder has no users, so the play is reported to the link's own server. The ses
 
 On the holder, each read of a pool file counts against the settings on its connection for the linking server.
 
-* **Link streams at once** limits the pool files that server reads at once. A read past it is refused with "the holder's stream limit is reached".
+* **Link streams at once** limits the pool files that server reads at once, and **Streams per viewer** the ones one of its viewers reads. A read past either is refused with "the holder's stream limit is reached".
 * **Link speed (Mbps)** and **Scheduled link speed (Mbps)** cap each read.
 * Each byte served counts against **Monthly data (GB)**. Once it is used up, pool files are refused, and a stream in progress stops and falls back to another server.
 * Each read marks the title as read, which the **Storage** page shows and which keeps the title from being dropped while it plays.
 
-These limits apply whether or not **Allow linking** is on. The page shows them only under **Linking**, for a connection set to **Push** or **Sync** with **Allow linking** on. See [Linking](Connections.md#linking).
+These limits apply whether or not **Allow linking** is on. On a holder, the **Linking** section of every connection shows them, whatever its **Direction**. See [Linking](Connections.md#linking).
 
 ## Security
 

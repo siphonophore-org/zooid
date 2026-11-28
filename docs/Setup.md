@@ -13,10 +13,10 @@ Open **Zooid** from the dashboard menu. Zooid is one page with a sidebar of tool
 | **Content** | The content sync table | Content sync is on |
 | **Metadata** | The metadata sync table | Metadata sync is on |
 | **People** | The people sync table | People sync is on |
-| **Connections** | This server's identity, join codes, what waits, and each connection | Always |
-| **Storage** | What each mapped library holds, how it keeps its files, and which items it syncs | Content or metadata sync is on, and a connection this server pulls from has library mappings |
-| **Statistics** | How the synced files are kept, what the last scans found, and the link streams served | A sync type is on |
-| **Settings** | Bandwidth, processing, and one section for each sync type | Always |
+| **Connections** | Join codes, what waits, and each connection | Always |
+| **Storage** | What each mapped library holds, how it keeps its files, and which items it syncs | Content or metadata sync is on, and a connection set to **Pull** or **Sync** has library mappings |
+| **Statistics** | How the synced files are kept, what the last scans found, and the link streams served | A sync type is on, or a connection may link to this server |
+| **Settings** | This server, bandwidth, processing, and one section for each sync type | Always |
 | **Troubleshooting** | Resets that forget Zooid's tracking, and a new identity for this server | Always |
 
 On a phone the sidebar is hidden. The heading over the tool becomes a title menu that lists every tool.
@@ -25,40 +25,41 @@ A sync item's details open in a sidecar that slides in from the trailing edge of
 
 ## Give Each Server Its Address
 
-On each server, open **Connections** and fill in **This server > Server URLs** with the addresses other servers use to reach it, the main one first, such as `http://source-a:8096`. Select **Save**.
+On each server, open **Settings > This server** and fill in **Server URLs** with the addresses other servers use to reach it, the main one first, such as `http://source-a:8096`. Select **Save** on the section's Save Bar.
 
-A join or an introduction hands these addresses to the other server, which calls this one at the first of them. A server with no **Server URLs** cannot make a join code, and the servers it joins have no address for it.
+A join or an introduction hands these addresses to the other server, which calls this one at the first of them. A server with no **Server URLs** cannot use a join code or accept an introduction. It can make a join code only when the **Make join code** sidecar names a **Server URL**. Until it has one, the **Connections** page says "Add this server's address under Settings, This server, before you make a join code."
 
 Set **Plays as** while you are there. It is the local user that the other servers' reads, plays, and downloads show under. See [Plays As](Connections.md#plays-as).
 
 ## Connect Two Servers
 
-1. On `source-a`, add its address under **Settings > This server > Server URLs** and save. Then open **Connections**, select **Make join code**, leave **Accept on use** on to connect as soon as the code is used, and select **Make join code** in the sidecar.
+1. On `source-a`, open **Connections**, select **Make join code**, leave **Accept on use** on to connect as soon as the code is used, and select **Make join code** in the sidecar.
 2. Hand the code to `local`'s admin.
 3. On `local`, open **Connections**, select **Use a code**, paste the code into **Join code**, turn on **Allow private network address** when the code's address is a loopback or LAN address, and select **Join**.
 4. Both servers list each other as **Connected** in the **Connections** table. Compare the fingerprint each shows for the other with the one under **Settings > This server** on that server.
 
-With **Accept on use** off, the join shows as **Waiting** on `source-a` until its admin opens it and selects **Accept**. The join then finishes on `local` within 5 minutes. A code works once and runs out after 24 hours.
+With **Accept on use** off, the join shows as **Waiting** on `source-a` until its admin opens it and selects **Accept**. The join then finishes on `local` within 5 minutes, or at once with **Try again** on its **Joining** row. A code works once and runs out after 24 hours.
 
 A server connected to both `source-a` and a third server can also introduce the two, so they connect without a code. See [Introductions](Connections.md#introductions).
 
 ## Set Up the Connection
 
-A connection starts as **Sync** and **Enabled**, and offers no libraries. Select it in the **Connections** list to open its editor, and select **Save** when done.
+A connection starts as **Sync** and **Enabled**, and offers no libraries. Select its row in the **Connections** table to open its editor, and select **Save** when done.
 
 1. On `source-a`, open `local`'s connection, and pick the libraries `local` may map under **Offered libraries**.
 2. On `local`, open `source-a`'s connection, and set its **Direction**. **Pull** reads from `source-a` on a schedule, **Push** sends changes made here to it as they happen, and **Sync** does both.
 3. On `local`, add a row under **Library mappings** for each offered library to fill here. Pick **Their library** and **Local library**, and leave **Local root path** blank to use the local library's first folder. Both libraries must keep the same folder and file structure under their roots. See [Content](Content.md#how-files-match).
 4. For links, turn on **Allow linking** under **Linking** on `source-a`'s connection for `local`, which needs **Push** or **Sync** there. See [Links](Links.md#setting-up).
 
-Every connection has a **Rank**, its place in the list. Higher ranked connections win ties. See [Connections](Connections.md#the-connections-list) for every field of the editor.
+Every connection has a **Rank**, its place in the table. Higher ranked connections win ties. See [A Connection](Connections.md#a-connection) for every field of the editor.
 
 ## Settings
 
-Open **Settings**, turn on each sync type you want, and select **Save** in that section.
+Open **Settings**, turn on each sync type you want, and select **Save** on that section's Save Bar.
 
 | Section | What it holds |
 | :--- | :--- |
+| **This server** | **Fingerprint**, **Role**, **Server URLs**, **Plays as**, and **Manager**. See [This Server](Connections.md#this-server) |
 | **Bandwidth** | **Downloads**, the speed limit shared by every download to this server, in Mbps, where 0 is no limit. With **Scheduled speed** on, the **Scheduled** speed applies during the set **Hours**. Each connection sets its own link speeds |
 | **Processing** | **Send changes after (seconds)**, **Change retries**, **Failed item retries**, **Refresh parallelism**, **Full scan every (hours)**, and **Deep image verification** |
 | **Synchronization** | One section for each sync type, **Content**, **Metadata**, and **People**. Each has its own switch and its options |

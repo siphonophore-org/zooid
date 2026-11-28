@@ -11,11 +11,11 @@ Each signed call covers its method, path, query, `Range` header, and body. Each 
 
 | Keep | Why |
 | :--- | :--- |
-| The path, with any base path | The signature covers the whole path the caller asked for. A proxy that strips `/jellyfin` from `https://media.example.com/jellyfin/zooid/...` breaks every call, unless Jellyfin's **Base URL** is `/jellyfin` and the proxy passes the path as it came |
+| The path, with any base path | The signature covers the whole path the caller asked for, and Jellyfin checks it with its **Base URL** in front. A proxy that strips `/jellyfin` from `https://media.example.com/jellyfin/zooid/...` breaks every call. Pass the path as it came, and set Jellyfin's **Base URL** to `/jellyfin` |
 | The query | Pairs may come in any order, but each must arrive as sent. Do not decode, re-encode, or drop query values |
 | The `Range` header | File reads and streams sign the range they ask for |
 | Request and answer bodies | Do not rewrite, inject into, or minify them. Compression is fine only when the caller asks for it, and Zooid never does |
-| Every `X-Zooid-` header, both ways | Calls carry `X-Zooid-From`, `X-Zooid-To`, `X-Zooid-Nonce`, `X-Zooid-Time`, `X-Zooid-Sig`, `X-Zooid-Version`, and on some routes `X-Zooid-Protocol` and `X-Zooid-Min-Protocol`. Answers carry `X-Zooid-From`, `X-Zooid-Time`, and `X-Zooid-Sig`, and a piece list also carries `X-Zooid-File-Id` and `X-Zooid-Permit` |
+| Every `X-Zooid-` header, both ways | Calls carry `X-Zooid-From`, `X-Zooid-To`, `X-Zooid-Nonce`, `X-Zooid-Time`, `X-Zooid-Sig`, `X-Zooid-Protocol`, and `X-Zooid-Min-Protocol`, and on some routes `X-Zooid-Version`. Answers carry `X-Zooid-From`, `X-Zooid-Time`, and `X-Zooid-Sig`, and a piece list also carries `X-Zooid-File-Id` and `X-Zooid-Permit` |
 | The status | An answer is signed with its status. A proxy that turns a `412` or `429` into an error page of its own breaks the answer |
 
 ## Settings for Zooid's Calls
@@ -109,6 +109,7 @@ Set a cache rule that bypasses the cache for `/zooid/*`. Turn off features that 
 | Symptom | Cause |
 | :--- | :--- |
 | "The connected server's answer did not match its signature." | The proxy changed an answer's body or status, or cached it |
+| "The connected server's answer was not signed." | The proxy dropped the `X-Zooid-` headers from an answer, or answered with a page of its own |
 | Every call to this server is refused | The proxy changed the path, query, or a header, or **Address lock** sees the proxy's address |
 | "The other server could not be reached. This server tries again every few minutes." when joining | The join code's address does not point at the proxy's public address, or the proxy cannot be reached from this server |
 | A joined server never shows as **Connected** | Its **Server URLs** do not point at the proxy's public address, so this server cannot call it back |

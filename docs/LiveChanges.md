@@ -70,6 +70,10 @@ A server's own events are written as they happen:
 | Changes paused | Paused 4 changes to source-a until 3:00 PM because Zooid is not installed on the peer |
 | Changes rejected | Marked 2 changes failed, since source-a rejected the request as malformed |
 | Changes resent | Resent 3 changes that source-a lost before finishing |
+| Items failed for a day | 3 file items have failed on every run for a day and are still being retried. Filter each sync type's table by Errored to see each one |
+| Sync held up | Content sync has been held up on every run for a day. *Reason* |
+
+"Items failed for a day" and "Sync held up" are warnings from a check that runs every 6 hours. "Sync held up" names the sync type, the scan or sync step, and the reason.
 
 "Changes paused" reads "Paused changes to source-a until 3:00 PM because" and the reason when no change is waiting. It is written once for each pause, and again only when the reason differs. Each change is still in the server log, and in the **Queue** tool.
 

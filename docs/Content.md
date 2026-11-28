@@ -2,6 +2,8 @@
 
 Content syncing copies the media files of a connection's offered libraries onto this server, through the library mappings set on the **Connections** page. A library mapping can instead hold them as links that stream from the connection, set by its **Storage** on the **Storage** page. See [Links](Links.md).
 
+A connection carries files only while **Content** is on under **Sync types** in its editor. With it off, no scan reads files from that connection, and no live change about a file goes to it or comes from it. See [General](Connections.md#general).
+
 ## Settings
 
 Under **Settings > Synchronization > Content**:
@@ -61,9 +63,8 @@ A file renamed or given another container on the source gets another item ID the
 A split is a library mapping that fills more than one path here, the **Local root path** first and then each of its **Split paths**. Each path's room is its disk's free space less **Minimum free space (GB)**.
 
 * A title folder is the first folder under a mapped path, which holds one show or one film. A title folder is never split, so every file of a show or film stays on one path.
-* A title that no path has room for stays in the **Content** table as Ignored, with the reason "No room". The next scan that finds room takes it as a new file.
+* A title that no path has room for waits in the **Content** table as Ignored, with the reason "No room". A file already synced stays as it is. The next scan that finds room takes the title under **New files**.
 * The **Split rule** picks the path for a title folder the first time a file of it arrives. **Balanced** picks the path that is least full by share, so every path fills at the same rate. **Fill in order** picks the first path in the list that has room. Zooid remembers the path, and every later file of that title joins it there.
-* When no path has room for a title folder's first file, the title waits as No room. A scan passes it over and tries again on the next run.
 * A title folder that outgrows its path moves whole to another path of the split when its next file does not fit. The target is the least full path with room for the folder, the file, and a tenth of the folder's size to spare. Zooid copies the folder, checks each file's size, and only then deletes the old folder. A folder moves at most once in 30 days, and each path takes at most one moved folder in a run. A folder that cannot move leaves the download failed, and it is tried again on the next run.
 * Each user's watch state goes with a moved folder. The played mark, the resume position, the play count, the last played date, and the favorite are kept for every file, and put back when Jellyfin lists the file at its path on the target.
 
@@ -96,7 +97,7 @@ A piece list is the SHA-256 of each 1 MiB of a file. A file ID is the file's siz
 * A source still making its piece list answers that it is not ready, and that one copy is trusted on its size.
 * This server keeps the piece list of each file it downloads, so it can serve that list to another connection without hashing the file again.
 
-Each copy also records where it came from, the connection it arrived through and the server it was first added on, with its file ID. See [Servers That Sync With Each Other](#servers-that-sync-with-each-other).
+Each copy also records where it came from, the connection it arrived through and the server it was first added on. See [Servers That Sync With Each Other](#servers-that-sync-with-each-other).
 
 ## Deleted Here by Hand
 
@@ -156,7 +157,7 @@ Each copy remembers where it came from, the connection it arrived through and th
 * Any other offer counts. A file still reaches a server through one in between when that server does not sync from the origin, or when the origin does not answer.
 * Edit or replace a file on the server it was first added on. A copy edited on another server is that server's local edit, and its next sync puts the origin's file back when **Detect updated files** is on.
 
-A server goes on naming the origin of a copy for a day after deleting it, since Jellyfin lists a deleted file until it next scans the folder.
+A server goes on naming the origin of a copy for a day after deleting it, since Jellyfin lists a deleted file until it next scans the folder. It names a deleted copy only to a connection with no **Plays as** user, since a deleted copy has no item to check that user against.
 
 An origin is recorded when a file is downloaded. A file that was already on a server when it was matched to another server's has none, and counts as that server's own.
 

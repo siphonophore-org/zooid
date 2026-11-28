@@ -24,7 +24,7 @@ home ──► cabin
 
 * A film added on `home` reaches `cabin` as soon as `home`'s library picks it up, since `home` pushes and `cabin` pulls.
 * `cabin` never sends anything back, since its side is **Pull**. A metadata edit made at `cabin` stays at `cabin`.
-* Set **Removed files** and **Changed files** under **Settings** on `cabin` to choose what happens when `home` deletes or replaces a file. See [Content](Content.md#settings).
+* Set **Removed files** and **Changed files** under **Settings > Synchronization > Content > Approvals** on `cabin` to choose what happens when `home` deletes or replaces a file. See [Content](Content.md#settings).
 
 ### A Child That Streams
 
@@ -35,7 +35,7 @@ The same, but `cabin` has no room for copies, so it streams from `home`.
 | `home` | `cabin` | **Push** | Movies, Shows | Turn on **Allow linking**. Set **Link streams at once** to what `home`'s upload can carry |
 | `cabin` | `home` | **Pull** | None | Map Movies and Shows. On the **Storage** page, set each library's **Storage** to **Link** |
 
-`cabin` writes a small `.strm` for each file and streams it from `home` when played. Turn on the link cache under **Settings > Synchronization > Content** on `cabin` to keep what is watched there. See [Links](Links.md).
+`cabin` writes a small `.strm` for each file and streams it from `home` when played. Set a **Cache size** under **Settings > Synchronization > Content > Link cache** on `cabin` to keep what is watched there. Each Link library caches its links while **Cache this library's links** is on, on the **Storage** page. See [Links](Links.md).
 
 ### Metadata Only
 
@@ -61,7 +61,7 @@ alice ◄──► bob
 
 * A film added on either server reaches the other as it is added.
 * A copy is never sent back to the server it came from, so the two never trade a file back and forth. See [Servers That Sync With Each Other](Content.md#servers-that-sync-with-each-other).
-* A metadata edit on either wins over the older one. Under **Settings**, leave **Precedence** at **Newest**. See [Several Servers](SyncTypes.md#several-servers).
+* A metadata edit on either wins over the older one. Leave **Precedence** at **Newest** under **Settings > Synchronization > Metadata** and **People**. See [Several Servers](SyncTypes.md#several-servers).
 
 ## Three Equals in a Circle
 
@@ -106,9 +106,9 @@ With four or more servers, connect each to every other for the same result. A se
 | On | Connection | Direction | Offered libraries | Other settings |
 | :--- | :--- | :--- | :--- | :--- |
 | `hub` | each home | **Push** | Movies, Shows | Turn on **Allow linking** |
-| each home | `hub` | **Pull** | None | Map Movies and Shows as **Link**. Under **Settings > This server**, set **Manager** to `hub` |
+| each home | `hub` | **Pull** | None | Map Movies and Shows, and set their **Storage** to **Link**. Under **Settings > This server**, set **Manager** to `hub` |
 
-A new home joins `hub` with a code, and nothing else. When two homes should share with each other too, introduce them from `hub`. Each accepts at once, since `hub` is its manager.
+Each home joins `hub` with a code, and nothing else. When two homes should share with each other too, introduce them from `hub`. Each accepts at once, since `hub` is its manager.
 
 ## Friends Who Stream From Each Other, Without a Depot
 
@@ -158,9 +158,9 @@ Connect the friends as in the example before this one. Then connect each friend 
 | On | Connection | Direction | Offered libraries | Other settings |
 | :--- | :--- | :--- | :--- | :--- |
 | `home` | `parents`, `kids`, and `edge` | **Push** | Movies, Shows | Turn on **Allow linking** |
-| `parents` and `kids` | `home` | **Pull** | None | Map Movies and Shows as **Link** |
+| `parents` and `kids` | `home` | **Pull** | None | Map Movies and Shows, and set their **Storage** to **Link** |
 | `parents` and `kids` | `edge` | **Sync** | None | Nothing to map. `edge` serves its pool cache over this connection |
-| `edge` | `home` | **Pull** | None | Map Movies and Shows as **Link**. Give it a **Pool share (%)** |
+| `edge` | `home` | **Pull** | None | Map Movies and Shows, and set their **Storage** to **Link**. Set a **Cache size** and a **Pool share (%)** under **Settings > Synchronization > Content** |
 | `edge` | `parents` and `kids` | **Sync** | None | Under **Linking**, set the stream limits for each |
 
 `edge` can be a **Server** with its own users or a **Depot** with none. Either way it holds titles because of its pool share. On `parents` and `kids`, rank `edge` above `home`, so a tie goes to the nearer server.

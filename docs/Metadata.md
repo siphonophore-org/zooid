@@ -2,6 +2,8 @@
 
 Metadata syncing copies item details and images from the connections this server pulls from onto matching local items.
 
+A connection carries metadata only while **Metadata** is on under **Sync types** in its editor. With it off, no scan reads metadata from that connection, and no live change about an item goes to it or comes from it. See [General](Connections.md#general).
+
 ## Settings
 
 Metadata settings live under **Settings > Synchronization > Metadata**.

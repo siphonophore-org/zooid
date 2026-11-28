@@ -2,6 +2,8 @@
 
 People syncing copies each person's biography, provider ids, and images from the connections this server pulls from onto the person of the same name here.
 
+A connection carries people only while **People** is on under **Sync types** in its editor. With it off, no scan reads people from that connection, and no live change about a person goes to it or comes from it. See [General](Connections.md#general).
+
 ## Settings
 
 People settings live under **Settings > Synchronization > People**.

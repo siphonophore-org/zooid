@@ -29,7 +29,7 @@ Every sync runs over a connection. See [Connections](Connections.md).
 * The scheduled tasks read only from connections set to **Pull** or **Sync**. Live changes go only to connections set to **Push** or **Sync**.
 * A server takes a live change only from a connection it has set to **Pull** or **Sync**.
 
-A connection's Rank is its place in the **Connections** list, where 1 is the highest. Set it with **Rank** in the connection's editor. Every scan reads its sources in Rank order, and Rank decides who speaks for an item whenever stamps do not. See [Several Servers](#several-servers).
+A connection's Rank is its place in the **Connections** table, where 1 is the highest. Set it with **Rank** in the connection's editor. Every scan reads its sources in Rank order, and Rank decides who speaks for an item whenever stamps do not. See [Several Servers](#several-servers).
 
 ## The Sync Table
 

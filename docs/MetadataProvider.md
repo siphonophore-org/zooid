@@ -9,7 +9,7 @@ It answers for items only while **Enable metadata sync** and its **Enable metada
 The provider asks the connections this server pulls from, in Rank order:
 
 * Each enabled, accepted connection whose **Direction** is **Pull** or **Sync**.
-* Only one that answers as Zooid, with a protocol that overlaps this server's, and that is not this server itself. The answer is remembered for five minutes, or for 30 seconds after a connection could not be reached.
+* Only one that answers as Zooid, with a protocol that overlaps this server's, and that is not this server itself. The answer is remembered for five minutes, or for 30 seconds after a connection could not be reached or did not qualify.
 * Each connection has ten seconds to answer, and one that cannot be asked never hides the others.
 
 A connection looks up the item by its path through that connection's library mappings, then by provider ids, then by show ids with season and episode numbers, and by name for people, artists, and collections. When the connection has a **Plays as** user, it answers only for items that user can see.

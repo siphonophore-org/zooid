@@ -29,13 +29,14 @@ No credential for the source is ever written into a file. When someone presses p
 
 ### On the Source
 
-On the **Connections** page, open the connection for the linking server. Its **Direction** must be **Push** or **Sync**. The **Linking** section shows only for those two, since a Pull connection only gives this server things to read. The file must also sit in a library listed under **Offered libraries** for that connection.
+On the **Connections** page, open the connection for the linking server. Its **Direction** must be **Push** or **Sync**. **Allow linking** shows only for those two, since a Pull connection only gives this server things to read. The file must also sit in a library listed under **Offered libraries** for that connection.
 
 * **Allow linking** lets that server stream files from here for libraries it maps as Link. It is off until you turn it on.
 
 With **Allow linking** on, these appear:
 
 * **Link streams at once** sets the most streams that server may run at once. 0 is no limit.
+* **Streams per viewer** sets the most streams one viewer on that server may run at once. 0 is no limit.
 * **Honor remote bitrate limits** refuses a version above the **Plays as** user's **Maximum remote streaming bitrate**, since links are never transcoded on the source. A film held in several versions still plays in a smaller version. See [Versions](#versions).
 * **Link speed (Mbps)** caps each link stream and each link cache download to that server. 0 is no limit.
 * **Scheduled link speed (Mbps)** applies during the scheduled hours set under **Settings > Bandwidth**, while **Scheduled speed** is on there. 0 is no limit.
@@ -82,6 +83,7 @@ That user must exist, be enabled, be able to see the item including its parental
 The source counts a stream from the first request until 90 seconds after the last one ends, so pauses and seeks never count twice. Each viewer and item is one stream. A link cache download counts as no stream, and a media probe counts as none either.
 
 * **Link streams at once** limits all the streams one linking server holds. A play past it is refused with "the source allows *n* link streams at once and all are in use".
+* **Streams per viewer** limits the streams of one viewer on that linking server. A play past it is refused with "the source allows each viewer *n* streams at once and all are in use".
 * The limit is checked when play is pressed, and again under one lock as the stream opens, so two plays at the same moment cannot pass it together. The play that loses fails over to another server that holds the file, as in [When the Source Cannot Stream](#when-the-source-cannot-stream).
 * The source sends one linking server at most two link cache downloads at once.
 * A media probe may read at most 512 MB of one file each hour from one linking server. Past that the source answers `429`, so the probe cannot be used to copy files around the stream and speed limits.
@@ -322,13 +324,14 @@ When no server allows a play, the player shows `This item streams from another s
 | the account you play as on the source may not download media | Turn on downloads for the **Plays as** user on the source |
 | the file's bitrate is above the *n* Mbps the source allows your account | Raise the **Plays as** user's remote bitrate limit on the source, or turn off **Honor remote bitrate limits** |
 | the source allows *n* link streams at once and all are in use | Wait, or raise **Link streams at once** on the source |
+| the source allows each viewer *n* streams at once and all are in use | Stop a stream for that viewer, or raise **Streams per viewer** on the source |
 | this server is already streaming *n* link(s), the most it streams at once | Wait, or raise **All servers** on the linking server |
 | this server is already streaming *n* link(s) from *server*, the most it takes from it | Wait, or raise **From** *server* on the linking server |
 | the file is no longer on the source | The link moves to another server that holds the file, or is deleted |
 | the item is a link on the source, not a file | The source holds a link too. A link is never streamed from another link |
 | *server* could not be reached | The source is down or unreachable from the linking server |
 | *server* was slow to answer | The link's own server took too long and no other server allowed the play |
-| the source answered *status*: *text* | The source would not check. `409` means the linking server's connection is off on the source, and `403` that the call's signature was refused |
+| the source answered *status*: *text* | The source would not check. `403` means it refused the call, such as when the linking server's connection is off there or the signature does not match. `426` means the two Zooid versions share no protocol |
 | the server this link streams from is no longer set up here | The source's connection was deleted or turned off on the linking server |
 | … (also tried *servers*) | Each server listed holds the folder but refused, was unreachable, had no file at that path, or had a different file there |
 | the file is not on this server | Shown for a server tried in place of the source, which has no item at the matching path |
