@@ -318,6 +318,7 @@ public class UpdateSyncTablesTask
     private readonly string? _localServerId;
     private readonly MappingPaths? _paths;
     private readonly HandDeletionStore? _deletions;
+    private HashSet<string> _deleted = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Gets a source file's path here, placing a new title folder of a split mapping.
@@ -545,6 +546,7 @@ public class UpdateSyncTablesTask
         _blacklistExcludedByMapping.Clear();
         _linkingOffered.Clear();
         _linkingAtStart = new Dictionary<string, bool>(_linkingKnown, StringComparer.OrdinalIgnoreCase);
+        _deleted = _deletions?.All() ?? new HashSet<string>(StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -1672,7 +1674,7 @@ public class UpdateSyncTablesTask
 
         foreach (var root in mapping.LocalRoots())
         {
-            if (HandDeletionObserver.KeyOf(root, localPath) is { } key && _deletions.WasDeleted(root, key))
+            if (HandDeletionObserver.KeyOf(root, localPath) is { } key && HandDeletionStore.Contains(_deleted, root, key))
             {
                 return root;
             }

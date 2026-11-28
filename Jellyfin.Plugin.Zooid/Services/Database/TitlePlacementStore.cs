@@ -1,5 +1,6 @@
 #pragma warning disable CA2100 // SQL is internal and parameterized.
 using System;
+using System.Collections.Generic;
 using Jellyfin.Plugin.Zooid.Services.Queue;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -40,6 +41,30 @@ public sealed class TitlePlacementStore : QueueStoreBase
             Add(cmd, "@t", titleFolder);
             using var reader = cmd.ExecuteReader();
             return reader.Read() ? (reader.GetString(0), reader.IsDBNull(1) ? null : Unstamp(reader.GetString(1))) : null;
+        });
+    }
+
+    /// <summary>
+    /// Reads every placement of a mapping at once.
+    /// </summary>
+    /// <param name="mappingKey">The library mapping's key.</param>
+    /// <returns>Each title folder's path, by folder name.</returns>
+    public Dictionary<string, string> All(string mappingKey)
+    {
+        ArgumentNullException.ThrowIfNull(mappingKey);
+        return Read(conn =>
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT TitleFolder, RootPath FROM TitlePlacements WHERE MappingKey = @m";
+            Add(cmd, "@m", mappingKey);
+            var all = new Dictionary<string, string>(StringComparer.Ordinal);
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                all[reader.GetString(0)] = reader.GetString(1);
+            }
+
+            return all;
         });
     }
 

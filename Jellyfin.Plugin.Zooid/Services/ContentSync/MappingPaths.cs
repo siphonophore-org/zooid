@@ -22,6 +22,7 @@ public sealed class MappingPaths
     private readonly TitlePlacementStore _placements;
     private readonly IPluginConfigurationManager _config;
     private readonly Func<string, (long Total, long Free)?> _room;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Dictionary<string, string>> _known = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MappingPaths"/> class.
@@ -87,21 +88,30 @@ public sealed class MappingPaths
         }
 
         var key = KeyOf(server, mapping);
-        var placed = _placements.Get(key, folder);
-        if (placed is { } known && roots.Contains(known.Root, StringComparer.Ordinal))
+        var known = _known.GetOrAdd(key, _placements.All);
+        lock (known)
         {
-            return PathUtilities.TranslatePath(sourcePath, mapping.SourceRootPath, known.Root);
-        }
+            if (known.TryGetValue(folder, out var root) && roots.Contains(root, StringComparer.Ordinal))
+            {
+                return PathUtilities.TranslatePath(sourcePath, mapping.SourceRootPath, root);
+            }
 
-        var pick = PathPlacement.PickNew(mapping.SplitRule, Rooms(roots), incomingBytes);
-        if (pick is null)
-        {
-            return null;
-        }
+            var pick = PathPlacement.PickNew(mapping.SplitRule, Rooms(roots), incomingBytes);
+            if (pick is null)
+            {
+                return null;
+            }
 
-        _placements.Set(key, folder, pick, null);
-        return PathUtilities.TranslatePath(sourcePath, mapping.SourceRootPath, pick);
+            _placements.Set(key, folder, pick, null);
+            known[folder] = pick;
+            return PathUtilities.TranslatePath(sourcePath, mapping.SourceRootPath, pick);
+        }
     }
+
+    /// <summary>
+    /// Forgets the placements read so far, so the next lookup reads them again, as after a folder moved.
+    /// </summary>
+    public void Forget() => _known.Clear();
 
     /// <summary>
     /// Gets where a connection's file could sit here: its path under each of the mapping's paths, without placing anything.

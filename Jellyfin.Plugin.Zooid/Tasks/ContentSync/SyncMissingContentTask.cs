@@ -834,6 +834,7 @@ public class SyncMissingContentTask
         }
 
         _movedToToday[target] = 0;
+        _paths.Forget();
         record.LocalPath = Path.Combine(target, Path.GetRelativePath(root, record.LocalPath));
         _changedFiles.Enqueue(Path.Combine(root, title));
         _changedFiles.Enqueue(record.LocalPath);

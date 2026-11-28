@@ -1,5 +1,6 @@
 #pragma warning disable CA2100 // SQL is internal and parameterized.
 using System;
+using System.Collections.Generic;
 using Jellyfin.Plugin.Zooid.Services.Queue;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -67,6 +68,39 @@ public sealed class HandDeletionStore : QueueStoreBase
             Add(cmd, "@t", title);
             return cmd.ExecuteScalar() is not null;
         });
+    }
+
+    /// <summary>
+    /// Reads every hand deletion at once, for a scan that checks many files.
+    /// </summary>
+    /// <returns>Each deletion as its root and key, joined by a bar.</returns>
+    public HashSet<string> All() => Read(conn =>
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT LocalRoot, TitleFolder FROM HandDeletions";
+        var all = new HashSet<string>(StringComparer.Ordinal);
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            all.Add(reader.GetString(0) + "|" + reader.GetString(1));
+        }
+
+        return all;
+    });
+
+    /// <summary>
+    /// Checks a deletion set from <see cref="All"/> for a file or its title.
+    /// </summary>
+    /// <param name="all">The deletions.</param>
+    /// <param name="localRoot">The path the file would go under.</param>
+    /// <param name="key">Its path under the root, with forward slashes.</param>
+    /// <returns><c>true</c> when the file or its title folder was deleted by hand.</returns>
+    public static bool Contains(HashSet<string> all, string localRoot, string key)
+    {
+        ArgumentNullException.ThrowIfNull(all);
+        ArgumentNullException.ThrowIfNull(key);
+        var cut = key.IndexOf('/', StringComparison.Ordinal);
+        return all.Contains(localRoot + "|" + key) || (cut > 0 && all.Contains(localRoot + "|" + key[..cut]));
     }
 
     /// <summary>
