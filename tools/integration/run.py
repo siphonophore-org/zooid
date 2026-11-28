@@ -1716,8 +1716,7 @@ def scenario_depot(creds, apis):
 
         def held():
             """Runs a Sync Content on the depot and returns whether its pool holds the film."""
-            run_task(b, "ZooidUpdateTables")
-            run_task(b, "ZooidDownloadContent", timeout=600)
+            run_task(b, "ZooidContent", timeout=600)
             titles = b.get("/Zooid/PoolCache/Titles?take=200").get("Items") or []
             return any(film.needle in (t.get("Name") or "") for t in titles)
 
@@ -1727,15 +1726,16 @@ def scenario_depot(creds, apis):
                f"the pool cache is set up, online, and holds the film's bytes ({summary})")
 
         # local learns the depot's holdings on its own Sync Content, then plays the film from the depot.
-        run_task(local, "ZooidDownloadContent")
+        run_task(local, "ZooidContent", timeout=600)
         status, body = film.play_info()
         expect(status == 200, f"the link plays ({status} {body[:200]!r})")
         base = f"/Videos/{film.item['Id']}/stream?static=true&mediaSourceId={film.source['Id']}"
         data = film.original()
         status, _, got = http(local, "GET", base, timeout=120)
         expect(status == 200 and got == data, f"the film streams whole and unchanged ({status}, {len(got)} of {len(data)})")
-        status, _, got = http(local, "GET", base, {"Range": "bytes=100000-199999"}, timeout=120)
-        expect(status == 206 and got == data[100000:200000], f"a range streams the same bytes ({status})")
+        start, end = len(data) // 3, len(data) // 3 * 2
+        status, _, got = http(local, "GET", base, {"Range": f"bytes={start}-{end - 1}"}, timeout=120)
+        expect(status == 206 and got == data[start:end], f"a range streams the same bytes ({status})")
 
         def read_on_depot():
             """Returns whether the depot shows the film as read."""
