@@ -57,7 +57,7 @@ Each title gets a score from 0 to 1, made of three parts.
 | **Watching** | 0.4 | How many of the source's users played each file of the title in the last 30 days, added up, and divided by the count of the most watched title |
 | **Random** | 0.1 | A draw for each title that changes on the 1st of each month |
 
-The source answers the plays through `POST /Zooid/Content/Plays`. It counts every one of its users, but answers only items it offers this server that the **Plays as** user can see. A source that cannot be asked counts its titles as unwatched for that run.
+The source answers the plays through `POST /zooid/content/plays`. It counts every one of its users, but answers only items it offers this server that the **Plays as** user can see. A source that cannot be asked counts its titles as unwatched for that run.
 
 The part that weighs most in a title's score is why it is held, shown as **New**, **Watching**, or **Random** on the **Storage** page. A tie goes to **Watching**, then **New**.
 
@@ -91,7 +91,7 @@ Before each file, the pool cache makes room for it. It drops its own files, lowe
 
 **Fill Pool Cache** is a step of **Sync Content**. It runs after **Copy Content**, so a pool fill never holds up a copy, and only when the scan succeeded. It runs while content sync is on, and has no schedule of its own.
 
-1. **Holdings.** Every server asks each of its connections what its pool cache holds, through `GET /Zooid/Depot/Holdings`. A connection that cannot be asked keeps what it last answered. This runs on every server, so a play can find a holder without asking.
+1. **Holdings.** Every server asks each of its connections what its pool cache holds, through `GET /zooid/depot/holdings`. A connection that cannot be asked keeps what it last answered. This runs on every server, so a play can find a holder without asking.
 2. **Tidy.** On a holder, part files cut short and files the index does not list are deleted from the pool's folder.
 3. **Plan.** The holder scores its titles and plans the spread.
 4. **Drops.** The titles the plan gives up are dropped.
@@ -119,7 +119,7 @@ A marker file, `zooid-pool.id`, ties the pool cache's folder to its drive. Its v
 While it is offline, the pool cache reads as **Storage offline**, never as empty.
 
 * Nothing is filled, dropped, or tidied.
-* `GET /Zooid/Depot/Holdings` and every pool file answer `503`. Connections keep the holdings it last answered, and a play from it falls back to another server.
+* `GET /zooid/depot/holdings` and every pool file answer `503`. Connections keep the holdings it last answered, and a play from it falls back to another server.
 * The **Storage** page shows "Storage offline. Plug the pool cache's drive back in to fill and serve it."
 * Each **Sync Content** run logs a warning that the pool cache's storage is offline.
 
@@ -169,7 +169,7 @@ These limits apply whether or not **Allow linking** is on. The page shows them o
 * **The holder checks the permit with the source's key.** A permit for another connection, another file, or one that ran out is refused with `403`. A holder must be connected to the source to check its permits, which it is since it filled the file from there.
 * **The holder's own offered libraries do not matter.** A connection reads a pool file with the source's permit, whatever the holder offers it.
 * **The source decides every play.** A holder stands in only when the link's own server allows that play for that viewer. So **Allow linking**, **Honor remote bitrate limits**, and the source's per-user rules hold for a play from a holder too. The source is asked even when this server already takes all the streams it can from it.
-* **Holdings go to every connection.** `GET /Zooid/Depot/Holdings` answers any accepted connection that is on. It names each title by its source's server ID and title folder path.
+* **Holdings go to every connection.** `GET /zooid/depot/holdings` answers any accepted connection that is on. It names each title by its source's server ID and title folder path.
 
 ## The Storage Page
 

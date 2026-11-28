@@ -45,4 +45,4 @@ Zooid's database notes its schema and the oldest schema that can read it. A buil
 
 ## Links and Other Servers
 
-[Links](Links.md) need a source that advertises `Link` among its features in `GET /Zooid/Peer/Capabilities`. A server with a **Link** mapping waits for a source that does.
+[Links](Links.md) need a source that advertises `Link` among its features in `GET /zooid/peer/capabilities`. A server with a **Link** mapping waits for a source that does.

@@ -20,7 +20,7 @@ A link is one hop. No `.strm` on a server, one of its links or one a user made, 
 The `.strm` holds one line, an address on the linking server itself:
 
 ```text
-http://127.0.0.1:{port}{base URL}/Zooid/Link/{id}?k={secret}
+http://127.0.0.1:{port}{base URL}/zooid/link/{id}?k={secret}
 ```
 
 No credential for the source is ever written into a file. When someone presses play, the linking server asks the source whether the play is allowed, then streams the file from the source with seeks passed through as byte ranges. Direct play, direct stream, and transcoding all work on the linking server, and the client never sees the link's address.
