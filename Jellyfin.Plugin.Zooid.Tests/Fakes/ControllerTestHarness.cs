@@ -156,7 +156,7 @@ public sealed class ControllerTestHarness : IDisposable
 
     /// <summary>Gets the worker that applies hints, built on first use and never started.</summary>
     public InboundHintWorker InboundWorker
-        => _inboundWorker ??= new InboundHintWorker(Inbound, Config, Clients, null!, null!, null!, Triage, Identity, NullLogger<InboundHintWorker>.Instance);
+        => _inboundWorker ??= new InboundHintWorker(Inbound, Config, Clients, null!, null!, null!, Triage, NullLogger<InboundHintWorker>.Instance);
 
     /// <summary>Gets the handler every client to another server sends through.</summary>
     public StubHandler PeerHandler { get; }

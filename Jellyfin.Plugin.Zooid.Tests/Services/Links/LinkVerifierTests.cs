@@ -41,9 +41,8 @@ public sealed class LinkVerifierTests : IDisposable
         using var client = Client(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)));
         var row = LinkTestTable.Row("aaaa", _store.Media("A.strm"));
 
-        Assert.Throws<ArgumentNullException>(() => new LinkVerifier(null!, null, host, NullLogger<LinkVerifier>.Instance));
-        Assert.Throws<ArgumentNullException>(() => new LinkVerifier(library, null, null!, NullLogger<LinkVerifier>.Instance));
-        Assert.Throws<ArgumentNullException>(() => new LinkVerifier(library, null, host, null!));
+        Assert.Throws<ArgumentNullException>(() => new LinkVerifier(null!, null, NullLogger<LinkVerifier>.Instance));
+        Assert.Throws<ArgumentNullException>(() => new LinkVerifier(library, null, null!));
         Assert.Throws<ArgumentNullException>(() => LinkVerifier.Flagged(null!));
         await Assert.ThrowsAsync<ArgumentNullException>(() => verifier.VerifyAsync(null!, _ => null, CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentNullException>(() => verifier.VerifyAsync(_store.Table, null!, CancellationToken.None));
@@ -228,6 +227,6 @@ public sealed class LinkVerifierTests : IDisposable
     {
         var (library, _) = InterfaceStub.Create<ILibraryManager>();
         var host = TestIdentity.Create();
-        return new LinkVerifier(library, null, host, NullLogger<LinkVerifier>.Instance);
+        return new LinkVerifier(library, null, NullLogger<LinkVerifier>.Instance);
     }
 }

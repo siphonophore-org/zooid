@@ -52,7 +52,7 @@ The agreed name for every concept in this plugin. The UI, the docs, messages, an
 | Split rule | How a split picks the path for a new title folder: **Balanced** or **Fill in order** | `SplitRule` | Strategy, mode |
 | Title folder | The first folder under a mapped path, which holds one show or film. It is never split | `PathPlacement.TitleFolder` | Item folder |
 | Version rule | Which version of a title a mapping keeps when connections offer different files | `VersionRule` | Precedence, quality mode |
-| Versions per title | How many versions a mapping keeps side by side, or **As it came** | `VersionsPerTitle` | Keep both |
+| Versions per title | How many versions a mapping keeps side by side, or **As they came** | `VersionsPerTitle` | Keep both |
 | Storage | How a library mapping keeps its files, as **Copy** or **Link** | | Mode, sync type |
 | Copy | A full file downloaded to this server | | Download, local file |
 | Library filter | **Allow all**, a **Whitelist**, or a **Blacklist** of files, collections, and playlists | `LibraryFilterMode` | Rule, include list |
@@ -135,6 +135,21 @@ The agreed name for every concept in this plugin. The UI, the docs, messages, an
 | Permanent copy | A full copy held in a Link library, with the reason | `KeptCopies` | Kept copy, local override |
 | Turn back into links | Makes permanent copies links again | Unkeep | Revert, demote |
 
+## Pool Cache
+
+| Term | Meaning | In Code | Not |
+| :--- | :--- | :--- | :--- |
+| Pool cache | Whole titles a holder keeps ahead of time for its connections, in its own folder beside the link cache, under the same Cache size | `PoolStore` | Depot cache, store, seed |
+| Pool share | The most of the link cache's **Cache size** the pool cache may use. 0 is off | `PoolSharePercent` | Pool size, quota |
+| Holder | A server with a pool share and a link cache that is on, whatever its role, or a connection that keeps a file in its pool cache | `PoolHolder`, `IsHolder` | Seeder, mirror |
+| Holders per title | How many holders should keep each title | `HoldersPerTitle` | Copies, replicas |
+| Pool fill speed | The most pool fills may use, under the download speed | `PoolFillSpeedMbps` | Seed speed |
+| Monthly data | The most pool fills and pool serving may move in a month, counted again from the 1st in UTC | `MonthlyDataGb`, `PoolAllowance` | Quota, cap |
+| Pool fill | Copying a source's file into the pool cache, checked against its piece list | `PoolFiller` | Seed, prefetch |
+| Holdings | What a holder's pool cache holds, as it answers its connections | `PoolHoldings` | Inventory |
+| Permit | A source's signed word, given with a piece list, that one connection may read one file from a holder | `FilePermit` | Token, ticket, grant |
+| Storage offline | The pool cache's marker file is missing or does not match, as when its drive is gone, so it neither fills, drops, nor serves | `PoolStore.IsOnline` | Unmounted, empty |
+
 ## Housekeeping
 
 | Term | Meaning | Not |
@@ -143,5 +158,5 @@ The agreed name for every concept in this plugin. The UI, the docs, messages, an
 | Server log | Jellyfin's log files | Debug log |
 | Reset | Forgets a sync table's tracking, never media | Wipe, purge |
 | Files | The **Storage** page's chart of one server's synced files as copies, links, and cached links | File stats, breakdown |
-| Usage | The **Storage** page's bar of how much of the link cache is used | Disk usage, capacity |
+| Usage | The **Storage** page's bar of how much of **Cache size** is used, split into the link cache and the pool cache while there is a pool share | Disk usage, capacity |
 | Prune safety limit | The stop that refuses to remove a large share of links or rows in one run | Breaker, guard |

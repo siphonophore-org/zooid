@@ -33,7 +33,6 @@ public sealed class LinkPlaybackSessions
     private readonly CatalogService _catalog;
     private readonly IPluginConfigurationManager _configManager;
     private readonly ISourceServerClientFactory _clientFactory;
-    private readonly IdentityStore _identity;
     private readonly ILogger<LinkSessionController> _controllerLogger;
 
     /// <summary>
@@ -45,7 +44,6 @@ public sealed class LinkPlaybackSessions
     /// <param name="catalog">Knows which libraries each connection is offered, and its Plays as user.</param>
     /// <param name="configManager">Reads the plugin configuration.</param>
     /// <param name="clientFactory">Builds clients for other servers.</param>
-    /// <param name="identity">Gives this server's ID.</param>
     /// <param name="controllerLogger">Writes log entries for the sessions and their controllers.</param>
     public LinkPlaybackSessions(
         ISessionManager sessionManager,
@@ -54,11 +52,9 @@ public sealed class LinkPlaybackSessions
         CatalogService catalog,
         IPluginConfigurationManager configManager,
         ISourceServerClientFactory clientFactory,
-        IdentityStore identity,
         ILogger<LinkSessionController> controllerLogger)
     {
         _clientFactory = clientFactory;
-        _identity = identity;
         _controllerLogger = controllerLogger;
         _sessionManager = sessionManager;
         _libraryManager = libraryManager;
@@ -127,7 +123,7 @@ public sealed class LinkPlaybackSessions
             remoteEndPoint,
             user).ConfigureAwait(false);
 
-        var (controller, isNew) = session.EnsureController<LinkSessionController>(_ => new LinkSessionController(peer.Key, report.SessionKey, _configManager, _clientFactory, _identity, _controllerLogger)).ToValueTuple();
+        var (controller, isNew) = session.EnsureController<LinkSessionController>(_ => new LinkSessionController(peer.Key, report.SessionKey, _configManager, _clientFactory, _controllerLogger)).ToValueTuple();
         (controller as LinkSessionController)?.Touch();
         if (isNew)
         {

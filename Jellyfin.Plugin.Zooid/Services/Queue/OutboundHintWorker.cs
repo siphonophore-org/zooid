@@ -348,7 +348,7 @@ public sealed class OutboundHintWorker : IHostedService, IDisposable
         using var owned = client;
         if (due.Count > 0)
         {
-            var request = new QueueRequest { SenderServerId = _identity.ServerId() };
+            var request = new QueueRequest();
             foreach (var row in due)
             {
                 request.Items.Add(row.ToHint(_identity.ServerId()));
@@ -553,7 +553,7 @@ public sealed class OutboundHintWorker : IHostedService, IDisposable
         {
             using var client = _clientFactory.Create(peer);
             var capabilities = await client.GetPeerCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
-            if (capabilities is not null && !HintProtocol.Compatible(capabilities, _configManager.PluginVersion))
+            if (capabilities is not null && !HintProtocol.Compatible(capabilities))
             {
                 var reason = HintProtocol.ProtocolMismatch(capabilities, _configManager.PluginVersion);
                 if (!state.VersionBlocked)
@@ -575,7 +575,7 @@ public sealed class OutboundHintWorker : IHostedService, IDisposable
                 _logger.LogInformation("'{Peer}' now runs the same Zooid version, so waiting changes go out again", FormatUtilities.SanitizeForLog(peer.DisplayName));
             }
 
-            var interest = await client.GetPeerInterestAsync(_identity.ServerId(), cancellationToken).ConfigureAwait(false);
+            var interest = await client.GetPeerInterestAsync(cancellationToken).ConfigureAwait(false);
             if (interest is null)
             {
                 return;
@@ -627,7 +627,7 @@ public sealed class OutboundHintWorker : IHostedService, IDisposable
         QueueStatusResponse? status;
         try
         {
-            status = await client.GetPeerQueueStatusAsync(_identity.ServerId(), cancellationToken).ConfigureAwait(false);
+            status = await client.GetPeerQueueStatusAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {

@@ -19,7 +19,7 @@ public partial class SourceServerClient
     /// <summary>
     /// Reads peer JSON in either casing and writes enums as strings, as Jellyfin serializes them.
     /// </summary>
-    internal static readonly System.Text.Json.JsonSerializerOptions PeerJsonOptions = new()
+    private static readonly System.Text.Json.JsonSerializerOptions PeerJsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
         Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
@@ -116,13 +116,11 @@ public partial class SourceServerClient
     /// <summary>
     /// Reads which hints the peer wants this server to send it.
     /// </summary>
-    /// <param name="thisServerId">This server's id.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The peer's interest, or null when it gave none.</returns>
-    public async Task<PeerInterest?> GetPeerInterestAsync(string thisServerId, CancellationToken cancellationToken = default)
+    public async Task<PeerInterest?> GetPeerInterestAsync(CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(thisServerId);
-        var (status, parsed, body) = await PeerRequestAsync<PeerInterest>(HttpMethod.Get, "/Zooid/Peer/Interest?serverId=" + Uri.EscapeDataString(thisServerId), null, cancellationToken).ConfigureAwait(false);
+        var (status, parsed, body) = await PeerRequestAsync<PeerInterest>(HttpMethod.Get, "/Zooid/Peer/Interest", null, cancellationToken).ConfigureAwait(false);
         if (status is < 200 or >= 300)
         {
             throw new HttpRequestException($"The peer answered {status} to the interest request: {body}", null, (System.Net.HttpStatusCode)status);
@@ -189,13 +187,11 @@ public partial class SourceServerClient
     /// <summary>
     /// Reads the hints this server sent the peer that it still holds, and those it finished.
     /// </summary>
-    /// <param name="fromServerId">This server's id.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The status, or null when it could not be read.</returns>
-    public async Task<Models.Queue.QueueStatusResponse?> GetPeerQueueStatusAsync(string fromServerId, CancellationToken cancellationToken)
+    public async Task<Models.Queue.QueueStatusResponse?> GetPeerQueueStatusAsync(CancellationToken cancellationToken)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(fromServerId);
-        var (_, parsed, _) = await PeerRequestAsync<Models.Queue.QueueStatusResponse>(HttpMethod.Get, "/Zooid/Peer/Status?serverId=" + Uri.EscapeDataString(fromServerId), null, cancellationToken).ConfigureAwait(false);
+        var (_, parsed, _) = await PeerRequestAsync<Models.Queue.QueueStatusResponse>(HttpMethod.Get, "/Zooid/Peer/Status", null, cancellationToken).ConfigureAwait(false);
         return parsed;
     }
 
@@ -203,7 +199,6 @@ public partial class SourceServerClient
     /// Opens a stream of one of the peer's files for a link here, which the caller owns and disposes.
     /// </summary>
     /// <param name="sourceItemId">The peer's id of the item.</param>
-    /// <param name="callerServerId">This server's ID.</param>
     /// <param name="grant">Who the stream is for.</param>
     /// <param name="viewerId">The opaque ID the viewer has on that connection, or null for the probe.</param>
     /// <param name="range">The Range header to pass on to the peer, or null.</param>
@@ -211,16 +206,15 @@ public partial class SourceServerClient
     /// <param name="fill">Whether this downloads the file into this server's link cache, rather than playing it.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The peer's answer.</returns>
-    public async Task<HttpResponseMessage> OpenPeerStreamAsync(string sourceItemId, string callerServerId, Links.LinkGrant grant, string? viewerId, string? range, bool head, bool fill, CancellationToken cancellationToken = default)
+    public async Task<HttpResponseMessage> OpenPeerStreamAsync(string sourceItemId, Links.LinkGrant grant, string? viewerId, string? range, bool head, bool fill, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(sourceItemId);
         ArgumentNullException.ThrowIfNull(grant);
-        var path = "/Zooid/Peer/Stream/" + Uri.EscapeDataString(sourceItemId)
-            + "?serverId=" + Uri.EscapeDataString(callerServerId ?? string.Empty)
-            + (string.IsNullOrEmpty(viewerId) ? string.Empty : "&viewerId=" + Uri.EscapeDataString(viewerId))
+        var query = (string.IsNullOrEmpty(viewerId) ? string.Empty : "&viewerId=" + Uri.EscapeDataString(viewerId))
             + (grant.Probe ? "&probe=true" : string.Empty)
             + (grant.Download ? "&download=true" : string.Empty)
             + (fill ? "&fill=true" : string.Empty);
+        var path = "/Zooid/Peer/Stream/" + Uri.EscapeDataString(sourceItemId) + (query.Length > 0 ? "?" + query[1..] : string.Empty);
         return await SendPeerStreamAsync(path, range, head, cancellationToken).ConfigureAwait(false);
     }
 
@@ -309,17 +303,16 @@ public partial class SourceServerClient
     /// <param name="kind">Chapter or Trickplay.</param>
     /// <param name="index">The chapter's index, or the tile's.</param>
     /// <param name="width">For a trickplay tile, the width of its set.</param>
-    /// <param name="callerServerId">This server's ID.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The peer's response.</returns>
-    public Task<HttpResponseMessage> OpenLinkImageAsync(string sourceItemId, string kind, int index, int width, string callerServerId, CancellationToken cancellationToken = default)
+    public Task<HttpResponseMessage> OpenLinkImageAsync(string sourceItemId, string kind, int index, int width, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(sourceItemId);
         ArgumentNullException.ThrowIfNull(kind);
 
         return SendPeerStreamAsync(
             "/Zooid/Peer/Links/" + Uri.EscapeDataString(sourceItemId) + "/Images/" + Uri.EscapeDataString(kind) + "/" + index.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                + "?serverId=" + Uri.EscapeDataString(callerServerId ?? string.Empty) + "&width=" + width.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                + "?width=" + width.ToString(System.Globalization.CultureInfo.InvariantCulture),
             null,
             false,
             cancellationToken);

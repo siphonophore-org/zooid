@@ -3,9 +3,6 @@ namespace Jellyfin.Plugin.Zooid.Models.Peer;
 /// <summary>One playback report for a link, from the server that holds the link to the source.</summary>
 public class PeerPlaybackReport
 {
-    /// <summary>Gets or sets the reporting server's ID.</summary>
-    public string ServerId { get; set; } = string.Empty;
-
     /// <summary>Gets or sets what happened.</summary>
     public LinkPlaybackEvent Event { get; set; }
 

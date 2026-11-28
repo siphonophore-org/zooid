@@ -1,4 +1,5 @@
 using System;
+using System.Net.Http;
 using System.Net.Mime;
 using System.Threading;
 using System.Threading.Tasks;
@@ -64,7 +65,7 @@ public class ConnectController : ControllerBase
             return StatusCode(StatusCodes.Status429TooManyRequests);
         }
 
-        var outcome = _joins.Answer(request);
+        var outcome = _joins.Answer(request, PrivateCaller());
         if (outcome.Status == 200)
         {
             return Ok(outcome.Answer);
@@ -97,7 +98,7 @@ public class ConnectController : ControllerBase
             return StatusCode(StatusCodes.Status429TooManyRequests);
         }
 
-        return _introductions.AnswerTicketJoin(join) ? Ok() : StatusCode(StatusCodes.Status403Forbidden);
+        return _introductions.AnswerTicketJoin(join, PrivateCaller()) ? Ok() : StatusCode(StatusCodes.Status403Forbidden);
     }
 
     /// <summary>
@@ -122,24 +123,31 @@ public class ConnectController : ControllerBase
     /// </summary>
     /// <param name="message">The ticket and the signer's details.</param>
     /// <param name="cancellationToken">Cancels the carry.</param>
-    /// <returns>200 when carried, or 403 when the ticket does not fit.</returns>
+    /// <returns>200 when carried, 403 when the ticket does not fit or the server it names refused it, or 502 when that server cannot be reached.</returns>
     [HttpPost("Ticket")]
     [AllowAnonymous]
     [ZooidSigned]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status502BadGateway)]
     public async Task<ActionResult> Ticket([FromBody] IntroductionMessage message, CancellationToken cancellationToken)
     {
         var from = ZooidSignedFilter.ConnectionOf(HttpContext)!;
         try
         {
-            await _introductions.CarryAsync(from.ServerId, message, cancellationToken).ConfigureAwait(false);
-            return Ok();
+            return await _introductions.CarryAsync(from.ServerId, message, cancellationToken).ConfigureAwait(false)
+                ? Ok()
+                : StatusCode(StatusCodes.Status403Forbidden);
         }
         catch (InvalidOperationException ex)
         {
             _logger.LogInformation("Did not carry a ticket from {ServerId}: {Reason}", from.ServerId, ex.Message);
             return StatusCode(StatusCodes.Status403Forbidden);
+        }
+        catch (HttpRequestException ex)
+        {
+            _logger.LogInformation("Could not carry a ticket from {ServerId}: {Reason}", from.ServerId, ex.Message);
+            return StatusCode(StatusCodes.Status502BadGateway);
         }
     }
 
@@ -160,5 +168,29 @@ public class ConnectController : ControllerBase
         return await _introductions.ReceiveAsync(from.ServerId, message, cancellationToken).ConfigureAwait(false)
             ? Ok()
             : StatusCode(StatusCodes.Status403Forbidden);
+    }
+
+    // A caller on a private network may be called back at its private addresses, and one on the internet may not.
+    private bool PrivateCaller()
+    {
+        var address = HttpContext.Connection.RemoteIpAddress;
+        if (address is null)
+        {
+            return false;
+        }
+
+        address = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+        return System.Net.IPAddress.IsLoopback(address) || address.IsIPv6LinkLocal || address.IsIPv6UniqueLocal || IsPrivateV4(address);
+    }
+
+    private static bool IsPrivateV4(System.Net.IPAddress address)
+    {
+        if (address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
+        {
+            return false;
+        }
+
+        var b = address.GetAddressBytes();
+        return b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] <= 31) || (b[0] == 192 && b[1] == 168) || (b[0] == 100 && b[1] >= 64 && b[1] <= 127) || (b[0] == 169 && b[1] == 254);
     }
 }

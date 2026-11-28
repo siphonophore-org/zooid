@@ -41,7 +41,6 @@ public sealed class LinkCacheFiller : BackgroundService
     private readonly IServiceProvider _services;
     private readonly IPluginConfigurationManager _configManager;
     private readonly ISourceServerClientFactory _clientFactory;
-    private readonly IdentityStore _identity;
     private readonly ISessionManager _sessionManager;
     private readonly ILibraryManager _libraryManager;
     private readonly ILogger<LinkCacheFiller> _logger;
@@ -62,7 +61,6 @@ public sealed class LinkCacheFiller : BackgroundService
     /// <param name="services">Resolves the content sync table on demand.</param>
     /// <param name="configManager">Reads the plugin configuration.</param>
     /// <param name="clientFactory">Builds clients for other servers.</param>
-    /// <param name="identity">Gives this server's ID.</param>
     /// <param name="sessionManager">Raises the playback events that queue a file.</param>
     /// <param name="libraryManager">Finds the version played and the episodes ahead.</param>
     /// <param name="logger">Writes log entries.</param>
@@ -72,7 +70,6 @@ public sealed class LinkCacheFiller : BackgroundService
         IServiceProvider services,
         IPluginConfigurationManager configManager,
         ISourceServerClientFactory clientFactory,
-        IdentityStore identity,
         ISessionManager sessionManager,
         ILibraryManager libraryManager,
         ILogger<LinkCacheFiller> logger)
@@ -82,7 +79,6 @@ public sealed class LinkCacheFiller : BackgroundService
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configManager);
         ArgumentNullException.ThrowIfNull(clientFactory);
-        ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(sessionManager);
         ArgumentNullException.ThrowIfNull(libraryManager);
         ArgumentNullException.ThrowIfNull(logger);
@@ -91,7 +87,6 @@ public sealed class LinkCacheFiller : BackgroundService
         _services = services;
         _configManager = configManager;
         _clientFactory = clientFactory;
-        _identity = identity;
         _sessionManager = sessionManager;
         _libraryManager = libraryManager;
         _logger = logger;
@@ -386,7 +381,6 @@ public sealed class LinkCacheFiller : BackgroundService
         {
             using var response = await client.OpenPeerStreamAsync(
                 fill.LinkId,
-                _identity.ServerId(),
                 new LinkGrant(fill.UserId, fill.UserId is null),
                 LinkViewer.IdFor(server, fill.UserId),
                 null,

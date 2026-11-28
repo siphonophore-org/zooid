@@ -30,7 +30,6 @@ public sealed class LinkRehomer
     private readonly IPluginConfigurationManager _configManager;
     private readonly ISourceServerClientFactory _clientFactory;
     private readonly ContentSyncTableManager _table;
-    private readonly IdentityStore _identity;
     private readonly LinkWriter? _writer;
     private readonly ILogger<LinkRehomer> _logger;
 
@@ -40,26 +39,22 @@ public sealed class LinkRehomer
     /// <param name="configManager">Reads the plugin configuration.</param>
     /// <param name="clientFactory">Builds clients for other servers.</param>
     /// <param name="table">Holds the link's row.</param>
-    /// <param name="identity">Gives this server's ID.</param>
     /// <param name="logger">Writes log entries.</param>
     /// <param name="writer">Rewrites the .strm when the link's id changes, or null to leave it for the next run.</param>
     public LinkRehomer(
         IPluginConfigurationManager configManager,
         ISourceServerClientFactory clientFactory,
         ContentSyncTableManager table,
-        IdentityStore identity,
         ILogger<LinkRehomer> logger,
         LinkWriter? writer = null)
     {
         ArgumentNullException.ThrowIfNull(configManager);
         ArgumentNullException.ThrowIfNull(clientFactory);
         ArgumentNullException.ThrowIfNull(table);
-        ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(logger);
         _configManager = configManager;
         _clientFactory = clientFactory;
         _table = table;
-        _identity = identity;
         _logger = logger;
         _writer = writer;
     }
@@ -86,7 +81,7 @@ public sealed class LinkRehomer
                 {
                     using var client = _clientFactory.Create(alternate.Server);
                     answer = await client.CheckLinkStreamAsync(
-                        new LinkStreamCheckRequest { ServerId = _identity.ServerId(), Path = alternate.SourcePath, Probe = true },
+                        new LinkStreamCheckRequest { Path = alternate.SourcePath, Probe = true },
                         cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is HttpRequestException or IOException or ArgumentException || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))

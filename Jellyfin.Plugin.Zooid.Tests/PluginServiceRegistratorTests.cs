@@ -65,7 +65,7 @@ public sealed class PluginServiceRegistratorTests
     }
 
     /// <summary>
-    /// Nine background services are registered. The schedule cleaner is built for itself, and the other eight are each the one
+    /// Thirteen background services are registered. The schedule cleaner is built for itself, and the other twelve are each the one
     /// singleton instance the controllers and the publisher use.
     /// True: a worker the pages talk to is the same object Jellyfin started.
     /// False: a second copy would run beside it, each with its own queue and timers.
@@ -76,10 +76,10 @@ public sealed class PluginServiceRegistratorTests
         var services = Registered();
         var hosted = services.Where(d => d.ServiceType == typeof(IHostedService)).ToList();
 
-        Assert.Equal(12, hosted.Count);
+        Assert.Equal(13, hosted.Count);
         Assert.Equal(new[] { typeof(HiddenTaskScheduleCleaner) }, hosted.Where(d => d.ImplementationType is not null).Select(d => d.ImplementationType!).ToArray());
-        Assert.Equal(11, hosted.Count(d => d.ImplementationFactory is not null));
-        var workers = new[] { "HandDeletionObserver", "InboundHintWorker", "LinkCacheFiller", "LinkPlaybackReporter", "LinkProbe", "LinkSessionSweeper", "LocalChangeObserver", "MovedUserDataObserver", "OutboundHintWorker", "PieceHasher", "QueueMaintenanceService" };
+        Assert.Equal(12, hosted.Count(d => d.ImplementationFactory is not null));
+        var workers = new[] { "HandDeletionObserver", "InboundHintWorker", "LinkCacheFiller", "LinkPlaybackReporter", "LinkProbe", "LinkSessionSweeper", "LocalChangeObserver", "MovedUserDataObserver", "OutboundHintWorker", "OutgoingJoinRetrier", "PieceHasher", "QueueMaintenanceService" };
         Assert.All(workers, name => Assert.Contains(services, d => d.ServiceType.Name == name && d.Lifetime == ServiceLifetime.Singleton));
     }
 

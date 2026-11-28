@@ -37,7 +37,6 @@ public sealed class LinkSessionController : ISessionController
     private readonly string _sessionKey;
     private readonly IPluginConfigurationManager _configManager;
     private readonly ISourceServerClientFactory _clientFactory;
-    private readonly IdentityStore _identity;
     private readonly ILogger _logger;
 
     /// <summary>
@@ -47,15 +46,13 @@ public sealed class LinkSessionController : ISessionController
     /// <param name="sessionKey">The viewer's session key on the linking server.</param>
     /// <param name="configManager">Reads the plugin configuration.</param>
     /// <param name="clientFactory">Builds clients for other servers.</param>
-    /// <param name="identity">Gives this server's ID.</param>
     /// <param name="logger">Writes log entries.</param>
-    public LinkSessionController(string peerKey, string sessionKey, IPluginConfigurationManager configManager, ISourceServerClientFactory clientFactory, IdentityStore identity, ILogger logger)
+    public LinkSessionController(string peerKey, string sessionKey, IPluginConfigurationManager configManager, ISourceServerClientFactory clientFactory, ILogger logger)
     {
         _peerKey = peerKey;
         _sessionKey = sessionKey;
         _configManager = configManager;
         _clientFactory = clientFactory;
-        _identity = identity;
         _logger = logger;
     }
 
@@ -120,7 +117,6 @@ public sealed class LinkSessionController : ISessionController
             return;
         }
 
-        request.ServerId = _identity.ServerId();
         request.SessionKey = _sessionKey;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(SendTimeout);

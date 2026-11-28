@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.Http;
 using System.Net.Mime;
 using System.Threading;
 using System.Threading.Tasks;
@@ -30,6 +31,7 @@ public class ConnectionsController : ControllerBase
     private readonly IPluginConfigurationManager _config;
     private readonly PairKeyCache _keys;
     private readonly TimeProvider _time;
+    private readonly ConnectionRows _rows;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ConnectionsController"/> class.
@@ -42,7 +44,7 @@ public class ConnectionsController : ControllerBase
     /// <param name="config">Reads and saves the block list.</param>
     /// <param name="keys">Forgets keys after a new identity.</param>
     /// <param name="time">The clock that decides which codes have expired.</param>
-    public ConnectionsController(IdentityStore identity, ConnectStore store, ConnectionBook book, JoinService joins, IntroductionService introductions, IPluginConfigurationManager config, PairKeyCache keys, TimeProvider time)
+    public ConnectionsController(IdentityStore identity, ConnectStore store, ConnectionBook book, JoinService joins, IntroductionService introductions, IPluginConfigurationManager config, PairKeyCache keys, TimeProvider time, ConnectionRows rows)
     {
         ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(store);
@@ -52,6 +54,8 @@ public class ConnectionsController : ControllerBase
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(keys);
         ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(rows);
+        _rows = rows;
         _identity = identity;
         _store = store;
         _book = book;
@@ -83,7 +87,7 @@ public class ConnectionsController : ControllerBase
         var now = _time.GetUtcNow().ToUnixTimeSeconds();
         overview.Codes.AddRange(state.Codes.Where(c => c.ExpiresUnix > now).Select(c => new CodeRow(c.CodeId, c.ExpiresUnix, c.AcceptOnUse, c.UsedBy.Length > 0)));
         overview.Outgoing.AddRange(state.Outgoing.Select(o => (o, JoinCode.Decode(o.Code))).Where(t => t.Item2 is not null).Select(t => new OutgoingRow(
-            t.Item2!.ServerId, ServerIds.Fingerprint(t.Item2.ServerId), t.Item2.Url, t.o.LastAnswer, t.o.Code)));
+            t.Item2!.ServerId, ServerIds.Fingerprint(t.Item2.ServerId), t.Item2.Url, t.o.LastAnswer, t.o.LastAskedUnix, t.Item2.ExpiresUnix)));
         return Ok(overview);
     }
 
@@ -104,6 +108,10 @@ public class ConnectionsController : ControllerBase
         catch (InvalidOperationException ex)
         {
             return Ok(new ConnectResult(400, ex.Message));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException)
+        {
+            return Ok(new ConnectResult(502, "That server could not be reached. Try again later."));
         }
     }
 
@@ -137,6 +145,37 @@ public class ConnectionsController : ControllerBase
     }
 
     /// <summary>
+    /// Tries again a join this server started that waits on the other server.
+    /// </summary>
+    /// <param name="serverId">The ID of the server whose code it used.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>The outcome, or 404 when no join waits on that server.</returns>
+    [HttpPost("Outgoing/{serverId}/Retry")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ConnectResult>> RetryOutgoing(string serverId, CancellationToken cancellationToken)
+    {
+        var outcome = await _joins.RetryOutgoingAsync(serverId, cancellationToken).ConfigureAwait(false);
+        if (outcome is null)
+        {
+            return NotFound();
+        }
+
+        var message = outcome.Status == 200 ? "Connected to " + outcome.Answer!.Name + "." : outcome.Reason ?? string.Empty;
+        return Ok(new ConnectResult(outcome.Status, message));
+    }
+
+    /// <summary>
+    /// Stops a join this server started that waits on the other server.
+    /// </summary>
+    /// <param name="serverId">The ID of the server whose code it used.</param>
+    /// <returns>204, or 404 when no join waits on that server.</returns>
+    [HttpDelete("Outgoing/{serverId}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public ActionResult WithdrawOutgoing(string serverId) => _joins.WithdrawOutgoing(serverId) ? NoContent() : NotFound();
+
+    /// <summary>
     /// Accepts a join or introduction waiting on this server.
     /// </summary>
     /// <param name="kind">Join, IntroduceAsk, or Introduction.</param>
@@ -155,7 +194,7 @@ public class ConnectionsController : ControllerBase
                 case PendingKind.Join:
                     var pending = _store.Load().Pending.FirstOrDefault(p => p.Kind == PendingKind.Join && p.ServerId == serverId)
                         ?? throw new InvalidOperationException("No join from that server is waiting.");
-                    _book.Accept(new PublicIdentity(pending.ServerId, pending.SigningPublicKey, pending.ExchangePublicKey, pending.InstallMarker), pending.Name, pending.Role, pending.Urls);
+                    _book.Accept(new PublicIdentity(pending.ServerId, pending.SigningPublicKey, pending.ExchangePublicKey, pending.InstallMarker), pending.Name, pending.Role, pending.Urls, pending.AllowPrivateNetwork);
                     _store.Update(s => s.Pending.RemoveAll(p => p.Kind == PendingKind.Join && p.ServerId == serverId));
                     return Ok(new ConnectResult(200, "Accepted. The join finishes the next time that server asks."));
                 case PendingKind.IntroduceAsk:
@@ -169,6 +208,10 @@ public class ConnectionsController : ControllerBase
         catch (InvalidOperationException ex)
         {
             return Ok(new ConnectResult(400, ex.Message));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException)
+        {
+            return Ok(new ConnectResult(502, "That server could not be reached. Try again later."));
         }
     }
 
@@ -226,17 +269,21 @@ public class ConnectionsController : ControllerBase
         {
             return Ok(new ConnectResult(400, ex.Message));
         }
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException)
+        {
+            return Ok(new ConnectResult(502, "That server could not be reached. Try again later."));
+        }
     }
 
     /// <summary>
-    /// Cuts a connection. Copies and pool files stay.
+    /// Cuts a connection and removes its rows, hints, and links. Copies and pool files stay.
     /// </summary>
     /// <param name="serverId">The other server's ID.</param>
     /// <returns>204, or 404 when there is no such connection.</returns>
     [HttpPost("{serverId}/Cut")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public ActionResult Cut(string serverId) => _book.Cut(serverId) ? NoContent() : NotFound();
+    public ActionResult Cut(string serverId) => CutAndForget(serverId) ? NoContent() : NotFound();
 
     /// <summary>
     /// Blocks or unblocks a server ID. Blocking also cuts the connection.
@@ -268,7 +315,7 @@ public class ConnectionsController : ControllerBase
 
         if (blocked)
         {
-            _book.Cut(serverId);
+            CutAndForget(serverId);
             _store.Update(s => s.Pending.RemoveAll(p => p.ServerId == serverId));
         }
 
@@ -286,5 +333,17 @@ public class ConnectionsController : ControllerBase
         var made = _identity.Renew();
         _keys.Clear();
         return Ok(new ConnectResult(200, ServerIds.Fingerprint(PublicIdentity.Of(made).ServerId)));
+    }
+
+    private bool CutAndForget(string serverId)
+    {
+        var gone = _book.Cut(serverId);
+        if (gone is null)
+        {
+            return false;
+        }
+
+        _rows.Forget(gone.Key, serverId);
+        return true;
     }
 }

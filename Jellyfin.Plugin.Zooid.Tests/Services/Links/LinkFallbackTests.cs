@@ -29,6 +29,21 @@ public class LinkFallbackTests
     private static readonly LinkEntry Link = new("/media/Movies/Film (2024)/Film (2024).strm", "/media/Movies/Film (2024)/Film (2024).mkv", "aaaa", "a", 1000);
 
     /// <summary>
+    /// A play is reported to the server it streams from, except a holder, which has no users, so the link's own server hears of it.
+    /// True: a play from a holder still shows on its source and counts as watched there.
+    /// False: reports would go to a holder that cannot apply them, and the source would never see the play.
+    /// </summary>
+    [Fact]
+    public void ReportedTo_HolderReportsToTheLinksOwnServer()
+    {
+        var other = new LinkRoute("b", "bbbb");
+
+        Assert.Equal(new LinkRoute("a", "aaaa"), LinkFallback.ReportedTo(Link, new HolderRoute("d", "aaaa", "1000-abc")));
+        Assert.Equal(new LinkRoute("a", "aaaa"), LinkFallback.ReportedTo(Link, null));
+        Assert.Same(other, LinkFallback.ReportedTo(Link, other));
+    }
+
+    /// <summary>
     /// A link on any path of a split mapping maps back to the same file on the other server.
     /// True: a film placed on the second disk of a split still falls back to another server.
     /// False: only links under the mapping's first path could stream from anywhere else.
@@ -478,7 +493,7 @@ public class LinkFallbackTests
         Assert.Equal("a", (await limited.ChooseAsync(Link, watching, null, CancellationToken.None)).Route!.ServerKey);
 
         // Two in all, and two are streaming.
-        var capped = new LinkAccess(new FakeConfig(new PluginConfiguration { Servers = new List<SourceServer> { Server("a", "/src/a"), b }, LinkMaxStreamsTotal = 2 }), new Factory(peers), TestIdentity.Create(), NullLogger<LinkAccess>.Instance, new LinkHealth(), LinkAccess.Hedge)
+        var capped = new LinkAccess(new FakeConfig(new PluginConfiguration { Servers = new List<SourceServer> { Server("a", "/src/a"), b }, LinkMaxStreamsTotal = 2 }), new Factory(peers), NullLogger<LinkAccess>.Instance, new LinkHealth(), LinkAccess.Hedge)
         {
             Grants = grants
         };
@@ -513,7 +528,7 @@ public class LinkFallbackTests
 
     private static LinkAccess Access(Peers peers, LinkHealth health, TimeSpan hedge, params SourceServer[] servers)
     {
-        return new LinkAccess(new FakeConfig(Config(servers)), new Factory(peers), TestIdentity.Create(), NullLogger<LinkAccess>.Instance, health, hedge);
+        return new LinkAccess(new FakeConfig(Config(servers)), new Factory(peers), NullLogger<LinkAccess>.Instance, health, hedge);
     }
 
     private sealed class Peers : Dictionary<string, Func<LinkStreamCheckRequest, HttpResponseMessage>>

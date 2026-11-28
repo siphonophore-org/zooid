@@ -32,7 +32,6 @@ public sealed class PeerSegmentReaderTests : IDisposable
     private readonly SyncDatabase _database;
     private readonly MediaSegmentStore _store;
     private readonly PeerSegmentReader _reader;
-    private readonly InterfaceStub _users;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PeerSegmentReaderTests"/> class with a library that holds one film with an intro, and one show.
@@ -54,11 +53,9 @@ public sealed class PeerSegmentReaderTests : IDisposable
                 ? Array.Empty<MediaSegmentDto>()
                 : new[] { new MediaSegmentDto { ItemId = FilmId, Type = MediaSegmentType.Intro, StartTicks = 10, EndTicks = 20 } });
         });
-        var (users, usersStub) = InterfaceStub.Create<IUserManager>();
-        _users = usersStub;
         _database = new SyncDatabase(NullLogger<SyncDatabase>.Instance, _folder.DataPath);
         _store = new MediaSegmentStore(new FixedProvider(_database), NullLogger<MediaSegmentStore>.Instance);
-        _reader = new PeerSegmentReader(library, users, segments, _store);
+        _reader = new PeerSegmentReader(library, segments, _store);
     }
 
     /// <inheritdoc/>
@@ -77,13 +74,11 @@ public sealed class PeerSegmentReaderTests : IDisposable
     public void Constructor_MissingDependency_Throws()
     {
         var library = InterfaceStub.Create<ILibraryManager>().Proxy;
-        var users = InterfaceStub.Create<IUserManager>().Proxy;
         var segments = InterfaceStub.Create<IMediaSegmentManager>().Proxy;
 
-        Assert.Throws<ArgumentNullException>(() => new PeerSegmentReader(null!, users, segments, _store));
-        Assert.Throws<ArgumentNullException>(() => new PeerSegmentReader(library, null!, segments, _store));
-        Assert.Throws<ArgumentNullException>(() => new PeerSegmentReader(library, users, null!, _store));
-        Assert.Throws<ArgumentNullException>(() => new PeerSegmentReader(library, users, segments, null!));
+        Assert.Throws<ArgumentNullException>(() => new PeerSegmentReader(null!, segments, _store));
+        Assert.Throws<ArgumentNullException>(() => new PeerSegmentReader(library, null!, _store));
+        Assert.Throws<ArgumentNullException>(() => new PeerSegmentReader(library, segments, null!));
     }
 
     /// <summary>
@@ -94,7 +89,7 @@ public sealed class PeerSegmentReaderTests : IDisposable
     [Fact]
     public async Task ReadAsync_Film_GivesItsSegmentsWithTheFile()
     {
-        var answer = await _reader.ReadAsync(new[] { FilmId.ToString("N") }, null);
+        var answer = await _reader.ReadAsync(new[] { FilmId.ToString("N") }, Everything);
 
         var item = Assert.Single(answer.Items);
         Assert.True(item.Found);
@@ -119,7 +114,7 @@ public sealed class PeerSegmentReaderTests : IDisposable
         _copied = copied;
         _store.Save(new[] { new Jellyfin.Plugin.Zooid.Models.MetadataSync.SourceMediaSegments(FilmId.ToString("N"), "a", "x", Array.Empty<Jellyfin.Plugin.Zooid.Models.Peer.PeerSegment>(), null, null, DateTime.UtcNow, "first-id") });
 
-        var answer = await _reader.ReadAsync(new[] { FilmId.ToString("N") }, null);
+        var answer = await _reader.ReadAsync(new[] { FilmId.ToString("N") }, Everything);
 
         Assert.Equal(origin, Assert.Single(answer.Items).OriginServerId);
     }
@@ -134,25 +129,26 @@ public sealed class PeerSegmentReaderTests : IDisposable
     {
         var ids = new[] { "not-an-id", Guid.NewGuid().ToString("N"), ShowId.ToString("N"), FilmId.ToString() };
 
-        var answer = await _reader.ReadAsync(ids, null);
+        var answer = await _reader.ReadAsync(ids, Everything);
 
         Assert.Equal(ids, answer.Items.Select(i => i.ItemId));
         Assert.Equal(new[] { false, false, false, true }, answer.Items.Select(i => i.Found));
-        await Assert.ThrowsAsync<ArgumentNullException>(() => _reader.ReadAsync(null!, null));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => _reader.ReadAsync(null!, Everything));
     }
 
     /// <summary>
-    /// A standard user whose account is gone is told nothing.
-    /// True: a scoped key cannot learn what this server holds unless its user can see it.
-    /// False: a standard user's key could read every file's segments.
+    /// An item the connection may not read is not found, and nothing is asked about it.
+    /// True: a connection learns nothing about an item outside what it is offered.
+    /// False: a connection could read every file's segments.
     /// </summary>
     [Fact]
-    public async Task ReadAsync_ScopedUserGone_FindsNothing()
+    public async Task ReadAsync_NotReadable_FindsNothing()
     {
-        var answer = await _reader.ReadAsync(new[] { FilmId.ToString("N") }, Guid.NewGuid());
+        var answer = await _reader.ReadAsync(new[] { FilmId.ToString("N") }, _ => false);
 
         Assert.False(Assert.Single(answer.Items).Found);
         Assert.Empty(_askedWith);
-        Assert.Contains(_users.Calls, c => c.Name == nameof(IUserManager.GetUserById));
     }
+
+    private static bool Everything(MediaBrowser.Controller.Entities.BaseItem item) => true;
 }

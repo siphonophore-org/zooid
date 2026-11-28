@@ -58,7 +58,7 @@ public sealed class LinkCacheFillerTests : IDisposable
         var host = TestIdentity.Create();
         (var sessions, _sessionStub) = InterfaceStub.Create<ISessionManager>();
         var (library, _) = InterfaceStub.Create<ILibraryManager>();
-        _filler = new LinkCacheFiller(_cache, _registry, services, configManager, new FakeClientFactory(), host, sessions, library, NullLogger<LinkCacheFiller>.Instance);
+        _filler = new LinkCacheFiller(_cache, _registry, services, configManager, new FakeClientFactory(), sessions, library, NullLogger<LinkCacheFiller>.Instance);
     }
 
     /// <inheritdoc/>
@@ -85,15 +85,14 @@ public sealed class LinkCacheFillerTests : IDisposable
         var logger = NullLogger<LinkCacheFiller>.Instance;
         var episode = new Episode();
 
-        Assert.Throws<ArgumentNullException>(() => new LinkCacheFiller(null!, _registry, services, config, factory, host, sessions, library, logger));
-        Assert.Throws<ArgumentNullException>(() => new LinkCacheFiller(_cache, null!, services, config, factory, host, sessions, library, logger));
-        Assert.Throws<ArgumentNullException>(() => new LinkCacheFiller(_cache, _registry, null!, config, factory, host, sessions, library, logger));
-        Assert.Throws<ArgumentNullException>(() => new LinkCacheFiller(_cache, _registry, services, null!, factory, host, sessions, library, logger));
-        Assert.Throws<ArgumentNullException>(() => new LinkCacheFiller(_cache, _registry, services, config, null!, host, sessions, library, logger));
-        Assert.Throws<ArgumentNullException>(() => new LinkCacheFiller(_cache, _registry, services, config, factory, null!, sessions, library, logger));
-        Assert.Throws<ArgumentNullException>(() => new LinkCacheFiller(_cache, _registry, services, config, factory, host, null!, library, logger));
-        Assert.Throws<ArgumentNullException>(() => new LinkCacheFiller(_cache, _registry, services, config, factory, host, sessions, null!, logger));
-        Assert.Throws<ArgumentNullException>(() => new LinkCacheFiller(_cache, _registry, services, config, factory, host, sessions, library, null!));
+        Assert.Throws<ArgumentNullException>(() => new LinkCacheFiller(null!, _registry, services, config, factory, sessions, library, logger));
+        Assert.Throws<ArgumentNullException>(() => new LinkCacheFiller(_cache, null!, services, config, factory, sessions, library, logger));
+        Assert.Throws<ArgumentNullException>(() => new LinkCacheFiller(_cache, _registry, null!, config, factory, sessions, library, logger));
+        Assert.Throws<ArgumentNullException>(() => new LinkCacheFiller(_cache, _registry, services, null!, factory, sessions, library, logger));
+        Assert.Throws<ArgumentNullException>(() => new LinkCacheFiller(_cache, _registry, services, config, null!, sessions, library, logger));
+        Assert.Throws<ArgumentNullException>(() => new LinkCacheFiller(_cache, _registry, services, config, factory, null!, library, logger));
+        Assert.Throws<ArgumentNullException>(() => new LinkCacheFiller(_cache, _registry, services, config, factory, sessions, null!, logger));
+        Assert.Throws<ArgumentNullException>(() => new LinkCacheFiller(_cache, _registry, services, config, factory, sessions, library, null!));
         Assert.Throws<ArgumentNullException>(() => LinkCacheFiller.Ahead(null!, episode, 1));
         Assert.Throws<ArgumentNullException>(() => LinkCacheFiller.Ahead(new[] { episode }, null!, 1));
         Assert.Throws<ArgumentNullException>(() => LinkCacheFiller.MappingFor(null!, new SyncItem()));
@@ -239,7 +238,7 @@ public sealed class LinkCacheFillerTests : IDisposable
         var host = TestIdentity.Create();
         var (sessions, _) = InterfaceStub.Create<ISessionManager>();
         var (library, _) = InterfaceStub.Create<ILibraryManager>();
-        using var filler = new LinkCacheFiller(_cache, _registry, services, new FakeConfigManager(_config), new FakeClientFactory(), host, sessions, library, NullLogger<LinkCacheFiller>.Instance);
+        using var filler = new LinkCacheFiller(_cache, _registry, services, new FakeConfigManager(_config), new FakeClientFactory(), sessions, library, NullLogger<LinkCacheFiller>.Instance);
 
         var failure = Record.Exception(filler.Reconcile);
 

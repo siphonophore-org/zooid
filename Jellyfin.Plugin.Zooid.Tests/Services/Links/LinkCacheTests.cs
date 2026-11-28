@@ -316,7 +316,7 @@ public sealed class LinkCacheTests : IDisposable
         var data = Enumerable.Range(0, 1000).Select(i => (byte)(i % 251)).ToArray();
         File.WriteAllBytes(cache.PartPathFor(A, ".mkv"), data);
         Assert.True(cache.Complete(A, ".mkv", data.Length, CacheReason.Played));
-        var streamer = new LinkStreamer(new FakeConfig(_config), null!, null!, null!, new LinkGrants(), new LinkHealth(), NullLogger<LinkStreamer>.Instance, LinkStreamer.StallTimeout, cache);
+        var streamer = new LinkStreamer(new FakeConfig(_config), null!, null!, new LinkGrants(), new LinkHealth(), NullLogger<LinkStreamer>.Instance, LinkStreamer.StallTimeout, cache);
         var context = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
         var body = new MemoryStream();
         context.Request.Method = "GET";
@@ -342,7 +342,7 @@ public sealed class LinkCacheTests : IDisposable
         var data = Enumerable.Range(0, 1000).Select(i => (byte)(i % 251)).ToArray();
         File.WriteAllBytes(cache.PartPathFor(A, ".mkv"), data);
         Assert.True(cache.Complete(A, ".mkv", data.Length, CacheReason.Played));
-        var streamer = new LinkStreamer(new FakeConfig(_config), null!, null!, null!, new LinkGrants(), new LinkHealth(), NullLogger<LinkStreamer>.Instance, LinkStreamer.StallTimeout, cache);
+        var streamer = new LinkStreamer(new FakeConfig(_config), null!, null!, new LinkGrants(), new LinkHealth(), NullLogger<LinkStreamer>.Instance, LinkStreamer.StallTimeout, cache);
         var context = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
         var body = new MemoryStream();
         context.Request.Method = "GET";

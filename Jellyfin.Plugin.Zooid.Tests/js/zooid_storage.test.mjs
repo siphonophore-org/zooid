@@ -1,6 +1,7 @@
 // zooid_storage.test.mjs
 // Tests for zooid_storage.js: that a load failure shows on the page status and never in an alert, that the page says so
-// when no sync type that uses storage is on, the server tabs, the count cards and library rows, and the editor sidecar's save.
+// when no sync type that uses storage is on, the server tabs, the count cards and library rows, the editor sidecar's save,
+// and the pool cache beside the link cache.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,7 +13,8 @@ globalThis.setInterval = function () { return 1; };
 
 var IDS = ['storageStatus', 'storageDisabled', 'storageFiltersOnly', 'storageNoServers', 'btnStorageMapLibraries', 'storageContent', 'storageServerPicker',
     'storageServerContent', 'storageServerOff', 'storageSummary', 'storageLibraryList', 'storageNoLibraries', 'storageItemsSection', 'storageItemsStatus',
-    'storageItemsTableContainer', 'storageCacheLine', 'storageCacheMeter', 'storageCacheText'];
+    'storageItemsTableContainer', 'storageCacheLine', 'storageCacheMeter', 'storageCacheText', 'storagePoolSection', 'storagePoolOffline', 'storagePoolMonth',
+    'storagePoolTableContainer'];
 
 // t
 // The strings bag the pure helpers take, in US English.
@@ -235,4 +237,58 @@ test('itemsParams asks for the picked server and the storage the filter names', 
     assert.deepEqual(mod.itemsParams('den', 'copy'), { serverKey: 'den', storage: 'Copy', cached: null });
     assert.deepEqual(mod.itemsParams('den', 'link'), { serverKey: 'den', storage: 'Link', cached: null });
     assert.deepEqual(mod.itemsParams('den', 'cached'), { serverKey: 'den', storage: null, cached: 'true' });
+});
+
+test('cacheMeterSpec splits Cache size into the link cache and the pool cache while there is a pool share', async function () {
+    var mod = await loadScript('zooid_storage.js');
+    var cache = { UsedBytes: 100, LimitBytes: 1000 };
+    assert.deepEqual(mod.cacheMeterSpec(cache, null, t), { label: 'Link cache', used: 100, total: 1000, parts: null });
+    assert.deepEqual(mod.cacheMeterSpec(cache, { Enabled: false }, t), { label: 'Link cache', used: 100, total: 1000, parts: null });
+    assert.deepEqual(mod.cacheMeterSpec(cache, { Enabled: true, UsedBytes: 300 }, t), {
+        label: 'Cache size',
+        used: 400,
+        total: 1000,
+        parts: [{ label: 'Link cache', value: 100 }, { label: 'Pool cache', value: 300 }]
+    });
+});
+
+test('poolMonthText says what moved this month, against Monthly data when there is one', async function () {
+    var mod = await loadScript('zooid_storage.js');
+    var size = function (bytes) { return bytes + ' B'; };
+    assert.equal(mod.poolMonthText({ MonthUsedBytes: 5, MonthLimitBytes: 0 }, t, size), '5 B moved this month.');
+    assert.equal(mod.poolMonthText({ MonthUsedBytes: 5, MonthLimitBytes: 9 }, t, size), '5 B of 9 B moved this month.');
+});
+
+test('with a pool share the bar shows both caches, the Pool cache section lists its titles, and an offline pool says Storage offline', async function () {
+    function answer(pool) {
+        return function (options) {
+            var url = String(options.url);
+            if (url === 'Zooid/LinkCache') return Promise.resolve({ Enabled: true, UsedBytes: 1073741824, LimitBytes: 4294967296 });
+            if (url === 'Zooid/PoolCache') return Promise.resolve(pool);
+            if (url.indexOf('Zooid/PoolCache/Titles') === 0) return Promise.resolve({ Items: [{ TitleId: 't', Name: 'Bluey', Source: 'Den', Reason: 'Watching', Bytes: 10 }], TotalCount: 1 });
+            if (url.indexOf('Zooid/Items?') === 0) return Promise.resolve({ Items: [], TotalCount: 0 });
+            return Promise.resolve([]);
+        };
+    }
+    var on = await openPage({ config: { EnableContentSync: true, Servers: [DEN] }, answer: answer({ Enabled: true, SetUp: true, Online: true, UsedBytes: 1073741824, MonthUsedBytes: 0, MonthLimitBytes: 0 }) });
+    var meter = on.view.querySelector('#storageCacheMeter').textContent;
+    assert.match(meter, /Cache size/);
+    assert.match(meter, /Pool cache/);
+    assert.match(meter, /2 GB of 4 GB used/);
+    assert.equal(hidden(on.view, 'storagePoolSection'), false);
+    assert.equal(hidden(on.view, 'storagePoolOffline'), true);
+    assert.ok(on.page.requests.some(function (r) { return String(r.url).indexOf('Zooid/PoolCache/Titles') === 0; }));
+    var table = on.view.querySelector('#storagePoolTableContainer').textContent;
+    assert.match(table, /NewWatchingRandom/);
+    assert.match(table, /1 item/);
+
+    var offline = await openPage({ config: { EnableContentSync: true, Servers: [DEN] }, answer: answer({ Enabled: true, SetUp: true, Online: false, UsedBytes: 0 }) });
+    assert.equal(hidden(offline.view, 'storagePoolOffline'), false);
+
+    var fresh = await openPage({ config: { EnableContentSync: true, Servers: [DEN] }, answer: answer({ Enabled: true, SetUp: false, Online: false, UsedBytes: 0 }) });
+    assert.equal(hidden(fresh.view, 'storagePoolOffline'), true);
+
+    var none = await openPage({ config: { EnableContentSync: true, Servers: [DEN] }, answer: answer({ Enabled: false }) });
+    assert.equal(hidden(none.view, 'storagePoolSection'), true);
+    assert.match(none.view.querySelector('#storageCacheMeter').textContent, /Link cache/);
 });

@@ -148,7 +148,7 @@ public sealed class ParentDirectory
                 return false;
             }
 
-            if (!HintProtocol.Compatible(capabilities, _configManager.PluginVersion))
+            if (!HintProtocol.Compatible(capabilities))
             {
                 _logger.LogInformation("Zooid will not ask '{Server}' for metadata: {Reason}", FormatUtilities.SanitizeForLog(server.DisplayName), FormatUtilities.SanitizeForLog(HintProtocol.ProtocolMismatch(capabilities, _configManager.PluginVersion), 300));
                 return false;

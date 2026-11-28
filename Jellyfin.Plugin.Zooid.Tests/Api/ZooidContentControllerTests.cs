@@ -2,6 +2,7 @@ using Jellyfin.Plugin.Zooid.Services.Database;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using Jellyfin.Data;
 using Jellyfin.Database.Implementations.Enums;
@@ -101,6 +102,30 @@ public sealed class ZooidContentControllerTests : IDisposable
     }
 
     /// <summary>
+    /// A piece list comes with the File ID and a permit this server signed for the caller and that file.
+    /// True: the caller can read the file from a holder, and only that caller and only that file.
+    /// False: stand-ins could not be used, or a permit could open other files or be passed to others.
+    /// </summary>
+    [Fact]
+    public async System.Threading.Tasks.Task Pieces_Offered_ComesWithAPermitForTheCaller()
+    {
+        var info = new FileInfo(_file);
+        using (var stream = File.OpenRead(_file))
+        {
+            var list = await Jellyfin.Plugin.Zooid.Services.Files.PieceList.HashAsync(stream, System.Threading.CancellationToken.None);
+            new PieceListStore(_harness.Provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PieceListStore>.Instance).Set(_file, info.LastWriteTimeUtc.Ticks, list, DateTime.UtcNow);
+        }
+
+        var controller = Controller();
+        Assert.IsType<FileContentResult>(controller.Pieces(ItemId));
+
+        var fileId = controller.Response.Headers[ZooidContentController.FileIdHeader].ToString();
+        var permit = controller.Response.Headers[Jellyfin.Plugin.Zooid.Services.Connections.FilePermit.Header].ToString();
+        var me = Jellyfin.Plugin.Zooid.Services.Connections.PublicIdentity.Of(_harness.Identity.Get());
+        Assert.True(Jellyfin.Plugin.Zooid.Services.Connections.FilePermit.Check(permit, me.ServerId, me.SigningPublicKey, ControllerTestHarness.PeerId, fileId, DateTimeOffset.UtcNow));
+    }
+
+    /// <summary>
     /// A connection whose Plays as user may not download is refused the file.
     /// True: the operator's download setting for that user holds for a connected server too.
     /// False: a connection held to a user without downloads could still copy every file.
@@ -166,10 +191,54 @@ public sealed class ZooidContentControllerTests : IDisposable
         Assert.Null(ControllerRouteAssert.Route(controller, nameof(ZooidContentController.Pieces), "GET", "Pieces/{itemId}").GetCustomAttribute<ZooidStreamAttribute>());
     }
 
+    /// <summary>
+    /// Plays count each user who played an offered item in the last 30 days, and leave out items not offered or unknown, naming no user.
+    /// True: a holder learns what is watched without learning who watches it.
+    /// False: plays from long ago would count, or a connection could probe libraries it is not offered.
+    /// </summary>
+    [Fact]
+    public void Plays_CountsRecentPlaysOfOfferedItems()
+    {
+        var now = new ManualTimeProvider();
+        var recent = new User("recent", "Default", "Default");
+        var old = new User("old", "Default", "Default");
+        var never = new User("never", "Default", "Default");
+        _harness.UserManagerStub.Answer(nameof(IUserManager.GetUsers), _ => new[] { recent, old, never });
+        var (userData, stub) = InterfaceStub.Create<IUserDataManager>();
+        stub.Answer(nameof(IUserDataManager.GetUserData), args => ((User)args[0]!).Username switch
+        {
+            "recent" => new UserItemData { Key = "k", LastPlayedDate = now.GetUtcNow().UtcDateTime.AddDays(-2) },
+            "old" => new UserItemData { Key = "k", LastPlayedDate = now.GetUtcNow().UtcDateTime.AddDays(-45) },
+            _ => new UserItemData { Key = "k" }
+        });
+
+        var answer = Controller().Plays(new Jellyfin.Plugin.Zooid.Models.Depots.PlaysRequest { ItemIds = { ItemId.ToString("N"), Guid.NewGuid().ToString("N"), "not-an-id" } }, _harness.UserManager, userData, now).Value!;
+
+        Assert.Equal(new Dictionary<string, int> { [ItemId.ToString("N")] = 1 }, answer.Plays);
+        _folderOfItem = OtherLibrary;
+        Assert.Empty(Controller().Plays(new Jellyfin.Plugin.Zooid.Models.Depots.PlaysRequest { ItemIds = { ItemId.ToString("N") } }, _harness.UserManager, userData, now).Value!.Plays);
+    }
+
+    /// <summary>
+    /// A caller that is not a connection is refused, and so is a batch larger than one request may name.
+    /// True: only connections learn plays, a little at a time.
+    /// False: anyone could read what is watched, or one request could tie up the server.
+    /// </summary>
+    [Fact]
+    public void Plays_RefusesStrangersAndHugeBatches()
+    {
+        var userData = InterfaceStub.Create<IUserDataManager>().Proxy;
+        var huge = new Jellyfin.Plugin.Zooid.Models.Depots.PlaysRequest();
+        huge.ItemIds.AddRange(System.Linq.Enumerable.Range(0, Jellyfin.Plugin.Zooid.Models.Depots.PlaysRequest.MaxItems + 1).Select(i => i.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+
+        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsAssignableFrom<IStatusCodeActionResult>(Controller(signedBy: null).Plays(new(), _harness.UserManager, userData, TimeProvider.System).Result).StatusCode);
+        Assert.IsType<BadRequestObjectResult>(Controller().Plays(huge, _harness.UserManager, userData, TimeProvider.System).Result);
+    }
+
     private ZooidContentController Controller(string? signedBy = ControllerTestHarness.PeerId)
     {
         var catalog = new CatalogService(_harness.Library, InterfaceStub.Create<IDtoService>().Proxy, _harness.UserManager, _harness.Config);
         var hasher = new Jellyfin.Plugin.Zooid.Services.Files.PieceHasher(new PieceListStore(_harness.Provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PieceListStore>.Instance), TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<Jellyfin.Plugin.Zooid.Services.Files.PieceHasher>.Instance);
-        return _harness.Signed(new ZooidContentController(_harness.Library, catalog, hasher), signedBy);
+        return _harness.Signed(new ZooidContentController(_harness.Library, catalog, hasher, _harness.Identity, TimeProvider.System), signedBy);
     }
 }

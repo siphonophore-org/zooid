@@ -50,18 +50,6 @@ public sealed class NonceCache
         return seen.TryAdd(nonce, now + Window + Window);
     }
 
-    /// <summary>
-    /// Forgets every nonce past its window.
-    /// </summary>
-    public void Sweep()
-    {
-        var now = _time.GetUtcNow();
-        foreach (var seen in _seen.Values)
-        {
-            Sweep(seen, now);
-        }
-    }
-
     private static void Sweep(ConcurrentDictionary<string, DateTimeOffset> seen, DateTimeOffset now)
     {
         foreach (var gone in seen.Where(e => e.Value <= now).Select(e => e.Key).ToList())

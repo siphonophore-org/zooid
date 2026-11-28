@@ -40,7 +40,6 @@ public sealed class LinkPlaybackReporter : BackgroundService
     private readonly ILinkRegistry _links;
     private readonly IPluginConfigurationManager _configManager;
     private readonly ISourceServerClientFactory _clientFactory;
-    private readonly IdentityStore _identity;
     private readonly ILogger<LinkPlaybackReporter> _logger;
     private readonly LinkGrants _grants;
     private readonly Channel<(LinkEntry Link, LinkRoute Route, PeerPlaybackReport Report, int Attempt)> _queue = Channel.CreateBounded<(LinkEntry, LinkRoute, PeerPlaybackReport, int)>(
@@ -65,7 +64,6 @@ public sealed class LinkPlaybackReporter : BackgroundService
     /// <param name="links">Tells which paths are this server's links.</param>
     /// <param name="configManager">Reads the plugin configuration.</param>
     /// <param name="clientFactory">Builds clients for other servers.</param>
-    /// <param name="identity">Gives this server's ID.</param>
     /// <param name="grants">Tells which server each viewer streams from.</param>
     /// <param name="logger">Writes log entries.</param>
     /// <param name="cache">The link cache, whose playback is not reported, or null.</param>
@@ -75,7 +73,6 @@ public sealed class LinkPlaybackReporter : BackgroundService
         ILinkRegistry links,
         IPluginConfigurationManager configManager,
         ISourceServerClientFactory clientFactory,
-        IdentityStore identity,
         LinkGrants grants,
         ILogger<LinkPlaybackReporter> logger,
         LinkCache? cache = null)
@@ -86,7 +83,6 @@ public sealed class LinkPlaybackReporter : BackgroundService
         _links = links;
         _configManager = configManager;
         _clientFactory = clientFactory;
-        _identity = identity;
         _grants = grants;
         _logger = logger;
     }
@@ -277,11 +273,10 @@ public sealed class LinkPlaybackReporter : BackgroundService
             }
 
             var userId = e.Users?.FirstOrDefault()?.Id;
-            var route = (userId is { } user ? _grants.RouteFor(link.LinkId, user) : null) ?? LinkFallback.PrimaryOf(link);
+            var route = LinkFallback.ReportedTo(link, userId is { } user ? _grants.RouteFor(link.LinkId, user) : null);
             var server = _configManager.Configuration.FindServer(route.ServerKey);
             _queue.Writer.TryWrite((link, route, new PeerPlaybackReport
             {
-                ServerId = _identity.ServerId(),
                 Event = kind,
                 ItemId = route.ItemId,
                 ViewerId = server is null ? null : LinkViewer.IdFor(server, userId),

@@ -100,27 +100,8 @@ public sealed class RequestSigner
     }
 
     /// <summary>
-    /// Keeps the other server's clock offset fresh from the time on an ordinary answer.
-    /// </summary>
-    /// <param name="response">The answer.</param>
-    /// <param name="connection">The connection it came from.</param>
-    public void LearnFromAnswer(HttpResponseMessage response, ConnectionKeys connection)
-    {
-        ArgumentNullException.ThrowIfNull(response);
-        ArgumentNullException.ThrowIfNull(connection);
-        if (response.IsSuccessStatusCode && response.Headers.Date is { } date)
-        {
-            var theirs = date.ToUnixTimeSeconds();
-            var ours = _time.GetUtcNow().ToUnixTimeSeconds();
-            if (Math.Abs(theirs - ours - _clocks.Offset(connection.ServerId)) > 30)
-            {
-                _clocks.Learn(connection.ServerId, theirs, ours);
-            }
-        }
-    }
-
-    /// <summary>
     /// Checks a signed answer: it names this request, comes from the connection, and its body is unchanged.
+    /// A genuine answer's signed time keeps the connection's clock offset fresh.
     /// </summary>
     /// <param name="response">The answer, with its body buffered.</param>
     /// <param name="connection">The connection it came from.</param>
@@ -141,7 +122,18 @@ public sealed class RequestSigner
 
         var key = _keys.Get(connection.ServerId, connection.ExchangePublicKey, connection.Counter, PairKeys.Requests);
         var answer = new SignedAnswerParts((int)response.StatusCode, RequestSignature.BodyHash(body), connection.ServerId, _identity.ServerId(), nonce, theirs);
-        return key is not null && RequestSignature.Verify(key, RequestSignature.CanonicalAnswer(answer), signature);
+        if (key is null || !RequestSignature.Verify(key, RequestSignature.CanonicalAnswer(answer), signature))
+        {
+            return false;
+        }
+
+        var ours = _time.GetUtcNow().ToUnixTimeSeconds();
+        if (Math.Abs(theirs - ours - _clocks.Offset(connection.ServerId)) > 30)
+        {
+            _clocks.Learn(connection.ServerId, theirs, ours);
+        }
+
+        return true;
     }
 
     private static string? Header(HttpResponseMessage response, string name) =>

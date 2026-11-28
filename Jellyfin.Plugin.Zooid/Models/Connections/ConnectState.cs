@@ -17,6 +17,6 @@ public sealed class ConnectState
     /// <summary>Gets or sets the joins and introductions waiting on this server's admin.</summary>
     public List<PendingConnection> Pending { get; set; } = new();
 
-    /// <summary>Gets or sets the nonces of introduction tickets this server issued and has seen used.</summary>
-    public List<string> UsedTicketNonces { get; set; } = new();
+    /// <summary>Gets or sets the nonces of introduction tickets this server issued and has seen used, each with when its ticket runs out, in Unix seconds.</summary>
+    public Dictionary<string, long> UsedTickets { get; set; } = new();
 }

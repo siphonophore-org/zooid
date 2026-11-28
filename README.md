@@ -1,6 +1,6 @@
 <img src="https://raw.githubusercontent.com/siphonophore-org/siphonophore/main/brand/zooid/banner.svg" alt="Zooid: Part of the Siphonophore project" width="100%">
 
-A Jellyfin plugin that keeps several Jellyfin servers in step. It syncs **Content**, **Metadata**, and **People** across servers, on a schedule and, between servers that both run the plugin, as changes happen.
+A Jellyfin plugin that keeps several Jellyfin servers in step. Servers connect with a one time join code and sign every call to each other. It syncs **Content**, **Metadata**, and **People** across them, on a schedule and as changes happen.
 
 ## The Name
 
@@ -8,7 +8,7 @@ A [zooid](https://en.wikipedia.org/wiki/Zooid) is "an animal that is part of a c
 
 ## Documentation
 
-Installation, setup, every sync type, and the API are covered in the **[Zooid documentation](https://zooid.siphonophore.org)**.
+Installation, setup, connections, every sync type, and the API are covered in the **[Zooid documentation](https://zooid.siphonophore.org)**.
 
 Plugin repository URL for Jellyfin, from [Siphonophore](https://github.com/siphonophore-org/siphonophore), which also has an unstable channel:
 

@@ -44,8 +44,8 @@ public class DownloadService
     /// </summary>
     private const int MaxSharers = 10;
 
-    /// <summary>The one speed every Content download draws from, so the limit is the total across Downloads at once.</summary>
-    private static readonly SpeedBucket SharedSpeed = new(1, StreamCaps.BurstSeconds);
+    /// <summary>Gets the one speed every Content download and pool fill draws from, so the limit is the total across them at once.</summary>
+    public static SpeedBucket SharedSpeed { get; } = new(1, StreamCaps.BurstSeconds);
 
     /// <summary>
     /// The most bytes a subtitle from the source may hold, well above the tens of megabytes an image based subtitle runs to.
@@ -506,7 +506,7 @@ public class DownloadService
             local = await PieceList.HashAsync(stream, cancellationToken).ConfigureAwait(false);
         }
 
-        var source = await client.GetPieceListAsync(itemId, local.Size, cancellationToken).ConfigureAwait(false);
+        var source = (await client.GetPieceListAsync(itemId, local.Size, cancellationToken).ConfigureAwait(false))?.List;
         return (local, source is not null && !string.Equals(source.FileId, local.FileId, StringComparison.Ordinal));
     }
 

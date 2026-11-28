@@ -93,7 +93,7 @@ public sealed class VersionConflictResolver
             {
                 carries = false;
             }
-            else if (HintProtocol.Compatible(capabilities, _configManager.PluginVersion))
+            else if (HintProtocol.Compatible(capabilities))
             {
                 carries = true;
             }

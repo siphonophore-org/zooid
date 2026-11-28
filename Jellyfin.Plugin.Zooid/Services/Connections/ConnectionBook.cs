@@ -51,12 +51,14 @@ public sealed class ConnectionBook
     /// <param name="name">Its name.</param>
     /// <param name="role">Its role.</param>
     /// <param name="urls">Its addresses, the main one first.</param>
+    /// <param name="allowPrivateNetwork">Whether its addresses may be private network addresses.</param>
     /// <returns>The connection's server entry.</returns>
     /// <exception cref="InvalidOperationException">A server with that ID but another key is already connected, which means a clone or a new identity.</exception>
-    public SourceServer Accept(PublicIdentity identity, string name, ServerRole role, IReadOnlyList<string> urls)
+    public SourceServer Accept(PublicIdentity identity, string? name, ServerRole role, IReadOnlyList<string?>? urls, bool allowPrivateNetwork)
     {
         ArgumentNullException.ThrowIfNull(identity);
-        ArgumentNullException.ThrowIfNull(urls);
+        name = CleanName(name);
+        var clean = CleanUrls(urls);
         if (!identity.IsGenuine)
         {
             throw new ArgumentException("The server ID does not belong to its key.", nameof(identity));
@@ -77,11 +79,12 @@ public sealed class ConnectionBook
             entry = existing ?? new SourceServer { Mode = ServerMode.Sync, IsEnabled = true };
             entry.Name = string.IsNullOrWhiteSpace(entry.Name) ? name : entry.Name;
             entry.ServerName = name;
-            if (urls.Count > 0)
+            entry.AllowPrivateNetwork = existing?.AllowPrivateNetwork ?? allowPrivateNetwork;
+            if (clean.Count > 0)
             {
-                entry.Url = urls[0].TrimEnd('/');
-                entry.AlternativeUrls = urls.Skip(1)
-                    .Select(u => new AlternativeUrl { Url = u.TrimEnd('/'), AllowPrivateNetwork = entry.AllowPrivateNetwork })
+                entry.Url = clean[0];
+                entry.AlternativeUrls = clean.Skip(1)
+                    .Select(u => new AlternativeUrl { Url = u, AllowPrivateNetwork = entry.AllowPrivateNetwork })
                     .ToList();
             }
 
@@ -112,20 +115,25 @@ public sealed class ConnectionBook
     /// Cuts a connection. Copies and pool files stay, since they belong to this server.
     /// </summary>
     /// <param name="serverId">The other server's ID.</param>
-    /// <returns><c>true</c> when a connection was cut.</returns>
-    public bool Cut(string serverId)
+    /// <returns>The cut connection's entry, or null when there was none.</returns>
+    public SourceServer? Cut(string serverId)
     {
-        bool removed;
+        SourceServer? removed;
         lock (ConfigurationSaveLock.Sync)
         {
             var config = _config.Configuration;
-            removed = config.Servers.RemoveAll(s => string.Equals(s.PeerId, serverId, StringComparison.Ordinal)) > 0;
+            removed = config.Servers.Find(s => string.Equals(s.PeerId, serverId, StringComparison.Ordinal));
+            if (removed is not null)
+            {
+                config.Servers.Remove(removed);
+            }
+
             if (string.Equals(config.ManagerServerId, serverId, StringComparison.Ordinal))
             {
                 config.ManagerServerId = string.Empty;
             }
 
-            if (removed)
+            if (removed is not null)
             {
                 _config.SaveConfiguration();
             }
@@ -142,4 +150,24 @@ public sealed class ConnectionBook
     /// <returns><c>true</c> when it manages this server.</returns>
     public bool IsManager(string serverId) =>
         !string.IsNullOrEmpty(serverId) && string.Equals(_config.Configuration.ManagerServerId, serverId, StringComparison.Ordinal);
+
+    // A name and addresses come from the other server, so only a short name and a few absolute web addresses are kept.
+    private const int MaxNameLength = 100;
+    private const int MaxUrls = 8;
+    private const int MaxUrlLength = 2048;
+
+    private static string CleanName(string? name)
+    {
+        var trimmed = (name ?? string.Empty).Trim();
+        return trimmed.Length > MaxNameLength ? trimmed[..MaxNameLength] : trimmed;
+    }
+
+    private static List<string> CleanUrls(IReadOnlyList<string?>? urls)
+        => (urls ?? Array.Empty<string?>())
+            .Where(u => !string.IsNullOrWhiteSpace(u) && u.Length <= MaxUrlLength)
+            .Select(u => u!.Trim().TrimEnd('/'))
+            .Where(u => Uri.TryCreate(u, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(MaxUrls)
+            .ToList();
 }

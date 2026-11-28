@@ -12,7 +12,6 @@ namespace Jellyfin.Plugin.Zooid.Api;
 
 /// <summary>
 /// Refuses a peer whose protocol does not overlap this server's.
-/// A caller that sends no protocol version is let through only on exactly this plugin version.
 /// </summary>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class RequireCompatibleProtocolAttribute : ActionFilterAttribute
@@ -26,7 +25,7 @@ public sealed class RequireCompatibleProtocolAttribute : ActionFilterAttribute
         var peerVersion = headers[HintProtocol.VersionHeader].FirstOrDefault();
         var peerProtocol = ReadInt(headers, Services.Connections.RequestSignature.ProtocolHeader);
         var peerMin = ReadInt(headers, Services.Connections.RequestSignature.MinProtocolHeader);
-        if (!HintProtocol.Compatible(peerProtocol, peerMin, peerVersion, thisVersion))
+        if (!HintProtocol.Compatible(peerProtocol, peerMin))
         {
             context.Result = new ObjectResult(HintProtocol.ProtocolMismatch(peerProtocol, peerMin, peerVersion, thisVersion)) { StatusCode = HintProtocol.VersionMismatchStatus };
         }

@@ -449,6 +449,6 @@ public sealed class LinkPlaybackFilterTests
     private LinkStreamer Streamer()
     {
         var host = TestIdentity.Create();
-        return new LinkStreamer(new FakeConfigManager(), new FakeClientFactory(), host, _chooser, _grants, new LinkHealth(), NullLogger<LinkStreamer>.Instance, Timeout.InfiniteTimeSpan);
+        return new LinkStreamer(new FakeConfigManager(), new FakeClientFactory(), _chooser, _grants, new LinkHealth(), NullLogger<LinkStreamer>.Instance, Timeout.InfiniteTimeSpan);
     }
 }

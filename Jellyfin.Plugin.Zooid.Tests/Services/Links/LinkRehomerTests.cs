@@ -48,12 +48,11 @@ public sealed class LinkRehomerTests : IDisposable
         var host = Identity;
         var logger = NullLogger<LinkRehomer>.Instance;
 
-        Assert.Throws<ArgumentNullException>(() => new LinkRehomer(null!, factory, _store.Table, host, logger));
-        Assert.Throws<ArgumentNullException>(() => new LinkRehomer(config, null!, _store.Table, host, logger));
-        Assert.Throws<ArgumentNullException>(() => new LinkRehomer(config, factory, null!, host, logger));
-        Assert.Throws<ArgumentNullException>(() => new LinkRehomer(config, factory, _store.Table, null!, logger));
-        Assert.Throws<ArgumentNullException>(() => new LinkRehomer(config, factory, _store.Table, host, null!));
-        await Assert.ThrowsAsync<ArgumentNullException>(() => new LinkRehomer(config, factory, _store.Table, host, logger).SettleGoneAsync(null!, CancellationToken.None));
+        Assert.Throws<ArgumentNullException>(() => new LinkRehomer(null!, factory, _store.Table, logger));
+        Assert.Throws<ArgumentNullException>(() => new LinkRehomer(config, null!, _store.Table, logger));
+        Assert.Throws<ArgumentNullException>(() => new LinkRehomer(config, factory, null!, logger));
+        Assert.Throws<ArgumentNullException>(() => new LinkRehomer(config, factory, _store.Table, null!));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => new LinkRehomer(config, factory, _store.Table, logger).SettleGoneAsync(null!, CancellationToken.None));
     }
 
     /// <summary>
@@ -100,7 +99,7 @@ public sealed class LinkRehomerTests : IDisposable
 
         using var body = JsonDocument.Parse(Assert.Single(handler.Bodies));
         Assert.Equal("/Zooid/Peer/Stream/Check", sent!.RequestUri!.AbsolutePath);
-        Assert.Equal(Identity.ServerId(), body.RootElement.GetProperty("ServerId").GetString());
+        Assert.False(body.RootElement.TryGetProperty("ServerId", out _));
         Assert.Equal("/b/movies/Film.mkv", body.RootElement.GetProperty("Path").GetString());
         Assert.True(body.RootElement.GetProperty("Probe").GetBoolean());
     }
@@ -208,7 +207,7 @@ public sealed class LinkRehomerTests : IDisposable
         split.LibraryMappings[0].LocalRootPath = Path.Combine(Path.GetTempPath(), "zooid-other-disk");
         split.LibraryMappings[0].SplitRootPaths = new List<string> { _store.MediaRoot };
         config.Servers.Add(split);
-        var rehomer = new LinkRehomer(new FakeConfigManager(config), new LinkStubClientFactory(handler), _store.Table, Identity, NullLogger<LinkRehomer>.Instance);
+        var rehomer = new LinkRehomer(new FakeConfigManager(config), new LinkStubClientFactory(handler), _store.Table, NullLogger<LinkRehomer>.Instance);
 
         var movedTo = await rehomer.SettleGoneAsync(row, CancellationToken.None);
 
@@ -244,7 +243,7 @@ public sealed class LinkRehomerTests : IDisposable
         }
 
         var host = Identity;
-        return new LinkRehomer(new FakeConfigManager(config), factory, _store.Table, host, NullLogger<LinkRehomer>.Instance);
+        return new LinkRehomer(new FakeConfigManager(config), factory, _store.Table, NullLogger<LinkRehomer>.Instance);
     }
 
     private SourceServer Server(string key, string name, string sourceRoot, string libraryId) => new()

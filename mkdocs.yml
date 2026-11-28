@@ -55,7 +55,7 @@ nav:
       - Live Changes: LiveChanges.md
       - Metadata Provider: MetadataProvider.md
   - Reference:
-      - Permissions: Permissions.md
+      - Connections: Connections.md
       - API: API.md
       - Versioning: Versioning.md
   - Development:

@@ -47,6 +47,9 @@ public sealed class PendingConnection
     /// <summary>Gets or sets when it arrived, in Unix seconds.</summary>
     public long ArrivedUnix { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether its addresses may be private network addresses.</summary>
+    public bool AllowPrivateNetwork { get; set; }
+
     /// <summary>Gets or sets a value indicating whether the admin hid it.</summary>
     public bool Ignored { get; set; }
 

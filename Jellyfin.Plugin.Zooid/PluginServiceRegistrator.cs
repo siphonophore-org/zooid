@@ -50,6 +50,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddHostedService(sp => sp.GetRequiredService<Services.Files.PieceHasher>());
         serviceCollection.AddHostedService(sp => sp.GetRequiredService<Services.ContentSync.HandDeletionObserver>());
         serviceCollection.AddHostedService(sp => sp.GetRequiredService<Services.ContentSync.MovedUserDataObserver>());
+        serviceCollection.AddHostedService(sp => sp.GetRequiredService<Services.Connections.OutgoingJoinRetrier>());
 
         serviceCollection
             .AddHttpClient(SourceServerClient.HttpClientName, c =>

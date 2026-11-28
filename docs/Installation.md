@@ -1,6 +1,6 @@
 # Installation
 
-Zooid needs Jellyfin 12.4. Install it on every server that should push, sync, or link. A server that Zooid only pulls from can run plain Jellyfin.
+Zooid needs Jellyfin 12.4. Install it on every server in the pool, since two servers connect only when both run Zooid.
 
 ## Add the Plugin Repository
 

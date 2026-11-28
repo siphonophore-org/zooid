@@ -2,20 +2,26 @@
 
 ![Zooid](https://raw.githubusercontent.com/siphonophore-org/siphonophore/main/brand/zooid/banner.svg)
 
-Zooid is a Jellyfin plugin that keeps several Jellyfin servers in step. It syncs **Content**, **Metadata**, and **People** across servers, on a schedule and, between servers that both run the plugin, as changes happen.
+Zooid is a Jellyfin plugin that keeps several Jellyfin servers in step. Servers connect with a one time join code and sign every call to each other. It syncs **Content**, **Metadata**, and **People** across them, on a schedule and as changes happen.
 
 !!! warning "Use at your own risk"
     This plugin modifies live data on your Jellyfin server. While extensively tested, I maintain this plugin for my personal use case and I do not account for every server configuration. **Always maintain backups of your Jellyfin data and configuration.** By using this plugin, you accept full responsibility for any data loss or issues that may occur.
 
 ## How It Works
 
-Zooid runs on this server and pulls data from one or more source servers using standard Jellyfin APIs. You set up each server with its own library and user mappings, and two scheduled tasks, **Sync Content** and **Sync Information**, do the syncing. Content is matched by file path, so the plugin can track what to download, update, or remove. A source that this server only pulls from needs no changes.
+Zooid runs on every server in the pool. Two servers connect with a one time join code, or through an introduction from a server both are connected to, and both must accept. Every call between connected servers is signed with keys Zooid makes itself, so no Jellyfin API key, password, or username crosses between them. See [Connections](Connections.md).
 
-When a source also runs Zooid, the two can keep each other current between scheduled runs. A server entry set to **Push** or **Sync** is told about changes as they happen, such as a metadata edit, a person edit, or a new file. It pulls each change once it settles, after 60 seconds by default, as set by **Send changes after (seconds)**. The scheduled tasks remain the safety net. See [Live Changes](LiveChanges.md).
+Each server decides what each connection may read. It offers chosen libraries to each connection, and the connection's reads, plays, and downloads show under one local user, its **Plays as** user. A server is a **Server**, with users that play and sync, or a **Depot**, with no users, that stores files and ships them.
 
-A library can also hold the source's files as **links** instead of copies. A link is a small `.strm` file that appears at once, uses almost no disk, and streams from the source when played. The source decides who may stream and shows each play on its dashboard. See [Links](Links.md).
+The reading server maps the offered libraries to its own libraries and paths, and two scheduled tasks, **Sync Content** and **Sync Information**, do the syncing. Content is matched by file path under each mapped library's root folder, so the plugin can track what to download, update, or remove. A library mapping can split a library across several paths, and picks between different versions of a title by its version rule. Every copied file is checked against the source's piece list. See [Content](Content.md).
 
-When several servers are set up, their order on the **Servers** page is their rank. For metadata and people, **Precedence** decides which server speaks for an item that several hold. Content has no such setting. The order of the servers and the server a file first came from decide where a file comes from. Reordering the list moves an item to the new server on the next scan without deleting anything already downloaded. See [Sync Types](SyncTypes.md#several-servers).
+A connection set to **Push** or **Sync** is told about changes as they happen, such as a metadata edit, a person edit, or a file added to a library. It pulls each change once it settles, after 60 seconds by default, as set by **Send changes after (seconds)**. The scheduled tasks remain the safety net. See [Live Changes](LiveChanges.md).
+
+A library can also hold the source's files as **links** instead of copies. A link is a small `.strm` file that appears at once, uses almost no disk, and streams from the source when played. The source decides which libraries may stream and shows each play under its **Plays as** user. See [Links](Links.md).
+
+A depot, or any server, can give part of its link cache to a **pool cache**. It keeps whole titles ahead of time, chosen by how recent and how watched they are, and spread across every server that holds them. A link can then play from a holder, with every piece checked against the source's piece list. See [Depots](Depots.md).
+
+A connection's place in the **Connections** list is its rank. For metadata and people, **Precedence** decides which server speaks for an item that several hold. For content, each library mapping's **Version rule** decides which file it keeps. See [Sync Types](SyncTypes.md#several-servers).
 
 ## Before You Start
 
@@ -26,10 +32,9 @@ When several servers are set up, their order on the **Servers** page is their ra
 | `/media/Movies/Film (2020)/Film (2020).mkv` | `/data/Movies/Film (2020)/Film (2020).mkv` | Yes, with roots `/media/Movies` and `/data/Movies` |
 | `/media/Movies/Film (2020)/Film (2020).mkv` | `/data/Movies/Film/Film.mkv` | No, the names differ |
 
-* A library must be a single folder.
-* A file renamed or given a new container on the source follows to its new name here when it stays in the same folder. A file moved to another folder is downloaded again, and the old one follows **Removed files**.
-* A download that drops partway resumes on retry when the source supports it. One cut off by a cancelled run or a restart starts over.
-* A changed file is found by its size.
+* On the source, files match under the first folder of the library.
+* A file renamed or given another container on the source follows to its name here when it stays in the same folder. A file moved to another folder is downloaded again, and the old one follows **Removed files**.
+* A download that drops partway resumes on retry.
 * Servers in a pool need compatible Zooid protocols, not the same version. A server whose protocol does not overlap is left alone until it does.
 
 Next: [Installation](Installation.md).

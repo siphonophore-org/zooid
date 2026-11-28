@@ -22,6 +22,35 @@ public class DepotPlannerTests
         new(id, pool, new HashSet<string>(held ?? Array.Empty<string>()), new HashSet<string>(playing ?? Array.Empty<string>()), film, series);
 
     /// <summary>
+    /// A depot is only given titles it links, so it can fill them.
+    /// True: every planned title has a holder that can fetch it.
+    /// False: a title could land on a depot that has no link to fill it from, and nobody would hold it.
+    /// </summary>
+    [Fact]
+    public void Plan_OnlyWhatADepotLinks()
+    {
+        var titles = new[] { T("a", newness: 1), T("b", newness: 0.5) };
+        var depots = new[] { D("x", 100 * G) with { CanFill = new HashSet<string> { "a" } }, D("y", 100 * G) with { CanFill = new HashSet<string>() } };
+
+        var plan = DepotPlanner.Plan(titles, depots, 1, Now);
+
+        Assert.Equal(new[] { ("x", "a") }, plan.Fills.ToArray());
+    }
+
+    /// <summary>
+    /// A depot's own word on how full it is counts, even for titles this plan does not know.
+    /// True: a depot full of other titles is not handed more.
+    /// False: a depot would be planned past its room.
+    /// </summary>
+    [Fact]
+    public void Plan_UsedBytes_Counts()
+    {
+        var plan = DepotPlanner.Plan(new[] { T("a") }, new[] { D("x", 15 * G) with { UsedBytes = 10 * G } }, 1, Now);
+
+        Assert.Empty(plan.Fills);
+    }
+
+    /// <summary>
     /// Two empty depots with room for half the titles each hold different titles.
     /// True: diversity comes first.
     /// False: both depots would fill with the same titles.
@@ -83,6 +112,23 @@ public class DepotPlannerTests
         Assert.Single(plan.Fills);
         Assert.Single(plan.Drops);
         Assert.Empty(waited.Fills);
+    }
+
+    /// <summary>
+    /// A swap is named as one, and a fill into empty room is not.
+    /// True: a depot starts its swap wait only after it really swapped.
+    /// False: every fill would hold back the next swap, or swaps would never wait.
+    /// </summary>
+    [Fact]
+    public void Plan_Swaps_NameOnlyTheSwappedFill()
+    {
+        var titles = new[] { T("old1"), T("old2"), T("new1", newness: 1.0) };
+        var full = DepotPlanner.Plan(titles, new[] { D("a", 20 * G, held: new[] { "old1", "old2" }) }, 1, Now);
+        var empty = DepotPlanner.Plan(titles, new[] { D("a", 30 * G) }, 1, Now);
+
+        Assert.Equal(new[] { ("a", "new1") }, full.Swaps);
+        Assert.Equal(3, empty.Fills.Count);
+        Assert.Empty(empty.Swaps);
     }
 
     /// <summary>

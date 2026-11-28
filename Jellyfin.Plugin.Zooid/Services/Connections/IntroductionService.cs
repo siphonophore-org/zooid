@@ -8,7 +8,6 @@ using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Connections;
 using Jellyfin.Plugin.Zooid.Services;
-using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -102,8 +101,10 @@ public sealed class IntroductionService
             return introduced.DisplayName + " refused the introduction.";
         }
 
-        var message = await response.Content.ReadFromJsonAsync<IntroductionMessage>(SourceServerClient.PeerJsonOptions, cancellationToken).ConfigureAwait(false);
-        return await CarryAsync(serverId, message, cancellationToken).ConfigureAwait(false);
+        var message = await response.Content.ReadFromJsonAsync<IntroductionMessage>(cancellationToken).ConfigureAwait(false);
+        return await CarryAsync(serverId, message, cancellationToken).ConfigureAwait(false)
+            ? "Introduced. " + target.DisplayName + " decides next."
+            : target.DisplayName + " refused the introduction.";
     }
 
     /// <summary>
@@ -164,8 +165,9 @@ public sealed class IntroductionService
     /// <param name="fromServerId">The connection that signed it.</param>
     /// <param name="message">The ticket and the signer's details.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
-    /// <returns>A message for the admin.</returns>
-    public async Task<string> CarryAsync(string fromServerId, IntroductionMessage? message, CancellationToken cancellationToken)
+    /// <returns><c>true</c> when the server it names took it.</returns>
+    /// <exception cref="InvalidOperationException">The ticket does not fit this introduction.</exception>
+    public async Task<bool> CarryAsync(string fromServerId, IntroductionMessage? message, CancellationToken cancellationToken)
     {
         var ticket = message?.Ticket;
         var me = _identity.ServerId();
@@ -181,7 +183,7 @@ public sealed class IntroductionService
         }
 
         using var response = await _peers.SendAsync(target, HttpMethod.Post, IntroducePath, message, cancellationToken).ConfigureAwait(false);
-        return response.IsSuccessStatusCode ? "Introduced. " + target.DisplayName + " decides next." : target.DisplayName + " refused the introduction.";
+        return response.IsSuccessStatusCode;
     }
 
     /// <summary>
@@ -225,7 +227,15 @@ public sealed class IntroductionService
 
         if (_book.IsManager(introducerId))
         {
-            await AcceptIntroductionAsync(pending.ServerId, cancellationToken).ConfigureAwait(false);
+            // The introduction is kept either way, so the admin can accept it again by hand if the join fails now.
+            try
+            {
+                await AcceptIntroductionAsync(pending.ServerId, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
+            {
+                _logger.LogWarning("Could not finish an introduction from the manager to {Name}: {Reason}", FormatUtilities.SanitizeForLog(pending.Name), ex.Message);
+            }
         }
 
         return true;
@@ -269,7 +279,7 @@ public sealed class IntroductionService
             return false;
         }
 
-        _book.Accept(ticket.Issuer(), pending.Name, pending.Role, pending.Urls);
+        _book.Accept(ticket.Issuer(), pending.Name, pending.Role, pending.Urls, privateOk);
         _store.Update(s => s.Pending.RemoveAll(p => p.Kind == PendingKind.Introduction && p.ServerId == serverId));
         return true;
     }
@@ -278,8 +288,9 @@ public sealed class IntroductionService
     /// Answers the last step of an introduction: a server joins this one with a ticket this one issued.
     /// </summary>
     /// <param name="join">The join.</param>
+    /// <param name="fromPrivateAddress">Whether the request came from a private network address.</param>
     /// <returns><c>true</c> when the ticket is this server's own, unused, names the joiner, and the joiner proved its key.</returns>
-    public bool AnswerTicketJoin(TicketJoin join)
+    public bool AnswerTicketJoin(TicketJoin join, bool fromPrivateAddress)
     {
         ArgumentNullException.ThrowIfNull(join);
         var ticket = join.Ticket;
@@ -296,14 +307,17 @@ public sealed class IntroductionService
             return false;
         }
 
+        // A ticket past its time is refused above, so its nonce need not be kept.
         var fresh = false;
+        var now = _time.GetUtcNow().ToUnixTimeSeconds();
         _store.Update(s =>
         {
-            if (!s.UsedTicketNonces.Contains(ticket.Nonce))
+            foreach (var gone in s.UsedTickets.Where(t => t.Value <= now).Select(t => t.Key).ToList())
             {
-                s.UsedTicketNonces.Add(ticket.Nonce);
-                fresh = true;
+                s.UsedTickets.Remove(gone);
             }
+
+            fresh = s.UsedTickets.TryAdd(ticket.Nonce, ticket.ExpiresUnix);
         });
 
         if (!fresh)
@@ -311,7 +325,16 @@ public sealed class IntroductionService
             return false;
         }
 
-        _book.Accept(joiner, join.Name, join.Role, join.Urls);
+        try
+        {
+            _book.Accept(joiner, join.Name, join.Role, join.Urls, fromPrivateAddress);
+        }
+        catch (InvalidOperationException ex)
+        {
+            _logger.LogWarning("Refused a ticket join from {ServerId}: {Reason}", joiner.ServerId, ex.Message);
+            return false;
+        }
+
         return true;
     }
 

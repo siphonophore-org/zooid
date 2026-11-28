@@ -2,6 +2,7 @@ using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text;
@@ -11,6 +12,7 @@ using Jellyfin.Plugin.Zooid.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Connections;
+using Jellyfin.Plugin.Zooid.Services.Files;
 using Siphonophore.Stolon;
 using MediaBrowser.Model.Net;
 using Microsoft.AspNetCore.Http;
@@ -23,6 +25,7 @@ namespace Jellyfin.Plugin.Zooid.Services.Links;
 /// Streams the file a link stands in for into a response, from the link cache when the file is held
 /// there and otherwise from the server its grant is routed to. A server that is down, full, or refuses
 /// hands the read to another that holds the file, and a stream that drops partway is picked up where it stopped.
+/// A route to a holder reads its pool file and checks every piece against the link's own server's piece list.
 /// </summary>
 [PluginService(ServiceLifetime.Singleton)]
 public sealed class LinkStreamer
@@ -42,20 +45,19 @@ public sealed class LinkStreamer
 
     private readonly IPluginConfigurationManager _configManager;
     private readonly ISourceServerClientFactory _clientFactory;
-    private readonly IdentityStore _identity;
     private readonly ILinkAccess _access;
     private readonly LinkGrants _grants;
     private readonly LinkHealth _health;
     private readonly ILogger<LinkStreamer> _logger;
     private readonly TimeSpan _stallTimeout;
     private readonly LinkCache? _cache;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (SourcePieces Pieces, DateTime At)> _pieceLists = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="LinkStreamer"/> class.
     /// </summary>
     /// <param name="configManager">Reads the plugin configuration.</param>
     /// <param name="clientFactory">Builds clients for other servers.</param>
-    /// <param name="identity">Gives this server's ID.</param>
     /// <param name="access">Picks the server a link streams from.</param>
     /// <param name="grants">The plays in progress.</param>
     /// <param name="health">Remembers which servers did not answer.</param>
@@ -64,13 +66,12 @@ public sealed class LinkStreamer
     public LinkStreamer(
         IPluginConfigurationManager configManager,
         ISourceServerClientFactory clientFactory,
-        IdentityStore identity,
         ILinkAccess access,
         LinkGrants grants,
         LinkHealth health,
         ILogger<LinkStreamer> logger,
         LinkCache cache)
-        : this(configManager, clientFactory, identity, access, grants, health, logger, StallTimeout, cache)
+        : this(configManager, clientFactory, access, grants, health, logger, StallTimeout, cache)
     {
     }
 
@@ -79,7 +80,6 @@ public sealed class LinkStreamer
     /// </summary>
     /// <param name="configManager">Reads the plugin configuration.</param>
     /// <param name="clientFactory">Builds clients for other servers.</param>
-    /// <param name="identity">Gives this server's ID.</param>
     /// <param name="access">Picks the server a link streams from.</param>
     /// <param name="grants">The plays in progress.</param>
     /// <param name="health">Remembers which servers did not answer.</param>
@@ -89,7 +89,6 @@ public sealed class LinkStreamer
     public LinkStreamer(
         IPluginConfigurationManager configManager,
         ISourceServerClientFactory clientFactory,
-        IdentityStore identity,
         ILinkAccess access,
         LinkGrants grants,
         LinkHealth health,
@@ -100,7 +99,6 @@ public sealed class LinkStreamer
         _cache = cache;
         _configManager = configManager;
         _clientFactory = clientFactory;
-        _identity = identity;
         _access = access;
         _grants = grants;
         _health = health;
@@ -113,6 +111,9 @@ public sealed class LinkStreamer
     /// counts as stalled. Time the player spends not reading, such as while paused, does not count.
     /// </summary>
     public static TimeSpan StallTimeout { get; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>How long a piece list read for a holder's file is kept, so one play reads it once.</summary>
+    public static TimeSpan PieceListLife { get; } = TimeSpan.FromMinutes(10);
 
     /// <summary>
     /// Streams a link for a grant into the response, with the content type taken from the file's name
@@ -150,6 +151,7 @@ public sealed class LinkStreamer
         var range = context.Request.Headers.Range.ToString();
         var route = grant.Route ?? LinkFallback.PrimaryOf(link);
         var clients = new List<IDisposable>();
+        var refused = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         HttpResponseMessage? response = null;
         try
         {
@@ -159,20 +161,20 @@ public sealed class LinkStreamer
             // A server that just failed to answer is not waited on again.
             if (!passedOver)
             {
-                (response, failure) = await OpenAsync(route, grant, head, range, sourcePath, clients, aborted).ConfigureAwait(false);
+                (response, failure) = await OpenAsync(route, link, grant, head, range, sourcePath, clients, refused, aborted).ConfigureAwait(false);
             }
 
             // Another server that holds the file stands in, for later reads too.
             if (response is null || FailsOver(response.StatusCode))
             {
-                if (await StandInAsync(link, grant, route, head, range, sourcePath, clients, aborted).ConfigureAwait(false) is { } stoodIn)
+                if (await StandInAsync(link, grant, route, head, range, sourcePath, clients, refused, aborted).ConfigureAwait(false) is { } stoodIn)
                 {
                     response?.Dispose();
                     (response, route) = stoodIn;
                 }
                 else if (passedOver)
                 {
-                    (response, failure) = await OpenAsync(route, grant, head, range, sourcePath, clients, aborted).ConfigureAwait(false);
+                    (response, failure) = await OpenAsync(route, link, grant, head, range, sourcePath, clients, refused, aborted).ConfigureAwait(false);
                 }
             }
 
@@ -230,6 +232,14 @@ public sealed class LinkStreamer
                 }
 
                 var serverName = _configManager.Configuration.FindServer(route.ServerKey)?.DisplayName;
+
+                // A holder whose piece does not match serves nothing more of this play.
+                if (end == CopyEnd.BadPiece)
+                {
+                    refused.Add(route.ServerKey);
+                    _logger.LogWarning("'{Server}' sent a piece of {Path} that does not match its source's piece list, so another server sends the rest", FormatUtilities.SanitizeForLog(serverName), FormatUtilities.SanitizeForLog(sourcePath));
+                }
+
                 response!.Dispose();
                 response = null;
 
@@ -238,7 +248,7 @@ public sealed class LinkStreamer
                 {
                     resumes++;
                     var rest = $"bytes={w.Start + sent}-{w.End}";
-                    var (again, _) = await OpenAsync(route, grant, false, rest, sourcePath, clients, aborted).ConfigureAwait(false);
+                    var (again, _) = await OpenAsync(route, link, grant, false, rest, sourcePath, clients, refused, aborted).ConfigureAwait(false);
                     if (Continues(again, w, sent))
                     {
                         _logger.LogDebug("'{Server}' stopped sending {Path} partway ({Reason}), so the rest was asked for again", FormatUtilities.SanitizeForLog(serverName), FormatUtilities.SanitizeForLog(sourcePath), FormatUtilities.SanitizeForLog(outcome, 300));
@@ -247,7 +257,7 @@ public sealed class LinkStreamer
                     }
 
                     again?.Dispose();
-                    if (await StandInAsync(link, grant, route, false, rest, sourcePath, clients, aborted).ConfigureAwait(false) is { } next)
+                    if (await StandInAsync(link, grant, route, false, rest, sourcePath, clients, refused, aborted).ConfigureAwait(false) is { } next)
                     {
                         if (Continues(next.Response, w, sent))
                         {
@@ -370,6 +380,10 @@ public sealed class LinkStreamer
                 }
             }
         }
+        catch (PieceMismatchException ex)
+        {
+            return (CopyEnd.BadPiece, ex.Message);
+        }
         catch (Exception ex) when (ex is IOException or HttpRequestException)
         {
             return (CopyEnd.Dropped, ex.Message);
@@ -385,16 +399,17 @@ public sealed class LinkStreamer
     {
         Sent,
         Dropped,
-        Refused
+        Refused,
+        BadPiece
     }
 
     /// <summary>
     /// Asks the other servers that hold the file, opens it on the first that allows the play, and moves
     /// the grant there, or returns null when none can stand in.
     /// </summary>
-    private async Task<(HttpResponseMessage Response, LinkRoute Route)?> StandInAsync(LinkEntry link, LinkGrant grant, LinkRoute failed, bool head, string? range, string sourcePath, List<IDisposable> clients, CancellationToken aborted)
+    private async Task<(HttpResponseMessage Response, LinkRoute Route)?> StandInAsync(LinkEntry link, LinkGrant grant, LinkRoute failed, bool head, string? range, string sourcePath, List<IDisposable> clients, HashSet<string> refused, CancellationToken aborted)
     {
-        var skip = new[] { failed.ServerKey };
+        var skip = refused.Append(failed.ServerKey).ToList();
         var choice = grant is { Download: true, UserId: { } user }
             ? await _access.ChooseForDownloadAsync(link, user, skip, aborted).ConfigureAwait(false)
             : await _access.ChooseAsync(link, grant.UserId, skip, aborted).ConfigureAwait(false);
@@ -403,7 +418,7 @@ public sealed class LinkStreamer
             return null;
         }
 
-        var (response, _) = await OpenAsync(next, grant, head, range, sourcePath, clients, aborted).ConfigureAwait(false);
+        var (response, _) = await OpenAsync(next, link, grant, head, range, sourcePath, clients, refused, aborted).ConfigureAwait(false);
         if (response is not { IsSuccessStatusCode: true })
         {
             response?.Dispose();
@@ -418,8 +433,13 @@ public sealed class LinkStreamer
     /// Opens the file on one server, whose client stays open in <paramref name="clients"/> since the response reads through it.
     /// A refusal is logged and returned so the caller can fall back, and null comes with the status to send when the server cannot be used.
     /// </summary>
-    private async Task<(HttpResponseMessage? Response, int Failure)> OpenAsync(LinkRoute route, LinkGrant grant, bool head, string? range, string sourcePath, List<IDisposable> clients, CancellationToken aborted)
+    private async Task<(HttpResponseMessage? Response, int Failure)> OpenAsync(LinkRoute route, LinkEntry link, LinkGrant grant, bool head, string? range, string sourcePath, List<IDisposable> clients, HashSet<string> refused, CancellationToken aborted)
     {
+        if (route is HolderRoute holder)
+        {
+            return await OpenHolderAsync(holder, link, grant, head, range, sourcePath, clients, refused, aborted).ConfigureAwait(false);
+        }
+
         var server = _configManager.Configuration.FindServer(route.ServerKey);
         if (server is null || !server.IsEnabled || !server.IsConfigured)
         {
@@ -431,12 +451,12 @@ public sealed class LinkStreamer
         clients.Add(client);
         try
         {
-            var response = await client.OpenPeerStreamAsync(route.ItemId, _identity.ServerId(), grant, LinkViewer.IdFor(server, grant.UserId), range, head, false, aborted).ConfigureAwait(false);
+            var response = await client.OpenPeerStreamAsync(route.ItemId, grant, LinkViewer.IdFor(server, grant.UserId), range, head, false, aborted).ConfigureAwait(false);
             _health.Answered(server.Key);
             if (!response.IsSuccessStatusCode)
             {
                 var reason = await ReadReasonAsync(response, aborted).ConfigureAwait(false);
-                _logger.LogWarning("'{Server}' refused to stream {Path} ({Status}): {Reason}", server.DisplayName, FormatUtilities.SanitizeForLog(sourcePath), (int)response.StatusCode, FormatUtilities.SanitizeForLog(reason, 300));
+                _logger.LogWarning("'{Server}' refused to stream {Path} ({Status}): {Reason}", FormatUtilities.SanitizeForLog(server.DisplayName), FormatUtilities.SanitizeForLog(sourcePath), (int)response.StatusCode, FormatUtilities.SanitizeForLog(reason, 300));
             }
 
             return (response, (int)response.StatusCode);
@@ -444,8 +464,163 @@ public sealed class LinkStreamer
         catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException && !aborted.IsCancellationRequested)
         {
             _health.Failed(server.Key);
-            _logger.LogWarning(ex, "Could not reach '{Server}' to stream {Path}", server.DisplayName, FormatUtilities.SanitizeForLog(sourcePath));
+            _logger.LogWarning(ex, "Could not reach '{Server}' to stream {Path}", FormatUtilities.SanitizeForLog(server.DisplayName), FormatUtilities.SanitizeForLog(sourcePath));
             return (null, StatusCodes.Status502BadGateway);
         }
+    }
+
+    /// <summary>
+    /// Opens a holder's pool file for the bytes a player asked for. It asks the holder for whole pieces and answers with
+    /// a stream that gives out each piece only once it matches the piece list of the link's own server. A holder is not
+    /// used, and is refused for the rest of the play, when that server has no piece list yet or the range cannot be checked.
+    /// </summary>
+    private async Task<(HttpResponseMessage? Response, int Failure)> OpenHolderAsync(HolderRoute holder, LinkEntry link, LinkGrant grant, bool head, string? range, string sourcePath, List<IDisposable> clients, HashSet<string> refused, CancellationToken aborted)
+    {
+        var server = _configManager.Configuration.FindServer(holder.ServerKey);
+        if (refused.Contains(holder.ServerKey) || server is not { IsEnabled: true, IsConfigured: true })
+        {
+            return (null, StatusCodes.Status502BadGateway);
+        }
+
+        var source = await PiecesForAsync(link, holder.FileId, aborted).ConfigureAwait(false);
+        var pieces = source?.List;
+        if (pieces is null || string.IsNullOrEmpty(source!.Permit) || WantedOf(range, pieces.Size) is not { } wanted)
+        {
+            _logger.LogDebug("Not reading {Path} from the pool cache of '{Server}': its source cannot vouch for the file, or the range is not one it can check", FormatUtilities.SanitizeForLog(sourcePath), FormatUtilities.SanitizeForLog(server.DisplayName));
+            refused.Add(holder.ServerKey);
+            return (null, StatusCodes.Status502BadGateway);
+        }
+
+        var from = wanted.Start / PieceList.PieceSize * PieceList.PieceSize;
+        var to = Math.Min(pieces.Size - 1, (((wanted.End / PieceList.PieceSize) + 1) * PieceList.PieceSize) - 1);
+        var client = _clientFactory.Create(server);
+        clients.Add(client);
+        HttpResponseMessage answer;
+        try
+        {
+            answer = await client.OpenPoolFileAsync(holder.FileId, source.Permit, LinkViewer.IdFor(server, grant.UserId), $"bytes={from}-{to}", head, aborted).ConfigureAwait(false);
+            _health.Answered(server.Key);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException && !aborted.IsCancellationRequested)
+        {
+            _health.Failed(server.Key);
+            _logger.LogWarning(ex, "Could not reach '{Server}' to read {Path} from its pool cache", FormatUtilities.SanitizeForLog(server.DisplayName), FormatUtilities.SanitizeForLog(sourcePath));
+            return (null, StatusCodes.Status502BadGateway);
+        }
+
+        if (!answer.IsSuccessStatusCode)
+        {
+            var reason = await ReadReasonAsync(answer, aborted).ConfigureAwait(false);
+            _logger.LogDebug("'{Server}' refused to send {Path} from its pool cache ({Status}): {Reason}", FormatUtilities.SanitizeForLog(server.DisplayName), FormatUtilities.SanitizeForLog(sourcePath), (int)answer.StatusCode, FormatUtilities.SanitizeForLog(reason, 300));
+            return (answer, (int)answer.StatusCode);
+        }
+
+        // Only bytes that start where they were asked for can be checked piece by piece.
+        var sent = answer.Content.Headers.ContentRange;
+        var fits = answer.StatusCode == HttpStatusCode.PartialContent
+            ? sent is { From: { } start, To: { } end, Length: { } total } && start == from && end == to && total == pieces.Size
+            : from == 0 && to == pieces.Size - 1 && answer.Content.Headers.ContentLength == pieces.Size;
+        if (!head && !fits)
+        {
+            answer.Dispose();
+            refused.Add(holder.ServerKey);
+            _logger.LogDebug("'{Server}' answered a range of {Path} that was not asked for, so it is not used for this play", FormatUtilities.SanitizeForLog(server.DisplayName), FormatUtilities.SanitizeForLog(sourcePath));
+            return (null, StatusCodes.Status502BadGateway);
+        }
+
+        Stream body;
+        if (head)
+        {
+            answer.Dispose();
+            body = Stream.Null;
+        }
+        else
+        {
+            body = new PieceCheckedStream(await answer.Content.ReadAsStreamAsync(aborted).ConfigureAwait(false), pieces, from, wanted.Start, wanted.End, answer);
+        }
+
+        var partial = !string.IsNullOrEmpty(range);
+        var checkedAnswer = new HttpResponseMessage(partial ? HttpStatusCode.PartialContent : HttpStatusCode.OK) { Content = new StreamContent(body) };
+        checkedAnswer.Content.Headers.ContentLength = wanted.End - wanted.Start + 1;
+        if (partial)
+        {
+            checkedAnswer.Content.Headers.ContentRange = new System.Net.Http.Headers.ContentRangeHeaderValue(wanted.Start, wanted.End, pieces.Size);
+        }
+
+        checkedAnswer.Headers.AcceptRanges.Add("bytes");
+        return (checkedAnswer, (int)checkedAnswer.StatusCode);
+    }
+
+    /// <summary>
+    /// The piece list of a file from the link's own server, with its permit to read the file from a holder, read once and kept for <see cref="PieceListLife"/>,
+    /// or null when that server has none yet or names another File ID.
+    /// </summary>
+    private async Task<SourcePieces?> PiecesForAsync(LinkEntry link, string fileId, CancellationToken aborted)
+    {
+        var now = DateTime.UtcNow;
+        foreach (var old in _pieceLists.Where(p => now - p.Value.At >= PieceListLife).Select(p => p.Key).ToList())
+        {
+            _pieceLists.TryRemove(old, out _);
+        }
+
+        if (_pieceLists.TryGetValue(fileId, out var kept))
+        {
+            return kept.Pieces;
+        }
+
+        if (_configManager.Configuration.FindServer(link.ServerKey) is not { IsEnabled: true, IsConfigured: true } source
+            || !Guid.TryParse(link.LinkId, out var itemId) || PieceList.SizeOf(fileId) is not { } size)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var client = _clientFactory.Create(source);
+            var list = await client.GetPieceListAsync(itemId, size, aborted).ConfigureAwait(false);
+            if (list is null || !string.Equals(list.List.FileId, fileId, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            _pieceLists[fileId] = (list, now);
+            return list;
+        }
+        catch (HttpRequestException ex)
+        {
+            _logger.LogDebug(ex, "Could not read the piece list of a link's file from its own server");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Reads the bytes a player asked for in one range, or the whole file with none.
+    /// </summary>
+    /// <param name="range">The Range header, or null.</param>
+    /// <param name="size">The file's size.</param>
+    /// <returns>The first and last byte, or null for a range this server does not check, such as several at once or one past the end.</returns>
+    public static (long Start, long End)? WantedOf(string? range, long size)
+    {
+        if (size <= 0)
+        {
+            return null;
+        }
+
+        if (string.IsNullOrEmpty(range))
+        {
+            return (0, size - 1);
+        }
+
+        if (!System.Net.Http.Headers.RangeHeaderValue.TryParse(range, out var parsed)
+            || !string.Equals(parsed.Unit, "bytes", StringComparison.OrdinalIgnoreCase)
+            || parsed.Ranges.Count != 1)
+        {
+            return null;
+        }
+
+        var only = parsed.Ranges.First();
+        var start = only.From ?? Math.Max(0, size - (only.To ?? 0));
+        var end = only.From is null ? size - 1 : Math.Min(size - 1, only.To ?? size - 1);
+        return start <= end && start < size ? (start, end) : null;
     }
 }

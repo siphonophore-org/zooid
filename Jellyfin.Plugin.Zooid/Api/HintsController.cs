@@ -168,7 +168,7 @@ public class HintsController : ControllerBase
             result.ServerId = capabilities.ServerId;
             result.ServerName = server.DisplayName;
             result.PluginVersion = capabilities.PluginVersion;
-            if (!HintProtocol.Compatible(capabilities, _configManager.PluginVersion))
+            if (!HintProtocol.Compatible(capabilities))
             {
                 result.Severity = "error";
                 result.Incompatible = true;

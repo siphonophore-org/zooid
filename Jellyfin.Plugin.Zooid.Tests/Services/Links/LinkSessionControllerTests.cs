@@ -183,7 +183,7 @@ public sealed class LinkSessionControllerTests
         Assert.Equal(HttpMethod.Post, sent!.Method);
         Assert.Equal("/Zooid/Peer/Control", sent.RequestUri!.AbsolutePath);
         using var body = JsonDocument.Parse(Assert.Single(handler.Bodies));
-        Assert.Equal(Identity.ServerId(), body.RootElement.GetProperty("ServerId").GetString());
+        Assert.False(body.RootElement.TryGetProperty("ServerId", out _));
         Assert.Equal("viewer-session", body.RootElement.GetProperty("SessionKey").GetString());
         Assert.Equal("Seek", body.RootElement.GetProperty("Command").GetString());
         Assert.Equal(42, body.RootElement.GetProperty("SeekPositionTicks").GetInt64());
@@ -263,6 +263,6 @@ public sealed class LinkSessionControllerTests
     private static LinkSessionController Controller(PluginConfiguration config, Jellyfin.Plugin.Zooid.Services.Clients.ISourceServerClientFactory factory)
     {
         var host = Identity;
-        return new LinkSessionController("peer", "viewer-session", new FakeConfigManager(config), factory, host, NullLogger.Instance);
+        return new LinkSessionController("peer", "viewer-session", new FakeConfigManager(config), factory, NullLogger.Instance);
     }
 }

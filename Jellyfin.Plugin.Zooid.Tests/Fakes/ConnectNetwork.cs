@@ -86,14 +86,14 @@ public sealed class ConnectNetwork : IDisposable
                 return Task.FromResult<(int, JoinAnswer?)>((503, null));
             }
 
-            var outcome = node.Joins.Answer(request);
+            var outcome = node.Joins.Answer(request, allowPrivateNetwork);
             return Task.FromResult((outcome.Status, outcome.Answer));
         }
 
         public Task<int> SendTicketJoinAsync(string url, bool allowPrivateNetwork, TicketJoin join, CancellationToken cancellationToken)
         {
             var node = _network.NodeAt(url);
-            return Task.FromResult(node is null ? 503 : node.Introductions.AnswerTicketJoin(join) ? 200 : 403);
+            return Task.FromResult(node is null ? 503 : node.Introductions.AnswerTicketJoin(join, allowPrivateNetwork) ? 200 : 403);
         }
     }
 
@@ -163,12 +163,6 @@ public sealed class ConnectNetwork : IDisposable
             return answer;
         }
 
-        // Jellyfin writes enums as their names, so the answers here do too.
-        private static readonly System.Text.Json.JsonSerializerOptions JellyfinJson = new(System.Text.Json.JsonSerializerOptions.Web)
-        {
-            Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
-        };
-
         private static async Task<HttpResponseMessage> RouteAsync(ConnectNode node, string from, string path, byte[] body, CancellationToken cancellationToken)
         {
             switch (path)
@@ -176,10 +170,10 @@ public sealed class ConnectNetwork : IDisposable
                 case IntroductionService.AskPath:
                     var ask = System.Text.Json.JsonSerializer.Deserialize<IntroduceAsk>(body, System.Text.Json.JsonSerializerOptions.Web)!;
                     var message = node.Introductions.AnswerAsk(from, ask);
-                    return message is null ? new HttpResponseMessage(HttpStatusCode.Accepted) : new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(message, options: JellyfinJson) };
+                    return message is null ? new HttpResponseMessage(HttpStatusCode.Accepted) : new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(message) };
                 case IntroductionService.TicketPath:
-                    await node.Introductions.CarryAsync(from, System.Text.Json.JsonSerializer.Deserialize<IntroductionMessage>(body, System.Text.Json.JsonSerializerOptions.Web), cancellationToken).ConfigureAwait(false);
-                    return new HttpResponseMessage(HttpStatusCode.OK);
+                    var carried = await node.Introductions.CarryAsync(from, System.Text.Json.JsonSerializer.Deserialize<IntroductionMessage>(body, System.Text.Json.JsonSerializerOptions.Web), cancellationToken).ConfigureAwait(false);
+                    return new HttpResponseMessage(carried ? HttpStatusCode.OK : HttpStatusCode.Forbidden);
                 case IntroductionService.IntroducePath:
                     var ok = await node.Introductions.ReceiveAsync(from, System.Text.Json.JsonSerializer.Deserialize<IntroductionMessage>(body, System.Text.Json.JsonSerializerOptions.Web)!, cancellationToken).ConfigureAwait(false);
                     return new HttpResponseMessage(ok ? HttpStatusCode.OK : HttpStatusCode.Forbidden);

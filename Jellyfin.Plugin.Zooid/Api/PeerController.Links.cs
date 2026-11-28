@@ -26,7 +26,6 @@ public partial class PeerController
     /// The caller must be a connection allowed to link here, and the stream must pass this server's checks and limits for it.
     /// </summary>
     /// <param name="itemId">The item's ID on this server.</param>
-    /// <param name="serverId">The ID of the linking server.</param>
     /// <param name="viewerId">The opaque ID the linking server gives its viewer, or empty for its media probe.</param>
     /// <param name="probe">Whether this is the linking server's media probe.</param>
     /// <param name="fill">Whether the linking server is filling its link cache, which is held to the speed limits and not counted as a stream.</param>
@@ -44,7 +43,6 @@ public partial class PeerController
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public IActionResult Stream(
         [FromRoute] Guid itemId,
-        [FromQuery] string? serverId,
         [FromQuery] string? viewerId,
         [FromQuery] bool probe,
         [FromQuery] bool fill,
@@ -55,7 +53,7 @@ public partial class PeerController
     {
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(sessions);
-        var (peer, refusal) = Sender(serverId);
+        var (peer, refusal) = Caller();
         if (peer is null)
         {
             return refusal!;
@@ -173,7 +171,7 @@ public partial class PeerController
             return BadRequest("A request body with an ItemId or a Path is required.");
         }
 
-        var (peer, refusal) = Sender(request.ServerId);
+        var (peer, refusal) = Caller();
         if (peer is null)
         {
             return refusal!;
@@ -236,7 +234,7 @@ public partial class PeerController
             return BadRequest("A playback report is required.");
         }
 
-        var (peer, refusal) = Sender(report.ServerId);
+        var (peer, refusal) = Caller();
         if (peer is null)
         {
             return refusal!;
@@ -285,7 +283,7 @@ public partial class PeerController
             return BadRequest("A control request with a SessionKey is required.");
         }
 
-        var (peer, refusal) = Sender(request.ServerId);
+        var (peer, refusal) = Caller();
         if (peer is null)
         {
             return refusal!;
@@ -293,9 +291,9 @@ public partial class PeerController
 
         var session = sessionManager.Sessions.FirstOrDefault(s => string.Equals(s.Id, request.SessionKey, StringComparison.Ordinal));
         var playing = session?.NowPlayingItem?.Id is { } nowId ? libraryManager.GetItemById(nowId)?.Path : null;
-        // Only the server the viewer streams from may control the session.
+        // Only the server the viewer's play is reported to may control the session.
         if (session is null || playing is null || links.Find(playing) is not { } link
-            || !string.Equals((grants.RouteFor(link.LinkId, session.UserId) ?? LinkFallback.PrimaryOf(link)).ServerKey, peer.Key, StringComparison.OrdinalIgnoreCase))
+            || !string.Equals(LinkFallback.ReportedTo(link, grants.RouteFor(link.LinkId, session.UserId)).ServerKey, peer.Key, StringComparison.OrdinalIgnoreCase))
         {
             return NotFound("no session here is playing a link to that server");
         }
@@ -351,7 +349,7 @@ public partial class PeerController
             return BadRequest($"A request body naming at most {PeerLinkDescribeRequest.MaxItems} items is required.");
         }
 
-        var (peer, refusal) = Sender(request.ServerId);
+        var (peer, refusal) = Caller();
         if (peer is null)
         {
             return refusal!;
@@ -362,15 +360,14 @@ public partial class PeerController
             return StatusCode(StatusCodes.Status403Forbidden, $"linking is not allowed for {peer.DisplayName} here");
         }
 
-        var scopedId = ZooidCaller.PlaysAs(HttpContext);
-        var scoped = scopedId is { } id ? userManager.GetUserById(id) : null;
+        var mayRead = ZooidCaller.ReadRule(HttpContext);
         var response = new PeerLinkDescribeResponse();
         foreach (var requestedId in request.ItemIds)
         {
             var answer = new PeerLinkDescription { ItemId = requestedId };
             response.Items.Add(answer);
             var item = Guid.TryParse(requestedId, out var itemId) ? libraryManager.GetItemById(itemId) : null;
-            if (item is null || item is Folder || string.IsNullOrEmpty(item.Path) || (scopedId is not null && (scoped is null || !item.IsVisible(scoped))))
+            if (item is null || item is Folder || string.IsNullOrEmpty(item.Path) || !mayRead(item))
             {
                 answer.Reason = "the file is no longer on the source";
                 continue;
@@ -443,7 +440,6 @@ public partial class PeerController
     /// <param name="itemId">The item's ID on this server.</param>
     /// <param name="kind">The kind of image, Chapter or Trickplay.</param>
     /// <param name="index">The index of the chapter or the tile.</param>
-    /// <param name="serverId">The ID of the linking server.</param>
     /// <param name="width">The width of the trickplay set the tile belongs to.</param>
     /// <param name="libraryManager">Finds the item and its library options.</param>
     /// <param name="userManager">Finds the connection's Plays as user.</param>
@@ -459,7 +455,6 @@ public partial class PeerController
         [FromRoute] Guid itemId,
         [FromRoute] string kind,
         [FromRoute] int index,
-        [FromQuery] string? serverId,
         [FromQuery] int width,
         [FromServices] ILibraryManager libraryManager,
         [FromServices] IUserManager userManager,
@@ -469,7 +464,7 @@ public partial class PeerController
         ArgumentNullException.ThrowIfNull(libraryManager);
         ArgumentNullException.ThrowIfNull(chapters);
         ArgumentNullException.ThrowIfNull(trickplay);
-        var (peer, refusal) = Sender(serverId);
+        var (peer, refusal) = Caller();
         if (peer is null)
         {
             return refusal!;
@@ -481,8 +476,7 @@ public partial class PeerController
         }
 
         var item = libraryManager.GetItemById(itemId);
-        if (item is null || index < 0
-            || (ZooidCaller.PlaysAs(HttpContext) is { } scoped && (userManager.GetUserById(scoped) is not { } owner || !item.IsVisible(owner))))
+        if (item is null || index < 0 || !ZooidCaller.ReadRule(HttpContext)(item))
         {
             return NotFound();
         }
@@ -522,12 +516,7 @@ public partial class PeerController
         ArgumentNullException.ThrowIfNull(userManager);
         ArgumentNullException.ThrowIfNull(libraryManager);
 
-        var scoped = ZooidCaller.PlaysAs(HttpContext);
-        var owner = scoped is { } id ? userManager.GetUserById(id) : null;
-        if (owner is null && scoped is not null)
-        {
-            return Ok(new PeerLinksResponse());
-        }
+        var mayRead = ZooidCaller.ReadRule(HttpContext);
 
         // An empty list would tell the peer every .strm here is a file.
         if (table.TryGetLinks() is not { } rows)
@@ -536,8 +525,7 @@ public partial class PeerController
         }
 
         var links = rows
-            .Where(row => owner is null
-                || (Guid.TryParse(row.LocalItemId, out var localId) && libraryManager.GetItemById(localId) is { } local && local.IsVisible(owner)))
+            .Where(row => (Guid.TryParse(row.LocalItemId, out var localId) ? libraryManager.GetItemById(localId) : libraryManager.FindByPath(row.LocalPath!, false)) is { } local && mayRead(local))
             .Select(row => LinkPaths.CopiedPathOf(row) is { } copied ? new PeerLink { LinkPath = row.LocalPath!, CopiedPath = copied } : null)
             .OfType<PeerLink>()
             .ToList();
@@ -584,12 +572,7 @@ public partial class PeerController
         ArgumentNullException.ThrowIfNull(userManager);
         ArgumentNullException.ThrowIfNull(libraryManager);
 
-        var scoped = ZooidCaller.PlaysAs(HttpContext);
-        var owner = scoped is { } id ? userManager.GetUserById(id) : null;
-        if (owner is null && scoped is not null)
-        {
-            return Ok(new PeerCopiesResponse());
-        }
+        var mayRead = ZooidCaller.ReadRule(HttpContext);
 
         // An empty list would tell the peer every file here is this server's own.
         if (table.TryGetCopiesWithOrigin() is not { } rows)
@@ -598,16 +581,22 @@ public partial class PeerController
         }
 
         var copies = rows
-            .Where(row => owner is null || (libraryManager.FindByPath(row.LocalPath!, false) is { } local && local.IsVisible(owner)))
+            .Where(row => (Guid.TryParse(row.LocalItemId, out var localId) ? libraryManager.GetItemById(localId) : libraryManager.FindByPath(row.LocalPath!, false)) is { } local && mayRead(local))
             .Select(row => new PeerCopy { Path = row.LocalPath!, OriginServerId = row.OriginServerId! })
             .ToList();
 
-        // A removed copy has no item to check, so only full callers hear it.
-        if (owner is null && HttpContext.RequestServices.GetService(typeof(RemovedItemsStore)) is RemovedItemsStore removedItems)
+        // A removed copy has no item to check, so a caller hears it only with no Plays as user, and only inside a library offered to it.
+        if (ZooidCaller.PlaysAs(HttpContext) is null && HttpContext.RequestServices.GetService(typeof(RemovedItemsStore)) is RemovedItemsStore removedItems)
         {
+            var offered = ZooidCaller.Entry(HttpContext)!.OfferedLibraryIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var roots = libraryManager.GetVirtualFolders()
+                .Where(folder => offered.Contains(folder.ItemId))
+                .SelectMany(folder => folder.Locations ?? Array.Empty<string>())
+                .Select(location => location.TrimEnd('/', '\\') + Path.DirectorySeparatorChar)
+                .ToList();
             var listed = new System.Collections.Generic.HashSet<string>(copies.Select(copy => copy.Path), StringComparer.OrdinalIgnoreCase);
             copies.AddRange(removedItems.CopiesSince(DateTime.UtcNow.AddDays(-1))
-                .Where(removed => listed.Add(removed.Key))
+                .Where(removed => roots.Any(root => removed.Key.StartsWith(root, StringComparison.OrdinalIgnoreCase)) && listed.Add(removed.Key))
                 .Select(removed => new PeerCopy { Path = removed.Key, OriginServerId = removed.Value }));
         }
 

@@ -38,7 +38,6 @@ public sealed class LinkVerifier
 
     private readonly ILibraryManager _libraryManager;
     private readonly LinkMediaInfo? _mediaInfo;
-    private readonly IdentityStore _identity;
     private readonly ILogger<LinkVerifier> _logger;
 
     /// <summary>
@@ -46,16 +45,13 @@ public sealed class LinkVerifier
     /// </summary>
     /// <param name="libraryManager">Finds the item each link stands for.</param>
     /// <param name="mediaInfo">Takes the source's media info, or null to take none.</param>
-    /// <param name="identity">Gives this server's ID.</param>
     /// <param name="logger">Writes log entries.</param>
-    public LinkVerifier(ILibraryManager libraryManager, LinkMediaInfo? mediaInfo, IdentityStore identity, ILogger<LinkVerifier> logger)
+    public LinkVerifier(ILibraryManager libraryManager, LinkMediaInfo? mediaInfo, ILogger<LinkVerifier> logger)
     {
         ArgumentNullException.ThrowIfNull(libraryManager);
-        ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(logger);
         _libraryManager = libraryManager;
         _mediaInfo = mediaInfo;
-        _identity = identity;
         _logger = logger;
     }
 
@@ -238,7 +234,7 @@ public sealed class LinkVerifier
 
     /// <summary>Builds the request that asks a server about some links.</summary>
     private PeerLinkDescribeRequest Request(IEnumerable<SyncItem> rows, bool details)
-        => new() { ServerId = _identity.ServerId(), ItemIds = rows.Select(r => r.SourceItemId).ToList(), Details = details };
+        => new() { ItemIds = rows.Select(r => r.SourceItemId).ToList(), Details = details };
 
     /// <summary>Whether a link's item is in the library and still without media info.</summary>
     private bool Lacks(SyncItem row)

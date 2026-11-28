@@ -37,7 +37,7 @@ public static class DepotPlanner
     /// <param name="depots">The manager's depots.</param>
     /// <param name="holdersPerTitle">How many depots should hold each title, at least 1.</param>
     /// <param name="nowUtc">The current time, which also picks the month's random order.</param>
-    /// <returns>The fills and drops.</returns>
+    /// <returns>The fills, the drops, and which fills are swaps.</returns>
     public static DepotPlan Plan(IReadOnlyList<PlanTitle> titles, IReadOnlyList<PlanDepot> depots, int holdersPerTitle, DateTime nowUtc)
     {
         ArgumentNullException.ThrowIfNull(titles);
@@ -48,11 +48,15 @@ public static class DepotPlanner
         var scored = titles.Select(t => (Title: t, Score: Score(t, month))).OrderByDescending(x => x.Score).ThenBy(x => x.Title.TitleId, StringComparer.Ordinal).ToList();
         var byId = scored.ToDictionary(x => x.Title.TitleId, StringComparer.Ordinal);
         var holds = depots.ToDictionary(d => d.DepotId, d => new HashSet<string>(d.Held.Where(byId.ContainsKey), StringComparer.Ordinal), StringComparer.Ordinal);
-        var used = depots.ToDictionary(d => d.DepotId, d => holds[d.DepotId].Sum(id => byId[id].Title.Bytes), StringComparer.Ordinal);
+        var used = depots.ToDictionary(d => d.DepotId, d => Math.Max(d.UsedBytes, holds[d.DepotId].Sum(id => byId[id].Title.Bytes)), StringComparer.Ordinal);
         var fills = new List<(string, string)>();
         var drops = new List<(string, string)>();
+        var swaps = new List<(string, string)>();
 
         int Holders(string titleId) => holds.Values.Count(h => h.Contains(titleId)) + byId[titleId].Title.HeldElsewhere;
+
+        // A depot fills only titles it links itself, since it fills from its own link rows.
+        static bool CanFill(PlanDepot depot, string titleId) => depot.CanFill?.Contains(titleId) != false;
 
         // Titles that are no longer offered go first, since nothing can serve them.
         foreach (var depot in depots)
@@ -74,7 +78,7 @@ public static class DepotPlanner
                 }
 
                 var target = Rendezvous(depots, title.TitleId)
-                    .FirstOrDefault(d => !holds[d.DepotId].Contains(title.TitleId) && d.PoolBytes - used[d.DepotId] >= title.Bytes);
+                    .FirstOrDefault(d => CanFill(d, title.TitleId) && !holds[d.DepotId].Contains(title.TitleId) && d.PoolBytes - used[d.DepotId] >= title.Bytes);
                 if (target is null)
                 {
                     continue;
@@ -91,7 +95,7 @@ public static class DepotPlanner
         {
             var filmOk = depot.LastFilmSwapUtc is not { } f || nowUtc - f >= FilmSwapEvery;
             var seriesOk = depot.LastSeriesSwapUtc is not { } s || nowUtc - s >= SeriesSwapEvery;
-            foreach (var candidate in scored.Where(x => Holders(x.Title.TitleId) == 0))
+            foreach (var candidate in scored.Where(x => Holders(x.Title.TitleId) == 0 && CanFill(depot, x.Title.TitleId)))
             {
                 var isSeries = candidate.Title.IsSeries;
                 if ((isSeries && !seriesOk) || (!isSeries && !filmOk))
@@ -100,7 +104,7 @@ public static class DepotPlanner
                 }
 
                 var worst = holds[depot.DepotId]
-                    .Where(id => !depot.Playing.Contains(id) && byId[id].Title.IsSeries == isSeries && Holders(id) > 0)
+                    .Where(id => !depot.Playing.Contains(id) && byId[id].Title.IsSeries == isSeries)
                     .Select(id => byId[id])
                     .OrderBy(x => x.Score)
                     .FirstOrDefault();
@@ -120,6 +124,7 @@ public static class DepotPlanner
                 holds[depot.DepotId].Add(candidate.Title.TitleId);
                 used[depot.DepotId] += candidate.Title.Bytes;
                 fills.Add((depot.DepotId, candidate.Title.TitleId));
+                swaps.Add((depot.DepotId, candidate.Title.TitleId));
                 if (isSeries)
                 {
                     seriesOk = false;
@@ -146,10 +151,11 @@ public static class DepotPlanner
                 holds[lowest.DepotId].Remove(title.TitleId);
                 drops.Add((lowest.DepotId, title.TitleId));
                 fills.Remove((lowest.DepotId, title.TitleId));
+                swaps.Remove((lowest.DepotId, title.TitleId));
             }
         }
 
-        return new DepotPlan(fills, drops.Distinct().ToList());
+        return new DepotPlan(fills, drops.Distinct().ToList(), swaps);
     }
 
     /// <summary>

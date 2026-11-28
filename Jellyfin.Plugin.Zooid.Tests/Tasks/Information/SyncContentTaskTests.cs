@@ -57,6 +57,21 @@ public sealed class SyncContentTaskTests
     }
 
     /// <summary>
+    /// When the scan cannot run, the pool step is not built either.
+    /// True: the pool plans only from a table the scan just refreshed, and only after a copy step ran.
+    /// False: the pool would fill from stale links, or ahead of the copies it must wait for.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_ScanFails_SkipsThePoolStep()
+    {
+        _config.Configuration.EnableContentSync = true;
+
+        await Assert.ThrowsAsync<AggregateException>(() => Task().ExecuteAsync(new TaskProgress(), CancellationToken.None));
+
+        Assert.DoesNotContain(typeof(Jellyfin.Plugin.Zooid.Services.Depots.DepotRunner), _services.Requested);
+    }
+
+    /// <summary>
     /// A failed step moves the bar to the end of its share, and the run still ends at 100.
     /// True: the bar keeps moving past a failed step, with the scan ending at 25 and collections at 100.
     /// False: the bar freezes at the failed step for the rest of the run.

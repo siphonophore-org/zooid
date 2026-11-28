@@ -12,10 +12,14 @@ namespace Jellyfin.Plugin.Zooid.Models.Depots;
 /// <param name="Playing">The titles it serves now, which never go.</param>
 /// <param name="LastFilmSwapUtc">When it last swapped in a film, or null.</param>
 /// <param name="LastSeriesSwapUtc">When it last swapped in a series, or null.</param>
+/// <param name="CanFill">The titles it links and so can fill, or null for any.</param>
+/// <param name="UsedBytes">How much its pool cache holds, as it said, which counts titles this plan does not know.</param>
 public sealed record PlanDepot(
     string DepotId,
     long PoolBytes,
     IReadOnlySet<string> Held,
     IReadOnlySet<string> Playing,
     DateTime? LastFilmSwapUtc,
-    DateTime? LastSeriesSwapUtc);
+    DateTime? LastSeriesSwapUtc,
+    IReadOnlySet<string>? CanFill = null,
+    long UsedBytes = 0);

@@ -39,13 +39,12 @@ public sealed class LinkAccessTests
         var host = Identity;
         var logger = NullLogger<LinkAccess>.Instance;
         var health = new LinkHealth();
-        var access = new LinkAccess(config, factory, host, logger, health);
+        var access = new LinkAccess(config, factory, logger, health);
 
-        Assert.Throws<ArgumentNullException>(() => new LinkAccess(null!, factory, host, logger, health));
-        Assert.Throws<ArgumentNullException>(() => new LinkAccess(config, null!, host, logger, health));
-        Assert.Throws<ArgumentNullException>(() => new LinkAccess(config, factory, null!, logger, health));
-        Assert.Throws<ArgumentNullException>(() => new LinkAccess(config, factory, host, null!, health));
-        Assert.Throws<ArgumentNullException>(() => new LinkAccess(config, factory, host, logger, null!));
+        Assert.Throws<ArgumentNullException>(() => new LinkAccess(null!, factory, logger, health));
+        Assert.Throws<ArgumentNullException>(() => new LinkAccess(config, null!, logger, health));
+        Assert.Throws<ArgumentNullException>(() => new LinkAccess(config, factory, null!, health));
+        Assert.Throws<ArgumentNullException>(() => new LinkAccess(config, factory, logger, null!));
         Assert.Throws<ArgumentNullException>(() => access.ServerFor(null!));
         await Assert.ThrowsAsync<ArgumentNullException>(() => access.ChooseAsync(null!, LocalUser, null, CancellationToken.None));
     }
@@ -93,7 +92,7 @@ public sealed class LinkAccessTests
         using var body = JsonDocument.Parse(Assert.Single(handler.Bodies));
         Assert.Equal(new LinkRoute("a", "aaaa"), choice.Route);
         Assert.Null(choice.Refusal);
-        Assert.Equal(Identity.ServerId(), body.RootElement.GetProperty("ServerId").GetString());
+        Assert.False(body.RootElement.TryGetProperty("ServerId", out _));
         Assert.Equal("aaaa", body.RootElement.GetProperty("ItemId").GetString());
         Assert.False(body.RootElement.GetProperty("Probe").GetBoolean());
         Assert.Equal(LinkViewer.IdFor(server, LocalUser), body.RootElement.GetProperty("ViewerId").GetString());
@@ -200,6 +199,87 @@ public sealed class LinkAccessTests
         Assert.NotNull(choice.Route);
     }
 
+    /// <summary>
+    /// A connection that keeps the link's file in its pool cache stands in for a play, and wins when it rates this server higher.
+    /// True: plays move to the holders that want them, which spares the source.
+    /// False: holders would hold files nobody ever streams from them.
+    /// </summary>
+    [Fact]
+    public async Task ChooseAsync_HolderRatedHigher_StandsIn()
+    {
+        var (access, _) = await WithHolderAsync(ReaderRating.High);
+
+        var choice = await access.ChooseAsync(Link, LocalUser, null, CancellationToken.None);
+
+        Assert.Equal(new HolderRoute("d", "aaaa", HeldFileId), choice.Route);
+    }
+
+    /// <summary>
+    /// A holder that rates this server the same as the source loses to the source, and a skipped holder is not used.
+    /// True: the link's own server keeps its plays unless a holder asks for them, and a failed holder is not asked again.
+    /// False: every play would leave the source for a holder, or a bad holder would be picked again at once.
+    /// </summary>
+    [Fact]
+    public async Task ChooseAsync_HolderEvenOrSkipped_LeavesTheSource()
+    {
+        var (access, _) = await WithHolderAsync(ReaderRating.Medium);
+
+        Assert.Equal(new LinkRoute("a", "aaaa"), (await access.ChooseAsync(Link, LocalUser, null, CancellationToken.None)).Route);
+        var (rated, _) = await WithHolderAsync(ReaderRating.High);
+        Assert.Equal(new LinkRoute("a", "aaaa"), (await rated.ChooseAsync(Link, LocalUser, new[] { "d" }, CancellationToken.None)).Route);
+    }
+
+    /// <summary>
+    /// When the link's own server refuses the play, no holder stands in.
+    /// True: every rule the source sets for a viewer holds for a play from a holder too.
+    /// False: a viewer the source refuses could still play the file from a holder.
+    /// </summary>
+    [Fact]
+    public async Task ChooseAsync_SourceRefuses_NoHolder()
+    {
+        var (access, _) = await WithHolderAsync(ReaderRating.High, sourceAllows: false);
+
+        var choice = await access.ChooseAsync(Link, LocalUser, null, CancellationToken.None);
+
+        Assert.IsNotType<HolderRoute>(choice.Route);
+    }
+
+    /// <summary>
+    /// A download and this server's own probe never use a holder.
+    /// True: only the source checks download permission, and the probe reads the source as before.
+    /// False: a holder would hand out a download its source would refuse.
+    /// </summary>
+    [Fact]
+    public async Task ChooseAsync_DownloadOrProbe_UsesNoHolder()
+    {
+        var (access, _) = await WithHolderAsync(ReaderRating.High);
+
+        Assert.Equal(new LinkRoute("a", "aaaa"), (await access.ChooseForDownloadAsync(Link, LocalUser, null, CancellationToken.None)).Route);
+        Assert.Equal(new LinkRoute("a", "aaaa"), (await access.ChooseAsync(Link, null, null, CancellationToken.None)).Route);
+    }
+
+    private const string HeldFileId = "1000-abc";
+
+    // A source "a" that allows the play, and a holder "d" that keeps the link's file and rates this server as given.
+    private static async Task<(LinkAccess Access, StubHandler Handler)> WithHolderAsync(ReaderRating rating, bool sourceAllows = true)
+    {
+        var handler = new StubHandler(request => request.RequestUri!.Host == "d"
+            ? Json(new Jellyfin.Plugin.Zooid.Models.Depots.PoolHoldings { PoolBytes = 1, ReaderRating = rating, Titles = { new Jellyfin.Plugin.Zooid.Models.Depots.HeldTitle { TitleId = "t", Files = { new Jellyfin.Plugin.Zooid.Models.Depots.HeldFile { SourceServerId = "SRC", SourceItemId = "aaaa", FileId = HeldFileId } } } } })
+            : Json(new LinkStreamCheckResponse { Allowed = sourceAllows, Reason = sourceAllows ? null : "the user may not play media", ItemId = "aaaa", Size = 1000, DownloadAllowed = true }));
+        var source = Server("a");
+        source.Identity!.ServerId = "SRC";
+        var holder = Server("d");
+        holder.Identity!.ServerId = "DEP";
+        holder.Mode = ServerMode.Push;
+        var factory = new LinkStubClientFactory(handler);
+        var access = Access(factory, new LinkHealth(), source, holder);
+        var config = new FakeConfigManager(new PluginConfiguration { Servers = { source, holder } });
+        var book = new Jellyfin.Plugin.Zooid.Services.Depots.HoldingsBook(config, factory, NullLogger<Jellyfin.Plugin.Zooid.Services.Depots.HoldingsBook>.Instance);
+        await book.RefreshAsync(CancellationToken.None);
+        access.Holdings = book;
+        return (access, handler);
+    }
+
     private static HttpResponseMessage Json(object body)
         => new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json") };
 
@@ -210,6 +290,6 @@ public sealed class LinkAccessTests
     {
         var config = new PluginConfiguration();
         config.Servers.AddRange(servers);
-        return new LinkAccess(new FakeConfigManager(config), factory, Identity, NullLogger<LinkAccess>.Instance, health, LinkAccess.Hedge);
+        return new LinkAccess(new FakeConfigManager(config), factory, NullLogger<LinkAccess>.Instance, health, LinkAccess.Hedge);
     }
 }

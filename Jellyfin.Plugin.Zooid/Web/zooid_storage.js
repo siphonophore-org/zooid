@@ -1,7 +1,7 @@
 // zooid_storage.js
 // The Storage page. It shows each enabled library mapping of the picked server as a row with what it holds, and
 // opens a row in a sidecar that edits how it keeps its files: Copy or Link, the link cache, Always keep, the library
-// filter. It also lists the permanent copies of the Link libraries and the link cache's use.
+// filter. It also lists the permanent copies of the Link libraries, the use of the link cache and the pool cache, and the titles the pool cache holds.
 // The mappings themselves are made on the Connections page, and a save here changes only these fields of the stored mapping.
 
 import * as zooidModule from './configurationpage?name=zooid_shared.js';
@@ -304,6 +304,56 @@ export function picksToList(picks) {
         var p = picks[id];
         return { ItemId: p.ItemId, Name: p.Name || '', Year: p.Year || null, Path: p.Path || '', Type: p.Type || null };
     });
+}
+
+// POOL_REASONS
+// The string key of each reason a title is in the pool cache, by the name the server gives it.
+export var POOL_REASONS = { New: 'New', Watching: 'ReasonWatching', Random: 'OptionRandom' };
+
+// cacheMeterSpec
+// Says what the cache bar draws. With a pool share it splits Cache size into the link cache and the pool cache,
+// and with none it shows the link cache alone.
+//
+// Inputs
+// cache [object]: The LinkCache answer, with UsedBytes and LimitBytes.
+// pool [object]: The PoolCache answer, or null when it could not be read.
+// t [object]: The strings bag.
+//
+// Output
+// [object]: The meter's label, used, total, and parts, the parts null for the link cache alone.
+export function cacheMeterSpec(cache, pool, t) {
+    var linkUsed = (cache && cache.UsedBytes) || 0;
+    var total = (cache && cache.LimitBytes) || 0;
+    if (!pool || !pool.Enabled) {
+        return { label: t.tr('HeaderLinkCache'), used: linkUsed, total: total, parts: null };
+    }
+    var poolUsed = pool.UsedBytes || 0;
+    return {
+        label: t.tr('LabelCacheSize'),
+        used: linkUsed + poolUsed,
+        total: total,
+        parts: [
+            { label: t.tr('HeaderLinkCache'), value: linkUsed },
+            { label: t.tr('HeaderPoolCache'), value: poolUsed }
+        ]
+    };
+}
+
+// poolMonthText
+// Says how much the pool cache moved this month, against Monthly data when it has one.
+//
+// Inputs
+// pool [object]: The PoolCache answer.
+// t [object]: The strings bag.
+// formatSize [function]: Writes a size in bytes, such as 2.4 GB.
+//
+// Output
+// [string]: The line.
+export function poolMonthText(pool, t, formatSize) {
+    var used = formatSize((pool && pool.MonthUsedBytes) || 0);
+    return pool && pool.MonthLimitBytes > 0
+        ? t.format('StatusPoolMonthLimit', used, formatSize(pool.MonthLimitBytes))
+        : t.format('StatusPoolMonth', used);
 }
 
 // zooid_storage
@@ -986,35 +1036,123 @@ export default function (view) {
         table.reload();
     }
 
-    // The Usage Meter of the link cache, or null before the first draw.
+    // The Usage Meter of the link cache, and of the pool cache beside it, or null before the first draw.
     var cacheMeter = null;
+    var cacheMeterLabel = '';
 
     // loadCacheLine
-    // Draws how much of the link cache is used as a bar above the table, while a library links. With the cache off it
-    // says so instead.
+    // Draws how much of Cache size is used as a bar above the table, while a library links, split into the link
+    // cache and the pool cache while this server has a pool share. With the cache off it says so instead. It also
+    // shows the Pool cache section while there is a pool share.
     function loadCacheLine() {
         var linking = storageServers(currentConfig).some(function (server) { return enabledMappings(server).some(function (e) { return isLink(e.mapping); }); });
         if (!contentOn || !linking) {
             setVisible('storageCacheLine', false);
+            setVisible('storagePoolSection', false);
             return;
         }
-        apiRequest('LinkCache', 'GET').then(function (cache) {
+        var poolRead = apiRequest('PoolCache', 'GET').catch(function () { return null; });
+        Promise.all([apiRequest('LinkCache', 'GET'), poolRead]).then(function (answers) {
+            var cache = answers[0];
+            var pool = answers[1];
             var on = !!cache && !!cache.Enabled && cache.LimitBytes > 0;
             setVisible('storageCacheLine', true);
             setVisible('storageCacheMeter', on);
             setVisible('storageCacheText', !on);
+            showPool(on ? pool : null);
             if (!on) return;
-            var value = { used: cache.UsedBytes || 0, total: cache.LimitBytes };
-            if (cacheMeter) {
+            var spec = cacheMeterSpec(cache, pool, ZooidShared.t);
+            var value = { used: spec.used, total: spec.total, parts: spec.parts || undefined };
+            if (cacheMeter && cacheMeterLabel === spec.label) {
                 cacheMeter.setValue(value);
                 return;
             }
-            cacheMeter = zooidModule.createUsageMeter({ label: tr('HeaderLinkCache'), bytes: true, used: value.used, total: value.total });
+            if (cacheMeter) cacheMeter.destroy();
+            cacheMeterLabel = spec.label;
+            cacheMeter = zooidModule.createUsageMeter(Object.assign({ label: spec.label, bytes: true }, value));
             var holder = getEl('storageCacheMeter');
-            if (holder) holder.appendChild(cacheMeter.element);
+            if (holder) {
+                holder.innerHTML = '';
+                holder.appendChild(cacheMeter.element);
+            }
         }).catch(function () {
             setVisible('storageCacheLine', false);
+            setVisible('storagePoolSection', false);
         });
+    }
+
+    var poolTable = null;
+
+    // showPool
+    // Shows the Pool cache section while this server has a pool share: Storage offline while a set up pool's drive is missing,
+    // this month's data, and the table of titles held.
+    //
+    // Inputs
+    // pool [object]: The PoolCache answer, or null to hide the section.
+    function showPool(pool) {
+        var on = !!pool && !!pool.Enabled;
+        setVisible('storagePoolSection', on);
+        if (!on) return;
+        setVisible('storagePoolOffline', !!pool.SetUp && !pool.Online);
+        var month = getEl('storagePoolMonth');
+        if (month) month.textContent = poolMonthText(pool, ZooidShared.t, ZooidShared.formatSize);
+        var table = ensurePoolTable();
+        if (!table) return;
+        table.reconnectObserver();
+        table.reload();
+    }
+
+    // ensurePoolTable
+    // Builds the table of the titles the pool cache holds, with a search and a filter by why each is held.
+    //
+    // Output
+    // [object]: The table handle, or null without the table builder or its place on the page.
+    function ensurePoolTable() {
+        if (poolTable || !createPaginatedTable || !getEl('storagePoolTableContainer')) return poolTable;
+        poolTable = createPaginatedTable(view, ZooidShared, {
+            containerId: 'storagePoolTableContainer',
+            endpoint: 'PoolCache/Titles',
+            pagination: { pageSize: 50 },
+            search: { enabled: true, placeholder: tr('PlaceholderSearchTitles') },
+            filters: {
+                label: tr('ColumnWhy'),
+                options: Object.keys(POOL_REASONS).map(function (name) { return { value: name, label: tr(POOL_REASONS[name]) }; })
+            },
+            emptyState: { message: tr('EmptyPoolTitles'), filteredMessage: tr('EmptyPoolTitlesMatch') },
+            columns: [
+                {
+                    key: 'name',
+                    label: tr('ColumnItem'),
+                    type: 'custom',
+                    render: function (item) {
+                        var line = [item.Source, ZooidShared.formatSize(item.Bytes || 0)].filter(Boolean).join(' · ');
+                        return '<div class="zooid-item-info">' +
+                                '<div class="zooid-item-name">' + escapeHtml(item.Name || '') + '</div>' +
+                                '<div class="zooid-item-path">' + escapeHtml(line) + '</div>' +
+                            '</div>';
+                    }
+                },
+                {
+                    key: 'reason',
+                    label: tr('ColumnWhy'),
+                    type: 'custom',
+                    render: function (item) {
+                        var key = POOL_REASONS[item.Reason];
+                        return key ? ZooidShared.badge('blue', tr(key)) : '';
+                    }
+                },
+                {
+                    key: 'read',
+                    label: tr('ColumnLastRead'),
+                    type: 'custom',
+                    className: 'zooid-details-cell',
+                    render: function (item) {
+                        return item.LastReadUtc ? '<span class="zooid-item-path">' + escapeHtml(ZooidShared.formatRelativeTime(new Date(item.LastReadUtc))) + '</span>' : '';
+                    }
+                }
+            ]
+        });
+        return poolTable;
     }
 
     function loadConfig() {
@@ -1049,8 +1187,9 @@ export default function (view) {
     }
 
     // hidePage
-    // Stops the table's scroll observer when the page hides. Stolon closes an open editor.
+    // Stops the tables' scroll observers when the page hides. Stolon closes an open editor.
     function hidePage() {
         if (itemsTable && itemsTable.disconnectObserver) itemsTable.disconnectObserver();
+        if (poolTable && poolTable.disconnectObserver) poolTable.disconnectObserver();
     }
 }

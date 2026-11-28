@@ -1,6 +1,6 @@
-namespace Jellyfin.Plugin.Zooid.Api;
+namespace Jellyfin.Plugin.Zooid.Models.Connections;
 
-/// <summary>What was removed when a server entry was forgotten.</summary>
+/// <summary>What was removed when a connection was cut.</summary>
 public class ServerRowsRemoved
 {
     /// <summary>Gets or sets the content rows removed.</summary>

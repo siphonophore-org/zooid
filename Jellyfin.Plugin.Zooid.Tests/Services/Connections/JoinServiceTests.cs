@@ -37,6 +37,24 @@ public sealed class JoinServiceTests : IDisposable
     }
 
     /// <summary>
+    /// Each side may call the other at private addresses only as far as the join allowed it.
+    /// True: a join over the internet never lets the host call into the joiner's private network.
+    /// False: a public joiner could point the host at private addresses.
+    /// </summary>
+    [Fact]
+    public async Task Join_PrivateFlag_FollowsEachSide()
+    {
+        var a = _network.Add("a");
+        var b = _network.Add("b");
+        var code = a.Joins.MakeCode(null, acceptOnUse: true).Encode();
+
+        await b.Joins.JoinAsync(code, false, CancellationToken.None);
+
+        Assert.False(a.Book.Find(b.ServerId)?.AllowPrivateNetwork);
+        Assert.False(b.Book.Find(a.ServerId)?.AllowPrivateNetwork);
+    }
+
+    /// <summary>
     /// A code works for one server only.
     /// True: a leaked code cannot connect a second server.
     /// False: anyone holding an old code could join.
@@ -89,12 +107,75 @@ public sealed class JoinServiceTests : IDisposable
 
         var first = await b.Joins.JoinAsync(code, false, CancellationToken.None);
         var pending = a.Store.Load().Pending.Single();
-        a.Book.Accept(new Jellyfin.Plugin.Zooid.Services.Connections.PublicIdentity(pending.ServerId, pending.SigningPublicKey, pending.ExchangePublicKey, pending.InstallMarker), pending.Name, pending.Role, pending.Urls);
+        a.Book.Accept(new Jellyfin.Plugin.Zooid.Services.Connections.PublicIdentity(pending.ServerId, pending.SigningPublicKey, pending.ExchangePublicKey, pending.InstallMarker), pending.Name, pending.Role, pending.Urls, pending.AllowPrivateNetwork);
         var second = await b.Joins.JoinAsync(code, false, CancellationToken.None);
 
         Assert.Equal(202, first.Status);
         Assert.Equal(200, second.Status);
         Assert.True(b.Book.Find(a.ServerId)?.Identity?.Accepted);
+    }
+
+    /// <summary>
+    /// A join that waits on the other admin finishes on its own once that admin accepts, and the code never leaves the server.
+    /// True: the joiner's admin does not have to come back and press Join again.
+    /// False: an accepted join would stay unfinished until someone retried it by hand.
+    /// </summary>
+    [Fact]
+    public async Task RetryOutgoing_AfterTheAdminAccepts_Connects()
+    {
+        var a = _network.Add("a");
+        var b = _network.Add("b");
+        var code = a.Joins.MakeCode(null, acceptOnUse: false).Encode();
+        await b.Joins.JoinAsync(code, false, CancellationToken.None);
+        var waiting = Assert.Single(b.Store.Load().Outgoing);
+        Assert.Equal(a.ServerId, waiting.ServerId);
+
+        var pending = a.Store.Load().Pending.Single();
+        a.Book.Accept(new Jellyfin.Plugin.Zooid.Services.Connections.PublicIdentity(pending.ServerId, pending.SigningPublicKey, pending.ExchangePublicKey, pending.InstallMarker), pending.Name, pending.Role, pending.Urls, pending.AllowPrivateNetwork);
+        await b.Joins.RetryOutgoingAsync(CancellationToken.None);
+
+        Assert.True(b.Book.Find(a.ServerId)?.Identity?.Accepted);
+        Assert.Empty(b.Store.Load().Outgoing);
+    }
+
+    /// <summary>
+    /// A join to a server that cannot be reached is kept to try again, and a code that ran out is dropped.
+    /// True: a server that is down for a while is joined once it is back, and old codes do not pile up.
+    /// False: a join would be lost to a short outage, or tried forever.
+    /// </summary>
+    [Fact]
+    public async Task Join_Unreachable_KeptUntilTheCodeRunsOut()
+    {
+        var a = _network.Add("a");
+        var b = _network.Add("b");
+        var made = Jellyfin.Plugin.Zooid.Services.Connections.JoinCode.Decode(a.Joins.MakeCode(null, acceptOnUse: true).Encode())!;
+        var away = (made with { Url = "https://away.test" }).Encode();
+
+        var outcome = await b.Joins.JoinAsync(away, false, CancellationToken.None);
+        Assert.Equal(503, outcome.Status);
+        Assert.Single(b.Store.Load().Outgoing);
+
+        _network.Clock.Advance(System.TimeSpan.FromDays(2));
+        await b.Joins.RetryOutgoingAsync(CancellationToken.None);
+
+        Assert.Empty(b.Store.Load().Outgoing);
+    }
+
+    /// <summary>
+    /// Withdrawing a started join stops it.
+    /// True: the admin can give up on a join that will never be accepted.
+    /// False: a join would be tried until its code ran out whatever the admin wanted.
+    /// </summary>
+    [Fact]
+    public async Task WithdrawOutgoing_StopsTheJoin()
+    {
+        var a = _network.Add("a");
+        var b = _network.Add("b");
+        await b.Joins.JoinAsync(a.Joins.MakeCode(null, acceptOnUse: false).Encode(), false, CancellationToken.None);
+
+        Assert.True(b.Joins.WithdrawOutgoing(a.ServerId));
+        Assert.False(b.Joins.WithdrawOutgoing(a.ServerId));
+        Assert.Empty(b.Store.Load().Outgoing);
     }
 
     /// <summary>

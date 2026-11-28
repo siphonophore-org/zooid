@@ -1,8 +1,10 @@
 using System;
 using Jellyfin.Plugin.Zooid.Api;
 using Jellyfin.Plugin.Zooid.Models.Connections;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Api;
@@ -13,9 +15,14 @@ namespace Jellyfin.Plugin.Zooid.Tests.Api;
 public sealed class ConnectionsControllerTests : IDisposable
 {
     private readonly ConnectNetwork _network = new();
+    private readonly ControllerTestHarness _harness = new();
 
     /// <inheritdoc />
-    public void Dispose() => _network.Dispose();
+    public void Dispose()
+    {
+        _network.Dispose();
+        _harness.Dispose();
+    }
 
     /// <summary>
     /// A code this server cannot make answers 200 with the reason in the outcome, as the other routes do.
@@ -62,5 +69,8 @@ public sealed class ConnectionsControllerTests : IDisposable
     /// Builds the controller over one simulated server, on the network's clock.
     /// </summary>
     private ConnectionsController Controller(ConnectNode node)
-        => new(node.Identity, node.Store, node.Book, node.Joins, node.Introductions, node.Config, node.Keys, _network.Clock);
+        => new(node.Identity, node.Store, node.Book, node.Joins, node.Introductions, node.Config, node.Keys, _network.Clock, Rows());
+
+    private ConnectionRows Rows()
+        => new(_harness.Content, _harness.Metadata, _harness.People, _harness.Outbound, _harness.Inbound, _harness.Library, NullLogger<ConnectionRows>.Instance);
 }

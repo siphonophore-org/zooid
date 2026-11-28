@@ -45,7 +45,7 @@ public sealed class InboundHintWorkerTests : IDisposable
         var triage = new HintTriage(_config, _local, new VersionStore(_db.Provider, NullLogger<VersionStore>.Instance));
         var items = new ItemHintHandler(new QueueServices(), _config, triage, QueueSamples.Resolver(_db.Provider, _config), null!, null!, NullLogger<ItemHintHandler>.Instance);
         var content = new ContentHintHandler(new QueueServices(), _config, new ContentSyncTableManager(_db.Provider, NullLogger<ContentSyncTableManager>.Instance), null!, NullLogger<ContentHintHandler>.Instance);
-        _worker = new InboundHintWorker(_inbound, _config, _factory, items, content, _activity.Log, triage, Identity, NullLogger<InboundHintWorker>.Instance);
+        _worker = new InboundHintWorker(_inbound, _config, _factory, items, content, _activity.Log, triage, NullLogger<InboundHintWorker>.Instance);
     }
 
     /// <inheritdoc/>
@@ -115,7 +115,6 @@ public sealed class InboundHintWorkerTests : IDisposable
         Assert.Equal(row.HintId, remembered.HintId);
         Assert.Equal(HintCode.Unsupported, remembered.Code);
         Assert.Equal(row.VersionTimestamp, remembered.VersionTimestamp);
-        Assert.Equal(Me, report.SenderServerId);
         var reported = Assert.Single(report.Items);
         Assert.Equal(row.HintId, reported.HintId);
         Assert.Equal(HintCode.Unsupported, reported.Code);

@@ -1,60 +1,37 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.RegularExpressions;
 
 namespace Jellyfin.Plugin.Zooid.Services.ContentSync;
 
 /// <summary>
-/// Decides whether two titles from different servers are the same title: by provider IDs first, then by folder name.
-/// So <c>Star Wars (1977)</c> and <c>Star Wars (1977) [tmdbid-11]</c> are one title.
+/// Groups a film offered by several connections into one title by its provider IDs, whatever its folder is called.
 /// </summary>
-public static partial class TitleMatch
+public static class TitleMatch
 {
-    /// <summary>
-    /// Checks whether two titles are the same.
-    /// </summary>
-    /// <param name="providersA">The first title's provider IDs, such as Tmdb to 11.</param>
-    /// <param name="folderA">The first title's folder name.</param>
-    /// <param name="providersB">The second title's provider IDs.</param>
-    /// <param name="folderB">The second title's folder name.</param>
-    /// <returns><c>true</c> when a shared provider has the same ID, or no provider is shared and the folder names match.</returns>
-    public static bool Same(IReadOnlyDictionary<string, string>? providersA, string? folderA, IReadOnlyDictionary<string, string>? providersB, string? folderB)
-    {
-        var shared = (providersA ?? Empty).Keys.Intersect((providersB ?? Empty).Keys, StringComparer.OrdinalIgnoreCase).ToList();
-        if (shared.Count > 0)
-        {
-            return shared.Any(k => string.Equals(Value(providersA!, k), Value(providersB!, k), StringComparison.OrdinalIgnoreCase));
-        }
-
-        var a = Folder(folderA);
-        return a.Length > 0 && string.Equals(a, Folder(folderB), StringComparison.OrdinalIgnoreCase);
-    }
+    private static readonly string[] FilmProviders = { "Tmdb", "Imdb", "Tvdb" };
 
     /// <summary>
-    /// Normalizes a folder name for matching: drops provider tags in brackets and extra spaces.
+    /// Gets the key a film is grouped by across connections: its first provider ID in a fixed order.
     /// </summary>
-    /// <param name="folder">The folder name.</param>
-    /// <returns>The name to compare.</returns>
-    public static string Folder(string? folder)
+    /// <param name="providers">The film's provider IDs.</param>
+    /// <returns>The key, such as <c>tmdb:11</c>, or null when it has none.</returns>
+    public static string? FilmKey(IReadOnlyDictionary<string, string>? providers)
     {
-        if (string.IsNullOrWhiteSpace(folder))
+        if (providers is null)
         {
-            return string.Empty;
+            return null;
         }
 
-        var stripped = ProviderTag().Replace(folder, string.Empty);
-        return Spaces().Replace(stripped, " ").Trim();
+        foreach (var name in FilmProviders)
+        {
+            var match = providers.FirstOrDefault(p => string.Equals(p.Key, name, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(p.Value));
+            if (match.Key is not null)
+            {
+                return name.ToLowerInvariant() + ":" + match.Value.Trim().ToLowerInvariant();
+            }
+        }
+
+        return null;
     }
-
-    private static readonly Dictionary<string, string> Empty = new();
-
-    private static string Value(IReadOnlyDictionary<string, string> providers, string key) =>
-        providers.First(p => string.Equals(p.Key, key, StringComparison.OrdinalIgnoreCase)).Value;
-
-    [GeneratedRegex(@"\s*[\[\{](?:tmdb|tvdb|imdb|tmdbid|tvdbid|imdbid)[-=][^\]\}]*[\]\}]", RegexOptions.IgnoreCase)]
-    private static partial Regex ProviderTag();
-
-    [GeneratedRegex(@"\s+")]
-    private static partial Regex Spaces();
 }

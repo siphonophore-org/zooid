@@ -39,20 +39,24 @@ public class NonceCacheTests
     }
 
     /// <summary>
-    /// A sweep forgets nonces past their window.
-    /// True: memory stays bounded.
+    /// Once a sender has sent many nonces, the ones past their window are forgotten.
+    /// True: memory stays bounded however long a connection runs.
     /// False: the cache would grow forever.
     /// </summary>
     [Fact]
-    public void Sweep_PastWindow_Forgets()
+    public void TryUse_ManyNonces_ForgetsThosePastTheWindow()
     {
         var clock = new ManualTimeProvider();
         var cache = new NonceCache(clock);
         cache.TryUse("a", "n1");
-
         clock.Advance(NonceCache.Window * 3);
-        cache.Sweep();
+
+        for (var i = 0; i <= 100_001; i++)
+        {
+            cache.TryUse("a", "m" + i.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
 
         Assert.True(cache.TryUse("a", "n1"));
+        Assert.False(cache.TryUse("a", "m5"));
     }
 }
