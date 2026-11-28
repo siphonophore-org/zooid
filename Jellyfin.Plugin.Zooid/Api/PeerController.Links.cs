@@ -66,8 +66,11 @@ public partial class PeerController
             return StatusCode(StatusCodes.Status403Forbidden, verdict.Reason);
         }
 
+        // A HEAD reads no bytes, so it takes no stream, counts no stream, and opens no cache download.
+        var head = HttpMethods.IsHead(Request.Method);
+
         // A cache download is nobody watching, so it takes no stream from the limits.
-        if (verdict.ViewerId is { } viewer && !fill)
+        if (verdict.ViewerId is { } viewer && !fill && !head)
         {
             // The limits are checked again under the lock that opens the stream.
             var handle = sessions.TryOpen(peer.Key, viewer, verdict.Item.Id, peer.LinkMaxStreams, peer.LinkMaxStreamsPerViewer, out var started);
@@ -85,7 +88,7 @@ public partial class PeerController
         }
 
         // Cache downloads are uncounted, so only a few run at once for each server.
-        if (fill)
+        if (fill && !head)
         {
             var filling = sessions.TryOpenFill(peer.Key);
             if (filling is null)

@@ -207,6 +207,23 @@ public sealed class PeerControllerLinksTests : IDisposable
     }
 
     /// <summary>
+    /// A HEAD is answered and takes no stream, so it neither counts against the limits nor shows as a stream.
+    /// True: asking about a file never uses up a stream or counts as one.
+    /// False: a player's HEAD would count as a play and hold a stream it never reads.
+    /// </summary>
+    [Fact]
+    public void Stream_Head_TakesNoStream()
+    {
+        var controller = _harness.PeerRoutes();
+        controller.ControllerContext.HttpContext.Request.Method = HttpMethods.Head;
+
+        var result = controller.Stream(ItemId, "viewer-1", probe: false, fill: false, Policy(), _sessions);
+
+        Assert.IsType<PhysicalFileResult>(result);
+        Assert.False(_sessions.IsActive(_peer.Key, "viewer-1", ItemId));
+    }
+
+    /// <summary>
     /// Cache downloads to one server run at most two at once, and a third is answered 429.
     /// True: uncounted cache downloads cannot take all of this server's upload.
     /// False: a linking server could open any number of full file downloads at once.
