@@ -114,7 +114,7 @@ A connection that joins starts as **Sync** and **Enabled**, takes the other serv
 
 ### Offered Libraries
 
-**Offered libraries** lists the libraries here that this connection may map. A library that is not offered is never listed to that server, and no file, image, or item of it is served. A connection offers nothing until you pick libraries here.
+**Offered libraries** lists the libraries here that this connection may map. A library that is not offered is never listed to that server, and no file, image, item, link, copy, or segment of it is served or named. A connection offers nothing until you pick libraries here.
 
 ### Linking
 

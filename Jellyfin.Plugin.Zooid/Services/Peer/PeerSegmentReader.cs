@@ -23,7 +23,6 @@ namespace Jellyfin.Plugin.Zooid.Services.Peer;
 public sealed class PeerSegmentReader
 {
     private readonly ILibraryManager _libraryManager;
-    private readonly IUserManager _userManager;
     private readonly IMediaSegmentManager _segments;
     private readonly MediaSegmentStore _store;
 
@@ -31,17 +30,14 @@ public sealed class PeerSegmentReader
     /// Initializes a new instance of the <see cref="PeerSegmentReader"/> class.
     /// </summary>
     /// <param name="libraryManager">Finds each item and its library's settings.</param>
-    /// <param name="userManager">Finds the connection's Plays as user.</param>
     /// <param name="segments">Reads the segments Jellyfin holds for an item.</param>
     /// <param name="store">Names the server an item's copied segments were first made on.</param>
-    public PeerSegmentReader(ILibraryManager libraryManager, IUserManager userManager, IMediaSegmentManager segments, MediaSegmentStore store)
+    public PeerSegmentReader(ILibraryManager libraryManager, IMediaSegmentManager segments, MediaSegmentStore store)
     {
         ArgumentNullException.ThrowIfNull(libraryManager);
-        ArgumentNullException.ThrowIfNull(userManager);
         ArgumentNullException.ThrowIfNull(segments);
         ArgumentNullException.ThrowIfNull(store);
         _libraryManager = libraryManager;
-        _userManager = userManager;
         _segments = segments;
         _store = store;
     }
@@ -50,12 +46,12 @@ public sealed class PeerSegmentReader
     /// Reads the segments of each named item. An item that is not here, is not a video or audio file, or that the connection's Plays as user may not see is answered as not found.
     /// </summary>
     /// <param name="itemIds">This server's ids of the items.</param>
-    /// <param name="scopedUser">The connection's Plays as user, or null when none is set.</param>
+    /// <param name="mayRead">Whether the connection may read an item.</param>
     /// <returns>One entry for each id, in order.</returns>
-    public async Task<PeerSegmentsResponse> ReadAsync(IReadOnlyList<string> itemIds, Guid? scopedUser)
+    public async Task<PeerSegmentsResponse> ReadAsync(IReadOnlyList<string> itemIds, Func<BaseItem, bool> mayRead)
     {
         ArgumentNullException.ThrowIfNull(itemIds);
-        var user = scopedUser is { } userId ? _userManager.GetUserById(userId) : null;
+        ArgumentNullException.ThrowIfNull(mayRead);
         var response = new PeerSegmentsResponse();
         foreach (var itemId in itemIds)
         {
@@ -64,7 +60,7 @@ public sealed class PeerSegmentReader
             if (!Guid.TryParse(itemId, out var id)
                 || _libraryManager.GetItemById(id) is not { } item
                 || item is not (Video or MediaBrowser.Controller.Entities.Audio.Audio)
-                || (scopedUser is not null && (user is null || !item.IsVisible(user))))
+                || !mayRead(item))
             {
                 continue;
             }

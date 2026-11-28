@@ -360,15 +360,14 @@ public partial class PeerController
             return StatusCode(StatusCodes.Status403Forbidden, $"linking is not allowed for {peer.DisplayName} here");
         }
 
-        var scopedId = ZooidCaller.PlaysAs(HttpContext);
-        var scoped = scopedId is { } id ? userManager.GetUserById(id) : null;
+        var mayRead = ZooidCaller.ReadRule(HttpContext);
         var response = new PeerLinkDescribeResponse();
         foreach (var requestedId in request.ItemIds)
         {
             var answer = new PeerLinkDescription { ItemId = requestedId };
             response.Items.Add(answer);
             var item = Guid.TryParse(requestedId, out var itemId) ? libraryManager.GetItemById(itemId) : null;
-            if (item is null || item is Folder || string.IsNullOrEmpty(item.Path) || (scopedId is not null && (scoped is null || !item.IsVisible(scoped))))
+            if (item is null || item is Folder || string.IsNullOrEmpty(item.Path) || !mayRead(item))
             {
                 answer.Reason = "the file is no longer on the source";
                 continue;
@@ -477,8 +476,7 @@ public partial class PeerController
         }
 
         var item = libraryManager.GetItemById(itemId);
-        if (item is null || index < 0
-            || (ZooidCaller.PlaysAs(HttpContext) is { } scoped && (userManager.GetUserById(scoped) is not { } owner || !item.IsVisible(owner))))
+        if (item is null || index < 0 || !ZooidCaller.ReadRule(HttpContext)(item))
         {
             return NotFound();
         }
@@ -518,12 +516,7 @@ public partial class PeerController
         ArgumentNullException.ThrowIfNull(userManager);
         ArgumentNullException.ThrowIfNull(libraryManager);
 
-        var scoped = ZooidCaller.PlaysAs(HttpContext);
-        var owner = scoped is { } id ? userManager.GetUserById(id) : null;
-        if (owner is null && scoped is not null)
-        {
-            return Ok(new PeerLinksResponse());
-        }
+        var mayRead = ZooidCaller.ReadRule(HttpContext);
 
         // An empty list would tell the peer every .strm here is a file.
         if (table.TryGetLinks() is not { } rows)
@@ -532,8 +525,7 @@ public partial class PeerController
         }
 
         var links = rows
-            .Where(row => owner is null
-                || (Guid.TryParse(row.LocalItemId, out var localId) && libraryManager.GetItemById(localId) is { } local && local.IsVisible(owner)))
+            .Where(row => (Guid.TryParse(row.LocalItemId, out var localId) ? libraryManager.GetItemById(localId) : libraryManager.FindByPath(row.LocalPath!, false)) is { } local && mayRead(local))
             .Select(row => LinkPaths.CopiedPathOf(row) is { } copied ? new PeerLink { LinkPath = row.LocalPath!, CopiedPath = copied } : null)
             .OfType<PeerLink>()
             .ToList();
@@ -580,12 +572,7 @@ public partial class PeerController
         ArgumentNullException.ThrowIfNull(userManager);
         ArgumentNullException.ThrowIfNull(libraryManager);
 
-        var scoped = ZooidCaller.PlaysAs(HttpContext);
-        var owner = scoped is { } id ? userManager.GetUserById(id) : null;
-        if (owner is null && scoped is not null)
-        {
-            return Ok(new PeerCopiesResponse());
-        }
+        var mayRead = ZooidCaller.ReadRule(HttpContext);
 
         // An empty list would tell the peer every file here is this server's own.
         if (table.TryGetCopiesWithOrigin() is not { } rows)
@@ -594,16 +581,22 @@ public partial class PeerController
         }
 
         var copies = rows
-            .Where(row => owner is null || (libraryManager.FindByPath(row.LocalPath!, false) is { } local && local.IsVisible(owner)))
+            .Where(row => (Guid.TryParse(row.LocalItemId, out var localId) ? libraryManager.GetItemById(localId) : libraryManager.FindByPath(row.LocalPath!, false)) is { } local && mayRead(local))
             .Select(row => new PeerCopy { Path = row.LocalPath!, OriginServerId = row.OriginServerId! })
             .ToList();
 
-        // A removed copy has no item to check, so only full callers hear it.
-        if (owner is null && HttpContext.RequestServices.GetService(typeof(RemovedItemsStore)) is RemovedItemsStore removedItems)
+        // A removed copy has no item to check, so a caller hears it only with no Plays as user, and only inside a library offered to it.
+        if (ZooidCaller.PlaysAs(HttpContext) is null && HttpContext.RequestServices.GetService(typeof(RemovedItemsStore)) is RemovedItemsStore removedItems)
         {
+            var offered = ZooidCaller.Entry(HttpContext)!.OfferedLibraryIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var roots = libraryManager.GetVirtualFolders()
+                .Where(folder => offered.Contains(folder.ItemId))
+                .SelectMany(folder => folder.Locations ?? Array.Empty<string>())
+                .Select(location => location.TrimEnd('/', '\\') + Path.DirectorySeparatorChar)
+                .ToList();
             var listed = new System.Collections.Generic.HashSet<string>(copies.Select(copy => copy.Path), StringComparer.OrdinalIgnoreCase);
             copies.AddRange(removedItems.CopiesSince(DateTime.UtcNow.AddDays(-1))
-                .Where(removed => listed.Add(removed.Key))
+                .Where(removed => roots.Any(root => removed.Key.StartsWith(root, StringComparison.OrdinalIgnoreCase)) && listed.Add(removed.Key))
                 .Select(removed => new PeerCopy { Path = removed.Key, OriginServerId = removed.Value }));
         }
 

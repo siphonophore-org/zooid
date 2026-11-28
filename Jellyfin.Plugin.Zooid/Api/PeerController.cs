@@ -307,11 +307,9 @@ public partial class PeerController : ControllerBase
 
         var found = _lookup.Find(request);
         if (found.Found
-            && ZooidCaller.PlaysAs(HttpContext) is { } scoped
-            && (userManager.GetUserById(scoped) is not { } user
-                || !Guid.TryParse(found.ItemId, out var itemId)
+            && (!Guid.TryParse(found.ItemId, out var itemId)
                 || libraryManager.GetItemById(itemId) is not { } item
-                || !item.IsVisible(user)))
+                || !ZooidCaller.ReadRule(HttpContext)(item)))
         {
             return Ok(new PeerLookupResponse());
         }
@@ -340,7 +338,7 @@ public partial class PeerController : ControllerBase
             return BadRequest($"At most {PeerSegmentsRequest.MaxItems} ItemIds, each an item id, are allowed.");
         }
 
-        return Ok(await reader.ReadAsync(ids, ZooidCaller.PlaysAs(HttpContext)).ConfigureAwait(false));
+        return Ok(await reader.ReadAsync(ids, ZooidCaller.ReadRule(HttpContext)).ConfigureAwait(false));
     }
 
     /// <summary>Returns the stamps this server holds for a batch of its own keys, leaving out keys with none.</summary>

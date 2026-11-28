@@ -280,7 +280,7 @@ Takes an introduction a connection carried to this server. The introducer calls 
 
 A connected server's Zooid calls these routes on this one. Every route is signed and reads only what the calling connection is offered. A peer route reads a body of at most 4 MiB.
 
-The signature says who sent a request. Requests carry no sender ID. A route that reads files for the caller uses the connection's **Plays as** user, or the plugin's own when the connection has none.
+The signature says who sent a request. Requests carry no sender ID. Every route that answers about an item, a file, a link, or a copy answers only for items in a library offered to the caller that its **Plays as** user may see. The connection's own **Plays as** wins, then the plugin's. With neither set, the offered libraries alone decide. A **Plays as** user that no longer exists may see nothing.
 
 ### GET /Zooid/Peer/Capabilities
 

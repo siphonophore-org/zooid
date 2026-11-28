@@ -24,6 +24,19 @@ public static class ZooidCaller
     }
 
     /// <summary>
+    /// Gets the rule for what the calling connection may read, which allows nothing for a request no connection signed.
+    /// </summary>
+    /// <param name="context">The request.</param>
+    /// <returns>Whether the caller may read an item.</returns>
+    public static Func<MediaBrowser.Controller.Entities.BaseItem, bool> ReadRule(HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return Entry(context) is { } entry
+            ? context.RequestServices.GetRequiredService<Services.Catalog.CatalogService>().ReadRule(entry)
+            : _ => false;
+    }
+
+    /// <summary>
     /// Gets the local user the calling connection reads and plays as: its own Plays as, else the plugin's.
     /// </summary>
     /// <param name="context">The request.</param>

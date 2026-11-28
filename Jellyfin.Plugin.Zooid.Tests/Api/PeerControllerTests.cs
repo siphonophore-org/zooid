@@ -318,7 +318,7 @@ public sealed class PeerControllerTests : IDisposable
         };
         var (segments, segmentsStub) = InterfaceStub.Create<MediaBrowser.Controller.MediaSegments.IMediaSegmentManager>();
 
-        var result = await _harness.PeerRoutes().Segments(request!, new Jellyfin.Plugin.Zooid.Services.Peer.PeerSegmentReader(_harness.Library, _harness.UserManager, segments, new Jellyfin.Plugin.Zooid.Services.MetadataSync.MediaSegmentStore(_harness.Provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<Jellyfin.Plugin.Zooid.Services.MetadataSync.MediaSegmentStore>.Instance)));
+        var result = await _harness.PeerRoutes().Segments(request!, new Jellyfin.Plugin.Zooid.Services.Peer.PeerSegmentReader(_harness.Library, segments, new Jellyfin.Plugin.Zooid.Services.MetadataSync.MediaSegmentStore(_harness.Provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<Jellyfin.Plugin.Zooid.Services.MetadataSync.MediaSegmentStore>.Instance)));
 
         Assert.IsType<BadRequestObjectResult>(result.Result);
         Assert.Empty(segmentsStub.Calls);
@@ -335,7 +335,7 @@ public sealed class PeerControllerTests : IDisposable
         var ids = Enumerable.Range(0, PeerSegmentsRequest.MaxItems).Select(_ => Guid.NewGuid().ToString("N")).ToList();
         var segments = InterfaceStub.Create<MediaBrowser.Controller.MediaSegments.IMediaSegmentManager>().Proxy;
 
-        var result = await _harness.PeerRoutes().Segments(new PeerSegmentsRequest { ItemIds = ids }, new Jellyfin.Plugin.Zooid.Services.Peer.PeerSegmentReader(_harness.Library, _harness.UserManager, segments, new Jellyfin.Plugin.Zooid.Services.MetadataSync.MediaSegmentStore(_harness.Provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<Jellyfin.Plugin.Zooid.Services.MetadataSync.MediaSegmentStore>.Instance)));
+        var result = await _harness.PeerRoutes().Segments(new PeerSegmentsRequest { ItemIds = ids }, new Jellyfin.Plugin.Zooid.Services.Peer.PeerSegmentReader(_harness.Library, segments, new Jellyfin.Plugin.Zooid.Services.MetadataSync.MediaSegmentStore(_harness.Provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<Jellyfin.Plugin.Zooid.Services.MetadataSync.MediaSegmentStore>.Instance)));
 
         var body = Assert.IsType<PeerSegmentsResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
         Assert.Equal(ids, body.Items.Select(i => i.ItemId));
@@ -367,6 +367,8 @@ public sealed class PeerControllerTests : IDisposable
     public void Lookup_ItemFound_IsToldOnlyToACallerThatMaySeeIt(bool scoped, bool found)
     {
         _harness.LocalItemsStub.Answer(nameof(ILocalItems.FindByPath), _ => new Movie { Id = ItemId, Path = "/m/Film.mkv" });
+        _harness.LibraryStub.Answer(nameof(ILibraryManager.GetItemById), args => args[0] is Guid id && id == ItemId ? new Movie { Id = ItemId, Path = "/m/Film.mkv" } : null);
+        _harness.AddPeer().OfferedLibraryIds.Add(ItemId.ToString("N"));
         _harness.Config.Configuration.PlaysAsUserId = scoped ? Own.ToString("N") : string.Empty;
 
         var result = _harness.PeerRoutes().Lookup(new PeerLookupRequest { Path = "/m/Film.mkv" }, _harness.UserManager, _harness.Library);

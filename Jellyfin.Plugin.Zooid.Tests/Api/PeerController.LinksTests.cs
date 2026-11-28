@@ -36,6 +36,7 @@ public sealed class PeerControllerLinksTests : IDisposable
     private const string PeerId = ControllerTestHarness.PeerId;
     private const string Gone = "the file is no longer on the source";
     private static readonly Guid ItemId = Guid.Parse("11111111111111111111111111111111");
+    private static readonly Guid Library = Guid.Parse("44444444444444444444444444444444");
     private static readonly Guid Scoped = Guid.Parse("22222222222222222222222222222222");
 
     private readonly ControllerTestHarness _harness = new();
@@ -55,11 +56,13 @@ public sealed class PeerControllerLinksTests : IDisposable
     {
         _peer = _harness.AddPeer(ServerMode.Sync);
         _peer.AllowLinking = true;
-        _peer.OfferedLibraryIds.Add(ItemId.ToString("N"));
+        _peer.OfferedLibraryIds.Add(Library.ToString("N"));
         _file = Path.Combine(_harness.TempDir, "Film.mkv");
         File.WriteAllBytes(_file, new byte[1234]);
         _harness.LibraryStub.Answer(nameof(ILibraryManager.GetItemById), args => args[0] is Guid id && id == ItemId ? new Movie { Id = ItemId, Path = _file, RunTimeTicks = 99 } : null);
-        _harness.LibraryStub.Answer(nameof(ILibraryManager.GetCollectionFolders), _ => new List<Folder>());
+        _harness.LibraryStub.Answer(nameof(ILibraryManager.GetCollectionFolders), _ => new List<Folder> { new() { Id = Library } });
+        _harness.LibraryStub.Answer(nameof(ILibraryManager.FindByPath), args => args[0] is string path && path.StartsWith("/m/", StringComparison.Ordinal) ? new Movie { Id = Guid.NewGuid(), Path = path } : null);
+        _harness.LibraryStub.Answer(nameof(ILibraryManager.GetVirtualFolders), _ => new List<VirtualFolderInfo> { new() { ItemId = Library.ToString("N"), Locations = new[] { "/m" } } });
 
         (_sessionManager, var sessionStub) = InterfaceStub.Create<ISessionManager>();
         sessionStub.Answer("get_Sessions", _ => Array.Empty<SessionInfo>());

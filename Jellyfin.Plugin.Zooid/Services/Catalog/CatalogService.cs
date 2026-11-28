@@ -173,6 +173,25 @@ public sealed class CatalogService
         return Inside(itemId, Offered(server));
     }
 
+    /// <summary>
+    /// Builds the rule for what a connection may read: an item in a library offered to it, that its Plays as user, when one
+    /// is set, may see. A Plays as user that is gone may see nothing. Build it once per request and use it for every item.
+    /// </summary>
+    /// <param name="server">The connection's entry.</param>
+    /// <returns>Whether the connection may read an item.</returns>
+    public Func<BaseItem, bool> ReadRule(SourceServer server)
+    {
+        ArgumentNullException.ThrowIfNull(server);
+        var offered = Offered(server);
+        if (PlaysAsId(server) is not { } userId)
+        {
+            return item => item is not null && InsideItem(item, offered);
+        }
+
+        var user = _users.GetUserById(userId);
+        return item => user is not null && item is not null && InsideItem(item, offered) && item.IsVisible(user);
+    }
+
     private static readonly string[] OutsideLibraries = { nameof(BaseItemKind.Person), nameof(BaseItemKind.BoxSet), nameof(BaseItemKind.Playlist) };
 
     private QueryResult<BaseItemDto> Members(Folder folder, CatalogQuery query, HashSet<Guid> offered, User? user)
@@ -201,8 +220,11 @@ public sealed class CatalogService
         }
 
         var item = _library.GetItemById(itemId);
-        return item is not null && _library.GetCollectionFolders(item).Any(f => offered.Contains(f.Id));
+        return item is not null && InsideItem(item, offered);
     }
+
+    private bool InsideItem(BaseItem item, HashSet<Guid> offered)
+        => offered.Contains(item.Id) || _library.GetCollectionFolders(item).Any(f => offered.Contains(f.Id));
 
     private static DtoOptions Options(CatalogQuery query)
     {
