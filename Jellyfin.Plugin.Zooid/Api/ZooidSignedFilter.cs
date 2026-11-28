@@ -136,7 +136,13 @@ public sealed class ZooidSignedFilter : IAsyncResourceFilter
         http.Response.Body = held;
         try
         {
-            await next().ConfigureAwait(false);
+            var executed = await next().ConfigureAwait(false);
+            if (executed.Exception is not null && !executed.ExceptionHandled)
+            {
+                // The error answer is written later, outside this filter, so it goes unsigned instead of under a signature for another status.
+                return;
+            }
+
             SignAnswer(http, parts, held.ToArray());
             http.Response.ContentLength = held.Length;
             held.Position = 0;
