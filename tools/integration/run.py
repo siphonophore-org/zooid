@@ -3783,6 +3783,75 @@ def scenario_content_split_mapping(creds, apis):
         configure_local(creds, local, ["source-a", "source-b"], FullScanIntervalHours=24)
 
 
+def scenario_content_source_folders(creds, apis):
+    """A mapping that takes two folders of a library on the source copies the films of both into one folder here, and a folder picked out is left alone."""
+    local, b = apis["local"], apis["source-b"]
+    tag = uuid.uuid4().hex[:6]
+    first, second, third = f"Folder A {tag} (2024)", f"Folder B {tag} (2024)", f"Folder Late {tag} (2024)"
+    roots = {name: os.path.join(STATE, "media", "source-b", name) for name in ("TwoA", "TwoB")}
+    here = os.path.join(STATE, "media", "local", "TwoHere")
+
+    def film(root, title):
+        """Writes a short film in one of source-b's folders."""
+        folder = os.path.join(roots[root], title)
+        os.makedirs(folder, exist_ok=True)
+        ffmpeg(folder, "-f", "lavfi", "-i", "testsrc=duration=2:size=64x48:rate=10", "-f", "lavfi", "-i", "anullsrc=r=8000:cl=mono",
+               "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", f"/out/{title}.mp4")
+
+    def copied(title):
+        """Says whether local holds a film's copy in its one folder."""
+        return os.path.exists(os.path.join(here, title, f"{title}.mp4"))
+
+    def listed():
+        """Returns the films source-b lists for the tag."""
+        return [i for i in b.get("/Items?IncludeItemTypes=Movie&Recursive=true&Fields=Path")["Items"] if tag in (i.get("Path") or "")]
+
+    try:
+        for api in (local, b):
+            wait_scans_idle(api)
+        os.makedirs(here, exist_ok=True)
+        film("TwoA", first)
+        film("TwoB", second)
+        source_library = add_library(b, "TwoSrc", "movies", ["/media/TwoA", "/media/TwoB"])
+        local_library = add_library(local, "TwoHere", "movies", ["/media/TwoHere"])
+        offer(creds, b, "local", source_library)
+        b.post("/Library/Refresh", None, expect=204)
+        wait_until(lambda: len(listed()) == 2, 150, "source-b lists a film in each of the library's two folders")
+        configure_local(creds, local, ["source-b"], FullScanIntervalHours=0)
+
+        def mapping(folders):
+            """Maps source-b's two-folder library onto the one folder here, taking the given folders."""
+            config = plugin_config(local)
+            entry_of(config, creds, "source-b")["LibraryMappings"] = [{
+                "SourceLibraryId": source_library, "SourceLibraryName": "TwoSrc", "SourceRootPath": folders[0], "SourceRootPaths": folders,
+                "LocalLibraryId": local_library, "LocalLibraryName": "TwoHere", "LocalRootPath": "/media/TwoHere",
+                "IsEnabled": True, "FilterMode": "AllowAll", "FilteredItems": []}]
+            save_plugin_config(local, config)
+
+        mapping(["/media/TwoA", "/media/TwoB"])
+        stored = entry_of(plugin_config(local), creds, "source-b")["LibraryMappings"][0]
+        expect(stored.get("SourceRootPaths") == ["/media/TwoA", "/media/TwoB"] and stored.get("SourceRootPath") == "/media/TwoA",
+               f"the mapping keeps both folders, the first as its main one ({stored.get('SourceRootPaths')}, {stored.get('SourceRootPath')})")
+        run_task(local, "ZooidContent")
+        expect(copied(first) and copied(second), f"a film from each of their folders lands in the one folder here ({copied(first)}, {copied(second)})")
+
+        # Picking the second folder out leaves a film added there later alone.
+        mapping(["/media/TwoA"])
+        film("TwoB", third)
+        b.post("/Library/Refresh", None, expect=204)
+        wait_until(lambda: len(listed()) == 3, 150, "source-b lists the film added later to its second folder")
+        run_task(local, "ZooidContent")
+        expect(not copied(third), "a film in a folder the mapping no longer takes is not copied")
+    finally:
+        for root in roots.values():
+            shutil.rmtree(root, ignore_errors=True)
+        shutil.rmtree(here, ignore_errors=True)
+        remove_library(b, "TwoSrc")
+        remove_library(local, "TwoHere")
+        reset_connections(creds, b, "source-b")
+        configure_local(creds, local, ["source-a", "source-b"], FullScanIntervalHours=24)
+
+
 def scenario_content_hand_deletion(creds, apis):
     """A title deleted here by hand stays away after the next Sync Content, with the reason on its row."""
     local, b = apis["local"], apis["source-b"]
@@ -3861,6 +3930,7 @@ SCENARIOS = [
     ("connections: a join code that waits, a used code, and an introduction", scenario_connections_join_introduce),
     ("connections: a cut keeps copies and refuses signed calls", scenario_connections_cut),
     ("content: a split mapping places title folders and keeps a show on one disk", scenario_content_split_mapping),
+    ("content: a mapping takes several folders of their library", scenario_content_source_folders),
     ("content: a title deleted here by hand stays away", scenario_content_hand_deletion),
     ("content: the version rule takes the higher resolution", scenario_content_version_rule),
     ("metadata, images, and people carry over by type", scenario_metadata_by_type),
