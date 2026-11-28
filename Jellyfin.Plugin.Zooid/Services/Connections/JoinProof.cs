@@ -5,61 +5,52 @@ using System.Text;
 namespace Jellyfin.Plugin.Zooid.Services.Connections;
 
 /// <summary>
-/// Proves a side of a join knew the code's secret, tied to both servers' keys.
+/// Proves a side of a join knew the code's secret, tied to the servers' keys.
 /// Someone in the middle who swaps a key breaks the proof, and a leaked code cannot carry someone else's keys.
 /// </summary>
 public static class JoinProof
 {
-    /// <summary>The proof the joining server sends.</summary>
-    public const string Joiner = "joiner";
-
-    /// <summary>The proof the server that made the code sends back.</summary>
-    public const string Host = "host";
-
     /// <summary>
-    /// Makes one side's proof.
+    /// Makes the joiner's proof. The joiner knows only the host's ID from the code, which the host's signing key must hash to.
     /// </summary>
     /// <param name="secret">The code's secret.</param>
-    /// <param name="side">Which side proves, <see cref="Joiner"/> or <see cref="Host"/>.</param>
-    /// <param name="host">The keys of the server that made the code.</param>
-    /// <param name="joiner">The keys of the joining server.</param>
+    /// <param name="hostId">The host's ID, from the code.</param>
+    /// <param name="joiner">The joining server's keys.</param>
     /// <returns>The proof, in base64url.</returns>
-    public static string Make(byte[] secret, string side, PublicIdentity host, PublicIdentity joiner)
+    public static string Joiner(byte[] secret, string hostId, PublicIdentity joiner)
     {
-        ArgumentNullException.ThrowIfNull(secret);
-        ArgumentException.ThrowIfNullOrEmpty(side);
-        ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(joiner);
-        var text = string.Join(
-            '\n',
-            "ZOOID-JOIN-1",
-            side,
-            host.ServerId,
-            host.SigningPublicKey,
-            host.ExchangePublicKey,
-            joiner.ServerId,
-            joiner.SigningPublicKey,
-            joiner.ExchangePublicKey);
-        return RequestSignature.Base64Url(HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes(text)));
+        return Mac(secret, "joiner", hostId, joiner.ServerId, joiner.SigningPublicKey, joiner.ExchangePublicKey, joiner.InstallMarker);
     }
 
     /// <summary>
-    /// Checks one side's proof in fixed time.
+    /// Makes the host's proof, which covers both servers' whole keys.
     /// </summary>
     /// <param name="secret">The code's secret.</param>
-    /// <param name="side">Which side proves.</param>
-    /// <param name="host">The keys of the server that made the code.</param>
-    /// <param name="joiner">The keys of the joining server.</param>
-    /// <param name="proof">The proof that was sent.</param>
-    /// <returns><c>true</c> when it matches.</returns>
-    public static bool Check(byte[] secret, string side, PublicIdentity host, PublicIdentity joiner, string? proof)
+    /// <param name="host">The host's keys.</param>
+    /// <param name="joiner">The joining server's keys.</param>
+    /// <returns>The proof, in base64url.</returns>
+    public static string Host(byte[] secret, PublicIdentity host, PublicIdentity joiner)
     {
-        if (string.IsNullOrEmpty(proof))
-        {
-            return false;
-        }
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(joiner);
+        return Mac(secret, "host", host.ServerId, host.SigningPublicKey, host.ExchangePublicKey, host.InstallMarker, joiner.ServerId, joiner.SigningPublicKey, joiner.ExchangePublicKey, joiner.InstallMarker);
+    }
 
-        var expected = Encoding.ASCII.GetBytes(Make(secret, side, host, joiner));
-        return CryptographicOperations.FixedTimeEquals(expected, Encoding.ASCII.GetBytes(proof));
+    /// <summary>
+    /// Compares a proof with the one expected, in fixed time.
+    /// </summary>
+    /// <param name="expected">The proof this server worked out.</param>
+    /// <param name="given">The proof that was sent.</param>
+    /// <returns><c>true</c> when they match.</returns>
+    public static bool Same(string expected, string? given) =>
+        !string.IsNullOrEmpty(given)
+        && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected), Encoding.ASCII.GetBytes(given));
+
+    private static string Mac(byte[] secret, params string[] parts)
+    {
+        ArgumentNullException.ThrowIfNull(secret);
+        var text = "ZOOID-JOIN-1\n" + string.Join('\n', parts);
+        return RequestSignature.Base64Url(HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes(text)));
     }
 }

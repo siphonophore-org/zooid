@@ -1,0 +1,82 @@
+using System;
+using System.IO;
+using Jellyfin.Plugin.Zooid.Configuration;
+using Jellyfin.Plugin.Zooid.Services.Connections;
+using Microsoft.Extensions.Logging.Abstractions;
+using Siphonophore.Stolon;
+
+namespace Jellyfin.Plugin.Zooid.Tests.Fakes;
+
+/// <summary>
+/// One simulated server for connection tests: its own identity, connection files, configuration, and services.
+/// </summary>
+public sealed class ConnectNode
+{
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ConnectNode"/> class.
+    /// </summary>
+    /// <param name="network">The network the node joins.</param>
+    /// <param name="name">The node's name, which is also its address host.</param>
+    /// <param name="folder">The folder its files go in.</param>
+    public ConnectNode(ConnectNetwork network, string name, string folder)
+    {
+        ArgumentNullException.ThrowIfNull(network);
+        Name = name;
+        Url = "https://" + name + ".test";
+        var secrets = new SecretProtector("tests", NullLogger.Instance);
+        Config = new FakeConfigManager(new PluginConfiguration());
+        Config.Configuration.OwnUrls.Add(Url);
+        Identity = new IdentityStore(Path.Combine(folder, name, IdentityStore.FileName), secrets, network.Clock, NullLogger<IdentityStore>.Instance);
+        Store = new ConnectStore(Path.Combine(folder, name, ConnectStore.FileName), secrets, NullLogger<ConnectStore>.Instance);
+        Keys = new PairKeyCache(Identity);
+        Directory = new ConfigConnectionDirectory(Config, network.Clock);
+        Book = new ConnectionBook(Config, Keys, NullLogger<ConnectionBook>.Instance);
+        Verifier = new RequestVerifier(Identity, Directory, Keys, new NonceCache(network.Clock), network.Clock);
+        Signer = new RequestSigner(Identity, Keys, new ClockOffsets(), network.Clock);
+        Peers = new PeerCaller(network.HttpFactoryFor(this), network.Clock);
+        Joins = new JoinService(Identity, Store, Book, Config, network.Transport, network.Clock, NullLogger<JoinService>.Instance);
+        Introductions = new IntroductionService(Identity, Store, Book, Config, Peers, network.Transport, network.Clock, NullLogger<IntroductionService>.Instance);
+    }
+
+    /// <summary>Gets the node's name.</summary>
+    public string Name { get; }
+
+    /// <summary>Gets the node's address.</summary>
+    public string Url { get; }
+
+    /// <summary>Gets the node's configuration.</summary>
+    public FakeConfigManager Config { get; }
+
+    /// <summary>Gets the node's identity.</summary>
+    public IdentityStore Identity { get; }
+
+    /// <summary>Gets what the node is still connecting.</summary>
+    public ConnectStore Store { get; }
+
+    /// <summary>Gets the node's pair keys.</summary>
+    public PairKeyCache Keys { get; }
+
+    /// <summary>Gets the node's connection lookup.</summary>
+    public ConfigConnectionDirectory Directory { get; }
+
+    /// <summary>Gets the node's connections.</summary>
+    public ConnectionBook Book { get; }
+
+    /// <summary>Gets the node's request checks.</summary>
+    public RequestVerifier Verifier { get; }
+
+    /// <summary>Gets the node's request signer.</summary>
+    public RequestSigner Signer { get; }
+
+    /// <summary>Gets the node's signed caller.</summary>
+    public PeerCaller Peers { get; }
+
+    /// <summary>Gets the node's join service.</summary>
+    public JoinService Joins { get; }
+
+    /// <summary>Gets the node's introduction service.</summary>
+    public IntroductionService Introductions { get; }
+
+    /// <summary>Gets the node's server ID.</summary>
+    public string ServerId => Identity.ServerId();
+}

@@ -161,6 +161,38 @@ public class SourceServer
     /// <summary>Gets or sets the user mappings between that server and this one.</summary>
     public List<UserMapping> UserMappings { get; set; } = new();
 
+    /// <summary>Gets or sets the other server's identity, set when the two connect.</summary>
+    public ConnectionIdentity? Identity { get; set; }
+
+    /// <summary>Gets or sets more addresses for the server, tried in order after <see cref="Url"/>.</summary>
+    public List<AlternativeUrl> AlternativeUrls { get; set; } = new();
+
+    /// <summary>Gets or sets the addresses or ranges the server may call from. Empty means anywhere.</summary>
+    public List<string> AddressLock { get; set; } = new();
+
+    /// <summary>Gets or sets how this server rates that one as a reader.</summary>
+    public ReaderRating ReaderRating { get; set; } = ReaderRating.Medium;
+
+    /// <summary>Gets or sets the local user this connection's plays and downloads show under. Empty uses the plugin's user.</summary>
+    public string PlaysAsUserId { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the IDs of this server's libraries the other may map.</summary>
+    public List<string> OfferedLibraryIds { get; set; } = new();
+
+    /// <summary>Gets or sets a value indicating whether the connection carries Content.</summary>
+    public bool SyncContent { get; set; } = true;
+
+    /// <summary>Gets or sets a value indicating whether the connection carries Metadata.</summary>
+    public bool SyncMetadata { get; set; } = true;
+
+    /// <summary>Gets or sets a value indicating whether the connection carries People.</summary>
+    public bool SyncPeople { get; set; } = true;
+
+    /// <summary>Gets the other server's ID, or an empty string before the two connect.</summary>
+    [XmlIgnore]
+    [JsonIgnore]
+    public string PeerId => Identity?.ServerId ?? string.Empty;
+
     /// <summary>Gets the name shown in logs and the dashboard.</summary>
     [XmlIgnore]
     [JsonIgnore]
@@ -172,7 +204,7 @@ public class SourceServer
     /// <summary>Gets a value indicating whether the entry has enough to connect.</summary>
     [XmlIgnore]
     [JsonIgnore]
-    public bool IsConfigured => !string.IsNullOrWhiteSpace(Url) && !string.IsNullOrWhiteSpace(ApiKey);
+    public bool IsConfigured => !string.IsNullOrWhiteSpace(Url) && (Identity?.Accepted == true || !string.IsNullOrWhiteSpace(ApiKey));
 
     /// <summary>Gets a value indicating whether this server scans the peer on a schedule.</summary>
     [XmlIgnore]

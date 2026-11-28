@@ -6,10 +6,13 @@ using Jellyfin.Plugin.Zooid.Models.Connections;
 namespace Jellyfin.Plugin.Zooid.Services.Connections;
 
 /// <summary>
-/// A server's signed yes to being introduced to one other server.
-/// The introducer only carries it, so it cannot swap in its own key or introduce anyone the issuer did not agree to.
+/// A server's signed yes to being introduced to one other server, carrying its own keys.
+/// The introducer only carries it, so it cannot swap in a key or introduce anyone the issuer did not agree to.
 /// </summary>
 /// <param name="IssuerId">The server being introduced, which signs the ticket.</param>
+/// <param name="SigningPublicKey">The issuer's signing public key, which its ID is a hash of.</param>
+/// <param name="ExchangePublicKey">The issuer's key exchange public key.</param>
+/// <param name="InstallMarker">The issuer's install marker.</param>
 /// <param name="ForServerId">The server it agrees to connect to.</param>
 /// <param name="IntroducerId">The server carrying the introduction.</param>
 /// <param name="ExpiresUnix">When the ticket stops working, in Unix seconds.</param>
@@ -17,6 +20,9 @@ namespace Jellyfin.Plugin.Zooid.Services.Connections;
 /// <param name="Signature">The issuer's signature, in base64.</param>
 public sealed record IntroductionTicket(
     string IssuerId,
+    string SigningPublicKey,
+    string ExchangePublicKey,
+    string InstallMarker,
     string ForServerId,
     string IntroducerId,
     long ExpiresUnix,
@@ -37,32 +43,47 @@ public sealed record IntroductionTicket(
     public static IntroductionTicket Issue(ServerIdentity issuer, string forServerId, string introducerId, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(issuer);
-        var issuerId = ServerIds.FromSigningKey(issuer.SigningPublicKey);
+        var me = PublicIdentity.Of(issuer);
         var expires = (now + Lifetime).ToUnixTimeSeconds();
         var nonce = RequestSignature.NewNonce();
-        var signature = IdentityKeys.Sign(issuer, Encoding.UTF8.GetBytes(Text(issuerId, forServerId, introducerId, expires, nonce)));
-        return new IntroductionTicket(issuerId, forServerId, introducerId, expires, nonce, signature);
+        var unsigned = new IntroductionTicket(me.ServerId, me.SigningPublicKey, me.ExchangePublicKey, me.InstallMarker, forServerId, introducerId, expires, nonce, string.Empty);
+        return unsigned with { Signature = IdentityKeys.Sign(issuer, Encoding.UTF8.GetBytes(unsigned.Text())) };
     }
 
     /// <summary>
-    /// Checks a ticket against the issuer's signing key.
+    /// Checks a ticket: the key is the issuer's own, the signature holds, it names that server, and it has not run out.
     /// </summary>
-    /// <param name="issuerSigningPublicKey">The issuer's signing public key, in base64.</param>
     /// <param name="forServerId">The server that must be named.</param>
     /// <param name="now">The current time.</param>
-    /// <returns><c>true</c> when the key is the issuer's, the signature holds, it names that server, and it has not run out.</returns>
-    public bool Check(string issuerSigningPublicKey, string forServerId, DateTimeOffset now)
+    /// <returns><c>true</c> when the ticket is good.</returns>
+    public bool Check(string forServerId, DateTimeOffset now)
     {
-        if (!ServerIds.Matches(IssuerId, issuerSigningPublicKey)
+        if (!ServerIds.Matches(IssuerId, SigningPublicKey)
             || !string.Equals(ForServerId, forServerId, StringComparison.Ordinal)
             || now.ToUnixTimeSeconds() >= ExpiresUnix)
         {
             return false;
         }
 
-        return IdentityKeys.Verify(issuerSigningPublicKey, Encoding.UTF8.GetBytes(Text(IssuerId, ForServerId, IntroducerId, ExpiresUnix, Nonce)), Signature);
+        return IdentityKeys.Verify(SigningPublicKey, Encoding.UTF8.GetBytes(Text()), Signature);
     }
 
-    private static string Text(string issuerId, string forServerId, string introducerId, long expires, string nonce) =>
-        string.Join('\n', "ZOOID-INTRO-1", issuerId, forServerId, introducerId, expires.ToString(CultureInfo.InvariantCulture), nonce);
+    /// <summary>
+    /// Gets the issuer's public identity the ticket carries.
+    /// </summary>
+    /// <returns>The identity.</returns>
+    public PublicIdentity Issuer() => new(IssuerId, SigningPublicKey, ExchangePublicKey, InstallMarker);
+
+    private string Text() =>
+        string.Join(
+            '\n',
+            "ZOOID-INTRO-1",
+            IssuerId,
+            SigningPublicKey,
+            ExchangePublicKey,
+            InstallMarker,
+            ForServerId,
+            IntroducerId,
+            ExpiresUnix.ToString(CultureInfo.InvariantCulture),
+            Nonce);
 }

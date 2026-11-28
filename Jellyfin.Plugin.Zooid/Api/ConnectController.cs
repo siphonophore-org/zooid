@@ -1,0 +1,164 @@
+using System;
+using System.Net.Mime;
+using System.Threading;
+using System.Threading.Tasks;
+using Jellyfin.Plugin.Zooid.Models.Connections;
+using Jellyfin.Plugin.Zooid.Services.Connections;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
+using Siphonophore.Stolon;
+
+namespace Jellyfin.Plugin.Zooid.Api;
+
+/// <summary>
+/// The routes other servers call to connect: joins and the last step of an introduction, which come before the two share a key,
+/// and the signed steps of an introduction between connections.
+/// </summary>
+[ApiController]
+[Route("Zooid/Connect")]
+[Produces(MediaTypeNames.Application.Json)]
+public class ConnectController : ControllerBase
+{
+    private readonly JoinService _joins;
+    private readonly IntroductionService _introductions;
+    private readonly JoinRateLimiter _limiter;
+    private readonly ILogger<ConnectController> _logger;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ConnectController"/> class.
+    /// </summary>
+    /// <param name="joins">Answers joins.</param>
+    /// <param name="introductions">Runs introductions.</param>
+    /// <param name="limiter">Limits calls before a key is shared.</param>
+    /// <param name="logger">Writes refusals.</param>
+    public ConnectController(JoinService joins, IntroductionService introductions, JoinRateLimiter limiter, ILogger<ConnectController> logger)
+    {
+        ArgumentNullException.ThrowIfNull(joins);
+        ArgumentNullException.ThrowIfNull(introductions);
+        ArgumentNullException.ThrowIfNull(limiter);
+        ArgumentNullException.ThrowIfNull(logger);
+        _joins = joins;
+        _introductions = introductions;
+        _limiter = limiter;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// Answers a server that uses one of this server's join codes.
+    /// </summary>
+    /// <param name="request">The join request.</param>
+    /// <returns>200 with this server's identity, 202 while the admin decides, 403 when refused, or 429 when called too often.</returns>
+    [HttpPost("Join")]
+    [AllowAnonymous]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status202Accepted)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public ActionResult<JoinAnswer> Join([FromBody] JoinRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!_limiter.TryCall(HttpContext.Connection.RemoteIpAddress))
+        {
+            return StatusCode(StatusCodes.Status429TooManyRequests);
+        }
+
+        var outcome = _joins.Answer(request);
+        if (outcome.Status == 200)
+        {
+            return Ok(outcome.Answer);
+        }
+
+        if (outcome.Status == 202)
+        {
+            return Accepted();
+        }
+
+        _logger.LogInformation("Refused a join from {ServerId}: {Reason}", FormatUtilities.SanitizeForLog(request.ServerId), outcome.Reason);
+        return StatusCode(StatusCodes.Status403Forbidden);
+    }
+
+    /// <summary>
+    /// Answers the last step of an introduction: a server joins this one with a ticket this one issued.
+    /// </summary>
+    /// <param name="join">The join.</param>
+    /// <returns>200 when connected, 403 when refused, or 429 when called too often.</returns>
+    [HttpPost("TicketJoin")]
+    [AllowAnonymous]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public ActionResult TicketJoin([FromBody] TicketJoin join)
+    {
+        ArgumentNullException.ThrowIfNull(join);
+        if (!_limiter.TryCall(HttpContext.Connection.RemoteIpAddress))
+        {
+            return StatusCode(StatusCodes.Status429TooManyRequests);
+        }
+
+        return _introductions.AnswerTicketJoin(join) ? Ok() : StatusCode(StatusCodes.Status403Forbidden);
+    }
+
+    /// <summary>
+    /// Asks this server, from a connection, to agree to meet another of that connection's connections.
+    /// </summary>
+    /// <param name="ask">The ask.</param>
+    /// <returns>200 with a signed ticket when agreed at once, or 202 while the admin decides.</returns>
+    [HttpPost("IntroduceAsk")]
+    [AllowAnonymous]
+    [ZooidSigned]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status202Accepted)]
+    public ActionResult<IntroductionMessage> IntroduceAsk([FromBody] IntroduceAsk ask)
+    {
+        var from = ZooidSignedFilter.ConnectionOf(HttpContext)!;
+        var message = _introductions.AnswerAsk(from.ServerId, ask);
+        return message is null ? Accepted() : Ok(message);
+    }
+
+    /// <summary>
+    /// Takes, from a connection this server asked, its signed ticket, and carries it on.
+    /// </summary>
+    /// <param name="message">The ticket and the signer's details.</param>
+    /// <param name="cancellationToken">Cancels the carry.</param>
+    /// <returns>200 when carried, or 403 when the ticket does not fit.</returns>
+    [HttpPost("Ticket")]
+    [AllowAnonymous]
+    [ZooidSigned]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult> Ticket([FromBody] IntroductionMessage message, CancellationToken cancellationToken)
+    {
+        var from = ZooidSignedFilter.ConnectionOf(HttpContext)!;
+        try
+        {
+            await _introductions.CarryAsync(from.ServerId, message, cancellationToken).ConfigureAwait(false);
+            return Ok();
+        }
+        catch (InvalidOperationException ex)
+        {
+            _logger.LogInformation("Did not carry a ticket from {ServerId}: {Reason}", from.ServerId, ex.Message);
+            return StatusCode(StatusCodes.Status403Forbidden);
+        }
+    }
+
+    /// <summary>
+    /// Takes an introduction a connection carried to this server.
+    /// </summary>
+    /// <param name="message">The introduction.</param>
+    /// <param name="cancellationToken">Cancels the join when it is accepted at once.</param>
+    /// <returns>200 when kept, or 403 when the ticket does not fit.</returns>
+    [HttpPost("Introduce")]
+    [AllowAnonymous]
+    [ZooidSigned]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult> Introduce([FromBody] IntroductionMessage message, CancellationToken cancellationToken)
+    {
+        var from = ZooidSignedFilter.ConnectionOf(HttpContext)!;
+        return await _introductions.ReceiveAsync(from.ServerId, message, cancellationToken).ConfigureAwait(false)
+            ? Ok()
+            : StatusCode(StatusCodes.Status403Forbidden);
+    }
+}

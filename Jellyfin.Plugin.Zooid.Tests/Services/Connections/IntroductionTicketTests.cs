@@ -5,15 +5,17 @@ using Xunit;
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Connections;
 
 /// <summary>
-/// An introduction ticket must prove the introduced server agreed, to that one server.
+/// An introduction ticket must prove the introduced server agreed, to that one server, with its own keys.
 /// </summary>
 public class IntroductionTicketTests
 {
+    private const string C = "cccccccccccccccccccccccccccccccc";
+    private const string A = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     private static readonly DateTimeOffset Now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
     /// <summary>
-    /// A ticket checks against its issuer's key for the server it names.
-    /// True: an honest introduction passes.
+    /// A ticket checks for the server it names, and carries the issuer's genuine identity.
+    /// True: an honest introduction passes and C learns B's real keys.
     /// False: no introduction could finish.
     /// </summary>
     [Fact]
@@ -21,24 +23,26 @@ public class IntroductionTicketTests
     {
         var b = IdentityKeys.Create(Now.UtcDateTime);
 
-        var ticket = IntroductionTicket.Issue(b, "cccccccccccccccccccccccccccccccc", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Now);
+        var ticket = IntroductionTicket.Issue(b, C, A, Now);
 
-        Assert.True(ticket.Check(b.SigningPublicKey, "cccccccccccccccccccccccccccccccc", Now));
+        Assert.True(ticket.Check(C, Now));
+        Assert.Equal(PublicIdentity.Of(b), ticket.Issuer());
     }
 
     /// <summary>
-    /// A ticket checked against another key fails.
-    /// True: the introducer cannot swap in its own key.
-    /// False: the introducer could pose as the introduced server.
+    /// Swapping in another key breaks the ticket.
+    /// True: the introducer cannot pose as the introduced server.
+    /// False: the introducer could sit in the middle.
     /// </summary>
     [Fact]
-    public void Check_IntroducersKey_Fails()
+    public void Check_SwappedKeys_Fails()
     {
         var a = IdentityKeys.Create(Now.UtcDateTime);
         var b = IdentityKeys.Create(Now.UtcDateTime);
-        var ticket = IntroductionTicket.Issue(b, "cccccccccccccccccccccccccccccccc", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Now);
+        var ticket = IntroductionTicket.Issue(b, C, A, Now);
 
-        Assert.False(ticket.Check(a.SigningPublicKey, "cccccccccccccccccccccccccccccccc", Now));
+        Assert.False((ticket with { ExchangePublicKey = a.ExchangePublicKey }).Check(C, Now));
+        Assert.False((ticket with { SigningPublicKey = a.SigningPublicKey }).Check(C, Now));
     }
 
     /// <summary>
@@ -50,23 +54,23 @@ public class IntroductionTicketTests
     public void Check_OtherServer_Fails()
     {
         var b = IdentityKeys.Create(Now.UtcDateTime);
-        var ticket = IntroductionTicket.Issue(b, "cccccccccccccccccccccccccccccccc", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Now);
+        var ticket = IntroductionTicket.Issue(b, C, A, Now);
 
-        Assert.False(ticket.Check(b.SigningPublicKey, "dddddddddddddddddddddddddddddddd", Now));
+        Assert.False(ticket.Check("dddddddddddddddddddddddddddddddd", Now));
     }
 
     /// <summary>
     /// A changed field breaks the signature, and an old ticket expires.
     /// True: tickets cannot be edited or kept forever.
-    /// False: an introducer could change the target or reuse old tickets.
+    /// False: an introducer could change fields or reuse old tickets.
     /// </summary>
     [Fact]
     public void Check_ChangedOrExpired_Fails()
     {
         var b = IdentityKeys.Create(Now.UtcDateTime);
-        var ticket = IntroductionTicket.Issue(b, "cccccccccccccccccccccccccccccccc", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Now);
+        var ticket = IntroductionTicket.Issue(b, C, A, Now);
 
-        Assert.False((ticket with { IntroducerId = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" }).Check(b.SigningPublicKey, "cccccccccccccccccccccccccccccccc", Now));
-        Assert.False(ticket.Check(b.SigningPublicKey, "cccccccccccccccccccccccccccccccc", Now + IntroductionTicket.Lifetime));
+        Assert.False((ticket with { IntroducerId = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" }).Check(C, Now));
+        Assert.False(ticket.Check(C, Now + IntroductionTicket.Lifetime));
     }
 }

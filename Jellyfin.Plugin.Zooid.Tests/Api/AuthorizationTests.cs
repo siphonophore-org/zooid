@@ -24,10 +24,21 @@ public class AuthorizationTests
     // The one anonymous action. It gives the pages their strings, which are not secret.
     private static readonly MethodInfo TranslationsRoute = typeof(Jellyfin.Plugin.Zooid.Api.ConfigurationController).GetMethod(nameof(Jellyfin.Plugin.Zooid.Api.ConfigurationController.Translations))!;
 
+    // The two calls made before two servers share a key. Each is rate limited and checks a code's proof or a signed ticket.
+    private static readonly MethodInfo[] UnsignedConnectRoutes =
+    {
+        typeof(Jellyfin.Plugin.Zooid.Api.ConnectController).GetMethod(nameof(Jellyfin.Plugin.Zooid.Api.ConnectController.Join))!,
+        typeof(Jellyfin.Plugin.Zooid.Api.ConnectController).GetMethod(nameof(Jellyfin.Plugin.Zooid.Api.ConnectController.TicketJoin))!,
+    };
+
+    private static bool Signed(MethodInfo action) =>
+        action.GetCustomAttributes<Jellyfin.Plugin.Zooid.Api.ZooidSignedAttribute>(inherit: true).Any()
+        || action.DeclaringType!.GetCustomAttributes<Jellyfin.Plugin.Zooid.Api.ZooidSignedAttribute>(inherit: true).Any();
+
     [Fact]
     public void EveryController_RequiresElevation_ExceptThePeerRoutes()
     {
-        var peerRoutes = new[] { typeof(Jellyfin.Plugin.Zooid.Api.PeerPairController), typeof(Jellyfin.Plugin.Zooid.Api.PeerController) };
+        var peerRoutes = new[] { typeof(Jellyfin.Plugin.Zooid.Api.PeerPairController), typeof(Jellyfin.Plugin.Zooid.Api.PeerController), typeof(Jellyfin.Plugin.Zooid.Api.ConnectController) };
         var controllers = PluginAssembly.GetTypes().Where(t => typeof(ControllerBase).IsAssignableFrom(t) && !t.IsAbstract && !peerRoutes.Contains(t) && t != LinkRoute).ToList();
         Assert.NotEmpty(controllers);
         foreach (var controller in controllers)
@@ -55,7 +66,7 @@ public class AuthorizationTests
         foreach (var controller in controllers)
         {
             Assert.False(controller.GetCustomAttributes<AllowAnonymousAttribute>(inherit: true).Any(), $"{controller.Name} allows anonymous callers");
-            foreach (var action in controller.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly).Where(m => m != TranslationsRoute))
+            foreach (var action in controller.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly).Where(m => m != TranslationsRoute && !UnsignedConnectRoutes.Contains(m) && !Signed(m)))
             {
                 Assert.False(action.GetCustomAttributes<AllowAnonymousAttribute>(inherit: true).Any(), $"{controller.Name}.{action.Name} allows anonymous callers");
             }
@@ -85,8 +96,8 @@ public class AuthorizationTests
     }
 
     /// <summary>
-    /// The Translations action is the only anonymous action on a guarded controller, and it only reads.
-    /// True: the strings load on a page before anyone signs in, and nothing else opens up.
+    /// The Translations action and the two unsigned connect calls are the only anonymous actions that carry no signature check.
+    /// True: the strings load before sign in, joins can start, and nothing else opens up.
     /// False: the action lost its exemption, or another action gained one.
     /// </summary>
     [Fact]
@@ -95,9 +106,16 @@ public class AuthorizationTests
         var anonymous = PluginAssembly.GetTypes()
             .Where(t => typeof(ControllerBase).IsAssignableFrom(t) && !t.IsAbstract && t != LinkRoute)
             .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
-            .Where(m => m.GetCustomAttributes<AllowAnonymousAttribute>(inherit: true).Any())
+            .Where(m => m.GetCustomAttributes<AllowAnonymousAttribute>(inherit: true).Any() && !Signed(m))
+            .OrderBy(m => m.Name, StringComparer.Ordinal)
             .ToList();
-        Assert.Equal(new[] { TranslationsRoute }, anonymous);
+        Assert.Equal(UnsignedConnectRoutes.Append(TranslationsRoute).OrderBy(m => m.Name, StringComparer.Ordinal), anonymous);
+
+        foreach (var signed in PluginAssembly.GetTypes().Where(t => typeof(ControllerBase).IsAssignableFrom(t) && !t.IsAbstract)
+            .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)).Where(Signed))
+        {
+            Assert.True(signed.DeclaringType == typeof(Jellyfin.Plugin.Zooid.Api.ConnectController) || signed.DeclaringType!.Name.StartsWith("Zooid", StringComparison.Ordinal) || signed.DeclaringType.Name.StartsWith("Peer", StringComparison.Ordinal), $"{signed.Name} is signed on an operator controller");
+        }
 
         var verbs = TranslationsRoute.GetCustomAttributes<Microsoft.AspNetCore.Mvc.Routing.HttpMethodAttribute>(inherit: true).SelectMany(a => a.HttpMethods).ToList();
         Assert.Equal(new[] { "GET" }, verbs);

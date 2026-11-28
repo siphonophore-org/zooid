@@ -22,6 +22,21 @@ public class PluginConfiguration : BasePluginConfiguration
     /// </summary>
     public List<SourceServer> Servers { get; set; } = new();
 
+    /// <summary>Gets or sets what this server is for.</summary>
+    public ServerRole Role { get; set; } = ServerRole.Server;
+
+    /// <summary>Gets or sets the local user every connection's plays and downloads show under, unless a connection names its own.</summary>
+    public string PlaysAsUserId { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the ID of the one connection that decides for this server, or empty for none.</summary>
+    public string ManagerServerId { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the server IDs this server refuses.</summary>
+    public List<string> BlockedServerIds { get; set; } = new();
+
+    /// <summary>Gets or sets the addresses other servers reach this one at, the main one first. Join codes and introductions carry them.</summary>
+    public List<string> OwnUrls { get; set; } = new();
+
     /// <summary>Gets or sets a value indicating whether Content sync is on.</summary>
     public bool EnableContentSync { get; set; }
 

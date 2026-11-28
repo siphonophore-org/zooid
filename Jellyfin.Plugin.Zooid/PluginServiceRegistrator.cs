@@ -62,6 +62,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             .AddHttpMessageHandler(() => new SlowAnswerHandler())
             .AddHttpMessageHandler(() => new Siphonophore.Stolon.StolonRetryHandler())
             .AddHttpMessageHandler(() => new RedirectRefusingHandler(RedirectAdvice))
+            .AddHttpMessageHandler(sp => new Services.Connections.ZooidSigningHandler(() => sp.GetRequiredService<Services.Connections.RequestSigner>()))
             .SetHandlerLifetime(TimeSpan.FromMinutes(5));
 
         serviceCollection
@@ -78,6 +79,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             .AddHttpMessageHandler(() => new SlowAnswerHandler())
             .AddHttpMessageHandler(() => new Siphonophore.Stolon.StolonRetryHandler())
             .AddHttpMessageHandler(() => new RedirectRefusingHandler(RedirectAdvice))
+            .AddHttpMessageHandler(sp => new Services.Connections.ZooidSigningHandler(() => sp.GetRequiredService<Services.Connections.RequestSigner>()))
             .SetHandlerLifetime(TimeSpan.FromMinutes(5));
     }
 

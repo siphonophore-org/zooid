@@ -6,71 +6,71 @@ using Xunit;
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Connections;
 
 /// <summary>
-/// A join proof must tie the code's secret to both servers' keys.
+/// A join proof must tie the code's secret to the servers' keys.
 /// </summary>
 public class JoinProofTests
 {
     private static readonly byte[] Secret = Encoding.ASCII.GetBytes("secret-secret-secret-secret");
 
+    private static PublicIdentity New() => PublicIdentity.Of(IdentityKeys.Create(DateTime.UtcNow));
+
     /// <summary>
-    /// A proof checks with the same secret and keys.
+    /// Each side's proof matches when worked out again from the same inputs.
     /// True: an honest join passes.
     /// False: no join could finish.
     /// </summary>
     [Fact]
-    public void MakeCheck_SameInputs_Passes()
+    public void Proofs_SameInputs_Match()
     {
-        var host = PublicIdentity.Of(IdentityKeys.Create(DateTime.UtcNow));
-        var joiner = PublicIdentity.Of(IdentityKeys.Create(DateTime.UtcNow));
+        var host = New();
+        var joiner = New();
 
-        var proof = JoinProof.Make(Secret, JoinProof.Joiner, host, joiner);
-
-        Assert.True(JoinProof.Check(Secret, JoinProof.Joiner, host, joiner, proof));
+        Assert.True(JoinProof.Same(JoinProof.Joiner(Secret, host.ServerId, joiner), JoinProof.Joiner(Secret, host.ServerId, joiner)));
+        Assert.True(JoinProof.Same(JoinProof.Host(Secret, host, joiner), JoinProof.Host(Secret, host, joiner)));
     }
 
     /// <summary>
-    /// A swapped key breaks the proof.
+    /// A swapped joiner key breaks the joiner's proof.
     /// True: someone in the middle cannot slip in their own key.
     /// False: a key swap during a join would pass.
     /// </summary>
     [Fact]
-    public void Check_SwappedKey_Fails()
+    public void Joiner_SwappedKey_Differs()
     {
-        var host = PublicIdentity.Of(IdentityKeys.Create(DateTime.UtcNow));
-        var joiner = PublicIdentity.Of(IdentityKeys.Create(DateTime.UtcNow));
-        var attacker = PublicIdentity.Of(IdentityKeys.Create(DateTime.UtcNow));
-        var proof = JoinProof.Make(Secret, JoinProof.Joiner, host, joiner);
+        var host = New();
+        var joiner = New();
+        var attacker = New();
 
-        Assert.False(JoinProof.Check(Secret, JoinProof.Joiner, host, attacker, proof));
+        Assert.False(JoinProof.Same(JoinProof.Joiner(Secret, host.ServerId, joiner), JoinProof.Joiner(Secret, host.ServerId, attacker)));
     }
 
     /// <summary>
-    /// A proof for one side does not pass as the other's.
-    /// True: the host cannot echo the joiner's proof back.
-    /// False: a reflected proof would pass.
+    /// A swapped host key breaks the host's proof.
+    /// True: the joiner can tell an impostor host.
+    /// False: a fake host could answer a join.
     /// </summary>
     [Fact]
-    public void Check_OtherSide_Fails()
+    public void Host_SwappedKey_Differs()
     {
-        var host = PublicIdentity.Of(IdentityKeys.Create(DateTime.UtcNow));
-        var joiner = PublicIdentity.Of(IdentityKeys.Create(DateTime.UtcNow));
-        var proof = JoinProof.Make(Secret, JoinProof.Joiner, host, joiner);
+        var host = New();
+        var joiner = New();
+        var attacker = New();
 
-        Assert.False(JoinProof.Check(Secret, JoinProof.Host, host, joiner, proof));
+        Assert.False(JoinProof.Same(JoinProof.Host(Secret, host, joiner), JoinProof.Host(Secret, attacker, joiner)));
     }
 
     /// <summary>
-    /// The wrong secret fails.
+    /// The wrong secret gives another proof, and an empty one never matches.
     /// True: only someone holding the code can join.
-    /// False: a guess would pass.
+    /// False: a guess or a blank would pass.
     /// </summary>
     [Fact]
-    public void Check_WrongSecret_Fails()
+    public void WrongSecretOrEmpty_Fails()
     {
-        var host = PublicIdentity.Of(IdentityKeys.Create(DateTime.UtcNow));
-        var joiner = PublicIdentity.Of(IdentityKeys.Create(DateTime.UtcNow));
-        var proof = JoinProof.Make(Secret, JoinProof.Joiner, host, joiner);
+        var host = New();
+        var joiner = New();
 
-        Assert.False(JoinProof.Check(Encoding.ASCII.GetBytes("other-other-other-other"), JoinProof.Joiner, host, joiner, proof));
+        Assert.False(JoinProof.Same(JoinProof.Joiner(Secret, host.ServerId, joiner), JoinProof.Joiner(Encoding.ASCII.GetBytes("other-other-other"), host.ServerId, joiner)));
+        Assert.False(JoinProof.Same(JoinProof.Joiner(Secret, host.ServerId, joiner), null));
     }
 }

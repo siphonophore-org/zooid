@@ -1,0 +1,285 @@
+using System;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Jellyfin.Plugin.Zooid.Models.Connections;
+using Jellyfin.Plugin.Zooid.Services;
+using Jellyfin.Plugin.Zooid.Services.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Siphonophore.Stolon;
+
+namespace Jellyfin.Plugin.Zooid.Services.Connections;
+
+/// <summary>
+/// Makes join codes, answers joins from servers that use them, and finishes joins this server starts.
+/// </summary>
+[PluginService(ServiceLifetime.Singleton)]
+public sealed class JoinService
+{
+    private readonly IdentityStore _identity;
+    private readonly ConnectStore _store;
+    private readonly ConnectionBook _book;
+    private readonly IPluginConfigurationManager _config;
+    private readonly IJoinTransport _transport;
+    private readonly TimeProvider _time;
+    private readonly ILogger<JoinService> _logger;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="JoinService"/> class.
+    /// </summary>
+    /// <param name="identity">This server's identity.</param>
+    /// <param name="store">Codes and joins still being made.</param>
+    /// <param name="book">The connections.</param>
+    /// <param name="config">Reads this server's own addresses, role, and block list.</param>
+    /// <param name="transport">Sends join requests.</param>
+    /// <param name="time">The clock.</param>
+    /// <param name="logger">Writes log entries.</param>
+    public JoinService(IdentityStore identity, ConnectStore store, ConnectionBook book, IPluginConfigurationManager config, IJoinTransport transport, TimeProvider time, ILogger<JoinService> logger)
+    {
+        ArgumentNullException.ThrowIfNull(identity);
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(book);
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(transport);
+        ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(logger);
+        _identity = identity;
+        _store = store;
+        _book = book;
+        _config = config;
+        _transport = transport;
+        _time = time;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// Gets the ID of a code, which a joiner sends in place of its secret.
+    /// </summary>
+    /// <param name="secret">The code's secret.</param>
+    /// <returns>The ID.</returns>
+    public static string CodeIdOf(string secret) =>
+        RequestSignature.Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(secret)).AsSpan(0, 12));
+
+    /// <summary>
+    /// Makes a join code for this server.
+    /// </summary>
+    /// <param name="url">The address the joiner should call. Empty uses this server's main address.</param>
+    /// <param name="acceptOnUse">Whether using the code connects at once.</param>
+    /// <returns>The code.</returns>
+    public JoinCode MakeCode(string? url, bool acceptOnUse)
+    {
+        var address = string.IsNullOrWhiteSpace(url) ? _config.Configuration.OwnUrls.FirstOrDefault() : url.Trim();
+        if (string.IsNullOrWhiteSpace(address))
+        {
+            throw new InvalidOperationException("Set this server's address under Connections first.");
+        }
+
+        var now = _time.GetUtcNow();
+        var code = new JoinCode(_identity.ServerId(), address.TrimEnd('/'), SecretCompare.NewTokenBase64Url(24), (now + JoinCode.Lifetime).ToUnixTimeSeconds());
+        _store.Update(s =>
+        {
+            s.Codes.RemoveAll(c => c.ExpiresUnix <= now.ToUnixTimeSeconds());
+            s.Codes.Add(new IssuedJoinCode { CodeId = CodeIdOf(code.Secret), Secret = code.Secret, ExpiresUnix = code.ExpiresUnix, AcceptOnUse = acceptOnUse });
+        });
+        return code;
+    }
+
+    /// <summary>
+    /// Answers a join from a server that used one of this server's codes.
+    /// </summary>
+    /// <param name="request">The join request.</param>
+    /// <returns>The outcome.</returns>
+    public JoinOutcome Answer(JoinRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var now = _time.GetUtcNow().ToUnixTimeSeconds();
+        var code = _store.Load().Codes.FirstOrDefault(c => string.Equals(c.CodeId, request.CodeId, StringComparison.Ordinal));
+        if (code is null || code.ExpiresUnix <= now)
+        {
+            return JoinOutcome.Refused("no open join code has that ID");
+        }
+
+        if (code.UsedBy.Length > 0 && !string.Equals(code.UsedBy, request.ServerId, StringComparison.Ordinal))
+        {
+            return JoinOutcome.Refused("the code was already used by another server");
+        }
+
+        var joiner = new PublicIdentity(request.ServerId, request.SigningPublicKey, request.ExchangePublicKey, request.InstallMarker);
+        if (!joiner.IsGenuine)
+        {
+            return JoinOutcome.Refused("the joiner's ID does not belong to its key");
+        }
+
+        if (_config.Configuration.BlockedServerIds.Contains(joiner.ServerId, StringComparer.Ordinal))
+        {
+            return JoinOutcome.Refused("the joiner is blocked");
+        }
+
+        var host = PublicIdentity.Of(_identity.Get());
+        var secret = Encoding.ASCII.GetBytes(code.Secret);
+        if (!JoinProof.Same(JoinProof.Joiner(secret, host.ServerId, joiner), request.Proof))
+        {
+            return JoinOutcome.Refused("the joiner's proof does not match the code");
+        }
+
+        var accepted = code.AcceptOnUse || _book.Find(joiner.ServerId)?.Identity?.Accepted == true;
+        if (!accepted)
+        {
+            Hold(request, now);
+            return new JoinOutcome(202, null, "waiting for the admin to accept");
+        }
+
+        try
+        {
+            _book.Accept(joiner, request.Name, request.Role, request.Urls);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return JoinOutcome.Refused(ex.Message);
+        }
+
+        _store.Update(s =>
+        {
+            foreach (var c in s.Codes.Where(c => c.CodeId == code.CodeId))
+            {
+                c.UsedBy = joiner.ServerId;
+            }
+
+            s.Pending.RemoveAll(p => p.Kind == PendingKind.Join && p.ServerId == joiner.ServerId);
+        });
+
+        var config = _config.Configuration;
+        return new JoinOutcome(200, new JoinAnswer
+        {
+            ServerId = host.ServerId,
+            SigningPublicKey = host.SigningPublicKey,
+            ExchangePublicKey = host.ExchangePublicKey,
+            InstallMarker = host.InstallMarker,
+            Name = _config.LocalServerName,
+            Role = config.Role,
+            Urls = config.OwnUrls.ToList(),
+            Proof = JoinProof.Host(secret, host, joiner),
+        }, null);
+    }
+
+    /// <summary>
+    /// Starts or retries a join with another server's code.
+    /// </summary>
+    /// <param name="codeText">The pasted code.</param>
+    /// <param name="allowPrivateNetwork">Whether the code's address may be on a private network.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>The outcome as this server sees it.</returns>
+    public async Task<JoinOutcome> JoinAsync(string codeText, bool allowPrivateNetwork, CancellationToken cancellationToken)
+    {
+        var code = JoinCode.Decode(codeText);
+        if (code is null)
+        {
+            return JoinOutcome.Refused("That is not a join code.");
+        }
+
+        var now = _time.GetUtcNow();
+        if (code.Expired(now))
+        {
+            Forget(codeText);
+            return JoinOutcome.Refused("That join code has run out. Ask for a new one.");
+        }
+
+        var identity = _identity.Get();
+        var me = PublicIdentity.Of(identity);
+        if (string.Equals(code.ServerId, me.ServerId, StringComparison.Ordinal))
+        {
+            return JoinOutcome.Refused("That join code is this server's own.");
+        }
+
+        var config = _config.Configuration;
+        var request = new JoinRequest
+        {
+            CodeId = CodeIdOf(code.Secret),
+            ServerId = me.ServerId,
+            SigningPublicKey = me.SigningPublicKey,
+            ExchangePublicKey = me.ExchangePublicKey,
+            InstallMarker = me.InstallMarker,
+            Name = _config.LocalServerName,
+            Role = config.Role,
+            Urls = config.OwnUrls.ToList(),
+        };
+
+        _store.Update(s =>
+        {
+            if (!s.Outgoing.Any(o => o.Code == codeText.Trim()))
+            {
+                s.Outgoing.Add(new OutgoingJoin { Code = codeText.Trim() });
+            }
+        });
+
+        request.Proof = JoinProof.Joiner(code.SecretBytes(), code.ServerId, me);
+        var (status, answer) = await _transport.SendAsync(code.Url, allowPrivateNetwork, request, cancellationToken).ConfigureAwait(false);
+        if (status == 202)
+        {
+            Note(codeText, now, "Waiting for the other server's admin to accept.");
+            return new JoinOutcome(202, null, "Waiting for the other server's admin to accept.");
+        }
+
+        if (status != 200 || answer is null)
+        {
+            Note(codeText, now, "The other server refused the join.");
+            return JoinOutcome.Refused("The other server refused the join.");
+        }
+
+        var host = new PublicIdentity(answer.ServerId, answer.SigningPublicKey, answer.ExchangePublicKey, answer.InstallMarker);
+        if (!host.IsGenuine || !string.Equals(host.ServerId, code.ServerId, StringComparison.Ordinal))
+        {
+            _logger.LogWarning("The server at {Url} answered a join with an ID its code did not name", FormatUtilities.SanitizeForLog(code.Url));
+            return JoinOutcome.Refused("The server that answered is not the one that made the code.");
+        }
+
+        if (!JoinProof.Same(JoinProof.Host(code.SecretBytes(), host, me), answer.Proof))
+        {
+            _logger.LogWarning("The server at {Url} answered a join without a valid proof", FormatUtilities.SanitizeForLog(code.Url));
+            return JoinOutcome.Refused("The server that answered could not prove it made the code.");
+        }
+
+        var urls = answer.Urls.Count > 0 ? answer.Urls : new() { code.Url };
+        var entry = _book.Accept(host, answer.Name, answer.Role, urls);
+        entry.AllowPrivateNetwork = allowPrivateNetwork;
+        _config.SaveConfiguration();
+        Forget(codeText);
+        return new JoinOutcome(200, answer, null);
+    }
+
+    private void Hold(JoinRequest request, long now)
+    {
+        _store.Update(s =>
+        {
+            s.Pending.RemoveAll(p => p.Kind == PendingKind.Join && p.ServerId == request.ServerId);
+            s.Pending.Add(new PendingConnection
+            {
+                Kind = PendingKind.Join,
+                ServerId = request.ServerId,
+                Name = request.Name,
+                Role = request.Role,
+                SigningPublicKey = request.SigningPublicKey,
+                ExchangePublicKey = request.ExchangePublicKey,
+                InstallMarker = request.InstallMarker,
+                Urls = request.Urls.ToList(),
+                CodeId = request.CodeId,
+                ArrivedUnix = now,
+            });
+        });
+    }
+
+    private void Note(string codeText, DateTimeOffset now, string answer) =>
+        _store.Update(s =>
+        {
+            foreach (var o in s.Outgoing.Where(o => o.Code == codeText.Trim()))
+            {
+                o.LastAskedUnix = now.ToUnixTimeSeconds();
+                o.LastAnswer = answer;
+            }
+        });
+
+    private void Forget(string codeText) => _store.Update(s => s.Outgoing.RemoveAll(o => o.Code == codeText.Trim()));
+}
