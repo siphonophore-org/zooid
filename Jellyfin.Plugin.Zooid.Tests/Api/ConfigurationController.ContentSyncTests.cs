@@ -312,24 +312,21 @@ public sealed class ConfigurationControllerContentSyncTests : IDisposable
     }
 
     /// <summary>
-    /// Retry with no rows named queues every errored row and no other, and with rows named queues exactly those.
-    /// True: Retry All reaches every failure, and a selection reaches only itself.
-    /// False: a retry would requeue synced rows, or miss errored ones.
+    /// Retry queues every errored row and no other, gives each its retries back, and answers how many it queued.
+    /// True: Retry errors reaches every failure and the page can say how many.
+    /// False: a retry would requeue synced rows, miss errored ones, or leave the count unknown.
     /// </summary>
-    [Theory]
-    [InlineData(false, "Queued", "Queued", "Synced")]
-    [InlineData(true, "Queued", "Errored", "Synced")]
-    public void RetryErroredItems_AllOrNamed_QueuesTheRightRows(bool named, string first, string second, string third)
+    [Fact]
+    public void RetryErroredItems_QueuesEveryErroredRow()
     {
         _harness.AddContent("a", SyncStatus.Errored, change: r => r.RetryCount = 5);
         _harness.AddContent("b", SyncStatus.Errored);
         _harness.AddContent("c", SyncStatus.Synced);
-        var request = named ? new BulkItemsRequest { SourceItemIds = { "a" } } : null;
 
-        var result = _harness.Configuration().RetryErroredItems(_harness.Content, request);
+        var result = _harness.Configuration().RetryErroredItems(_harness.Content);
 
-        Assert.IsType<OkObjectResult>(result);
-        Assert.Equal(new[] { first, second, third }, new[] { "a", "b", "c" }.Select(id => _harness.Content.GetBySourceItemId(id)!.Status.ToString()).ToArray());
+        Assert.Equal(2, Assert.IsType<BulkOperationResult>(Assert.IsType<OkObjectResult>(result).Value).Updated);
+        Assert.Equal(new[] { "Queued", "Queued", "Synced" }, new[] { "a", "b", "c" }.Select(id => _harness.Content.GetBySourceItemId(id)!.Status.ToString()).ToArray());
         Assert.Equal(0, _harness.Content.GetBySourceItemId("a")!.RetryCount);
     }
 

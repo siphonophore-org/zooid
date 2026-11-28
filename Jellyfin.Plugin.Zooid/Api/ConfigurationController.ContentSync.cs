@@ -177,35 +177,17 @@ public partial class ConfigurationController
     }
 
     /// <summary>
-    /// Queues errored rows again, which gives each its full retry allowance back.
+    /// Queues every errored row again, which gives each its full retry allowance back.
     /// </summary>
     /// <param name="manager">Reads and writes the Content sync table.</param>
-    /// <param name="request">The rows to retry, or null for every errored row.</param>
-    /// <returns>Whether the rows were queued.</returns>
+    /// <returns>How many rows were queued, or 500 when the table could not be written.</returns>
     [HttpPost("RetryErroredItems")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    public ActionResult RetryErroredItems(
-        [FromServices] ContentSyncTableManager manager,
-        [FromBody] BulkItemsRequest? request = null)
+    [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+    public ActionResult RetryErroredItems([FromServices] ContentSyncTableManager manager)
     {
         ArgumentNullException.ThrowIfNull(manager);
-        if (request?.SourceItemIds?.Count > 0)
-        {
-            foreach (var itemId in request.SourceItemIds)
-            {
-                manager.UpdateStatus(itemId, SyncStatus.Queued);
-            }
-        }
-        else
-        {
-            var erroredItems = manager.GetByStatus(SyncStatus.Errored);
-            foreach (var item in erroredItems)
-            {
-                manager.UpdateStatus(item.SourceItemId, SyncStatus.Queued);
-            }
-        }
-
-        return Ok(new { Success = true });
+        return QueueAllWithStatus(manager, nameof(SyncStatus.Errored), "RetryErroredItems");
     }
 
     /// <summary>

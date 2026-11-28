@@ -40,6 +40,7 @@ export function createContentSyncTableModule(ctx, kit) {
         listEndpoint: 'Items',
         statusEndpoint: 'Status',
         itemsEndpoint: '',
+        retryEndpoint: 'RetryErroredItems',
         modalId: 'itemDetailModal',
         modalButtonPrefix: 'btnModal',
         extraModalButtons: [
@@ -185,17 +186,6 @@ export function createContentSyncTableModule(ctx, kit) {
                     show('deletingCount', 'statusGroupDeleting', status.Deleting || 0, t.format('StatusCountTitle', t.tr('StatusDeleting'), status.Deleting || 0));
                 }).catch(function() {
                     // The status endpoint is not available yet.
-                });
-            },
-
-            retryErrors: function() {
-                var self = this;
-                ZooidShared.apiRequest('RetryErroredItems', 'POST', {}).then(function() {
-                    ZooidShared.syncStatus(t.tr('MessageErroredItemsRetried'), false);
-                    self.loadStatus();
-                    self.loadItems();
-                }).catch(function() {
-                    ZooidShared.syncStatus(t.tr('ErrorRetryItems'), true);
                 });
             },
 
