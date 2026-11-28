@@ -190,7 +190,7 @@ public sealed class DownloadServiceTests : IDisposable
     {
         var item = Item();
         var handler = new RangeHandler("0123456789", dropAfter: 6);
-        using var client = new SourceServerClient(NullLogger<SourceServerClient>.Instance, new HttpClient(handler), "http://source.test", "0");
+        using var client = new SourceServerClient(NullLogger<SourceServerClient>.Instance, new HttpClient(new PiecesPendingHandler(handler)), "http://source.test", "0");
         var service = new DownloadService(NullLogger<DownloadService>.Instance) { StallTimeout = TimeSpan.FromMilliseconds(200) };
 
         var result = await service.DownloadItemAsync(client, item, _downloadDir, 0, false, Config(retries: 2));
@@ -210,7 +210,7 @@ public sealed class DownloadServiceTests : IDisposable
     {
         var item = Item();
         var handler = new RangeHandler("0123456789", dropAfter: 6);
-        using var client = new SourceServerClient(NullLogger<SourceServerClient>.Instance, new HttpClient(new ChangeAfterFirst(handler)), "http://source.test", "0");
+        using var client = new SourceServerClient(NullLogger<SourceServerClient>.Instance, new HttpClient(new PiecesPendingHandler(new ChangeAfterFirst(handler))), "http://source.test", "0");
         var service = new DownloadService(NullLogger<DownloadService>.Instance) { StallTimeout = TimeSpan.FromMilliseconds(200) };
 
         var result = await service.DownloadItemAsync(client, item, _downloadDir, 0, false, Config(retries: 2));
@@ -244,7 +244,7 @@ public sealed class DownloadServiceTests : IDisposable
     }
 
     private static SourceServerClient Client(StubHandler handler)
-        => new(NullLogger<SourceServerClient>.Instance, new HttpClient(handler), "http://source.test", "0");
+        => new(NullLogger<SourceServerClient>.Instance, new HttpClient(new PiecesPendingHandler(handler)), "http://source.test", "0");
 
     private static PluginConfiguration Config(int retries = 1) => new() { MaxRetryCount = retries, EnableRecyclingBin = false };
 
@@ -396,5 +396,47 @@ public sealed class DownloadServiceTests : IDisposable
         Assert.Equal("<movie/>", File.ReadAllText(nfo));
         Assert.Empty(Directory.GetFiles(_libraryDir, "*.replacing.*"));
         Assert.Equal(2, Directory.GetFiles(_libraryDir).Length);
+    }
+
+    /// <summary>
+    /// A copy whose bytes do not make the source's File ID is refused, and the file already here stays.
+    /// True: a changed or corrupted copy never replaces a good file.
+    /// False: bad bytes from a connection would land in the library.
+    /// </summary>
+    [Fact]
+    public async Task DownloadItem_PiecesDoNotMatch_RefusedAndKeepsFile()
+    {
+        var item = Item();
+        Directory.CreateDirectory(Path.GetDirectoryName(item.LocalPath!)!);
+        File.WriteAllText(item.LocalPath!, "keep");
+        var other = await Jellyfin.Plugin.Zooid.Services.Files.PieceList.HashAsync(new MemoryStream(Encoding.ASCII.GetBytes("other-bytes")), CancellationToken.None);
+        var handler = new StubHandler(() => new MemoryStream(Encoding.ASCII.GetBytes("file-bytes!")));
+        using var client = new SourceServerClient(NullLogger<SourceServerClient>.Instance, new HttpClient(new WrongPieces(handler, other)), "http://source.test", "0");
+        var service = new DownloadService(NullLogger<DownloadService>.Instance);
+
+        var result = await service.DownloadItemAsync(client, item, _downloadDir, 0, false, Config());
+
+        Assert.False(result.Success);
+        Assert.Equal("keep", File.ReadAllText(item.LocalPath!));
+    }
+
+    private sealed class WrongPieces : DelegatingHandler
+    {
+        private readonly Jellyfin.Plugin.Zooid.Services.Files.PieceList _pieces;
+
+        public WrongPieces(HttpMessageHandler inner, Jellyfin.Plugin.Zooid.Services.Files.PieceList pieces)
+            : base(inner) => _pieces = pieces;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri!.AbsolutePath.StartsWith(SourceServerClient.PiecesPath, StringComparison.Ordinal))
+            {
+                var answer = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(_pieces.ToBytes()) };
+                answer.Headers.Add(Jellyfin.Plugin.Zooid.Api.ZooidContentController.FileIdHeader, _pieces.FileId);
+                return Task.FromResult(answer);
+            }
+
+            return base.SendAsync(request, cancellationToken);
+        }
     }
 }

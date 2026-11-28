@@ -10,6 +10,7 @@ using Jellyfin.Plugin.Zooid.Models.Common;
 using Jellyfin.Plugin.Zooid.Models.ContentSync;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
+using Jellyfin.Plugin.Zooid.Services.Database;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Cleanup;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Downloads;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Tables;
@@ -71,6 +72,8 @@ public class SyncMissingContentTask
     /// <param name="linkVerifier">Checks that a link still streams, or null when linking is not available.</param>
     /// <param name="linkCacheFiller">Fills the link cache, or null when linking is not available.</param>
     /// <param name="linkCache">Holds local copies of links that were played, or null when linking is not available.</param>
+    /// <param name="origins">Records where each copy came from, or null to record nothing.</param>
+    /// <param name="pieces">Keeps each copy's piece list, or null to keep none.</param>
     public SyncMissingContentTask(
         ILogger<SyncMissingContentTask> logger,
         ILibraryManager libraryManager,
@@ -82,10 +85,14 @@ public class SyncMissingContentTask
         LinkWriter? linkWriter = null,
         LinkVerifier? linkVerifier = null,
         LinkCacheFiller? linkCacheFiller = null,
-        LinkCache? linkCache = null)
+        LinkCache? linkCache = null,
+        FileOriginStore? origins = null,
+        PieceListStore? pieces = null)
         : base(logger, manager, clientFactory, configManager)
     {
         _linkCache = linkCache;
+        _origins = origins;
+        _pieces = pieces;
         _libraryManager = libraryManager;
         _libraryMonitor = libraryMonitor;
         _downloadService = downloadService;
@@ -98,6 +105,8 @@ public class SyncMissingContentTask
     private readonly LinkVerifier? _linkVerifier;
     private readonly LinkCacheFiller? _linkCacheFiller;
     private readonly LinkCache? _linkCache;
+    private readonly FileOriginStore? _origins;
+    private readonly PieceListStore? _pieces;
 
     /// <inheritdoc />
     public override string Name => "Copy Content";
@@ -697,6 +706,7 @@ public class SyncMissingContentTask
                 breaker.RecordSuccess();
                 record.CompanionFiles = result.CompanionFiles;
                 record.OriginServerId = await OriginOfDownloadAsync(source, record, cancellationToken).ConfigureAwait(false);
+                Remember(record, source, result);
 
                 // The file here is the source's now.
                 if (record.Kept == KeptReason.Own)
@@ -780,6 +790,27 @@ public class SyncMissingContentTask
     }
 
     /// <summary>
+    /// Records a copy's File ID, the connection it came through, and the server it was first added on, and keeps its piece list.
+    /// </summary>
+    private void Remember(SyncItem record, ScanSource source, DownloadResult result)
+    {
+        if (result.Pieces is not { } list || string.IsNullOrEmpty(record.LocalPath) || !File.Exists(record.LocalPath))
+        {
+            return;
+        }
+
+        var now = DateTime.UtcNow;
+        _pieces?.Set(record.LocalPath, File.GetLastWriteTimeUtc(record.LocalPath).Ticks, list, now);
+        _origins?.Set(new FileOrigin(
+            record.LocalPath,
+            list.FileId,
+            source.Server.PeerId,
+            string.IsNullOrEmpty(record.OriginServerId) ? source.Server.PeerId : record.OriginServerId,
+            record.SourceCreateDate,
+            now));
+    }
+
+    /// <summary>
     /// Gets the server a downloaded file first came from, which is the origin its source names or else the source itself.
     /// It is left empty when the source cannot say, so a file of unknown origin is never treated as another server's.
     /// </summary>
@@ -788,7 +819,7 @@ public class SyncMissingContentTask
         try
         {
             var named = await source.Client.OriginOfAsync(record.SourcePath, cancellationToken).ConfigureAwait(false);
-            return !string.IsNullOrEmpty(named) ? named : string.IsNullOrEmpty(source.Server.ServerId) ? null : source.Server.ServerId;
+            return !string.IsNullOrEmpty(named) ? named : string.IsNullOrEmpty(source.Server.PeerId) ? null : source.Server.PeerId;
         }
         catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or IOException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {

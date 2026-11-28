@@ -8,6 +8,7 @@ using Jellyfin.Plugin.Zooid.Models.ContentSync;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Cleanup;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Tables;
+using Jellyfin.Plugin.Zooid.Services.Files;
 using Jellyfin.Plugin.Zooid.Utilities;
 using Siphonophore.Stolon;
 using Microsoft.Extensions.DependencyInjection;
@@ -196,6 +197,14 @@ public class DownloadService
                 $"Download {FormatUtilities.SanitizeForLog(fileName)}",
                 cancellationToken).ConfigureAwait(false);
 
+            // The copy is checked against the source's piece list before it replaces anything.
+            var pieces = await CheckPiecesAsync(client, itemId, tempFilePath, cancellationToken).ConfigureAwait(false);
+            if (pieces.Mismatch)
+            {
+                CleanupTempFile(tempFilePath);
+                return new DownloadResult(false, "The file that arrived does not match the source's piece list");
+            }
+
             var targetDir = Path.GetDirectoryName(item.LocalPath);
             if (!string.IsNullOrEmpty(targetDir))
             {
@@ -311,7 +320,7 @@ public class DownloadService
             }
 
             Queue.WrittenFiles.Mark(item.LocalPath);
-            return new DownloadResult(true, null, companionFilesList);
+            return new DownloadResult(true, null, companionFilesList, pieces.Local);
         }
         catch (OperationCanceledException)
         {
@@ -477,6 +486,28 @@ public class DownloadService
         }
 
         return (true, null);
+    }
+
+    /// <summary>
+    /// Hashes a downloaded file and compares it with the source's piece list. A source still making its list is trusted for this copy.
+    /// </summary>
+    /// <param name="client">The source's client.</param>
+    /// <param name="itemId">The item on the source.</param>
+    /// <param name="path">The downloaded file.</param>
+    /// <param name="cancellationToken">Cancels the check.</param>
+    /// <returns>The file's own piece list, and whether it differs from the source's.</returns>
+    public static async Task<(PieceList Local, bool Mismatch)> CheckPiecesAsync(SourceServerClient client, Guid itemId, string path, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        PieceList local;
+        var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, PieceList.PieceSize, FileOptions.SequentialScan | FileOptions.Asynchronous);
+        await using (stream.ConfigureAwait(false))
+        {
+            local = await PieceList.HashAsync(stream, cancellationToken).ConfigureAwait(false);
+        }
+
+        var source = await client.GetPieceListAsync(itemId, local.Size, cancellationToken).ConfigureAwait(false);
+        return (local, source is not null && !string.Equals(source.FileId, local.FileId, StringComparison.Ordinal));
     }
 
     /// <summary>

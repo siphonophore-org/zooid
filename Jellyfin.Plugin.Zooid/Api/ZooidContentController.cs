@@ -29,19 +29,60 @@ public class ZooidContentController : ControllerBase
 {
     private readonly ILibraryManager _library;
     private readonly CatalogService _catalog;
+    private readonly Services.Files.PieceHasher _hasher;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ZooidContentController"/> class.
     /// </summary>
     /// <param name="library">Finds items.</param>
     /// <param name="catalog">Says what each connection is offered and who it reads as.</param>
-    public ZooidContentController(ILibraryManager library, CatalogService catalog)
+    /// <param name="hasher">Makes and keeps piece lists.</param>
+    public ZooidContentController(ILibraryManager library, CatalogService catalog, Services.Files.PieceHasher hasher)
     {
         ArgumentNullException.ThrowIfNull(library);
         ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentNullException.ThrowIfNull(hasher);
         _library = library;
         _catalog = catalog;
+        _hasher = hasher;
     }
+
+    /// <summary>
+    /// Serves an item's piece list, so the copy a connection downloads can be checked piece by piece.
+    /// A file not hashed yet is queued, and the answer says to ask again later.
+    /// </summary>
+    /// <param name="itemId">The item.</param>
+    /// <returns>The piece hashes with the File ID in a header, 202 while they are made, 403 or 404 as for the file.</returns>
+    [HttpGet("Pieces/{itemId}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status202Accepted)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public IActionResult Pieces([FromRoute] Guid itemId)
+    {
+        var (item, refusal) = Downloadable(itemId);
+        if (item is null)
+        {
+            return refusal!;
+        }
+
+        if (string.IsNullOrEmpty(item.Path) || !System.IO.File.Exists(item.Path))
+        {
+            return NotFound();
+        }
+
+        var list = _hasher.ListFor(item.Path);
+        if (list is null)
+        {
+            return Accepted();
+        }
+
+        Response.Headers[FileIdHeader] = list.FileId;
+        return File(list.ToBytes(), "application/octet-stream");
+    }
+
+    /// <summary>The header a piece list's File ID travels in.</summary>
+    public const string FileIdHeader = "X-Zooid-File-Id";
 
     /// <summary>
     /// Serves an item's file, with ranges, so a copy that stopped can resume where it left off.

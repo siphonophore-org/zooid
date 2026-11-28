@@ -1,3 +1,4 @@
+using Jellyfin.Plugin.Zooid.Services.Database;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -162,11 +163,13 @@ public sealed class ZooidContentControllerTests : IDisposable
         Assert.Equal("Zooid/Content", controller.GetCustomAttribute<RouteAttribute>()!.Template);
         Assert.NotNull(ControllerRouteAssert.Route(controller, nameof(ZooidContentController.File), "GET,HEAD", "File/{itemId}").GetCustomAttribute<ZooidStreamAttribute>());
         Assert.NotNull(ControllerRouteAssert.Route(controller, nameof(ZooidContentController.Companion), "GET", "Companion/{itemId}/{streamIndex}").GetCustomAttribute<ZooidStreamAttribute>());
+        Assert.Null(ControllerRouteAssert.Route(controller, nameof(ZooidContentController.Pieces), "GET", "Pieces/{itemId}").GetCustomAttribute<ZooidStreamAttribute>());
     }
 
     private ZooidContentController Controller(string? signedBy = ControllerTestHarness.PeerId)
     {
         var catalog = new CatalogService(_harness.Library, InterfaceStub.Create<IDtoService>().Proxy, _harness.UserManager, _harness.Config);
-        return _harness.Signed(new ZooidContentController(_harness.Library, catalog), signedBy);
+        var hasher = new Jellyfin.Plugin.Zooid.Services.Files.PieceHasher(new PieceListStore(_harness.Provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PieceListStore>.Instance), TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<Jellyfin.Plugin.Zooid.Services.Files.PieceHasher>.Instance);
+        return _harness.Signed(new ZooidContentController(_harness.Library, catalog, hasher), signedBy);
     }
 }
