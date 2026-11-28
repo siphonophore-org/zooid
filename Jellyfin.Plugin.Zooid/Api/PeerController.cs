@@ -127,7 +127,8 @@ public partial class PeerController : ControllerBase
     [RequireCompatibleProtocol]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public ActionResult<QueueResponse> Queue([FromBody] QueueRequest request)
     {
         if (request is null || request.Items is null)
@@ -243,7 +244,7 @@ public partial class PeerController : ControllerBase
     [HttpGet("Status")]
     [RequireCompatibleProtocol]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public ActionResult<QueueStatusResponse> Status()
     {
         var (peer, refusal) = Caller();
@@ -270,8 +271,7 @@ public partial class PeerController : ControllerBase
     [HttpGet("Interest")]
     [RequireCompatibleProtocol]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public ActionResult<PeerInterest> Interest()
     {
         var (peer, refusal) = Caller();

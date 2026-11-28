@@ -99,7 +99,7 @@
   "ColumnSetting": "Setting",
   "ColumnWhy": "Why",
   "ConfirmBlockDetail": "The connection is cut, and that server is refused until you unblock it. Downloaded files stay.",
-  "ConfirmCutDetail": "The two servers stop syncing, and its synced rows go. Downloaded files stay.",
+  "ConfirmCutDetail": "The two servers stop syncing, and its synced rows, waiting changes, and links go. Downloaded files stay.",
   "ConfirmDeleteCachedFiles": "Every cached file goes. Links keep playing from their sources.",
   "ConfirmDeleteFile": "It goes from this server. This cannot be undone.",
   "ConfirmDeleteItemsDetail": "The files go from this server. This cannot be undone.",

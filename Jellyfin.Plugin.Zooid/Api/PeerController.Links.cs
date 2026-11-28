@@ -41,6 +41,7 @@ public partial class PeerController
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status206PartialContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public IActionResult Stream(
         [FromRoute] Guid itemId,
         [FromQuery] string? viewerId,
@@ -159,6 +160,8 @@ public partial class PeerController
     [HttpPost("Stream/Check")]
     [RequireCompatibleProtocol]
     [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public ActionResult<LinkStreamCheckResponse> CheckStream(
         [FromBody] LinkStreamCheckRequest request,
         [FromServices] LinkPolicy policy,
@@ -228,6 +231,7 @@ public partial class PeerController
     [HttpPost("Playback")]
     [RequireCompatibleProtocol]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> Playback([FromBody] PeerPlaybackReport report, [FromServices] LinkPlaybackSessions sessions)
     {
@@ -269,6 +273,8 @@ public partial class PeerController
     [HttpPost("Control")]
     [RequireCompatibleProtocol]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Control(
         [FromBody] PeerControlRequest request,
@@ -453,6 +459,7 @@ public partial class PeerController
     [HttpGet("Links/{itemId}/Images/{kind}/{index}")]
     [RequireCompatibleProtocol]
     [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> LinkImage(
         [FromRoute] Guid itemId,

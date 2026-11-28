@@ -185,6 +185,7 @@ public class ZooidContentController : ControllerBase
     [ZooidStream]
     [HttpGet("Companion/{itemId}/{streamIndex}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status206PartialContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public IActionResult Companion([FromRoute] Guid itemId, [FromRoute] int streamIndex)

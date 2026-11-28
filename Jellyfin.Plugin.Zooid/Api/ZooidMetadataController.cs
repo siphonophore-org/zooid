@@ -93,6 +93,7 @@ public class ZooidMetadataController : ControllerBase
     [HttpGet("Images/{itemId}/{imageType}/{imageIndex?}")]
     [HttpHead("Images/{itemId}/{imageType}/{imageIndex?}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status206PartialContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public IActionResult Image([FromRoute] Guid itemId, [FromRoute] ImageType imageType, [FromRoute] int? imageIndex)

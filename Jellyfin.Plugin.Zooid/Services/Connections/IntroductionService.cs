@@ -103,7 +103,7 @@ public sealed class IntroductionService
 
         var message = await response.Content.ReadFromJsonAsync<IntroductionMessage>(cancellationToken).ConfigureAwait(false);
         return await CarryAsync(serverId, message, cancellationToken).ConfigureAwait(false)
-            ? "Introduced. " + target.DisplayName + " decides next."
+            ? "Introduced " + introduced.DisplayName + " to " + target.DisplayName + "."
             : target.DisplayName + " refused the introduction.";
     }
 

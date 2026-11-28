@@ -92,7 +92,7 @@ Each row shows the server's name and fingerprint and, for an introduction, who m
 A connection can introduce two of its connections to each other, so they connect without a join code. Both must agree, and the introducer only carries their answers.
 
 1. On the introducer, open one of the two connections, select the other under **Introduce to** in its **Introduce** section, and select **Introduce**.
-2. The first server is asked to agree. It agrees at once when the introducer is its **Manager**, and otherwise shows an **Introduction request** that waits. While it waits, the introducer shows "*server* will be asked first." When it agrees at once, the introducer goes straight on and shows "Introduced. *server* decides next." A server that says no shows "*server* refused the introduction."
+2. The first server is asked to agree. It agrees at once when the introducer is its **Manager**, and otherwise shows an **Introduction request** that waits. While it waits, the introducer shows "*server* will be asked first." When it agrees at once, the introducer goes straight on and shows "Introduced *server* to *other server*." A server that says no shows "*server* refused the introduction."
 3. Once the first server agrees, it signs a ticket that names the second server and the introducer. A ticket lasts 14 days and works once.
 4. The introducer carries the ticket to the second server, which shows an **Introduction** that waits, or accepts at once when the introducer is its **Manager**.
 5. On accept, the second server joins the first with the ticket, and both add the connection.

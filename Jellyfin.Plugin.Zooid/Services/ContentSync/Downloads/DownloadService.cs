@@ -44,7 +44,7 @@ public class DownloadService
     /// </summary>
     private const int MaxSharers = 10;
 
-    /// <summary>Gets the one speed every Content download and pool fill draws from, so the limit is the total across them at once.</summary>
+    /// <summary>Gets the one speed every Content download, link cache download, and pool fill draws from, so the limit is the total across them at once.</summary>
     public static SpeedBucket SharedSpeed { get; } = new(1, StreamCaps.BurstSeconds);
 
     /// <summary>

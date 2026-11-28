@@ -23,6 +23,8 @@ public partial class ConfigurationController
     /// <param name="cancellationToken">Cancels the fetch from the source.</param>
     /// <returns>The image, or 404 when the server or image is unavailable.</returns>
     [HttpGet("ImageProxy")]
+    [ProducesResponseType(Microsoft.AspNetCore.Http.StatusCodes.Status200OK)]
+    [ProducesResponseType(Microsoft.AspNetCore.Http.StatusCodes.Status404NotFound)]
     public async Task<ActionResult> GetSourceImage(
         [FromQuery] Guid itemId,
         [FromQuery] string? serverKey = null,

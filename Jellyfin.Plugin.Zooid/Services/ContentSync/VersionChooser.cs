@@ -7,7 +7,7 @@ namespace Jellyfin.Plugin.Zooid.Services.ContentSync;
 
 /// <summary>
 /// Decides which versions of a title a path keeps. A held file is replaced only by one strictly better,
-/// never while it plays, never when a user changed it, and never within a week of arriving, so two servers cannot trade back and forth.
+/// never while it plays and never within a week of arriving, so two servers cannot trade back and forth.
 /// </summary>
 public static class VersionChooser
 {
