@@ -519,6 +519,9 @@ public class PluginConfiguration : BasePluginConfiguration
     /// </summary>
     public void SanitizeValues()
     {
+        // Every connection comes from a join or an introduction, so an entry with no identity is left from paired servers and goes.
+        Servers.RemoveAll(s => s is null || s.Identity is null || string.IsNullOrWhiteSpace(s.Identity.ServerId));
+
         MaxConcurrentDownloads = Math.Clamp(MaxConcurrentDownloads, 1, 10);
         MaxDownloadSpeed = Math.Max(0, MaxDownloadSpeed);
 

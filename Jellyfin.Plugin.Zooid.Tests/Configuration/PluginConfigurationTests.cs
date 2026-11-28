@@ -28,7 +28,7 @@ public class PluginConfigurationTests
             TempDownloadPath = "/tmp/ok\0bad",
             RecyclingBinPath = "/tmp/also\0bad"
         };
-        var server = new SourceServer { Url = "http://source:8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true } };
+        var server = new SourceServer { Url = "http://source:8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { ServerId = "aaaabbbbccccddddeeeeffffgggghhhh", Accepted = true } };
         server.LibraryMappings.Add(new LibraryMapping
         {
             IsEnabled = true,
@@ -141,7 +141,7 @@ public class PluginConfigurationTests
     public void FilteredItemType_RoundTripsAndToleratesLegacyXml()
     {
         var config = new PluginConfiguration();
-        var server = new SourceServer { Url = "http://source:8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true } };
+        var server = new SourceServer { Url = "http://source:8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { ServerId = "aaaabbbbccccddddeeeeffffgggghhhh", Accepted = true } };
         config.Servers.Add(server);
         server.LibraryMappings.Add(new LibraryMapping
         {
@@ -210,6 +210,23 @@ public class PluginConfigurationTests
     }
 
     /// <summary>
+    /// A server entry with no identity, left from paired servers, is dropped, and one with an identity stays.
+    /// True: an upgrade leaves only real connections in the config.
+    /// False: old entries would linger with no way to reach them.
+    /// </summary>
+    [Fact]
+    public void SanitizeValues_EntryWithoutIdentity_Dropped()
+    {
+        var config = new PluginConfiguration();
+        config.Servers.Add(new SourceServer { Key = "old", Url = "http://old:8096" });
+        config.Servers.Add(new SourceServer { Key = "new", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { ServerId = "aaaabbbbccccddddeeeeffffgggghhhh", Accepted = true } });
+
+        config.SanitizeValues();
+
+        Assert.Equal("new", Assert.Single(config.Servers).Key);
+    }
+
+    /// <summary>
     /// A server list that holds a null entry is repaired, and each server's stream limits are clamped.
     /// True: a hand edited settings file never stops the plugin from loading.
     /// False: the first save or load would throw and the settings could not be read.
@@ -219,7 +236,7 @@ public class PluginConfigurationTests
     {
         var config = new PluginConfiguration();
         config.Servers.Add(null!);
-        config.Servers.Add(new SourceServer { Name = "a", LinkTakeMaxStreams = 5000, LinkMaxStreams = -3 });
+        config.Servers.Add(new SourceServer { Name = "a", LinkTakeMaxStreams = 5000, LinkMaxStreams = -3, Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { ServerId = "aaaabbbbccccddddeeeeffffgggghhhh", Accepted = true } });
 
         var exception = Xunit.Record.Exception(() => config.SanitizeValues());
 
