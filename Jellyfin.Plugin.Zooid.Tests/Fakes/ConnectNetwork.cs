@@ -163,6 +163,12 @@ public sealed class ConnectNetwork : IDisposable
             return answer;
         }
 
+        // Jellyfin writes enums as their names, so the answers here do too.
+        private static readonly System.Text.Json.JsonSerializerOptions JellyfinJson = new(System.Text.Json.JsonSerializerOptions.Web)
+        {
+            Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
+        };
+
         private static async Task<HttpResponseMessage> RouteAsync(ConnectNode node, string from, string path, byte[] body, CancellationToken cancellationToken)
         {
             switch (path)
@@ -170,7 +176,7 @@ public sealed class ConnectNetwork : IDisposable
                 case IntroductionService.AskPath:
                     var ask = System.Text.Json.JsonSerializer.Deserialize<IntroduceAsk>(body, System.Text.Json.JsonSerializerOptions.Web)!;
                     var message = node.Introductions.AnswerAsk(from, ask);
-                    return message is null ? new HttpResponseMessage(HttpStatusCode.Accepted) : new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(message) };
+                    return message is null ? new HttpResponseMessage(HttpStatusCode.Accepted) : new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(message, options: JellyfinJson) };
                 case IntroductionService.TicketPath:
                     await node.Introductions.CarryAsync(from, System.Text.Json.JsonSerializer.Deserialize<IntroductionMessage>(body, System.Text.Json.JsonSerializerOptions.Web), cancellationToken).ConfigureAwait(false);
                     return new HttpResponseMessage(HttpStatusCode.OK);

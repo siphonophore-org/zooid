@@ -335,4 +335,31 @@ public sealed class LocalHintPublisherTests : IDisposable
         Assert.Equal(0, queued);
         Assert.NotNull(_versions.Get(HintKind.Metadata, ItemKey));
     }
+
+    /// <summary>
+    /// A Push connection maps nothing here, and still hears of changes in the libraries offered to it.
+    /// True: a server that only sends announces new files and edits as they happen.
+    /// False: the other server waits for its next scan for every change.
+    /// </summary>
+    [Fact]
+    public void Publish_PushPeerOfferedTheLibrary_QueuesAHint()
+    {
+        var library = Guid.NewGuid();
+        var peer = AddPeer(mode: ServerMode.Push);
+        peer.LibraryMappings.Clear();
+        peer.OfferedLibraryIds.Add(library.ToString("N"));
+        var (manager, stub) = InterfaceStub.Create<MediaBrowser.Controller.Library.ILibraryManager>();
+        stub.Answer(nameof(MediaBrowser.Controller.Library.ILibraryManager.GetVirtualFolders), _ => new System.Collections.Generic.List<MediaBrowser.Model.Entities.VirtualFolderInfo>
+        {
+            new() { ItemId = library.ToString("N"), Locations = new[] { QueueSamples.LocalRoot } }
+        });
+        var worker = new OutboundHintWorker(_outbound, _config, null!, null!, null!, _suppression, null!, NullLogger<OutboundHintWorker>.Instance);
+        var publisher = new LocalHintPublisher(_config, _outbound, _versions, worker, Identity, NullLogger<LocalHintPublisher>.Instance, links: null, content: _content, library: manager);
+
+        var content = publisher.PublishContent(_item, Path, Version(), excludePeerKey: null);
+        var metadata = publisher.PublishMetadata(_item, Path, Version(), excludePeerKey: null);
+
+        Assert.Equal((1, 1), (content, metadata));
+        Assert.Equal(new[] { HintKind.Content, HintKind.Metadata }, _outbound.GetAll().Select(r => r.Kind).OrderBy(k => k));
+    }
 }

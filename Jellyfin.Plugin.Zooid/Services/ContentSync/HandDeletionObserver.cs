@@ -91,7 +91,7 @@ public sealed class HandDeletionObserver : IHostedService
     /// <param name="path">The removed file's path.</param>
     public void Note(string? path)
     {
-        if (string.IsNullOrEmpty(path) || WrittenFiles.WasWritten(path) || File.Exists(path))
+        if (string.IsNullOrEmpty(path) || WrittenFiles.WasRemoved(path) || File.Exists(path))
         {
             return;
         }

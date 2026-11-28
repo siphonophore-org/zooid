@@ -61,7 +61,7 @@ public sealed class HttpJoinTransport : IJoinTransport
                 return (status, null);
             }
 
-            var answer = await response.Content.ReadFromJsonAsync<JoinAnswer>(cancellationToken).ConfigureAwait(false);
+            var answer = await response.Content.ReadFromJsonAsync<JoinAnswer>(SourceServerClient.PeerJsonOptions, cancellationToken).ConfigureAwait(false);
             return (200, answer);
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException && !cancellationToken.IsCancellationRequested)

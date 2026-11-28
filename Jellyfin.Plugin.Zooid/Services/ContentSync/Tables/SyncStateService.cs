@@ -500,6 +500,8 @@ public static class SyncStateService
             }
 
             var companions = FileOperationUtilities.GetCompanionFiles(oldLocalPath);
+            Queue.WrittenFiles.MarkRemoved(oldLocalPath);
+            Queue.WrittenFiles.Mark(newLocalPath);
             File.Move(oldLocalPath, newLocalPath);
             item.LocalPath = newLocalPath;
             item.LocalItemId = null;

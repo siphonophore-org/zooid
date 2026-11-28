@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Connections;
 using Jellyfin.Plugin.Zooid.Services;
+using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -101,7 +102,7 @@ public sealed class IntroductionService
             return introduced.DisplayName + " refused the introduction.";
         }
 
-        var message = await response.Content.ReadFromJsonAsync<IntroductionMessage>(cancellationToken).ConfigureAwait(false);
+        var message = await response.Content.ReadFromJsonAsync<IntroductionMessage>(SourceServerClient.PeerJsonOptions, cancellationToken).ConfigureAwait(false);
         return await CarryAsync(serverId, message, cancellationToken).ConfigureAwait(false);
     }
 

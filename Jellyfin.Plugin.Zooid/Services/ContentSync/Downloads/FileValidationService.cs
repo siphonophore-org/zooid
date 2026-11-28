@@ -85,7 +85,7 @@ public static class FileValidationService
             return null;
         }
 
-        var roots = config.GetEnabledLibraryMappings().Where(m => !string.IsNullOrEmpty(m.LocalRootPath)).Select(m => m.LocalRootPath);
+        var roots = config.GetEnabledLibraryMappings().SelectMany(m => m.LocalRoots());
         return PathContainment.FirstRootUnder(path, roots, deepest: false);
     }
 

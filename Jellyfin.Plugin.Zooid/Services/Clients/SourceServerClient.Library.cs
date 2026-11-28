@@ -333,7 +333,6 @@ public partial class SourceServerClient
             query.ParentId = libraryId;
             query.StartIndex = startIndex;
             query.Limit = limit;
-            query.EnableImages = true;
             query.Recursive = searching;
             query.SearchTerm = searching ? searchTerm : null;
             return await CatalogItemsAsync(query, cancellationToken).ConfigureAwait(false);

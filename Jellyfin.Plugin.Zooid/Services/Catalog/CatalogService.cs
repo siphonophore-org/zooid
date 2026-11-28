@@ -112,7 +112,7 @@ public sealed class CatalogService
         }
         else if (!peopleOnly)
         {
-            internalQuery.TopParentIds = offered.ToArray();
+            internalQuery.TopParentIds = TopParents(offered);
         }
 
         if (query.Ids.Count > 0)
@@ -189,6 +189,12 @@ public sealed class CatalogService
         var dtos = _dtos.GetBaseItemDtos(page, Options(query), user);
         return new QueryResult<BaseItemDto>(start, members.Count, dtos);
     }
+
+    // Jellyfin keys an item's top parent by the library's folders on disk, not by the library itself.
+    private Guid[] TopParents(HashSet<Guid> offered) => offered
+        .SelectMany(id => _library.GetItemById(id) is CollectionFolder folder && folder.PhysicalFolderIds.Length > 0 ? folder.PhysicalFolderIds : new[] { id })
+        .Distinct()
+        .ToArray();
 
     private static HashSet<Guid> Offered(SourceServer server) =>
         server.OfferedLibraryIds.Select(id => Guid.TryParse(id, out var guid) ? guid : Guid.Empty).Where(g => g != Guid.Empty).ToHashSet();

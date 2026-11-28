@@ -26,12 +26,14 @@ public partial class SourceServerClient
     /// <param name="types">The kinds of item to return, or null for all.</param>
     /// <param name="fields">The extra fields to fill, or null for none.</param>
     /// <param name="sortBy">The sort fields, or null for the server's order.</param>
-    /// <returns>The question, with the rest left at its defaults.</returns>
+    /// <returns>The question, asking for image tags, with the rest left at its defaults.</returns>
     public static CatalogQuery Query(IEnumerable<BaseItemKind>? types = null, IEnumerable<ItemFields>? fields = null, IEnumerable<ItemSortBy>? sortBy = null) => new()
     {
         IncludeItemTypes = types?.Select(t => t.ToString()).ToList() ?? new List<string>(),
         Fields = fields?.Select(f => f.ToString()).ToList() ?? new List<string>(),
         SortBy = sortBy?.Select(s => s.ToString()).ToList() ?? new List<string>(),
+        // Metadata, people, and links read an item's images from its image tags.
+        EnableImages = true,
     };
 
     /// <summary>

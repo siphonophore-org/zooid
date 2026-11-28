@@ -19,7 +19,7 @@ public partial class SourceServerClient
     /// <summary>
     /// Reads peer JSON in either casing and writes enums as strings, as Jellyfin serializes them.
     /// </summary>
-    private static readonly System.Text.Json.JsonSerializerOptions PeerJsonOptions = new()
+    internal static readonly System.Text.Json.JsonSerializerOptions PeerJsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
         Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }

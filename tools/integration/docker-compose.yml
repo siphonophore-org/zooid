@@ -40,10 +40,11 @@ services:
       - ./.state/local/cache:/cache
       - ./.state/media/local:/media
       - ./.plugin:/config/plugins/${PLUGIN_FOLDER:-Zooid_0.0.0.0}
-    # A small disk, so a scenario can fill the free space floor for real. The host volume reports
-    # terabytes free through Docker Desktop, so the floor can never trip on /media.
+    # Two small disks, so a scenario can fill the free space floor for real and split a library over
+    # two disks it can fill at will. The host volume's free space is out of the scenarios' hands.
     tmpfs:
       - /media-tiny:size=64m,mode=0777
+      - /media-tiny2:size=64m,mode=0777
     environment:
       - JELLYFIN_PublishedServerUrl=http://local:8096
       - JELLYFIN_Serilog__MinimumLevel__Override__Jellyfin.Plugin.Zooid=Debug
