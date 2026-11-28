@@ -14,7 +14,7 @@ namespace Jellyfin.Plugin.Zooid.Tests.Utilities;
 public sealed class ConfigurationUtilitiesTests
 {
     private static SourceServer Server(ServerMode mode = ServerMode.Pull, bool enabled = true, string url = "https://source.example", string apiKey = "key")
-        => new() { Mode = mode, IsEnabled = enabled, Url = url, ApiKey = apiKey };
+        => new() { Mode = mode, IsEnabled = enabled, Url = url, Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = !string.IsNullOrWhiteSpace(apiKey) } };
 
     private static PluginConfiguration Config(params SourceServer[] servers)
     {

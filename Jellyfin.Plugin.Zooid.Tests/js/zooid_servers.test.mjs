@@ -49,7 +49,7 @@ test('the link check table lists the rows each direction answers, so they show w
     installPage({});
     var mod = await loadScript('zooid_servers.js');
 
-    assert.deepEqual(mod.peerCheckKeys('Pull'), ['DetailEntryTitle', 'DetailChangesThere', 'DetailReads', 'DetailPairing']);
-    assert.deepEqual(mod.peerCheckKeys('Push'), ['DetailEntryTitle', 'DetailChangesHere', 'DetailApplies', 'DetailReads', 'DetailPairing']);
-    assert.deepEqual(mod.peerCheckKeys('Sync'), ['DetailEntryTitle', 'DetailChangesHere', 'DetailChangesThere', 'DetailApplies', 'DetailReads', 'DetailPairing']);
+    assert.deepEqual(mod.peerCheckKeys('Pull'), []);
+    assert.deepEqual(mod.peerCheckKeys('Push'), ['DetailApplies']);
+    assert.deepEqual(mod.peerCheckKeys('Sync'), ['DetailApplies']);
 });

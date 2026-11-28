@@ -521,7 +521,7 @@ public sealed class OutboundHintWorker : IHostedService, IDisposable
 
     /// <summary>Joins the settings of an entry that a pause depends on, so a changed entry can be told.</summary>
     private static string EntrySignature(SourceServer peer)
-        => string.Join('|', peer.Url, peer.ApiKey, peer.AllowPrivateNetwork, peer.Mode, peer.IsEnabled);
+        => string.Join("|", peer.Url, peer.Identity?.Accepted, peer.Identity?.Counter, peer.Identity?.ExchangePublicKey, peer.AllowPrivateNetwork, peer.Mode, peer.IsEnabled);
 
     /// <summary>Pauses a peer with the reason, puts its due rows off until the pause ends, and writes the pause once.</summary>
     private async Task PauseAsync(SourceServer peer, PeerDeliveryState state, IList<OutboundHint> due, string reason)

@@ -16,13 +16,13 @@ export default function (view) {
     var confirmDialog = null;
 
     // Helpers called by bare name, taken from the shared bag.
-    var escapeHtml, apiRequest, bindClick, setChecked, getChecked, setValue, getValue, getIntValue, requestFor, getEl, setVisible;
+    var escapeHtml, apiRequest, bindClick, setChecked, getChecked, setValue, getValue, getIntValue, getEl, setVisible;
 
     // Stolon runs bindPage once and loadConfig each time the page shows.
     var made = zooidModule.createZooidPage(view, { page: 'zooid_settings', bind: function () { bindPage(); }, load: function () { loadConfig(); } });
     ZooidShared = made.shared;
     confirmDialog = zooidModule.confirmDialog;
-    ({ escapeHtml, apiRequest, bindClick, setChecked, getChecked, setValue, getValue, getIntValue, requestFor, getEl, setVisible } = ZooidShared.pageHelpers());
+    ({ escapeHtml, apiRequest, bindClick, setChecked, getChecked, setValue, getValue, getIntValue, getEl, setVisible } = ZooidShared.pageHelpers());
 
 
     var currentConfig = null;
@@ -46,22 +46,15 @@ export default function (view) {
         });
     }
 
-    // The watched by all filter lists the users of every scan server, each
-    // tagged with its server, since user ids are only meaningful per server.
+    // The watched by all filter lists this server's own users.
     var watchedFilterUsers = [];
 
-    // The Servers page owns the server list. This page only reads it from the config.
     function fetchWatchedFilterUsers() {
-        var scanServers = ZooidShared.scanServers(currentConfig);
-        return Promise.all(scanServers.map(function (server) {
-            return apiRequest('GetSourceUsers', 'POST', requestFor(server)).then(function (users) {
-                return (users || []).map(function (u) {
-                    return { Id: u.Id, Name: u.Name, ServerName: ZooidShared.serverDisplayName(server), ServerKey: server.Key };
-                });
-            }).catch(function () { return []; });
-        })).then(function (lists) {
+        return ApiClient.fetch({ url: ApiClient.getUrl('Users'), type: 'GET', dataType: 'json' }).then(function (users) {
+            watchedFilterUsers = (users || []).map(function (u) { return { Id: u.Id, Name: u.Name }; });
+        }).catch(function () {
             watchedFilterUsers = [];
-            lists.forEach(function (list) { watchedFilterUsers = watchedFilterUsers.concat(list); });
+        }).then(function () {
             renderWatchedFilterUsers(getCurrentWatchedFilterUserIds());
         });
     }
@@ -84,7 +77,7 @@ export default function (view) {
     }
 
     // renderWatchedFilterUsers
-    // Draws the users of every scan server as a Checkbox List, each with its server and its picture.
+    // Draws this server's users as a Checkbox List.
     //
     // Inputs
     // selectedIds [string[]]: The users to draw as picked.
@@ -99,15 +92,11 @@ export default function (view) {
             items: watchedFilterUsers,
             idKey: 'Id',
             value: selectedIds || [],
-            searchKeys: ['Name', 'ServerName'],
+            searchKeys: ['Name'],
             placeholder: ZooidShared.t.tr('PlaceholderSearchUsers'),
             emptyMessage: ZooidShared.t.tr('EmptySourceUsers'),
             renderRow: function (user) {
-                return {
-                    label: user.Name || '',
-                    sublabel: user.ServerName || '',
-                    image: ZooidShared.proxyImage(user.Id, true, user.ServerKey)
-                };
+                return { label: user.Name || '' };
             }
         });
         container.appendChild(watchedFilterList.element);
@@ -470,101 +459,6 @@ export default function (view) {
         });
     }
 
-    var grantUsers = [];
-    var grantsLoaded = false;
-
-    function fetchGrantUsers() {
-        return ApiClient.fetch({ url: ApiClient.getUrl('Users'), type: 'GET', dataType: 'json' }).then(function (users) {
-            grantUsers = (users || []).map(function (u) { return { Id: u.Id.replace(/-/g, '').toLowerCase(), Name: u.Name }; });
-        }).catch(function () {
-            grantUsers = [];
-        });
-    }
-
-    // The Repeater that holds the whitelist rows, or null before the users have loaded.
-    var grantRepeater = null;
-
-    // grantChoices
-    // Lists the choices of a row's User field: API Keys, every user here, and any saved user no longer here.
-    //
-    // Inputs
-    // grants [object[]]: The saved rows.
-    //
-    // Output
-    // [object[]]: The choices as { value, label }.
-    function grantChoices(grants) {
-        var choices = [{ value: '', label: ZooidShared.t.tr('OptionSelectUser') }, { value: 'apikey', label: ZooidShared.t.tr('HeaderApiKeys') }];
-        var known = { apikey: true };
-        grantUsers.forEach(function (u) {
-            known[u.Id] = true;
-            choices.push({ value: u.Id, label: u.Name });
-        });
-        grants.forEach(function (g) {
-            if (!g.UserId || known[g.UserId]) return;
-            known[g.UserId] = true;
-            choices.push({ value: g.UserId, label: g.UserName || g.UserId });
-        });
-        return choices;
-    }
-
-    // collectGrants
-    // Reads the whitelist rows that name a user, with each row's locations split at its commas.
-    //
-    // Output
-    // [object[]]: The rows as { UserId, UserName, Locations }.
-    function collectGrants() {
-        if (!grantRepeater) return [];
-        var names = {};
-        grantRepeater.choices.forEach(function (c) { names[c.value] = c.label; });
-        return grantRepeater.handle.getValue().filter(function (row) { return !!row.UserId; }).map(function (row) {
-            return {
-                UserId: row.UserId,
-                UserName: names[row.UserId] || '',
-                Locations: String(row.Locations || '').split(',').map(function (l) { return l.trim(); }).filter(function (l) { return l.length > 0; })
-            };
-        });
-    }
-
-    // loadCallerAccessSettings
-    // Loads the users and draws the whitelist as a Repeater of a user and their locations.
-    //
-    // Inputs
-    // config [object]: The plugin configuration.
-    function loadCallerAccessSettings(config) {
-        grantsLoaded = false;
-        fetchGrantUsers().then(function () {
-            var container = getEl('callerGrants');
-            if (!container) return;
-            if (grantRepeater) grantRepeater.handle.destroy();
-            container.innerHTML = '';
-            var grants = (config.PeerCallerGrants || []).map(function (g) {
-                return { UserId: (g.UserId || '').replace(/-/g, '').toLowerCase(), UserName: g.UserName, Locations: (g.Locations || []).join(', ') };
-            });
-            var choices = grantChoices(grants);
-            var handle = zooidModule.createRepeater({
-                fields: [
-                    { key: 'UserId', label: ZooidShared.t.tr('HeaderUser'), type: 'select', options: choices, width: '1fr' },
-                    { key: 'Locations', label: ZooidShared.t.tr('LabelLocations'), type: 'text', placeholder: ZooidShared.t.tr('Default'), width: '2fr' }
-                ],
-                value: grants.map(function (g) { return { UserId: g.UserId, Locations: g.Locations }; }),
-                addText: ZooidShared.t.tr('ButtonAddUser'),
-                rowName: ZooidShared.t.tr('HeaderUser'),
-                emptyText: ZooidShared.t.tr('EmptyWhitelistUsers')
-            });
-            grantRepeater = { handle: handle, choices: choices };
-            container.appendChild(handle.element);
-            grantsLoaded = true;
-        });
-    }
-
-    function saveCallerAccessSettings() {
-        if (!grantsLoaded) return Promise.reject(new Error(ZooidShared.t.tr('ErrorSaveWhitelist')));
-        var grants = collectGrants();
-        return saveSection(function (config) {
-            config.PeerCallerGrants = grants;
-        });
-    }
-
     function loadConfig() {
         ZooidShared.getConfig().then(function(config) {
             currentConfig = config;
@@ -583,7 +477,6 @@ export default function (view) {
             });
             reflectLinkCacheActions();
             paintSwitchTiles();
-            loadCallerAccessSettings(config);
             fetchWatchedFilterUsers();
             saveBars.clean();
         }).catch(function() {
@@ -620,7 +513,6 @@ export default function (view) {
         [
             ['bandwidthConfigContent', saveBandwidthSettings, 'ToastBandwidthSaved', 'ErrorSaveBandwidth'],
             ['processingConfigContent', saveProcessingSettings, 'ToastProcessingSettingsSaved', 'ErrorSaveProcessingSettings'],
-            ['callerAccessContent', saveCallerAccessSettings, 'ToastWhitelistSaved', 'ErrorSaveWhitelist'],
             ['contentSyncSettingsContent', saveContentSettings, 'ToastContentSettingsSaved', 'ErrorSaveContentSettings'],
             ['metadataSyncSettingsContent', saveMetadataSettings, 'ToastMetadataSettingsSaved', 'ErrorSaveMetadataSettings'],
             ['peopleSyncSettingsContent', savePeopleSettings, 'ToastPeopleSettingsSaved', 'ErrorSavePeopleSettings']

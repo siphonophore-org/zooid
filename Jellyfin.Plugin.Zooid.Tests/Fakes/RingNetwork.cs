@@ -663,7 +663,7 @@ public sealed class RingServer : IDisposable
                 Key = peer.Name,
                 Name = "Server " + peer.Name,
                 Url = "http://" + peer.Name.ToLowerInvariant() + ":8096",
-                ApiKey = "key",
+                Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true },
                 ServerId = peer.Id,
                 Mode = sends ? ServerMode.Push : ServerMode.Pull,
                 LibraryMappings = { new LibraryMapping { SourceLibraryId = "lib", SourceRootPath = RingNetwork.Root, LocalLibraryId = "lib", LocalRootPath = RingNetwork.Root } }

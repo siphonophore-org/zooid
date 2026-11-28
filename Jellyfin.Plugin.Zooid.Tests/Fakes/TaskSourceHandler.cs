@@ -102,10 +102,9 @@ public sealed class TaskSourceHandler : HttpMessageHandler
 
         return path switch
         {
-            "/System/Info" => SystemInfoStatus == HttpStatusCode.OK
-                ? Json("{\"ServerName\":\"source\",\"Id\":\"0123456789abcdef0123456789abcdef\"}")
+            "/Zooid/Peer/Capabilities" => SystemInfoStatus == HttpStatusCode.OK
+                ? Json("{\"ServerId\":\"0123456789abcdef0123456789abcdef\",\"PluginVersion\":\"0.0.0-test\"}")
                 : new HttpResponseMessage(SystemInfoStatus),
-            "/Users/Me" => new HttpResponseMessage(HttpStatusCode.BadRequest),
             _ => new HttpResponseMessage(HttpStatusCode.NotFound)
         };
     }

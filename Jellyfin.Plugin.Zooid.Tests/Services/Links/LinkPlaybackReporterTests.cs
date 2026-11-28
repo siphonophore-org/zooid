@@ -173,7 +173,7 @@ public sealed class LinkPlaybackReporterTests
         using var body = JsonDocument.Parse(Assert.Single(handler.Bodies));
         var report = body.RootElement;
         Assert.Equal(new[] { "b" }, factory.Created);
-        Assert.Equal("/Sync/Peer/Playback", request.RequestUri!.AbsolutePath);
+        Assert.Equal("/Zooid/Peer/Playback", request.RequestUri!.AbsolutePath);
         Assert.Equal("this-server", report.GetProperty("ServerId").GetString());
         Assert.Equal("bbbb", report.GetProperty("ItemId").GetString());
         Assert.Equal(viewer.Id.ToString("N"), report.GetProperty("UserId").GetString());
@@ -214,7 +214,7 @@ public sealed class LinkPlaybackReporterTests
     private LinkPlaybackReporter Reporter(ISourceServerClientFactory factory, User? viewer = null)
     {
         var config = new PluginConfiguration();
-        var server = new SourceServer { Key = "b", Name = "Server B", Url = "http://b:8096", ApiKey = "k", Mode = ServerMode.Pull };
+        var server = new SourceServer { Key = "b", Name = "Server B", Url = "http://b:8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true }, Mode = ServerMode.Pull };
         if (viewer is not null)
         {
             server.UserMappings.Add(new UserMapping { SourceUserId = "source-joe", LocalUserId = viewer.Id.ToString("N") });

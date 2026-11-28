@@ -29,13 +29,12 @@ namespace Jellyfin.Plugin.Zooid.Api;
 /// </summary>
 [ApiController]
 [Authorize(Policy = "RequiresElevation")]
-[Route("Sync")]
+[Route("Zooid")]
 [Produces(MediaTypeNames.Application.Json)]
 public partial class ConfigurationController : ControllerBase
 {
     private readonly ILibraryManager _libraryManager;
     private readonly ITaskManager _taskManager;
-    private readonly IHttpClientFactory _httpClientFactory;
     private readonly IPluginConfigurationManager _configManager;
     private readonly ISyncDatabaseProvider _databaseProvider;
     private readonly ISourceServerClientFactory _clientFactory;
@@ -46,7 +45,6 @@ public partial class ConfigurationController : ControllerBase
     /// </summary>
     /// <param name="libraryManager">Reads Jellyfin's library.</param>
     /// <param name="taskManager">Runs Jellyfin's scheduled tasks.</param>
-    /// <param name="httpClientFactory">Builds the named HTTP clients that carry the SSRF guard.</param>
     /// <param name="configManager">Reads and saves the plugin settings.</param>
     /// <param name="databaseProvider">Opens the sync database.</param>
     /// <param name="clientFactory">Builds the client for each source.</param>
@@ -54,7 +52,6 @@ public partial class ConfigurationController : ControllerBase
     public ConfigurationController(
         ILibraryManager libraryManager,
         ITaskManager taskManager,
-        IHttpClientFactory httpClientFactory,
         IPluginConfigurationManager configManager,
         ISyncDatabaseProvider databaseProvider,
         ISourceServerClientFactory clientFactory,
@@ -62,7 +59,6 @@ public partial class ConfigurationController : ControllerBase
     {
         ArgumentNullException.ThrowIfNull(libraryManager);
         ArgumentNullException.ThrowIfNull(taskManager);
-        ArgumentNullException.ThrowIfNull(httpClientFactory);
         ArgumentNullException.ThrowIfNull(configManager);
         ArgumentNullException.ThrowIfNull(databaseProvider);
         ArgumentNullException.ThrowIfNull(clientFactory);
@@ -70,18 +66,11 @@ public partial class ConfigurationController : ControllerBase
 
         _libraryManager = libraryManager;
         _taskManager = taskManager;
-        _httpClientFactory = httpClientFactory;
         _configManager = configManager;
         _databaseProvider = databaseProvider;
         _clientFactory = clientFactory;
         _logger = logger;
     }
-
-    /// <summary>
-    /// Resolves an API Key posted from a settings page, where the kept sentinel stands for the stored key.
-    /// </summary>
-    private string ResolveRequestApiKey(string? requestApiKey, string? serverKey, string? requestUrl)
-        => _configManager.ResolveRequestApiKey(requestApiKey, serverKey, requestUrl);
 
     /// <summary>
     /// Finds the URL the browser loads images from for a row of the given server entry. A row with no key belongs to the first source.

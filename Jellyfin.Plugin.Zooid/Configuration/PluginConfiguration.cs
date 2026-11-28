@@ -468,9 +468,6 @@ public class PluginConfiguration : BasePluginConfiguration
     /// </summary>
     public int HintRefusedMaxRetries { get; set; }
 
-    /// <summary>Gets or sets the Whitelist of users and locations that may call this server's sync routes.</summary>
-    public List<PeerCallerGrant> PeerCallerGrants { get; set; } = new();
-
     /// <summary>
     /// Gets or sets a value indicating whether every scan measures source images again, even those whose tag is unchanged.
     /// It catches an image replaced on the source's disk under the same tag, at the cost of two calls per image.
@@ -552,30 +549,6 @@ public class PluginConfiguration : BasePluginConfiguration
             Models.ContentSync.Configuration.MissingContentAction.DeleteAfterApproval => ApprovalMode.RequireApproval,
             _ => ApprovalMode.Disabled
         };
-
-        PeerCallerGrants = (PeerCallerGrants ?? new List<PeerCallerGrant>())
-            .Where(g => g is not null && !string.IsNullOrWhiteSpace(g.UserId))
-            .Select(g => new PeerCallerGrant
-            {
-                UserId = g.UserId.Trim().Replace("-", string.Empty, StringComparison.Ordinal).ToLowerInvariant(),
-                UserName = g.UserName?.Trim() ?? string.Empty,
-                Locations = (g.Locations ?? new List<string>())
-                    .SelectMany(l => (l ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                    .ToList()
-            })
-            .Select(g => (Grant: g, Valid: g.Locations.Where(l => l.Length <= 255).Distinct(StringComparer.OrdinalIgnoreCase).ToList()))
-            .Where(x => x.Grant.Locations.Count == 0 || x.Valid.Count > 0)
-            .GroupBy(x => x.Grant.UserId)
-            .Select(g => new PeerCallerGrant
-            {
-                UserId = g.Key,
-                UserName = g.First().Grant.UserName,
-                Locations = g.Any(x => x.Valid.Count == 0)
-                    ? new List<string>()
-                    : g.SelectMany(x => x.Valid).Distinct(StringComparer.OrdinalIgnoreCase).Take(50).ToList()
-            })
-            .Take(200)
-            .ToList();
 
         Servers ??= new List<SourceServer>();
 

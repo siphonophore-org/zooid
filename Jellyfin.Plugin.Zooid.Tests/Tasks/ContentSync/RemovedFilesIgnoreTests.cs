@@ -47,7 +47,7 @@ public sealed class RemovedFilesIgnoreTests : IDisposable
         var provider = new FixedProvider(_database);
         _manager = new ContentSyncTableManager(provider, NullLogger<ContentSyncTableManager>.Instance);
 
-        var server = new SourceServer { Name = "Source", Url = "http://source:8096", ApiKey = "k", Mode = ServerMode.Pull, IsEnabled = true };
+        var server = new SourceServer { Name = "Source", Url = "http://source:8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true }, Mode = ServerMode.Pull, IsEnabled = true };
         server.LibraryMappings.Add(new LibraryMapping { SourceLibraryId = LibraryId, SourceRootPath = "/src/Movies", LocalLibraryId = "local-1", LocalRootPath = _root, IsEnabled = true });
         _config.Configuration.Servers.Add(server);
         _config.Configuration.MissingContentAction = MissingContentAction.Ignore;

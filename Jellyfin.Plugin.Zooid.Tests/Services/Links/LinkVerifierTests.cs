@@ -223,7 +223,7 @@ public sealed class LinkVerifierTests : IDisposable
         => new(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(answer), Encoding.UTF8, "application/json") });
 
     private static SourceServerClient Client(HttpMessageHandler handler)
-        => new(NullLogger<SourceServerClient>.Instance, new HttpClient(handler, disposeHandler: false), "http://peer", "k", "test", "0");
+        => new(NullLogger<SourceServerClient>.Instance, new HttpClient(handler, disposeHandler: false), "http://peer", "0");
 
     private static LinkVerifier Verifier()
     {

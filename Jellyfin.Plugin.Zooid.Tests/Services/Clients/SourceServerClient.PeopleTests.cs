@@ -3,12 +3,10 @@ using System.Globalization;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
-using Microsoft.Kiota.Abstractions;
 using Xunit;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Clients;
@@ -27,20 +25,19 @@ public sealed class SourceServerClientPeopleTests
     public async Task GetAllPersonsAsync_Answer_ReturnsEveryPerson()
     {
         var server = new ClientStubServer().OnJson(
-            "/Items",
+            "/Zooid/Catalog/Items",
             ClientJson.Page(2, ClientJson.Item(Guid.NewGuid(), "Person", name: "Ada"), ClientJson.Item(Guid.NewGuid(), "Person", name: "Grace")));
         using var client = server.Client();
 
         var people = await client.GetAllPersonsAsync();
 
         Assert.Equal(new[] { "Ada", "Grace" }, people.Select(p => p.Name));
-        var sent = Assert.Single(server.Seen);
-        Assert.Contains("includeItemTypes=Person", sent.Query, StringComparison.Ordinal);
-        Assert.Contains("recursive=true", sent.Query, StringComparison.Ordinal);
-        Assert.Contains("sortBy=SortName&sortBy=DateCreated", sent.Query, StringComparison.Ordinal);
-        Assert.Contains("startIndex=0", sent.Query, StringComparison.Ordinal);
-        Assert.Contains("limit=" + SourceServerClient.PersonPageSize.ToString(CultureInfo.InvariantCulture), sent.Query, StringComparison.Ordinal);
-        Assert.Contains("fields=Overview&fields=ProviderIds&fields=Tags&fields=OriginalTitle&fields=SortName&fields=DateCreated&fields=ProductionLocations&fields=Settings", sent.Query, StringComparison.Ordinal);
+        var sent = Assert.Single(server.Seen).Catalog();
+        Assert.Equal(new[] { "Person" }, sent.IncludeItemTypes);
+        Assert.True(sent.Recursive);
+        Assert.Equal(new[] { "SortName", "DateCreated" }, sent.SortBy);
+        Assert.Equal((0, SourceServerClient.PersonPageSize), (sent.StartIndex, sent.Limit));
+        Assert.Equal(new[] { "Overview", "ProviderIds", "Tags", "OriginalTitle", "SortName", "DateCreated", "ProductionLocations", "Settings" }, sent.Fields);
     }
 
     /// <summary>
@@ -59,13 +56,12 @@ public sealed class SourceServerClientPeopleTests
 
         Assert.Equal(total, people.Count);
         Assert.Equal(total, people.Select(p => p.Name).Distinct().Count());
-        Assert.Equal(2, server.To("/Items").Count);
-        Assert.Empty(server.To("/Persons"));
+        Assert.Equal(2, server.To("/Zooid/Catalog/Items").Count);
     }
 
     /// <summary>
     /// A name the source holds under two people keeps the one the source's lookup by name answers with.
-    /// True: the scan reads the same person the unpaged list gave it.
+    /// True: the scan reads the same person the source itself uses for that name.
     /// False: the scan could take the other person's bio and picture for that name.
     /// </summary>
     [Fact]
@@ -73,16 +69,16 @@ public sealed class SourceServerClientPeopleTests
     {
         var unused = Guid.NewGuid();
         var used = Guid.NewGuid();
-        var server = new ClientStubServer()
-            .OnJson("/Items", ClientJson.Page(3, ClientJson.Item(unused, "Person", name: "Ada"), ClientJson.Item(used, "Person", name: "Ada"), Person("Grace")))
-            .OnJson("/Persons/Ada", ClientJson.Item(used, "Person", name: "Ada"));
+        var server = new ClientStubServer().On("/Zooid/Catalog/Items", request => ClientStubServer.Json(request.Catalog().PersonName == "Ada"
+            ? ClientJson.Page(1, ClientJson.Item(used, "Person", name: "Ada"))
+            : ClientJson.Page(3, ClientJson.Item(unused, "Person", name: "Ada"), ClientJson.Item(used, "Person", name: "Ada"), Person("Grace"))));
         using var client = server.Client();
 
         var people = await client.GetAllPersonsAsync();
 
         Assert.Equal(new Guid?[] { used }, people.Where(p => p.Name == "Ada").Select(p => p.Id));
         Assert.Equal(2, people.Count);
-        Assert.Single(server.To("/Persons/Ada"));
+        Assert.Single(server.Seen, r => r.Catalog().PersonName == "Ada");
     }
 
     /// <summary>
@@ -94,7 +90,9 @@ public sealed class SourceServerClientPeopleTests
     public async Task GetAllPersonsAsync_NameHeldTwiceAndLookupFindsNoOne_KeepsTheFirst()
     {
         var first = Guid.NewGuid();
-        var server = new ClientStubServer().OnJson("/Items", ClientJson.Page(2, ClientJson.Item(first, "Person", name: "Ada"), Person("Ada")));
+        var server = new ClientStubServer().On("/Zooid/Catalog/Items", request => ClientStubServer.Json(request.Catalog().PersonName is null
+            ? ClientJson.Page(2, ClientJson.Item(first, "Person", name: "Ada"), Person("Ada"))
+            : ClientJson.Page(0)));
         using var client = server.Client();
 
         var people = await client.GetAllPersonsAsync();
@@ -110,14 +108,14 @@ public sealed class SourceServerClientPeopleTests
     [Fact]
     public async Task GetAllPersonsAsync_LookupFails_Rethrows()
     {
-        var server = new ClientStubServer()
-            .OnJson("/Items", ClientJson.Page(2, Person("Ada"), Person("Ada")))
-            .OnStatus("/Persons/Ada", HttpStatusCode.ServiceUnavailable);
+        var server = new ClientStubServer().On("/Zooid/Catalog/Items", request => request.Catalog().PersonName is null
+            ? ClientStubServer.Json(ClientJson.Page(2, Person("Ada"), Person("Ada")))
+            : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
         using var client = server.Client();
 
-        var refused = await Assert.ThrowsAnyAsync<ApiException>(() => client.GetAllPersonsAsync());
+        var refused = await Assert.ThrowsAnyAsync<HttpRequestException>(() => client.GetAllPersonsAsync());
 
-        Assert.Equal(503, refused.ResponseStatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, refused.StatusCode);
     }
 
     /// <summary>
@@ -141,31 +139,14 @@ public sealed class SourceServerClientPeopleTests
     }
 
     /// <summary>
-    /// A source whose paged list holds no one is asked for the unpaged list, once and marked as slow to answer.
-    /// True: an older source that hides Person items from a standard user's key still lists its people.
-    /// False: such a source would list no one and its people would never sync.
-    /// </summary>
-    [Fact]
-    public async Task GetAllPersonsAsync_PagedListEmpty_AsksTheUnpagedList()
-    {
-        var server = new ClientStubServer().OnJson("/Items", ClientJson.Page(0)).OnJson("/Persons", ClientJson.Page(1, Person("Ada")));
-        using var client = server.Client();
-
-        var people = await client.GetAllPersonsAsync();
-
-        Assert.Equal("Ada", Assert.Single(people).Name);
-        Assert.Equal("?fields=Overview&fields=ProviderIds&fields=Tags&fields=OriginalTitle&fields=SortName&fields=DateCreated&fields=ProductionLocations&fields=Settings", Assert.Single(server.To("/Persons")).Query);
-    }
-
-    /// <summary>
-    /// A source with no people answers an empty list both ways, which is not a failure.
+    /// A source with no people answers an empty list, which is not a failure.
     /// True: an empty catalog is read as empty.
     /// False: a source with no people would fail every People scan.
     /// </summary>
     [Fact]
     public async Task GetAllPersonsAsync_EmptyCatalog_ReturnsEmpty()
     {
-        using var client = new ClientStubServer().OnJson("/Items", ClientJson.Page(0)).OnJson("/Persons", ClientJson.Page(0)).Client();
+        using var client = new ClientStubServer().OnJson("/Zooid/Catalog/Items", ClientJson.Page(0)).Client();
 
         var people = await client.GetAllPersonsAsync();
 
@@ -173,20 +154,16 @@ public sealed class SourceServerClientPeopleTests
     }
 
     /// <summary>
-    /// An answer with no list fails the read, from the paged list and from the unpaged one.
+    /// An answer with no list fails the read.
     /// True: the scan stops and keeps its rows.
     /// False: a missing answer would read as no people and prune every row.
     /// </summary>
     [Theory]
-    [InlineData("{}", true)]
-    [InlineData("{\"TotalRecordCount\":5}", true)]
-    [InlineData("{}", false)]
-    [InlineData("{\"TotalRecordCount\":5}", false)]
-    public async Task GetAllPersonsAsync_AnswerWithoutAList_Throws(string body, bool paged)
+    [InlineData("{}")]
+    [InlineData("{\"TotalRecordCount\":5}")]
+    public async Task GetAllPersonsAsync_AnswerWithoutAList_Throws(string body)
     {
-        var server = paged
-            ? new ClientStubServer().OnJson("/Items", body)
-            : new ClientStubServer().OnJson("/Items", ClientJson.Page(0)).OnJson("/Persons", body);
+        var server = new ClientStubServer().OnJson("/Zooid/Catalog/Items", body);
         using var client = server.Client();
 
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => client.GetAllPersonsAsync());
@@ -195,23 +172,23 @@ public sealed class SourceServerClientPeopleTests
     }
 
     /// <summary>
-    /// An error status and a broken connection both throw what went wrong, and the unpaged list is not asked.
+    /// An error status and a broken connection both throw what went wrong.
     /// True: the scan stops before it prunes.
     /// False: a source that is down would look like one with no people.
     /// </summary>
     [Fact]
     public async Task GetAllPersonsAsync_SourceFails_Rethrows()
     {
-        var refusingServer = new ClientStubServer().OnStatus("/Items", HttpStatusCode.ServiceUnavailable);
+        var refusingServer = new ClientStubServer().OnStatus("/Zooid/Catalog/Items", HttpStatusCode.ServiceUnavailable);
         using var refusing = refusingServer.Client();
-        using var broken = new ClientStubServer().OnThrow("/Items", new HttpRequestException("down")).Client();
+        using var broken = new ClientStubServer().OnThrow("/Zooid/Catalog/Items", new HttpRequestException("down")).Client();
 
-        var refused = await Assert.ThrowsAnyAsync<ApiException>(() => refusing.GetAllPersonsAsync());
+        var refused = await Assert.ThrowsAnyAsync<HttpRequestException>(() => refusing.GetAllPersonsAsync());
         var down = await Assert.ThrowsAsync<HttpRequestException>(() => broken.GetAllPersonsAsync());
 
-        Assert.Equal(503, refused.ResponseStatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, refused.StatusCode);
         Assert.Equal("down", down.Message);
-        Assert.Empty(refusingServer.To("/Persons"));
+        Assert.Single(refusingServer.Seen);
     }
 
     /// <summary>
@@ -238,10 +215,10 @@ public sealed class SourceServerClientPeopleTests
     /// <param name="person">Writes the person at an index.</param>
     /// <param name="held">How many people the source really holds, or null for the total.</param>
     private static ClientStubServer Paged(int total, Func<int, string> person, int? held = null)
-        => new ClientStubServer().On("/Items", request =>
+        => new ClientStubServer().On("/Zooid/Catalog/Items", request =>
         {
-            var start = int.Parse(Regex.Match(request.Query, "startIndex=(\\d+)").Groups[1].Value, CultureInfo.InvariantCulture);
-            var limit = int.Parse(Regex.Match(request.Query, "limit=(\\d+)").Groups[1].Value, CultureInfo.InvariantCulture);
+            var start = request.Catalog().StartIndex;
+            var limit = request.Catalog().Limit;
             var count = Math.Max(0, Math.Min(limit, (held ?? total) - start));
             return ClientStubServer.Json(ClientJson.Page(total, Enumerable.Range(start, count).Select(person).ToArray()));
         });

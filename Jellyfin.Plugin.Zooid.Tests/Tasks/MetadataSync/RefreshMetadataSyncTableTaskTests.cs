@@ -50,7 +50,7 @@ public sealed class RefreshMetadataSyncTableTaskTests : IDisposable
             Key = "server-a",
             Name = "Source A",
             Url = "http://server-a:8096",
-            ApiKey = "k",
+            Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true },
             LibraryMappings =
             {
                 new LibraryMapping

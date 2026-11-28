@@ -58,7 +58,7 @@ public sealed class SyncMissingMetadataTaskTests : IDisposable
             Key = ServerKey,
             Name = "Source A",
             Url = "http://server-a:8096",
-            ApiKey = "k",
+            Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true },
             LibraryMappings = { new LibraryMapping { SourceLibraryId = "lib-1", LocalRootPath = "/local" } }
         };
         _config.Configuration.Servers.Add(_server);

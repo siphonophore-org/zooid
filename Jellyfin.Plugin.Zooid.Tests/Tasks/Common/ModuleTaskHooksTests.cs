@@ -42,7 +42,7 @@ public sealed class ModuleTaskHooksTests : IDisposable
         {
             Key = "server-a",
             Url = "http://server-a:8096",
-            ApiKey = "k",
+            Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true },
             Mode = ServerMode.Pull,
             LibraryMappings = { new LibraryMapping { SourceLibraryId = "lib-1", LocalRootPath = "/local" } }
         };

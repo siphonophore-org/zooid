@@ -40,6 +40,6 @@ public sealed class ControllerClientFactory : ISourceServerClientFactory
             throw new ArgumentException(Refusal);
         }
 
-        return new SourceServerClient(NullLogger<SourceServerClient>.Instance, new HttpClient(_handler, disposeHandler: false), server.Url, server.ApiKey, "test", "0.0.0-test");
+        return new SourceServerClient(NullLogger<SourceServerClient>.Instance, new HttpClient(_handler, disposeHandler: false), server.Url, "0.0.0-test");
     }
 }

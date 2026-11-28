@@ -38,14 +38,12 @@ public sealed class PeerTransportSecurityTests : IDisposable
 
     private readonly string _tempDir;
     private readonly SyncDatabase _database;
-    private readonly PeerPairingStore _pairings;
 
     public PeerTransportSecurityTests()
     {
         _tempDir = Path.Combine(Path.GetTempPath(), "zooid-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_tempDir);
         _database = new SyncDatabase(NullLogger<SyncDatabase>.Instance, _tempDir);
-        _pairings = new PeerPairingStore(new FixedProvider(_database), new SecretProtector("tests", NullLogger.Instance), NullLogger<PeerPairingStore>.Instance);
     }
 
     public void Dispose()
@@ -95,7 +93,7 @@ public sealed class PeerTransportSecurityTests : IDisposable
     {
         using var handler = new RedirectRefusingHandler { InnerHandler = new StubHandler(_ => Redirect("https://elsewhere.example/steal?x=1")) };
         using var invoker = new HttpMessageInvoker(handler);
-        using var request = new HttpRequestMessage(HttpMethod.Get, "https://peer.example/Sync/Peer/Status");
+        using var request = new HttpRequestMessage(HttpMethod.Get, "https://peer.example/Zooid/Peer/Status");
 
         var ex = await Assert.ThrowsAsync<HttpRequestException>(() => invoker.SendAsync(request, CancellationToken.None));
 
@@ -117,13 +115,13 @@ public sealed class PeerTransportSecurityTests : IDisposable
     }
 
     [Fact]
-    public async Task RegisteredClient_NeverFollowsARedirectOrForwardsThePairingSecret()
+    public async Task RegisteredClient_NeverFollowsARedirect()
     {
         var port = FreePort();
         using var listener = new HttpListener();
         listener.Prefixes.Add($"http://127.0.0.1:{port}/");
         listener.Start();
-        var seen = new List<(string Path, string? Secret)>();
+        var seen = new List<string>();
         var serving = Task.Run(async () =>
         {
             while (listener.IsListening)
@@ -144,7 +142,7 @@ public sealed class PeerTransportSecurityTests : IDisposable
 
                 lock (seen)
                 {
-                    seen.Add((context.Request.Url!.AbsolutePath, context.Request.Headers[HintProtocol.PairingHeader]));
+                    seen.Add(context.Request.Url!.AbsolutePath);
                 }
 
                 context.Response.StatusCode = 302;
@@ -155,8 +153,7 @@ public sealed class PeerTransportSecurityTests : IDisposable
 
         using var provider = RegisteredServices();
         var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient(SourceServerClient.HttpClientName);
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{port}/Sync/Peer/Status");
-        request.Headers.TryAddWithoutValidation(HintProtocol.PairingHeader, "secret");
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{port}/Zooid/Peer/Status");
 
         var ex = await Assert.ThrowsAsync<HttpRequestException>(() => client.SendAsync(request));
         listener.Stop();
@@ -164,7 +161,7 @@ public sealed class PeerTransportSecurityTests : IDisposable
 
         Assert.Contains("/elsewhere", ex.Message, StringComparison.Ordinal);
         Assert.Single(seen);
-        Assert.Equal("/Sync/Peer/Status", seen[0].Path);
+        Assert.Equal("/Zooid/Peer/Status", seen[0]);
     }
 
     [Theory]
@@ -245,102 +242,27 @@ public sealed class PeerTransportSecurityTests : IDisposable
     }
 
     [Fact]
-    public void Pair_IsOpenToAnySignedInUser_AndNothingElseIs()
-    {
-        var pairController = typeof(PeerPairController);
-        var authorize = pairController.GetCustomAttributes<AuthorizeAttribute>(inherit: true).ToList();
-        Assert.Single(authorize);
-        Assert.Null(authorize[0].Policy);
-
-        var actions = pairController.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
-        Assert.Equal(new[] { nameof(PeerPairController.Pair) }, actions.Select(a => a.Name).ToArray());
-        Assert.Null(typeof(PeerController).GetMethod("Pair", BindingFlags.Public | BindingFlags.Instance));
-    }
-
-    [Fact]
-    public void Pair_StoresTheSecretForAConfiguredServer()
-    {
-        var config = new FakeConfigManager();
-        var origin = Origin();
-        config.Configuration.Servers.Add(origin);
-        var controller = new PeerPairController(config, _pairings, NullLogger<PeerPairController>.Instance);
-
-        var secret = PeerPairingStore.NewSecret();
-        using var asking = _pairings.Expect(origin.Key);
-        var result = controller.Pair(new global::Jellyfin.Plugin.Zooid.Models.Peer.PairRequest { ServerId = OriginId, Secret = secret });
-
-        Assert.IsType<OkObjectResult>(result.Result);
-        Assert.Equal(secret, _pairings.GetOutbound(origin.Key));
-    }
-
-    [Fact]
-    public void Pair_RefusesASecretThisServerDidNotAskFor()
-    {
-        var config = new FakeConfigManager();
-        var origin = Origin();
-        config.Configuration.Servers.Add(origin);
-        var controller = new PeerPairController(config, _pairings, NullLogger<PeerPairController>.Instance);
-        var secret = PeerPairingStore.NewSecret();
-
-        // No link check to that entry is open, so any whitelisted caller naming it is turned away.
-        Assert.IsType<ConflictObjectResult>(controller.Pair(new global::Jellyfin.Plugin.Zooid.Models.Peer.PairRequest { ServerId = OriginId, Secret = secret }).Result);
-
-        // The wait ends with the link check, and a secret after it is refused again.
-        _pairings.Expect(origin.Key).Dispose();
-        Assert.IsType<ConflictObjectResult>(controller.Pair(new global::Jellyfin.Plugin.Zooid.Models.Peer.PairRequest { ServerId = OriginId, Secret = secret }).Result);
-        Assert.Null(_pairings.GetOutbound(origin.Key));
-    }
-
-    [Theory]
-    [InlineData("short")]
-    [InlineData("has a space in it, and is long enough to pass on length")]
-    [InlineData("n\u00f6t-ascii-but-long-enough-to-pass-on-length-alone")]
-    public void Pair_RefusesAMalformedSecret(string secret)
-    {
-        var config = new FakeConfigManager();
-        var origin = Origin();
-        config.Configuration.Servers.Add(origin);
-        var controller = new PeerPairController(config, _pairings, NullLogger<PeerPairController>.Instance);
-        using var asking = _pairings.Expect(origin.Key);
-
-        Assert.IsType<BadRequestObjectResult>(controller.Pair(new global::Jellyfin.Plugin.Zooid.Models.Peer.PairRequest { ServerId = OriginId, Secret = secret }).Result);
-    }
-
-    [Fact]
-    public void Pair_RefusesAnUnknownServer()
-    {
-        var controller = new PeerPairController(new FakeConfigManager(), _pairings, NullLogger<PeerPairController>.Instance);
-
-        var result = controller.Pair(new global::Jellyfin.Plugin.Zooid.Models.Peer.PairRequest { ServerId = OriginId, Secret = PeerPairingStore.NewSecret() });
-
-        Assert.IsType<ConflictObjectResult>(result.Result);
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("wrong")]
-    public void Queue_FromAnUnpairedSender_IsAlwaysRefused(string? presented)
+    public void Queue_FromAnUnsignedSender_IsAlwaysRefused()
     {
         var config = new FakeConfigManager();
         var origin = Origin();
         origin.Mode = ServerMode.Sync;
         config.Configuration.Servers.Add(origin);
-        var controller = PeerControllerFor(config, presented);
+        var controller = PeerControllerFor(config, signed: false);
 
         var result = controller.Queue(new QueueRequest { SenderServerId = OriginId, Items = new List<SyncHint>() });
 
-        Assert.Equal(HintProtocol.UnpairedStatus, Assert.IsType<ObjectResult>(result.Result).StatusCode);
+        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsAssignableFrom<Microsoft.AspNetCore.Mvc.Infrastructure.IStatusCodeActionResult>(result.Result).StatusCode);
     }
 
     [Fact]
-    public void Queue_FromAPairedSender_PassesTheSenderCheck()
+    public void Queue_FromASignedSender_PassesTheSenderCheck()
     {
         var config = new FakeConfigManager();
         var origin = Origin();
         origin.Mode = ServerMode.Push;
         config.Configuration.Servers.Add(origin);
-        _pairings.SetInbound(origin.Key, "issued");
-        var controller = PeerControllerFor(config, "issued");
+        var controller = PeerControllerFor(config, signed: true);
 
         var result = controller.Queue(new QueueRequest { SenderServerId = OriginId, Items = new List<SyncHint>() });
 
@@ -350,7 +272,7 @@ public sealed class PeerTransportSecurityTests : IDisposable
     [Fact]
     public void EveryPeerRouteButCapabilities_RequiresACompatibleProtocol()
     {
-        var actions = new[] { typeof(PeerController), typeof(PeerPairController) }
+        var actions = new[] { typeof(PeerController) }
             .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
             .Where(m => m.GetCustomAttributes<Microsoft.AspNetCore.Mvc.Routing.HttpMethodAttribute>().Any())
             .ToList();
@@ -442,26 +364,6 @@ public sealed class PeerTransportSecurityTests : IDisposable
     {
         Assert.Equal(expected, HintProtocol.Compatible(null, null, peerVersion, "12.2.5.0"));
     }
-
-    [Fact]
-    public async Task PeerCalls_CarryThisServersProtocol()
-    {
-        string? protocol = null;
-        string? min = null;
-        var http = new HttpClient(new StubHandler(request =>
-        {
-            protocol = request.Headers.TryGetValues(HintProtocol.ProtocolHeader, out var p) ? p.Single() : null;
-            min = request.Headers.TryGetValues(HintProtocol.MinProtocolHeader, out var m) ? m.Single() : null;
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"PluginVersion\":\"0\"}", Encoding.UTF8, "application/json") };
-        }));
-        using var client = new SourceServerClient(NullLogger<SourceServerClient>.Instance, http, "https://peer.example", "key", "test", "12.2.5.0");
-
-        await client.GetPeerCapabilitiesAsync();
-
-        Assert.Equal(HintProtocol.ProtocolVersion.ToString(System.Globalization.CultureInfo.InvariantCulture), protocol);
-        Assert.Equal(HintProtocol.MinProtocolVersion.ToString(System.Globalization.CultureInfo.InvariantCulture), min);
-    }
-
     [Fact]
     public void Delivery_PausesAPeerOnAnotherVersion_WithItsReason()
     {
@@ -478,39 +380,31 @@ public sealed class PeerTransportSecurityTests : IDisposable
             sent = request.Headers.TryGetValues(HintProtocol.VersionHeader, out var values) ? values.Single() : null;
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"PluginVersion\":\"0\"}", Encoding.UTF8, "application/json") };
         }));
-        using var client = new SourceServerClient(NullLogger<SourceServerClient>.Instance, http, "https://peer.example", "key", "test", "12.2.5.0");
+        using var client = new SourceServerClient(NullLogger<SourceServerClient>.Instance, http, "https://peer.example", "12.2.5.0");
 
         await client.GetPeerCapabilitiesAsync();
 
         Assert.Equal("12.2.5.0", sent);
     }
 
-    [Fact]
-    public void Status_WithoutTheAskingServer_IsMalformed()
-    {
-        var controller = PeerControllerFor(new FakeConfigManager(), null);
-
-        Assert.IsType<BadRequestObjectResult>(controller.Status(null).Result);
-    }
-
     [Theory]
     [InlineData(null)]
-    [InlineData("wrong")]
-    public void Status_ForAnUnpairedServer_IsRefused(string? presented)
+    [InlineData(OriginId)]
+    public void Status_Unsigned_IsRefused(string? named)
     {
         var config = new FakeConfigManager();
         config.Configuration.Servers.Add(Origin());
-        var controller = PeerControllerFor(config, presented);
+        var controller = PeerControllerFor(config, signed: false);
 
-        Assert.Equal(HintProtocol.UnpairedStatus, Assert.IsType<ObjectResult>(controller.Status(OriginId).Result).StatusCode);
+        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsAssignableFrom<Microsoft.AspNetCore.Mvc.Infrastructure.IStatusCodeActionResult>(controller.Status(named).Result).StatusCode);
     }
 
     [Fact]
-    public void Status_ForAServerThisOneDoesNotList_IsRefused()
+    public void Status_SignedByAServerThisOneDoesNotList_IsRefused()
     {
-        var controller = PeerControllerFor(new FakeConfigManager(), null);
+        var controller = PeerControllerFor(new FakeConfigManager(), signed: true);
 
-        Assert.IsType<ConflictObjectResult>(controller.Status(OriginId).Result);
+        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsAssignableFrom<Microsoft.AspNetCore.Mvc.Infrastructure.IStatusCodeActionResult>(controller.Status(OriginId).Result).StatusCode);
     }
 
     private static Microsoft.AspNetCore.Mvc.Filters.ActionExecutingContext FilterContext(string? presented, int? protocol = null, int? minProtocol = null)
@@ -525,12 +419,12 @@ public sealed class PeerTransportSecurityTests : IDisposable
 
         if (protocol is not null)
         {
-            http.Request.Headers[HintProtocol.ProtocolHeader] = protocol.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            http.Request.Headers[Jellyfin.Plugin.Zooid.Services.Connections.RequestSignature.ProtocolHeader] = protocol.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
         if (minProtocol is not null)
         {
-            http.Request.Headers[HintProtocol.MinProtocolHeader] = minProtocol.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            http.Request.Headers[Jellyfin.Plugin.Zooid.Services.Connections.RequestSignature.MinProtocolHeader] = minProtocol.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
         var action = new Microsoft.AspNetCore.Mvc.ActionContext(http, new Microsoft.AspNetCore.Routing.RouteData(), new Microsoft.AspNetCore.Mvc.Abstractions.ActionDescriptor());
@@ -555,18 +449,21 @@ public sealed class PeerTransportSecurityTests : IDisposable
         public MediaBrowser.Controller.Entities.Person? GetPerson(string name) => null;
     }
 
-    private PeerController PeerControllerFor(FakeConfigManager config, string? presented)
+    private PeerController PeerControllerFor(FakeConfigManager config, bool signed)
     {
-        var controller = new PeerController(config, null!, null!, null!, null!, null!, null!, _pairings, null!, null!, null!, NullLogger<PeerController>.Instance)
+        var identity = new Jellyfin.Plugin.Zooid.Services.Connections.IdentityStore(Path.Combine(_tempDir, "identity"), new SecretProtector("tests", NullLogger.Instance), TimeProvider.System, NullLogger<Jellyfin.Plugin.Zooid.Services.Connections.IdentityStore>.Instance);
+        var book = new Jellyfin.Plugin.Zooid.Services.Connections.ConnectionBook(config, new Jellyfin.Plugin.Zooid.Services.Connections.PairKeyCache(identity), NullLogger<Jellyfin.Plugin.Zooid.Services.Connections.ConnectionBook>.Instance);
+        var services = new ServiceCollection().AddSingleton<IPluginConfigurationManager>(config).AddSingleton(book).BuildServiceProvider();
+        var http = new DefaultHttpContext { RequestServices = services };
+        if (signed)
         {
-            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
-        };
-        if (presented is not null)
-        {
-            controller.Request.Headers[HintProtocol.PairingHeader] = presented;
+            http.Items[ZooidSignedFilter.ConnectionItem] = new Jellyfin.Plugin.Zooid.Services.Connections.ConnectionKeys(OriginId, string.Empty, string.Empty, string.Empty, 0, null, true, true, Array.Empty<string>());
         }
 
-        return controller;
+        return new PeerController(config, null!, null!, null!, null!, null!, null!, null!, null!, null!, NullLogger<PeerController>.Instance)
+        {
+            ControllerContext = new ControllerContext { HttpContext = http }
+        };
     }
 
     private static SourceServer Origin() => new()
@@ -574,8 +471,8 @@ public sealed class PeerTransportSecurityTests : IDisposable
         Key = "origin",
         Name = "Origin",
         Url = "http://origin:8096",
-        ApiKey = "key",
         ServerId = OriginId,
+        Identity = new ConnectionIdentity { ServerId = OriginId, Accepted = true },
         LibraryMappings =
         {
             new LibraryMapping { SourceLibraryId = "lib", SourceRootPath = "/media/movies", LocalLibraryId = "local", LocalRootPath = "/local/movies" }
@@ -604,7 +501,7 @@ public sealed class PeerTransportSecurityTests : IDisposable
         {
             Content = new StringContent(json, Encoding.UTF8, "application/json")
         }));
-        return new SourceServerClient(NullLogger<SourceServerClient>.Instance, http, "http://origin:8096", "key", "test", "0");
+        return new SourceServerClient(NullLogger<SourceServerClient>.Instance, http, "http://origin:8096", "0");
     }
 
     private static HttpResponseMessage Redirect(string location)

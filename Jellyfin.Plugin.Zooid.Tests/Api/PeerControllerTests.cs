@@ -25,11 +25,10 @@ using Xunit;
 namespace Jellyfin.Plugin.Zooid.Tests.Api;
 
 /// <summary>
-/// The peer routes answer a server only as this server lists it, take nothing from a sender that has not proven itself, and hold a standard user's key to that user's own data.
+/// The peer routes answer a server only as this server lists it, take nothing from a request no connection signed, and hold a connection to its Plays as user.
 /// </summary>
 public sealed class PeerControllerTests : IDisposable
 {
-    private const string Secret = "issued-to-the-peer";
     private const string PeerId = ControllerTestHarness.PeerId;
     private static readonly Guid Own = Guid.Parse("22222222222222222222222222222222");
     private static readonly Guid ItemId = Guid.Parse("11111111111111111111111111111111");
@@ -81,217 +80,35 @@ public sealed class PeerControllerTests : IDisposable
     }
 
     /// <summary>
-    /// A caller this server does not list is told only who this server is.
-    /// True: an unlisted or unnamed caller reads Listed as false and nothing about any entry.
-    /// False: any caller could read how this server lists others.
-    /// </summary>
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("  ")]
-    [InlineData("ffffffffffffffffffffffffffffffff")]
-    public async Task Link_CallerNotListed_AnswersNotListed(string? serverId)
-    {
-        _harness.AddPeer();
-
-        var body = await Link(serverId);
-
-        Assert.Equal((ControllerTestHarness.ThisServerId, "This server", false, false, null), (body.ServerId, body.ServerName, body.Listed, body.Paired, body.Mode));
-        Assert.Empty(_harness.PeerPaths);
-    }
-
-    /// <summary>
-    /// A listed caller is told its Direction here, which way changes travel, and the access this server has there.
-    /// True: the caller's check shows exactly how this server lists it.
-    /// False: the caller would judge its entry against the wrong Direction.
-    /// </summary>
-    [Theory]
-    [InlineData(ServerMode.Pull, true, false)]
-    [InlineData(ServerMode.Push, false, true)]
-    [InlineData(ServerMode.Sync, true, true)]
-    public async Task Link_ListedCaller_IsToldHowItIsListed(ServerMode mode, bool pulls, bool sends)
-    {
-        var entry = _harness.AddPeer(mode);
-        (entry.AccessLevel, entry.AuthenticatedUser, entry.CanDownload) = (SourceServer.StandardUserAccess, "bob", false);
-        _harness.Peer = _ => new HttpResponseMessage(HttpStatusCode.OK);
-
-        var body = await Link(PeerId.ToUpperInvariant());
-
-        Assert.Equal((true, mode.ToString(), true, pulls, sends), (body.Listed, body.Mode, body.Enabled, body.PullsFromYou, body.SendsToYou));
-        Assert.Equal((SourceServer.StandardUserAccess, "bob", false), (body.AccessLevel, body.AccessUser, body.CanDownload));
-    }
-
-    /// <summary>
-    /// A listed entry that is disabled or not set up is not paired with, and says why.
-    /// True: no secret is sent to an entry this server would not call.
-    /// False: a disabled entry would still be handed a secret that proves it.
-    /// </summary>
-    [Theory]
-    [InlineData(false, "key")]
-    [InlineData(true, "")]
-    public async Task Link_EntryDisabledOrNotSetUp_DoesNotPair(bool enabled, string apiKey)
-    {
-        var entry = _harness.AddPeer();
-        (entry.IsEnabled, entry.ApiKey) = (enabled, apiKey);
-
-        var body = await Link(PeerId);
-
-        Assert.Equal((true, false, false, "the entry for this server is disabled or has no URL and key"), (body.Listed, body.Enabled, body.Paired, body.PairingError));
-        Assert.Empty(_harness.Clients.Created);
-        Assert.Null(_harness.Pairings.GetInbound(entry.Key));
-    }
-
-    /// <summary>
-    /// Pairing sends a well formed secret to the entry's own address and stores it once the entry accepts it.
-    /// True: the caller is paired, and this server will recognize the secret it issued.
-    /// False: the two would report paired while this server holds no secret to check a sender against.
-    /// </summary>
-    [Fact]
-    public async Task Link_EntryAcceptsTheSecret_PairsAndStoresWhatWasSent()
-    {
-        var entry = _harness.AddPeer();
-        _harness.Peer = _ => new HttpResponseMessage(HttpStatusCode.OK);
-
-        var body = await Link(PeerId);
-
-        var sent = JsonSerializer.Deserialize<PairRequest>(Assert.Single(_harness.PeerHandler.Bodies))!;
-        Assert.Equal((true, null), (body.Paired, body.PairingError));
-        Assert.Equal(new[] { "/Sync/Peer/Pair" }, _harness.PeerPaths);
-        Assert.Equal(ControllerTestHarness.ThisServerId, sent.ServerId);
-        Assert.True(PeerPairingStore.WellFormed(sent.Secret));
-        Assert.Equal(sent.Secret, _harness.Pairings.GetInbound(entry.Key));
-    }
-
-    /// <summary>
-    /// A second check sends the secret already issued, not a new one.
-    /// True: a repeated check never invalidates the secret the peer already presents.
-    /// False: every check would rotate the secret and cut off hints in flight.
-    /// </summary>
-    [Fact]
-    public async Task Link_SecretAlreadyIssued_SendsTheSameSecretAgain()
-    {
-        var entry = _harness.AddPeer();
-        _harness.Pairings.SetInbound(entry.Key, Secret);
-        _harness.Peer = _ => new HttpResponseMessage(HttpStatusCode.OK);
-
-        await Link(PeerId);
-
-        Assert.Equal(Secret, JsonSerializer.Deserialize<PairRequest>(Assert.Single(_harness.PeerHandler.Bodies))!.Secret);
-        Assert.Equal(Secret, _harness.Pairings.GetInbound(entry.Key));
-    }
-
-    /// <summary>
-    /// An entry that refuses the secret is not paired, the reason says why, and no secret is stored.
-    /// True: each refusal reads as its own cause, from a bad key to a missing plugin.
-    /// False: a refused pairing would store a secret the peer never took.
-    /// </summary>
-    [Theory]
-    [InlineData(401, "it refused the key this server holds for it")]
-    [InlineData(403, "it refused the key this server holds for it")]
-    [InlineData(404, "Zooid is not installed there")]
-    [InlineData(409, "it does not list this server: the reason it gave")]
-    [InlineData(426, "the reason it gave")]
-    [InlineData(500, "it answered 500: the reason it gave")]
-    public async Task Link_EntryRefusesTheSecret_IsNotPairedAndSaysWhy(int status, string reason)
-    {
-        var entry = _harness.AddPeer();
-        _harness.Peer = _ => new HttpResponseMessage((HttpStatusCode)status) { Content = new StringContent("the reason it gave") };
-
-        var body = await Link(PeerId);
-
-        Assert.False(body.Paired);
-        Assert.StartsWith(reason, body.PairingError, StringComparison.Ordinal);
-        Assert.Null(_harness.Pairings.GetInbound(entry.Key));
-    }
-
-    /// <summary>
-    /// An entry that cannot be reached, or whose client the factory refuses, is not paired and names the address.
-    /// True: the caller's check shows this server could not call it back.
-    /// False: an unreachable entry would fail the whole check with an error.
-    /// </summary>
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Link_EntryCannotBeReached_IsNotPairedAndNamesTheAddress(bool factoryRefuses)
-    {
-        var entry = _harness.AddPeer();
-        _harness.Clients.Refusal = factoryRefuses ? "that address is not allowed" : null;
-        _harness.Peer = _ => throw new HttpRequestException("connection refused");
-
-        var body = await Link(PeerId);
-
-        Assert.False(body.Paired);
-        Assert.StartsWith("this server could not reach it at " + entry.Url + ": ", body.PairingError, StringComparison.Ordinal);
-        Assert.Contains(factoryRefuses ? "that address is not allowed" : "connection refused", body.PairingError, StringComparison.Ordinal);
-        Assert.Null(_harness.Pairings.GetInbound(entry.Key));
-    }
-
-    /// <summary>
-    /// A cancelled check stops before it pairs.
-    /// True: the cancellation reaches the caller and nothing is sent.
-    /// False: a check the caller gave up on would still issue a secret.
-    /// </summary>
-    [Fact]
-    public async Task Link_Cancelled_ThrowsWithoutPairing()
-    {
-        _harness.AddPeer();
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _harness.PeerRoutes().Link(PeerId, new CancellationToken(canceled: true)));
-
-        Assert.Empty(_harness.PeerPaths);
-    }
-
-    /// <summary>
-    /// A sender is taken only when it names itself, is listed and enabled, and presents the secret this server issued to it.
-    /// True: each failure has its own status, so the sender knows whether to pair, wait, or stop.
+    /// A sender is taken only when its request was signed by an accepted connection whose entry is on, whatever ID it names.
+    /// True: each failure has its own status, so the sender knows whether to wait or stop.
     /// False: a caller could act as another server by naming its ID.
     /// </summary>
     [Theory]
-    [InlineData(null, true, Secret, StatusCodes.Status400BadRequest)]
-    [InlineData(" ", true, Secret, StatusCodes.Status400BadRequest)]
-    [InlineData("ffffffffffffffffffffffffffffffff", true, Secret, StatusCodes.Status409Conflict)]
-    [InlineData(PeerId, false, Secret, StatusCodes.Status409Conflict)]
-    [InlineData(PeerId, true, null, HintProtocol.UnpairedStatus)]
-    [InlineData(PeerId, true, "issued-to-the-peer ", HintProtocol.UnpairedStatus)]
-    [InlineData(PeerId, true, "", HintProtocol.UnpairedStatus)]
-    [InlineData(PeerId, true, Secret, StatusCodes.Status200OK)]
-    [InlineData("0F0F0F0F0F0F0F0F0F0F0F0F0F0F0F0F", true, Secret, StatusCodes.Status200OK)]
-    public void Status_Sender_IsTakenOnlyWhenListedEnabledAndProven(string? serverId, bool enabled, string? presented, int status)
+    [InlineData(PeerId, PeerId, true, StatusCodes.Status200OK)]
+    [InlineData(PeerId, "ffffffffffffffffffffffffffffffff", true, StatusCodes.Status200OK)]
+    [InlineData(PeerId, null, true, StatusCodes.Status200OK)]
+    [InlineData(PeerId, PeerId, false, StatusCodes.Status409Conflict)]
+    [InlineData("ffffffffffffffffffffffffffffffff", PeerId, true, StatusCodes.Status403Forbidden)]
+    [InlineData(null, PeerId, true, StatusCodes.Status403Forbidden)]
+    public void Status_Sender_IsTakenOnlyWhenSignedByAnEnabledConnection(string? signedBy, string? named, bool enabled, int status)
     {
-        var entry = _harness.AddPeer();
-        entry.IsEnabled = enabled;
-        _harness.Pairings.SetInbound(entry.Key, Secret);
+        _harness.AddPeer().IsEnabled = enabled;
 
-        var result = _harness.PeerRoutes(presented).Status(serverId);
+        var result = _harness.PeerRoutes(signedBy).Status(named);
 
-        Assert.Equal(status, Assert.IsAssignableFrom<ObjectResult>(result.Result).StatusCode);
+        Assert.Equal(status, Assert.IsAssignableFrom<Microsoft.AspNetCore.Mvc.Infrastructure.IStatusCodeActionResult>(result.Result).StatusCode);
     }
 
     /// <summary>
-    /// An entry that never paired takes no secret, not even an empty one.
-    /// True: a sender is refused until this server has issued it a secret.
-    /// False: an unpaired entry would accept a caller that presents nothing.
+    /// Status answers with the hints this server still holds from the signing connection and those of its it finished, and no other server's, whatever ID the request names.
+    /// True: a sender can settle its own rows against what the receiver holds.
+    /// False: a sender would read, and settle against, another server's hints by naming it.
     /// </summary>
     [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("anything")]
-    public void Status_EntryNeverPaired_IsRefusedWhateverIsPresented(string? presented)
-    {
-        _harness.AddPeer();
-
-        var result = _harness.PeerRoutes(presented).Status(PeerId);
-
-        Assert.Equal(HintProtocol.UnpairedStatus, Assert.IsType<ObjectResult>(result.Result).StatusCode);
-    }
-
-    /// <summary>
-    /// Status answers with the hints this server still holds from the caller and those of the caller's it finished, and no other server's.
-    /// True: a sender can settle its own rows against what the receiver holds.
-    /// False: a sender would read, and settle against, another server's hints.
-    /// </summary>
-    [Fact]
-    public void Status_ProvenSender_ReadsOnlyItsOwnHints()
+    [InlineData(PeerId)]
+    [InlineData("ffffffffffffffffffffffffffffffff")]
+    public void Status_SignedSender_ReadsOnlyItsOwnHints(string named)
     {
         var controller = PairedRoutes();
         Receive(PeerId, "1");
@@ -300,7 +117,7 @@ public sealed class PeerControllerTests : IDisposable
         _harness.InboundWorker.Dismiss(_harness.Inbound.GetAll().Single(r => r.HintId == PeerId + ":2").Id);
         _harness.InboundWorker.Dismiss(_harness.Inbound.GetAll().Single(r => r.OriginServerId != PeerId).Id);
 
-        var result = controller.Status(PeerId);
+        var result = controller.Status(named);
 
         var body = Assert.IsType<QueueStatusResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
         Assert.Equal(ControllerTestHarness.ThisServerId, body.ServerId);
@@ -389,28 +206,29 @@ public sealed class PeerControllerTests : IDisposable
     [InlineData("no-items", StatusCodes.Status400BadRequest)]
     [InlineData("null-entry", StatusCodes.Status400BadRequest)]
     [InlineData("too-many", StatusCodes.Status400BadRequest)]
-    [InlineData("unknown-sender", StatusCodes.Status409Conflict)]
+    [InlineData("unknown-sender", StatusCodes.Status403Forbidden)]
     [InlineData("valid", StatusCodes.Status200OK)]
     public void Complete_Batch_IsTakenOnlyWhenWellFormedAndProven(string scenario, int status)
     {
-        var controller = PairedRoutes();
+        _harness.AddPeer(ServerMode.Sync);
+        var controller = _harness.PeerRoutes(scenario == "unknown-sender" ? "ffffffffffffffffffffffffffffffff" : PeerId);
         var request = scenario switch
         {
             "no-body" => null,
             "no-items" => new CompleteRequest { SenderServerId = PeerId, Items = null! },
             "null-entry" => new CompleteRequest { SenderServerId = PeerId, Items = { null! } },
             "too-many" => new CompleteRequest { SenderServerId = PeerId, Items = Enumerable.Range(0, HintProtocol.MaxHintsPerRequest + 1).Select(i => new CompletedHint { HintId = i.ToString() }).ToList() },
-            "unknown-sender" => new CompleteRequest { SenderServerId = "ffffffffffffffffffffffffffffffff" },
+            "unknown-sender" => new CompleteRequest { SenderServerId = PeerId },
             _ => new CompleteRequest { SenderServerId = PeerId, Items = { new CompletedHint { HintId = "never-sent" } } }
         };
 
         var result = controller.Complete(request!);
 
-        var answer = Assert.IsAssignableFrom<ObjectResult>(result.Result);
+        var answer = Assert.IsAssignableFrom<Microsoft.AspNetCore.Mvc.Infrastructure.IStatusCodeActionResult>(result.Result);
         Assert.Equal(status, answer.StatusCode);
-        if (scenario == "valid")
+        if (answer is ObjectResult { Value: { } value } && scenario == "valid")
         {
-            Assert.Equal(0, answer.Value!.GetType().GetProperty("Removed")!.GetValue(answer.Value));
+            Assert.Equal(0, value.GetType().GetProperty("Removed")!.GetValue(value));
         }
     }
 
@@ -436,18 +254,18 @@ public sealed class PeerControllerTests : IDisposable
     }
 
     /// <summary>
-    /// Interest is refused to a sender that has not proven itself.
-    /// True: only a paired server learns what this one wants announced.
+    /// Interest is refused to a request no connection signed.
+    /// True: only a connected server learns what this one wants announced.
     /// False: any caller could read which libraries and users this server syncs.
     /// </summary>
     [Fact]
-    public void Interest_UnprovenSender_IsRefused()
+    public void Interest_UnsignedSender_IsRefused()
     {
         _harness.AddPeer();
 
-        var result = _harness.PeerRoutes("wrong").Interest(PeerId);
+        var result = _harness.PeerRoutes(signedBy: null).Interest(PeerId);
 
-        Assert.Equal(HintProtocol.UnpairedStatus, Assert.IsType<ObjectResult>(result.Result).StatusCode);
+        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsAssignableFrom<Microsoft.AspNetCore.Mvc.Infrastructure.IStatusCodeActionResult>(result.Result).StatusCode);
     }
 
     /// <summary>
@@ -545,9 +363,9 @@ public sealed class PeerControllerTests : IDisposable
     }
 
     /// <summary>
-    /// A full caller is told the item a path names, and a standard user's key whose user is gone is told nothing.
-    /// True: a scoped key cannot learn that an item exists unless its user can see it.
-    /// False: a standard user's key could probe the whole library by path.
+    /// A connection with no Plays as user is told the item a path names, and one whose Plays as user is gone is told nothing.
+    /// True: a connection cannot learn that an item exists unless the user it reads as can see it.
+    /// False: a connection held to one user could probe the whole library by path.
     /// </summary>
     [Theory]
     [InlineData(false, true)]
@@ -555,8 +373,9 @@ public sealed class PeerControllerTests : IDisposable
     public void Lookup_ItemFound_IsToldOnlyToACallerThatMaySeeIt(bool scoped, bool found)
     {
         _harness.LocalItemsStub.Answer(nameof(ILocalItems.FindByPath), _ => new Movie { Id = ItemId, Path = "/m/Film.mkv" });
+        _harness.Config.Configuration.PlaysAsUserId = scoped ? Own.ToString("N") : string.Empty;
 
-        var result = _harness.PeerRoutes(scopedUser: scoped ? Own : null).Lookup(new PeerLookupRequest { Path = "/m/Film.mkv" }, _harness.UserManager, _harness.Library);
+        var result = _harness.PeerRoutes().Lookup(new PeerLookupRequest { Path = "/m/Film.mkv" }, _harness.UserManager, _harness.Library);
 
         var body = Assert.IsType<PeerLookupResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
         Assert.Equal((found, found ? ItemId.ToString("N") : null, found ? "Movie" : null), (body.Found, body.ItemId, body.ItemType));
@@ -606,9 +425,9 @@ public sealed class PeerControllerTests : IDisposable
     }
 
     /// <summary>
-    /// A standard user's key reads the Stamps of the keys it asks for, since no kind belongs to one user.
-    /// True: a scoped key settles Metadata conflicts like any other caller.
-    /// False: a standard user's key would never learn a Stamp and every conflict would stay open.
+    /// A connection held to a Plays as user reads the Stamps of the keys it asks for, since no kind belongs to one user.
+    /// True: such a connection settles Metadata conflicts like any other caller.
+    /// False: it would never learn a Stamp and every conflict would stay open.
     /// </summary>
     [Fact]
     public void Versions_ScopedCaller_ReadsTheKeysItAsksFor()
@@ -616,27 +435,28 @@ public sealed class PeerControllerTests : IDisposable
         Stamp(HintKind.Metadata, "a");
         Stamp(HintKind.Metadata, "b");
 
-        var result = _harness.PeerRoutes(scopedUser: Own).Versions(new VersionsRequest { Kind = HintKind.Metadata, Keys = { "a", "b", "not-a-key" } });
+        _harness.Config.Configuration.PlaysAsUserId = Own.ToString("N");
+
+        var result = _harness.PeerRoutes().Versions(new VersionsRequest { Kind = HintKind.Metadata, Keys = { "a", "b", "not-a-key" } });
 
         var body = Assert.IsType<VersionsResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
         Assert.Equal(new[] { "a", "b" }, body.Items.Select(v => v.Key).OrderBy(k => k, StringComparer.Ordinal).ToArray());
     }
 
     /// <summary>
-    /// Every peer route sits behind a signed in caller, the Whitelist guard, and a body size limit, and none allows an anonymous caller.
-    /// True: no route under Sync/Peer can be reached without a token and a place on the Whitelist.
+    /// Every peer route skips Jellyfin's sign in only to take the signature check, and keeps a body size limit.
+    /// True: no route under Zooid/Peer can be reached without a request an accepted connection signed.
     /// False: a peer route would be open to any caller that can reach the server.
     /// </summary>
     [Fact]
-    public void Controller_Always_CarriesTheSignInAndWhitelistGuards()
+    public void Controller_Always_CarriesTheSignatureCheck()
     {
         var controller = typeof(PeerController);
 
-        Assert.NotNull(controller.GetCustomAttribute<AuthorizeAttribute>());
-        Assert.NotNull(controller.GetCustomAttribute<PeerCallerGuardAttribute>());
+        Assert.NotNull(controller.GetCustomAttribute<ZooidSignedAttribute>());
         Assert.NotNull(controller.GetCustomAttribute<ApiControllerAttribute>());
-        Assert.Null(controller.GetCustomAttribute<AllowAnonymousAttribute>());
-        Assert.Equal("Sync/Peer", controller.GetCustomAttribute<RouteAttribute>()!.Template);
+        Assert.NotNull(controller.GetCustomAttribute<AllowAnonymousAttribute>());
+        Assert.Equal("Zooid/Peer", controller.GetCustomAttribute<RouteAttribute>()!.Template);
         Assert.NotNull(controller.GetCustomAttribute<RequestSizeLimitAttribute>());
         Assert.Equal(4L * 1024 * 1024, PeerController.MaxRequestBytes);
     }
@@ -648,7 +468,6 @@ public sealed class PeerControllerTests : IDisposable
     /// </summary>
     [Theory]
     [InlineData(nameof(PeerController.GetCapabilities), "GET", "Capabilities", false)]
-    [InlineData(nameof(PeerController.Link), "GET", "Link", true)]
     [InlineData(nameof(PeerController.Queue), "POST", "Queue", true)]
     [InlineData(nameof(PeerController.Complete), "POST", "Complete", true)]
     [InlineData(nameof(PeerController.Status), "GET", "Status", true)]
@@ -673,17 +492,10 @@ public sealed class PeerControllerTests : IDisposable
         VersionTimestamp = DateTime.UtcNow.AddMinutes(-1)
     };
 
-    private async Task<PeerLinkResponse> Link(string? serverId)
-    {
-        var result = await _harness.PeerRoutes().Link(serverId, CancellationToken.None);
-        return Assert.IsType<PeerLinkResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
-    }
-
     private PeerController PairedRoutes(ServerMode mode = ServerMode.Sync)
     {
-        var entry = _harness.AddPeer(mode);
-        _harness.Pairings.SetInbound(entry.Key, Secret);
-        return _harness.PeerRoutes(Secret);
+        _harness.AddPeer(mode);
+        return _harness.PeerRoutes();
     }
 
     private void Stamp(HintKind kind, string key)

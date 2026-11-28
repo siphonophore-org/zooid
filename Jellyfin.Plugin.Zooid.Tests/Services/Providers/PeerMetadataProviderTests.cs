@@ -62,7 +62,7 @@ public sealed class PeerMetadataProviderTests
         var results = (await provider.GetSearchResults(new SeriesInfo { Path = ProviderTestHarness.LocalRoot + "/Show" }, CancellationToken.None)).ToList();
 
         Assert.Equal("The Show on Server a", Assert.Single(results).Name);
-        Assert.Contains("\"ItemType\":\"Series\"", Assert.Single(server.To("/Sync/Peer/Lookup")).Body, StringComparison.Ordinal);
+        Assert.Contains("\"ItemType\":\"Series\"", Assert.Single(server.To("/Zooid/Peer/Lookup")).Body, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -73,12 +73,12 @@ public sealed class PeerMetadataProviderTests
     [Fact]
     public async Task GetImageResponse_OwnAndForeignAddress_FetchesOrRefuses()
     {
-        _harness.AddSource("a").OnStatus("/Items/1/Images/Primary", HttpStatusCode.OK, "img");
+        _harness.AddSource("a").OnStatus("/Zooid/Metadata/Images/1/Primary", HttpStatusCode.OK, "img");
         var provider = new PeerSeriesProvider(_harness.Source);
 
-        using var response = await provider.GetImageResponse("https://a.example/Items/1/Images/Primary", CancellationToken.None);
+        using var response = await provider.GetImageResponse("https://a.example/Zooid/Metadata/Images/1/Primary", CancellationToken.None);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        await Assert.ThrowsAsync<HttpRequestException>(() => provider.GetImageResponse("https://elsewhere.example/Items/1/Images/Primary", CancellationToken.None));
+        await Assert.ThrowsAsync<HttpRequestException>(() => provider.GetImageResponse("https://elsewhere.example/Zooid/Metadata/Images/1/Primary", CancellationToken.None));
     }
 }

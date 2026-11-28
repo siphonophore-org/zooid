@@ -48,7 +48,7 @@ public sealed class RefreshPeopleSyncTableTaskTests : IDisposable
         Directory.CreateDirectory(_tempDir);
         _database = new SyncDatabase(NullLogger<SyncDatabase>.Instance, _tempDir);
         _manager = new PeopleSyncTableManager(new FixedProvider(_database), NullLogger<PeopleSyncTableManager>.Instance);
-        _server = new SourceServer { Key = ServerKey, Name = "Source A", Url = "http://server-a:8096", ApiKey = "k" };
+        _server = new SourceServer { Key = ServerKey, Name = "Source A", Url = "http://server-a:8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true } };
         _config.Configuration.Servers.Add(_server);
         _config.Configuration.EnablePeopleSync = true;
         _config.Configuration.PeopleSyncImages = false;
@@ -134,8 +134,7 @@ public sealed class RefreshPeopleSyncTableTaskTests : IDisposable
         var items = names.Select((name, i) => "{\"Id\":\"aaaaaaaa-1111-0000-0000-00000000000" + (i + 1) + "\",\"Name\":" + (name.Length == 0 ? "null" : "\"" + name + "\"") + ",\"Type\":\"Person\",\"Overview\":\"from source\"}");
         var body = "{\"Items\":[" + string.Join(",", items) + "],\"TotalRecordCount\":" + names.Length + "}";
 
-        // The paged list is asked first, and an empty one sends the scan to the unpaged list.
-        _factory.HandlerFor(ServerKey).OnJson("/Items", body).OnJson("/Persons", body);
+        _factory.HandlerFor(ServerKey).OnJson("/Zooid/Catalog/Items", body);
     }
 
     private int LibraryReads => _libraryStub.Calls.Count(c => c.Name == nameof(ILibraryManager.GetItemList));
@@ -194,8 +193,7 @@ public sealed class RefreshPeopleSyncTableTaskTests : IDisposable
         var work = await new Probe(this).List(Source());
 
         Assert.Empty(work);
-        Assert.Equal(0, _factory.HandlerFor(ServerKey).CountOf("/Items"));
-        Assert.Equal(0, _factory.HandlerFor(ServerKey).CountOf("/Persons"));
+        Assert.Equal(0, _factory.HandlerFor(ServerKey).CountOf("/Zooid/Catalog/Items"));
     }
 
     /// <summary>
@@ -211,7 +209,7 @@ public sealed class RefreshPeopleSyncTableTaskTests : IDisposable
         LocalPerson("Alice Smith");
         if (error)
         {
-            _factory.HandlerFor(ServerKey).On("/Items", _ => new HttpResponseMessage(HttpStatusCode.InternalServerError));
+            _factory.HandlerFor(ServerKey).On("/Zooid/Catalog/Items", _ => new HttpResponseMessage(HttpStatusCode.InternalServerError));
         }
         else
         {
@@ -422,7 +420,7 @@ public sealed class RefreshPeopleSyncTableTaskTests : IDisposable
                 break;
             case "source-error":
                 LocalPerson("Alice Smith");
-                _factory.HandlerFor(ServerKey).On("/Items", _ => new HttpResponseMessage(HttpStatusCode.InternalServerError));
+                _factory.HandlerFor(ServerKey).On("/Zooid/Catalog/Items", _ => new HttpResponseMessage(HttpStatusCode.InternalServerError));
                 break;
             default:
                 LocalPerson("Alice Smith");

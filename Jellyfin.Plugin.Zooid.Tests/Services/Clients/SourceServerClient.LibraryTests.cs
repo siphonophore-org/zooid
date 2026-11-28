@@ -10,7 +10,6 @@ using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Models.ContentSync;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
 using Jellyfin.Sdk.Generated.Models;
-using Microsoft.Kiota.Abstractions;
 using Xunit;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Clients;
@@ -22,7 +21,8 @@ public sealed class SourceServerClientLibraryTests
 {
     private static readonly Guid Root = Guid.Parse("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
     private static readonly Guid Library = Guid.Parse("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
-    private static readonly string DownloadPath = "/Items/" + Root + "/Download";
+    private static readonly string DownloadPath = "/Zooid/Content/File/" + Root.ToString("N");
+    private const string Items = "/Zooid/Catalog/Items";
 
     /// <summary>
     /// A whitelisted media file stands for itself.
@@ -32,13 +32,13 @@ public sealed class SourceServerClientLibraryTests
     [Fact]
     public async Task GetWhitelistedItemLeavesAsync_LeafItem_ReturnsItself()
     {
-        var server = new ClientStubServer().OnJson("/Items", ClientJson.Page(1, ClientJson.Item(Root, "Movie", "/m/film.mkv")));
+        var server = new ClientStubServer().OnJson(Items, ClientJson.Page(1, ClientJson.Item(Root, "Movie", "/m/film.mkv")));
         using var client = server.Client();
 
         var leaves = await client.GetWhitelistedItemLeavesAsync(Root);
 
         Assert.Equal(Root, Assert.Single(leaves).Id);
-        Assert.Contains("ids=" + Root, Assert.Single(server.Seen).Query, StringComparison.Ordinal);
+        Assert.Equal(new[] { Root }, Assert.Single(server.Seen).Catalog().Ids);
     }
 
     /// <summary>
@@ -52,10 +52,10 @@ public sealed class SourceServerClientLibraryTests
         var season = Guid.NewGuid();
         var first = Guid.NewGuid();
         var second = Guid.NewGuid();
-        var server = new ClientStubServer().On("/Items", request => ClientStubServer.Json(
-            request.Query.Contains("ids=" + Root, StringComparison.Ordinal) ? ClientJson.Page(1, ClientJson.Item(Root, "Series"))
-            : request.Query.Contains("parentId=" + Root, StringComparison.Ordinal) ? ClientJson.Page(1, ClientJson.Item(season, "Season"))
-            : request.Query.Contains("parentId=" + season, StringComparison.Ordinal) ? ClientJson.Page(2, ClientJson.Item(first, "Episode"), ClientJson.Item(second, "Episode"))
+        var server = new ClientStubServer().On(Items, request => ClientStubServer.Json(
+            request.Catalog().Ids.Contains(Root) ? ClientJson.Page(1, ClientJson.Item(Root, "Series"))
+            : request.Catalog().ParentId == Root ? ClientJson.Page(1, ClientJson.Item(season, "Season"))
+            : request.Catalog().ParentId == season ? ClientJson.Page(2, ClientJson.Item(first, "Episode"), ClientJson.Item(second, "Episode"))
             : ClientJson.Page(0)));
         using var client = server.Client();
 
@@ -63,28 +63,27 @@ public sealed class SourceServerClientLibraryTests
 
         Assert.Equal(new[] { first, second }, leaves.Select(l => l.Id!.Value));
         Assert.Equal(3, server.Seen.Count);
-        Assert.DoesNotContain("recursive", server.Seen[1].Query, StringComparison.OrdinalIgnoreCase);
+        Assert.False(server.Seen[1].Catalog().Recursive);
     }
 
     /// <summary>
-    /// A whitelisted playlist is read through the playlist route as the given user, and each member counts once.
+    /// A whitelisted playlist is read as the catalog's members of the playlist, and each member counts once.
     /// True: a whitelisted playlist syncs its films, even one it holds twice.
-    /// False: a playlist would sync nothing, since it answers no child query.
+    /// False: a playlist would sync nothing.
     /// </summary>
     [Fact]
-    public async Task GetWhitelistedItemLeavesAsync_Playlist_ReadsItsMembersAsTheUser()
+    public async Task GetWhitelistedItemLeavesAsync_Playlist_ReadsItsMembers()
     {
-        var user = Guid.NewGuid();
         var film = Guid.NewGuid();
-        var server = new ClientStubServer()
-            .OnJson("/Items", ClientJson.Page(1, ClientJson.Item(Root, "Playlist")))
-            .OnJson("/Playlists/" + Root + "/Items", ClientJson.Page(null, ClientJson.Item(film, "Movie"), ClientJson.Item(film, "Movie")));
+        var server = new ClientStubServer().On(Items, request => ClientStubServer.Json(request.Catalog().Ids.Contains(Root)
+            ? ClientJson.Page(1, ClientJson.Item(Root, "Playlist"))
+            : ClientJson.Page(null, ClientJson.Item(film, "Movie"), ClientJson.Item(film, "Movie"))));
         using var client = server.Client();
 
-        var leaves = await client.GetWhitelistedItemLeavesAsync(Root, user);
+        var leaves = await client.GetWhitelistedItemLeavesAsync(Root);
 
         Assert.Equal(film, Assert.Single(leaves).Id);
-        Assert.Contains("userId=" + user, Assert.Single(server.To("/Playlists/" + Root + "/Items")).Query, StringComparison.Ordinal);
+        Assert.Equal(Root, server.Seen[1].Catalog().ParentId);
     }
 
     /// <summary>
@@ -95,7 +94,7 @@ public sealed class SourceServerClientLibraryTests
     [Fact]
     public async Task GetWhitelistedItemLeavesAsync_EntryGone_Throws()
     {
-        using var client = new ClientStubServer().OnJson("/Items", ClientJson.Page(0)).Client();
+        using var client = new ClientStubServer().OnJson(Items, ClientJson.Page(0)).Client();
 
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => client.GetWhitelistedItemLeavesAsync(Root));
 
@@ -113,8 +112,8 @@ public sealed class SourceServerClientLibraryTests
     public async Task GetWhitelistedItemLeavesAsync_ListingShifted_Throws(bool repeat, string expected)
     {
         var child = Guid.NewGuid();
-        var server = new ClientStubServer().On("/Items", request => ClientStubServer.Json(
-            request.Query.Contains("ids=", StringComparison.Ordinal) ? ClientJson.Page(1, ClientJson.Item(Root, "Folder"))
+        var server = new ClientStubServer().On(Items, request => ClientStubServer.Json(
+            request.Catalog().Ids.Count > 0 ? ClientJson.Page(1, ClientJson.Item(Root, "Folder"))
             : repeat ? ClientJson.Page(2, ClientJson.Item(child), ClientJson.Item(child))
             : ClientJson.PageOf(2, 5)));
         using var client = server.Client();
@@ -134,15 +133,15 @@ public sealed class SourceServerClientLibraryTests
     [InlineData(false)]
     public async Task GetWhitelistedItemLeavesAsync_SourceError_Rethrows(bool failOnRoot)
     {
-        var server = new ClientStubServer().On("/Items", request =>
-            request.Query.Contains("ids=", StringComparison.Ordinal) && !failOnRoot
+        var server = new ClientStubServer().On(Items, request =>
+            request.Catalog().Ids.Count > 0 && !failOnRoot
                 ? ClientStubServer.Json(ClientJson.Page(1, ClientJson.Item(Root, "Folder")))
                 : new HttpResponseMessage(HttpStatusCode.InternalServerError));
         using var client = server.Client();
 
-        var failure = await Assert.ThrowsAnyAsync<ApiException>(() => client.GetWhitelistedItemLeavesAsync(Root));
+        var failure = await Assert.ThrowsAnyAsync<HttpRequestException>(() => client.GetWhitelistedItemLeavesAsync(Root));
 
-        Assert.Equal(500, failure.ResponseStatusCode);
+        Assert.Equal(HttpStatusCode.InternalServerError, failure.StatusCode);
     }
 
     /// <summary>
@@ -153,22 +152,22 @@ public sealed class SourceServerClientLibraryTests
     [Fact]
     public async Task GetLibraryItemsAsync_Page_AsksForMediaInAStableOrder()
     {
-        var server = new ClientStubServer().OnJson("/Items", ClientJson.PageOf(2, 2));
+        var server = new ClientStubServer().OnJson(Items, ClientJson.PageOf(2, 2));
         using var client = server.Client();
 
         var page = await client.GetLibraryItemsAsync(Library, 10, 5, new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc));
         await client.GetLibraryItemsAsync(Library);
 
         Assert.Equal(2, page!.Items!.Count);
-        var query = server.Seen[0].Query;
-        Assert.Contains("parentId=" + Library, query, StringComparison.Ordinal);
-        Assert.Contains("recursive=true", query, StringComparison.Ordinal);
-        Assert.Contains("includeItemTypes=Movie&includeItemTypes=Episode&includeItemTypes=Audio&includeItemTypes=Video", query, StringComparison.Ordinal);
-        Assert.Contains("sortBy=DateCreated&sortBy=SortName&sortBy=IndexNumber", query, StringComparison.Ordinal);
-        Assert.Contains("minDateLastSaved=2026-03-01T00:00:00.0000000+00:00", query, StringComparison.Ordinal);
-        Assert.Contains("startIndex=10", query, StringComparison.Ordinal);
-        Assert.Contains("limit=5", query, StringComparison.Ordinal);
-        Assert.DoesNotContain("minDateLastSaved", server.Seen[1].Query, StringComparison.Ordinal);
+        var query = server.Seen[0].Catalog();
+        Assert.Equal(HttpMethod.Post, server.Seen[0].Method);
+        Assert.Equal(Library, query.ParentId);
+        Assert.True(query.Recursive);
+        Assert.Equal(new[] { "Movie", "Episode", "Audio", "Video" }, query.IncludeItemTypes);
+        Assert.Equal(new[] { "DateCreated", "SortName", "IndexNumber" }, query.SortBy);
+        Assert.Equal(new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc), query.MinDateLastSaved!.Value.ToUniversalTime());
+        Assert.Equal((10, 5), (query.StartIndex, query.Limit));
+        Assert.Null(server.Seen[1].Catalog().MinDateLastSaved);
     }
 
     /// <summary>
@@ -179,13 +178,13 @@ public sealed class SourceServerClientLibraryTests
     [Fact]
     public async Task GetLibraryItemsAsync_Failures_ThrowOnStatusAndReturnNullOtherwise()
     {
-        using var refusing = new ClientStubServer().OnStatus("/Items", HttpStatusCode.Unauthorized).Client();
-        using var broken = new ClientStubServer().OnThrow("/Items", new HttpRequestException("down")).Client();
+        using var refusing = new ClientStubServer().OnStatus(Items, HttpStatusCode.Unauthorized).Client();
+        using var broken = new ClientStubServer().OnThrow(Items, new HttpRequestException("down")).Client();
 
-        var thrown = await Assert.ThrowsAnyAsync<ApiException>(() => refusing.GetLibraryItemsAsync(Library));
+        var thrown = await Assert.ThrowsAnyAsync<HttpRequestException>(() => refusing.GetLibraryItemsAsync(Library));
         var missing = await broken.GetLibraryItemsAsync(Library);
 
-        Assert.Equal(401, thrown.ResponseStatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, thrown.StatusCode);
         Assert.Null(missing);
     }
 
@@ -202,19 +201,18 @@ public sealed class SourceServerClientLibraryTests
     [InlineData(false, "star", "Playlist")]
     public async Task GetCollectionsAndPlaylistsAsync_SearchTerm_IsSentOnlyWhenTyped(bool collections, string? term, string expectedKind)
     {
-        var server = new ClientStubServer().OnJson("/Items", ClientJson.PageOf(1, 1));
+        var server = new ClientStubServer().OnJson(Items, ClientJson.PageOf(1, 1));
         using var client = server.Client();
 
         var page = collections ? await client.GetCollectionsAsync(term, 5, 25) : await client.GetPlaylistsAsync(term, 5, 25);
 
         Assert.Single(page!.Items!);
-        var query = Assert.Single(server.Seen).Query;
-        Assert.Contains("includeItemTypes=" + expectedKind, query, StringComparison.Ordinal);
-        Assert.Contains("recursive=true", query, StringComparison.Ordinal);
-        Assert.DoesNotContain("parentId", query, StringComparison.Ordinal);
-        Assert.Contains("startIndex=5", query, StringComparison.Ordinal);
-        Assert.Contains("limit=25", query, StringComparison.Ordinal);
-        Assert.Equal(!string.IsNullOrWhiteSpace(term), query.Contains("searchTerm=star", StringComparison.Ordinal));
+        var query = Assert.Single(server.Seen).Catalog();
+        Assert.Equal(new[] { expectedKind }, query.IncludeItemTypes);
+        Assert.True(query.Recursive);
+        Assert.Null(query.ParentId);
+        Assert.Equal((5, 25), (query.StartIndex, query.Limit));
+        Assert.Equal(string.IsNullOrWhiteSpace(term) ? null : "star", query.SearchTerm);
     }
 
     /// <summary>
@@ -225,7 +223,7 @@ public sealed class SourceServerClientLibraryTests
     [Fact]
     public async Task PickerListings_SourceFails_ReturnNull()
     {
-        using var client = new ClientStubServer().OnStatus("/Items", HttpStatusCode.InternalServerError).Client();
+        using var client = new ClientStubServer().OnStatus(Items, HttpStatusCode.InternalServerError).Client();
 
         Assert.Null(await client.GetCollectionsAsync());
         Assert.Null(await client.GetPlaylistsAsync());
@@ -238,38 +236,39 @@ public sealed class SourceServerClientLibraryTests
     /// False: browsing would list every episode, or a search would return single episodes and songs.
     /// </summary>
     [Theory]
-    [InlineData(null, "recursive=false", true)]
-    [InlineData("alien", "recursive=true", false)]
-    public async Task GetTopLevelLibraryItemsAsync_BrowseOrSearch_SetsRecursionAndKinds(string? term, string expectedRecursion, bool listsFiles)
+    [InlineData(null, false, true)]
+    [InlineData("alien", true, false)]
+    public async Task GetTopLevelLibraryItemsAsync_BrowseOrSearch_SetsRecursionAndKinds(string? term, bool expectedRecursion, bool listsFiles)
     {
-        var server = new ClientStubServer().OnJson("/Items", ClientJson.PageOf(1, 1));
+        var server = new ClientStubServer().OnJson(Items, ClientJson.PageOf(1, 1));
         using var client = server.Client();
 
         await client.GetTopLevelLibraryItemsAsync(Library, term);
 
-        var query = Assert.Single(server.Seen).Query;
-        Assert.Contains("parentId=" + Library, query, StringComparison.Ordinal);
-        Assert.Contains(expectedRecursion, query, StringComparison.Ordinal);
-        Assert.Contains("includeItemTypes=Movie&includeItemTypes=Series&includeItemTypes=BoxSet&includeItemTypes=MusicAlbum&includeItemTypes=MusicArtist", query, StringComparison.Ordinal);
-        Assert.Equal(listsFiles, query.Contains("includeItemTypes=Audio&includeItemTypes=Video", StringComparison.Ordinal));
-        Assert.Equal(term is not null, query.Contains("searchTerm=alien", StringComparison.Ordinal));
+        var query = Assert.Single(server.Seen).Catalog();
+        Assert.Equal(Library, query.ParentId);
+        Assert.Equal(expectedRecursion, query.Recursive);
+        Assert.Equal(new[] { "Movie", "Series", "BoxSet", "MusicAlbum", "MusicArtist" }, query.IncludeItemTypes.Take(5));
+        Assert.Equal(listsFiles, query.IncludeItemTypes.Contains("Audio") && query.IncludeItemTypes.Contains("Video"));
+        Assert.Equal(term, query.SearchTerm);
+        Assert.True(query.EnableImages);
     }
 
     /// <summary>
-    /// The count is the source's total from a query that reads no items.
+    /// The count is the source's total from a query that reads one item.
     /// True: the scan knows how many files to expect before it lists them.
     /// False: counting would download the whole library.
     /// </summary>
     [Fact]
     public async Task GetLibraryItemCountAsync_Answer_ReturnsTheTotal()
     {
-        var server = new ClientStubServer().OnJson("/Items", "{\"Items\":[],\"TotalRecordCount\":4321}");
+        var server = new ClientStubServer().OnJson(Items, "{\"Items\":[],\"TotalRecordCount\":4321}");
         using var client = server.Client();
 
         var count = await client.GetLibraryItemCountAsync(Library);
 
         Assert.Equal(4321, count);
-        Assert.Contains("limit=0", Assert.Single(server.Seen).Query, StringComparison.Ordinal);
+        Assert.Equal(1, Assert.Single(server.Seen).Catalog().Limit);
     }
 
     /// <summary>
@@ -280,10 +279,10 @@ public sealed class SourceServerClientLibraryTests
     [Fact]
     public async Task GetLibraryItemCountAsync_Failures_ThrowOnStatusAndReturnZeroOtherwise()
     {
-        using var refusing = new ClientStubServer().OnStatus("/Items", HttpStatusCode.InternalServerError).Client();
-        using var broken = new ClientStubServer().OnThrow("/Items", new HttpRequestException("down")).Client();
+        using var refusing = new ClientStubServer().OnStatus(Items, HttpStatusCode.InternalServerError).Client();
+        using var broken = new ClientStubServer().OnThrow(Items, new HttpRequestException("down")).Client();
 
-        await Assert.ThrowsAnyAsync<ApiException>(() => refusing.GetLibraryItemCountAsync(Library));
+        await Assert.ThrowsAnyAsync<HttpRequestException>(() => refusing.GetLibraryItemCountAsync(Library));
         Assert.Equal(0, await broken.GetLibraryItemCountAsync(Library));
     }
 
@@ -296,18 +295,16 @@ public sealed class SourceServerClientLibraryTests
     public async Task GetLibraryItemPathsAsync_Page_AsksOnlyForPaths()
     {
         var id = Guid.NewGuid();
-        var server = new ClientStubServer().OnJson("/Items", ClientJson.Page(1, ClientJson.Item(id, "Movie", "/m/a.mkv")));
+        var server = new ClientStubServer().OnJson(Items, ClientJson.Page(1, ClientJson.Item(id, "Movie", "/m/a.mkv")));
         using var client = server.Client();
 
         var page = await client.GetLibraryItemPathsAsync(Library, new[] { BaseItemKind.Series }, 7, 9);
 
         Assert.Equal("/m/a.mkv", Assert.Single(page.Items!).Path);
-        var query = Assert.Single(server.Seen).Query;
-        Assert.Contains("fields=Path", query, StringComparison.Ordinal);
-        Assert.DoesNotContain("fields=DateCreated", query, StringComparison.Ordinal);
-        Assert.Contains("includeItemTypes=Series", query, StringComparison.Ordinal);
-        Assert.Contains("startIndex=7", query, StringComparison.Ordinal);
-        Assert.Contains("limit=9", query, StringComparison.Ordinal);
+        var query = Assert.Single(server.Seen).Catalog();
+        Assert.Equal(new[] { "Path" }, query.Fields);
+        Assert.Equal(new[] { "Series" }, query.IncludeItemTypes);
+        Assert.Equal((7, 9), (query.StartIndex, query.Limit));
     }
 
     /// <summary>
@@ -316,7 +313,7 @@ public sealed class SourceServerClientLibraryTests
     /// False: a dropped connection mid listing would prune every item past it.
     /// </summary>
     [Theory]
-    [InlineData("error", typeof(ApiException))]
+    [InlineData("error", typeof(HttpRequestException))]
     [InlineData("unreachable", typeof(InvalidOperationException))]
     [InlineData("no-content", typeof(InvalidOperationException))]
     public async Task GetLibraryItemPathsAsync_NoAnswer_Throws(string failure, Type expected)
@@ -324,9 +321,9 @@ public sealed class SourceServerClientLibraryTests
         var server = new ClientStubServer();
         _ = failure switch
         {
-            "error" => server.OnStatus("/Items", HttpStatusCode.InternalServerError),
-            "unreachable" => server.OnThrow("/Items", new HttpRequestException("down")),
-            _ => server.OnStatus("/Items", HttpStatusCode.NoContent)
+            "error" => server.OnStatus(Items, HttpStatusCode.InternalServerError),
+            "unreachable" => server.OnThrow(Items, new HttpRequestException("down")),
+            _ => server.OnStatus(Items, HttpStatusCode.NoContent)
         };
         using var client = server.Client();
 
@@ -349,15 +346,15 @@ public sealed class SourceServerClientLibraryTests
     public async Task GetItemsByIdsAsync_Ids_AreReadInBatches(int idCount, int batchSize, int expectedRequests)
     {
         var ids = Enumerable.Range(0, idCount).Select(_ => Guid.NewGuid()).ToArray();
-        var server = new ClientStubServer().On("/Items", request => ClientStubServer.Json(
-            ClientJson.Page(null, ids.Where(id => request.Query.Contains("ids=" + id, StringComparison.Ordinal)).Select(id => ClientJson.Item(id)).ToArray())));
+        var server = new ClientStubServer().On(Items, request => ClientStubServer.Json(
+            ClientJson.Page(null, ids.Where(id => request.Catalog().Ids.Contains(id)).Select(id => ClientJson.Item(id)).ToArray())));
         using var client = server.Client();
 
         var items = await client.GetItemsByIdsAsync(ids, new[] { ItemFields.Path, ItemFields.Overview }, batchSize);
 
         Assert.Equal(ids, items.Select(i => i.Id!.Value));
         Assert.Equal(expectedRequests, server.Seen.Count);
-        Assert.All(server.Seen, r => Assert.Contains("fields=Path&fields=Overview", r.Query, StringComparison.Ordinal));
+        Assert.All(server.Seen, r => Assert.Equal(new[] { "Path", "Overview" }, r.Catalog().Fields));
     }
 
     /// <summary>
@@ -370,14 +367,14 @@ public sealed class SourceServerClientLibraryTests
     {
         var ids = new[] { Guid.NewGuid() };
         var fields = new[] { ItemFields.Path };
-        using var refusing = new ClientStubServer().OnStatus("/Items", HttpStatusCode.InternalServerError).Client();
-        using var broken = new ClientStubServer().OnThrow("/Items", new HttpRequestException("down")).Client();
+        using var refusing = new ClientStubServer().OnStatus(Items, HttpStatusCode.InternalServerError).Client();
+        using var broken = new ClientStubServer().OnThrow(Items, new HttpRequestException("down")).Client();
         var idle = new ClientStubServer();
         using var idleClient = idle.Client();
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
 
-        await Assert.ThrowsAnyAsync<ApiException>(() => refusing.GetItemsByIdsAsync(ids, fields));
+        await Assert.ThrowsAnyAsync<HttpRequestException>(() => refusing.GetItemsByIdsAsync(ids, fields));
         await Assert.ThrowsAsync<HttpRequestException>(() => broken.GetItemsByIdsAsync(ids, fields));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => idleClient.GetItemsByIdsAsync(ids, fields, cancellationToken: cancelled.Token));
         Assert.Empty(idle.Seen);
@@ -393,35 +390,35 @@ public sealed class SourceServerClientLibraryTests
     [Fact]
     public async Task FindItemDetailsAsync_GoneIsNull_UnreachableThrows()
     {
-        using var holding = new ClientStubServer().OnJson("/Items", ClientJson.Page(1, ClientJson.Item(Root, "Movie", "/m/a.mkv"))).Client();
-        using var empty = new ClientStubServer().OnJson("/Items", ClientJson.Page(0)).Client();
-        using var refusing = new ClientStubServer().OnStatus("/Items", HttpStatusCode.InternalServerError).Client();
+        using var holding = new ClientStubServer().OnJson(Items, ClientJson.Page(1, ClientJson.Item(Root, "Movie", "/m/a.mkv"))).Client();
+        using var empty = new ClientStubServer().OnJson(Items, ClientJson.Page(0)).Client();
+        using var refusing = new ClientStubServer().OnStatus(Items, HttpStatusCode.InternalServerError).Client();
 
         Assert.Equal(Root, (await holding.FindItemDetailsAsync(Root))!.Id);
         Assert.Null(await empty.FindItemDetailsAsync(Root));
-        await Assert.ThrowsAnyAsync<ApiException>(() => refusing.FindItemDetailsAsync(Root));
+        await Assert.ThrowsAnyAsync<HttpRequestException>(() => refusing.FindItemDetailsAsync(Root));
     }
 
     /// <summary>
-    /// The server holds an item when it answers for the item's folders, does not when it answers 404, and a server that cannot be asked throws.
+    /// The server holds an item when it answers for the item's image list, does not when it answers 404, and a server that cannot be asked throws.
     /// True: a film's other version, which a list by ids leaves out, still counts as held.
     /// False: a version on the source reads as a file that left, or an unreachable source as an empty one.
     /// </summary>
     [Fact]
-    public async Task HoldsItemAsync_AnswersFromTheItemsFolders()
+    public async Task HoldsItemAsync_AnswersFromTheItemsImageList()
     {
-        var ancestors = "/Items/" + Root + "/Ancestors";
-        using var holding = new ClientStubServer().OnJson(ancestors, "[]").Client();
-        using var empty = new ClientStubServer().OnStatus(ancestors, HttpStatusCode.NotFound).Client();
-        using var refusing = new ClientStubServer().OnStatus(ancestors, HttpStatusCode.InternalServerError).Client();
+        var images = "/Zooid/Metadata/Images/" + Root.ToString("N");
+        using var holding = new ClientStubServer().OnJson(images, "[]").Client();
+        using var empty = new ClientStubServer().OnStatus(images, HttpStatusCode.NotFound).Client();
+        using var refusing = new ClientStubServer().OnStatus(images, HttpStatusCode.InternalServerError).Client();
 
         Assert.True(await holding.HoldsItemAsync(Root));
         Assert.False(await empty.HoldsItemAsync(Root));
-        await Assert.ThrowsAnyAsync<ApiException>(() => refusing.HoldsItemAsync(Root));
+        await Assert.ThrowsAnyAsync<HttpRequestException>(() => refusing.HoldsItemAsync(Root));
     }
 
     /// <summary>
-    /// A whole file download carries the key, no range, and reports the file's length and validator.
+    /// A whole file download asks the content route with no range and no Jellyfin credential, and reports the file's length and validator.
     /// True: a first download saves the whole file and can be resumed later.
     /// False: the file would be saved without knowing its size, or a later resume could not be tied to it.
     /// </summary>
@@ -444,7 +441,7 @@ public sealed class SourceServerClientLibraryTests
         Assert.Equal("\"v1\"", download.Validator);
         var sent = Assert.Single(server.Seen);
         Assert.Null(sent.Header("Range"));
-        Assert.Contains("Token=\"key\"", sent.Authorization, StringComparison.Ordinal);
+        Assert.Null(sent.Authorization);
     }
 
     /// <summary>
@@ -599,7 +596,7 @@ public sealed class SourceServerClientLibraryTests
     /// <summary>
     /// Only external subtitle streams with a path are listed as companion files.
     /// True: a film's sidecar subtitles are downloaded with it.
-    /// False: embedded tracks or external audio would be requested and write the main file into a subtitle.
+    /// False: embedded tracks or external audio would be asked for and fail the download.
     /// </summary>
     [Fact]
     public async Task GetCompanionFilesAsync_Streams_ListsOnlyExternalSubtitles()
@@ -609,7 +606,7 @@ public sealed class SourceServerClientLibraryTests
             + "{\"Type\":\"Subtitle\",\"IsExternal\":false,\"Path\":\"/m/film.mkv\",\"Index\":2},"
             + "{\"Type\":\"Subtitle\",\"IsExternal\":true,\"Index\":4},"
             + "{\"Type\":\"Audio\",\"IsExternal\":true,\"Path\":\"/m/film.commentary.mka\",\"Index\":5}]}]}";
-        using var client = new ClientStubServer().OnJson("/Items", ClientJson.Page(1, item)).Client();
+        using var client = new ClientStubServer().OnJson(Items, ClientJson.Page(1, item)).Client();
 
         var companions = await client.GetCompanionFilesAsync(Root);
 
@@ -635,7 +632,7 @@ public sealed class SourceServerClientLibraryTests
     [InlineData("{\"Type\":\"Movie\",\"MediaSources\":[{\"Id\":\"ms1\"}]}")]
     public async Task GetCompanionFilesAsync_NothingToList_ReturnsEmpty(string? item)
     {
-        using var client = new ClientStubServer().OnJson("/Items", item is null ? ClientJson.Page(0) : ClientJson.Page(1, item)).Client();
+        using var client = new ClientStubServer().OnJson(Items, item is null ? ClientJson.Page(0) : ClientJson.Page(1, item)).Client();
 
         var companions = await client.GetCompanionFilesAsync(Root);
 
@@ -643,22 +640,17 @@ public sealed class SourceServerClientLibraryTests
     }
 
     /// <summary>
-    /// A subtitle is asked for through the subtitle stream route in its own format, taken from its extension and else from its codec.
-    /// True: an .ass file arrives as .ass, and a path without an extension still downloads.
+    /// A subtitle is asked for through the companion route by its item and stream index, and arrives as it is stored.
+    /// True: an .ass file arrives as .ass, unconverted.
     /// False: the source would convert the subtitle, or serve the main video in its place.
     /// </summary>
-    [Theory]
-    [InlineData("/m/film.en.SRT", "ass", "srt")]
-    [InlineData("/m/film.en.ass", "subrip", "ass")]
-    [InlineData("/m/subtitle", "subrip", "srt")]
-    [InlineData("/m/subtitle", "WebVTT", "webvtt")]
-    [InlineData("/m/subtitle", null, "srt")]
-    public async Task DownloadCompanionFileAsync_Format_ComesFromExtensionThenCodec(string sourcePath, string? codec, string expectedFormat)
+    [Fact]
+    public async Task DownloadCompanionFileAsync_Request_NamesTheItemAndStream()
     {
-        var path = "/Videos/" + Root + "/ms%201/Subtitles/3/Stream." + expectedFormat;
+        var path = "/Zooid/Content/Companion/" + Root.ToString("N") + "/3";
         var server = new ClientStubServer().On(path, _ => File("1\n00:00 --> 00:01\nhi"));
         using var client = server.Client();
-        var companion = new CompanionFileInfo { SourcePath = sourcePath, Codec = codec, StreamIndex = 3, MediaSourceId = "ms 1" };
+        var companion = new CompanionFileInfo { SourcePath = "/m/film.en.ass", Codec = "ass", StreamIndex = 3, MediaSourceId = "ms 1" };
 
         await using var stream = await client.DownloadCompanionFileAsync(Root, companion);
 

@@ -11,24 +11,20 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Zooid.Api;
 
 /// <summary>
-/// Proxies a source's images for the dashboard, so its API Key stays on this server and never appears in an image URL.
+/// Proxies a connected server's images for the dashboard, since only this server can sign the request.
 /// </summary>
 public partial class ConfigurationController
 {
     /// <summary>
-    /// Streams an item's or a user's primary image from a source.
+    /// Streams an item's primary image from a source.
     /// </summary>
-    /// <param name="itemId">The ID of the item or user on the source.</param>
-    /// <param name="user">Whether to fetch a user's profile image instead of an item's image.</param>
-    /// <param name="maxHeight">The most pixels high the image may be, clamped to 600.</param>
+    /// <param name="itemId">The ID of the item on the source.</param>
     /// <param name="serverKey">The key of the server entry the image lives on, which defaults to the first source.</param>
     /// <param name="cancellationToken">Cancels the fetch from the source.</param>
     /// <returns>The image, or 404 when the server or image is unavailable.</returns>
     [HttpGet("ImageProxy")]
     public async Task<ActionResult> GetSourceImage(
         [FromQuery] Guid itemId,
-        [FromQuery] bool user = false,
-        [FromQuery] int maxHeight = 80,
         [FromQuery] string? serverKey = null,
         CancellationToken cancellationToken = default)
     {
@@ -43,12 +39,10 @@ public partial class ConfigurationController
             return NotFound();
         }
 
-        maxHeight = Math.Clamp(maxHeight, 1, 600);
-
         try
         {
             using var client = _clientFactory.Create(server);
-            using var response = await client.OpenPrimaryImageAsync(itemId, user, maxHeight, cancellationToken).ConfigureAwait(false);
+            using var response = await client.OpenPrimaryImageAsync(itemId, cancellationToken).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
                 return NotFound();

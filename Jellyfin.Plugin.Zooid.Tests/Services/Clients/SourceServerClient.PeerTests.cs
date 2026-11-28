@@ -16,40 +16,16 @@ using Jellyfin.Plugin.Zooid.Services.Queue;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
 using Siphonophore.Stolon;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Kiota.Abstractions;
 using Xunit;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Clients;
 
 /// <summary>
-/// Calls to a peer's Zooid must tell a peer without the plugin, a refusal, and a peer that is down apart, and must send the pairing secret only as the protocol allows.
+/// Calls to a peer's Zooid must tell a peer without the plugin, a refusal, and a peer that is down apart, and must reach only its Zooid routes.
 /// </summary>
-public sealed class SourceServerClientPeerTests : IDisposable
+public sealed class SourceServerClientPeerTests
 {
     private const string ThisServer = "this-server-id";
-    private const string PeerKey = "peer-key";
-    private readonly List<string> _tempDirs = new();
-    private readonly List<SyncDatabase> _databases = new();
-
-    /// <inheritdoc/>
-    public void Dispose()
-    {
-        foreach (var database in _databases)
-        {
-            database.Dispose();
-        }
-
-        foreach (var dir in _tempDirs)
-        {
-            try
-            {
-                Directory.Delete(dir, recursive: true);
-            }
-            catch (IOException)
-            {
-            }
-        }
-    }
 
     /// <summary>
     /// A 404 means the source has no Zooid, a success is parsed in either casing, and any other answer throws with its status.
@@ -60,8 +36,8 @@ public sealed class SourceServerClientPeerTests : IDisposable
     public async Task GetPeerCapabilitiesAsync_Answers_AreToldApart()
     {
         using var missing = new ClientStubServer().Client();
-        using var running = new ClientStubServer().OnJson("/Sync/Peer/Capabilities", "{\"serverId\":\"abc\",\"PluginVersion\":\"9.9\",\"protocolVersion\":3,\"Accepts\":[\"Metadata\"]}").Client();
-        using var refusing = new ClientStubServer().OnStatus("/Sync/Peer/Capabilities", HttpStatusCode.Unauthorized, "bad key").Client();
+        using var running = new ClientStubServer().OnJson("/Zooid/Peer/Capabilities", "{\"serverId\":\"abc\",\"PluginVersion\":\"9.9\",\"protocolVersion\":3,\"Accepts\":[\"Metadata\"]}").Client();
+        using var refusing = new ClientStubServer().OnStatus("/Zooid/Peer/Capabilities", HttpStatusCode.Unauthorized, "bad key").Client();
 
         var none = await missing.GetPeerCapabilitiesAsync();
         var capabilities = await running.GetPeerCapabilitiesAsync();
@@ -77,52 +53,6 @@ public sealed class SourceServerClientPeerTests : IDisposable
     }
 
     /// <summary>
-    /// Each answer to the access check maps to one result code.
-    /// True: the Servers page shows whether this key may sync there, and why not.
-    /// False: a refusal would be shown as allowed, or a missing plugin as a refusal.
-    /// </summary>
-    [Theory]
-    [InlineData(200, "{}", "Allowed", "This key may use the sync endpoints there")]
-    [InlineData(204, null, "Allowed", "This key may use the sync endpoints there")]
-    [InlineData(404, null, "NotInstalled", "Zooid is not installed there")]
-    [InlineData(426, "upgrade first", "VersionMismatch", "upgrade first")]
-    [InlineData(426, null, "VersionMismatch", "")]
-    [InlineData(403, "{\"Code\":\"IpNotWhitelisted\",\"Message\":\"Your address is not on the whitelist\"}", "IpNotWhitelisted", "Your address is not on the whitelist")]
-    [InlineData(403, "{\"Code\":null,\"Message\":null}", "Refused", "Refused")]
-    [InlineData(403, "<html>forbidden</html>", "Refused", "Zooid there refused this key (403)")]
-    [InlineData(403, "[1]", "Refused", "Zooid there refused this key (403)")]
-    [InlineData(403, null, "Refused", "Zooid there refused this key (403)")]
-    [InlineData(500, "boom", "Refused", "Zooid there refused this key (500)")]
-    public async Task CheckSyncAccessAsync_Answer_MapsToACode(int status, string? body, string expectedCode, string expectedMessage)
-    {
-        using var client = new ClientStubServer().OnStatus("/Sync/Peer/Capabilities", (HttpStatusCode)status, body).Client();
-
-        var (code, message) = await client.CheckSyncAccessAsync();
-
-        Assert.Equal(expectedCode, code);
-        Assert.Equal(expectedMessage, message);
-    }
-
-    /// <summary>
-    /// A peer that cannot be reached is an Unknown result, and a cancelled check throws.
-    /// True: the page shows the fault as a result and a closed page stops the check.
-    /// False: an unreachable peer would fail the page's request.
-    /// </summary>
-    [Fact]
-    public async Task CheckSyncAccessAsync_Unreachable_IsUnknown()
-    {
-        using var broken = new ClientStubServer().OnThrow("/Sync/Peer/Capabilities", new HttpRequestException("no route")).Client();
-        using var cancelled = new CancellationTokenSource();
-        await cancelled.CancelAsync();
-
-        var (code, message) = await broken.CheckSyncAccessAsync();
-
-        Assert.Equal("Unknown", code);
-        Assert.Equal("Could not reach Zooid there: no route", message);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => broken.CheckSyncAccessAsync(cancelled.Token));
-    }
-
-    /// <summary>
     /// Offering hints returns the status for every answer and never throws on one.
     /// True: delivery decides between done, paused, and retry from the status.
     /// False: a 503 would escape as an exception and stop the delivery loop.
@@ -135,7 +65,7 @@ public sealed class SourceServerClientPeerTests : IDisposable
     [InlineData(503, "busy", -1, "busy")]
     public async Task SendHintsAsync_AnyAnswer_ReturnsItsStatus(int status, string? body, int expectedItems, string? expectedBody)
     {
-        var server = new ClientStubServer().OnStatus("/Sync/Peer/Queue", (HttpStatusCode)status, body);
+        var server = new ClientStubServer().OnStatus("/Zooid/Peer/Queue", (HttpStatusCode)status, body);
         using var client = server.Client();
         var request = new QueueRequest { SenderServerId = ThisServer, Items = { new SyncHint() } };
 
@@ -148,83 +78,26 @@ public sealed class SourceServerClientPeerTests : IDisposable
     }
 
     /// <summary>
-    /// While the link question is open, the pairing store expects a secret from this peer, and not after.
-    /// True: the peer can hand over its secret only during a call this server made.
-    /// False: any caller could plant a pairing secret at any time, or the real one would be refused.
-    /// </summary>
-    [Fact]
-    public async Task GetPeerLinkAsync_WhileOpen_ExpectsAPairingFromThePeer()
-    {
-        var store = NewPairings();
-        var expectingDuringCall = false;
-        var server = new ClientStubServer().On("/Sync/Peer/Link", _ =>
-        {
-            expectingDuringCall = store.Expecting(PeerKey);
-            return ClientStubServer.Json("{\"ServerId\":\"peer\",\"Listed\":true,\"Paired\":true}");
-        });
-        using var client = server.Client();
-        client.Pairing = new PeerPairing(store, PeerKey, ThisServer);
-
-        var link = await client.GetPeerLinkAsync(ThisServer);
-
-        Assert.True(expectingDuringCall);
-        Assert.False(store.Expecting(PeerKey));
-        Assert.True(link!.Listed);
-        Assert.True(link.Paired);
-        Assert.Equal("?serverId=" + ThisServer, Assert.Single(server.Seen).Query);
-    }
-
-    /// <summary>
-    /// A peer with no Zooid to answer the link question gives null.
-    /// True: the Servers page shows the peer as not running Zooid.
-    /// False: the page would fail on a plain Jellyfin server.
-    /// </summary>
-    [Fact]
-    public async Task GetPeerLinkAsync_NoZooid_IsNull()
-    {
-        using var client = new ClientStubServer().Client();
-
-        Assert.Null(await client.GetPeerLinkAsync(ThisServer));
-    }
-
-    /// <summary>
-    /// Pairing posts this server's id and secret and returns what the peer answered.
-    /// True: the caller sees a refusal and its reason.
-    /// False: a refused pairing would look stored.
-    /// </summary>
-    [Theory]
-    [InlineData(204, null, null)]
-    [InlineData(403, "not listed", "not listed")]
-    public async Task PairAsync_Answer_ReturnsStatusAndBody(int status, string? body, string? expectedBody)
-    {
-        var server = new ClientStubServer().OnStatus("/Sync/Peer/Pair", (HttpStatusCode)status, body);
-        using var client = server.Client();
-
-        var (statusCode, text) = await client.PairAsync(new PairRequest { ServerId = ThisServer, Secret = "s3cret" });
-
-        Assert.Equal(status, statusCode);
-        Assert.Equal(expectedBody, text);
-        Assert.Equal("{\"ServerId\":\"" + ThisServer + "\",\"Secret\":\"s3cret\"}", Assert.Single(server.Seen).Body);
-    }
-
-    /// <summary>
-    /// A person is read by name with the name escaped, a 404 is null, and another error throws.
+    /// A person is read by name through the catalog, an empty page is null, and an error throws.
     /// True: a person the peer does not have is skipped, and a failing peer is retried.
-    /// False: a name with a slash would ask for another route, or a server error would read as no such person.
+    /// False: a server error would read as no such person.
     /// </summary>
     [Fact]
     public async Task GetPersonByNameAsync_FoundMissingOrFailed_AreToldApart()
     {
-        var server = new ClientStubServer().OnJson("/Persons/AC%2FDC%20Jr.", ClientJson.Item(Guid.NewGuid(), "Person", name: "AC/DC Jr."));
+        var server = new ClientStubServer().On("/Zooid/Catalog/Items", seen => ClientStubServer.Json(seen.Body.Contains("\"PersonName\":\"AC/DC Jr.\"", StringComparison.Ordinal)
+            ? ClientJson.Page(1, ClientJson.Item(Guid.NewGuid(), "Person", name: "AC/DC Jr."))
+            : ClientJson.Page(0)));
         using var client = server.Client();
-        using var refusing = new ClientStubServer().OnStatus("/Persons/Ada", HttpStatusCode.InternalServerError).Client();
+        using var refusing = new ClientStubServer().OnStatus("/Zooid/Catalog/Items", HttpStatusCode.InternalServerError).Client();
 
         var found = await client.GetPersonByNameAsync("AC/DC Jr.");
         var missing = await client.GetPersonByNameAsync("Nobody");
 
         Assert.Equal("AC/DC Jr.", found!.Name);
         Assert.Null(missing);
-        await Assert.ThrowsAnyAsync<ApiException>(() => refusing.GetPersonByNameAsync("Ada"));
+        Assert.All(server.Seen, r => Assert.Equal(HttpMethod.Post, r.Method));
+        await Assert.ThrowsAnyAsync<HttpRequestException>(() => refusing.GetPersonByNameAsync("Ada"));
         await Assert.ThrowsAnyAsync<ArgumentException>(() => client.GetPersonByNameAsync(" "));
     }
 
@@ -237,11 +110,11 @@ public sealed class SourceServerClientPeerTests : IDisposable
     public async Task GetPeerVersionsAsync_AnswerOrRefusal_IsAMapOrNull()
     {
         var server = new ClientStubServer().OnJson(
-            "/Sync/Peer/Versions",
+            "/Zooid/Peer/Versions",
             "{\"Items\":[{\"Kind\":\"Metadata\",\"Key\":\"a\",\"ServerId\":\"s1\",\"Timestamp\":\"2026-01-02T03:04:05Z\"},{\"Kind\":\"Metadata\",\"Key\":\"a\",\"ServerId\":\"s2\",\"Timestamp\":\"2026-01-03T00:00:00Z\"}]}");
         using var client = server.Client();
-        using var refusing = new ClientStubServer().OnStatus("/Sync/Peer/Versions", HttpStatusCode.Forbidden).Client();
-        using var silent = new ClientStubServer().OnStatus("/Sync/Peer/Versions", HttpStatusCode.OK).Client();
+        using var refusing = new ClientStubServer().OnStatus("/Zooid/Peer/Versions", HttpStatusCode.Forbidden).Client();
+        using var silent = new ClientStubServer().OnStatus("/Zooid/Peer/Versions", HttpStatusCode.OK).Client();
         var request = new VersionsRequest { Kind = HintKind.Metadata, Keys = { "a" } };
 
         var versions = await client.GetPeerVersionsAsync(request);
@@ -264,7 +137,7 @@ public sealed class SourceServerClientPeerTests : IDisposable
     [InlineData(500, false)]
     public async Task CompleteHintsAsync_Status_SaysWhetherItWasAccepted(int status, bool expected)
     {
-        using var client = new ClientStubServer().OnStatus("/Sync/Peer/Complete", (HttpStatusCode)status).Client();
+        using var client = new ClientStubServer().OnStatus("/Zooid/Peer/Complete", (HttpStatusCode)status).Client();
 
         var accepted = await client.CompleteHintsAsync(new CompleteRequest { SenderServerId = ThisServer });
 
@@ -279,9 +152,9 @@ public sealed class SourceServerClientPeerTests : IDisposable
     [Fact]
     public async Task GetPeerInterestAsync_AnswerOrRefusal_ParsesOrThrows()
     {
-        var server = new ClientStubServer().OnJson("/Sync/Peer/Interest", "{\"Kinds\":[\"Metadata\",\"People\"],\"Revision\":\"r1\"}");
+        var server = new ClientStubServer().OnJson("/Zooid/Peer/Interest", "{\"Kinds\":[\"Metadata\",\"People\"],\"Revision\":\"r1\"}");
         using var client = server.Client();
-        using var refusing = new ClientStubServer().OnStatus("/Sync/Peer/Interest", HttpStatusCode.Forbidden, "no").Client();
+        using var refusing = new ClientStubServer().OnStatus("/Zooid/Peer/Interest", HttpStatusCode.Forbidden, "no").Client();
 
         var interest = await client.GetPeerInterestAsync("this/server");
         var refused = await Assert.ThrowsAsync<HttpRequestException>(() => refusing.GetPeerInterestAsync(ThisServer));
@@ -301,9 +174,9 @@ public sealed class SourceServerClientPeerTests : IDisposable
     [Fact]
     public async Task LookupPeerItemAsync_AnswerOrRefusal_ParsesOrThrows()
     {
-        var server = new ClientStubServer().OnJson("/Sync/Peer/Lookup", "{\"Found\":true,\"ItemId\":\"abc\",\"ItemType\":\"Movie\"}");
+        var server = new ClientStubServer().OnJson("/Zooid/Peer/Lookup", "{\"Found\":true,\"ItemId\":\"abc\",\"ItemType\":\"Movie\"}");
         using var client = server.Client();
-        using var refusing = new ClientStubServer().OnStatus("/Sync/Peer/Lookup", HttpStatusCode.BadGateway).Client();
+        using var refusing = new ClientStubServer().OnStatus("/Zooid/Peer/Lookup", HttpStatusCode.BadGateway).Client();
 
         var found = await client.LookupPeerItemAsync(new PeerLookupRequest { Path = "/m/a.mkv", ItemType = "Movie" });
         var refused = await Assert.ThrowsAsync<HttpRequestException>(() => refusing.LookupPeerItemAsync(new PeerLookupRequest()));
@@ -322,9 +195,9 @@ public sealed class SourceServerClientPeerTests : IDisposable
     [Fact]
     public async Task GetPeerSegmentsAsync_AnswerOrRefusal_ParsesOrThrows()
     {
-        var server = new ClientStubServer().OnJson("/Sync/Peer/Segments", "{\"Items\":[{\"ItemId\":\"abc\",\"Found\":true,\"Size\":5,\"RunTimeTicks\":9,\"Segments\":[{\"Type\":\"Intro\",\"StartTicks\":1,\"EndTicks\":2}]}]}");
+        var server = new ClientStubServer().OnJson("/Zooid/Peer/Segments", "{\"Items\":[{\"ItemId\":\"abc\",\"Found\":true,\"Size\":5,\"RunTimeTicks\":9,\"Segments\":[{\"Type\":\"Intro\",\"StartTicks\":1,\"EndTicks\":2}]}]}");
         using var client = server.Client();
-        using var refusing = new ClientStubServer().OnStatus("/Sync/Peer/Segments", HttpStatusCode.NotFound).Client();
+        using var refusing = new ClientStubServer().OnStatus("/Zooid/Peer/Segments", HttpStatusCode.NotFound).Client();
 
         var answer = await client.GetPeerSegmentsAsync(new[] { "abc" });
         var refused = await Assert.ThrowsAsync<HttpRequestException>(() => refusing.GetPeerSegmentsAsync(new[] { "abc" }));
@@ -339,41 +212,42 @@ public sealed class SourceServerClientPeerTests : IDisposable
     }
 
     /// <summary>
-    /// An authorized GET only goes to an address under this entry's Server URL.
-    /// True: the API Key is never sent to another host.
-    /// False: an image address a peer supplied could collect the key on any server it names.
+    /// A signed GET only goes to a Zooid route under this entry's Server URL.
+    /// True: a request signed for this connection never reaches another host or a Jellyfin route.
+    /// False: an image address a peer supplied could make this server call any server it names.
     /// </summary>
     [Theory]
-    [InlineData("https://elsewhere.example/Items/1/Images/Primary")]
-    [InlineData("https://peer.example.evil.test/Items/1")]
+    [InlineData("https://elsewhere.example/Zooid/Metadata/Images/1/Primary")]
+    [InlineData("https://peer.example.evil.test/Zooid/Metadata/Images/1")]
     [InlineData("https://peer.example")]
-    [InlineData("http://peer.example/Items/1")]
-    public async Task GetAuthorizedAsync_AddressOffThisServer_IsRefusedWithoutARequest(string url)
+    [InlineData("http://peer.example/Zooid/Metadata/Images/1")]
+    [InlineData("https://peer.example/Items/1/Images/Primary")]
+    public async Task GetSignedAsync_AddressOffThisServersZooidRoutes_IsRefusedWithoutARequest(string url)
     {
         var server = new ClientStubServer();
         using var client = server.Client();
 
-        await Assert.ThrowsAsync<ArgumentException>(() => client.GetAuthorizedAsync(url));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.GetSignedAsync(url));
 
         Assert.Empty(server.Seen);
     }
 
     /// <summary>
-    /// An address under the Server URL is fetched with the key, whatever the case of its host.
-    /// True: the provider can fetch a source's images.
+    /// A Zooid route under the Server URL is fetched, whatever the case of its host, and carries no Jellyfin credential.
+    /// True: the provider can fetch a source's images through the signed metadata route.
     /// False: no image of a source could ever be read.
     /// </summary>
     [Fact]
-    public async Task GetAuthorizedAsync_AddressOnThisServer_IsFetchedWithTheKey()
+    public async Task GetSignedAsync_ZooidRouteOnThisServer_IsFetched()
     {
-        var server = new ClientStubServer().OnStatus("/Items/1/Images/Primary", HttpStatusCode.OK, "img");
+        var server = new ClientStubServer().OnStatus("/Zooid/Metadata/Images/1/Primary", HttpStatusCode.OK, "img");
         using var client = server.Client();
 
-        using var response = await client.GetAuthorizedAsync("https://PEER.example/Items/1/Images/Primary");
+        using var response = await client.GetSignedAsync("https://PEER.example/Zooid/Metadata/Images/1/Primary");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains("Token=\"key\"", Assert.Single(server.Seen).Authorization, StringComparison.Ordinal);
-        await Assert.ThrowsAnyAsync<ArgumentException>(() => client.GetAuthorizedAsync(" "));
+        Assert.Null(Assert.Single(server.Seen).Authorization);
+        await Assert.ThrowsAnyAsync<ArgumentException>(() => client.GetSignedAsync(" "));
     }
 
     /// <summary>
@@ -384,9 +258,9 @@ public sealed class SourceServerClientPeerTests : IDisposable
     [Fact]
     public async Task GetPeerQueueStatusAsync_AnswerOrNone_ParsesOrNull()
     {
-        var server = new ClientStubServer().OnJson("/Sync/Peer/Status", "{\"ServerId\":\"peer\",\"CompletedHints\":[{}]}");
+        var server = new ClientStubServer().OnJson("/Zooid/Peer/Status", "{\"ServerId\":\"peer\",\"CompletedHints\":[{}]}");
         using var client = server.Client();
-        using var refusing = new ClientStubServer().OnStatus("/Sync/Peer/Status", HttpStatusCode.Forbidden).Client();
+        using var refusing = new ClientStubServer().OnStatus("/Zooid/Peer/Status", HttpStatusCode.Forbidden).Client();
 
         var status = await client.GetPeerQueueStatusAsync(ThisServer, CancellationToken.None);
 
@@ -406,7 +280,7 @@ public sealed class SourceServerClientPeerTests : IDisposable
     public async Task OpenPeerStreamAsync_Request_CarriesCallerUserRangeAndNoRetry()
     {
         var user = Guid.Parse("0123456789abcdef0123456789abcdef");
-        var server = new ClientStubServer().OnStatus("/Sync/Peer/Stream/item%201", HttpStatusCode.PartialContent, "bytes");
+        var server = new ClientStubServer().OnStatus("/Zooid/Peer/Stream/item%201", HttpStatusCode.PartialContent, "bytes");
         using var client = server.Client(pluginVersion: "7.7");
 
         using var response = await client.OpenPeerStreamAsync("item 1", ThisServer, new LinkGrant(user, true), "src user", "bytes=10-", head: false, fill: true);
@@ -418,7 +292,6 @@ public sealed class SourceServerClientPeerTests : IDisposable
         Assert.Equal("bytes=10-", sent.Header("Range"));
         Assert.Equal("7.7", sent.Header(HintProtocol.VersionHeader));
         Assert.True(sent.NoRetry);
-        Assert.Null(sent.Header(HintProtocol.PairingHeader));
     }
 
     /// <summary>
@@ -430,7 +303,7 @@ public sealed class SourceServerClientPeerTests : IDisposable
     public async Task OpenPeerStreamAsync_Download_SaysSo()
     {
         var user = Guid.Parse("0123456789abcdef0123456789abcdef");
-        var server = new ClientStubServer().OnStatus("/Sync/Peer/Stream/abc", HttpStatusCode.OK, "bytes");
+        var server = new ClientStubServer().OnStatus("/Zooid/Peer/Stream/abc", HttpStatusCode.OK, "bytes");
         using var client = server.Client();
 
         using var response = await client.OpenPeerStreamAsync("abc", ThisServer, new LinkGrant(user, false, Download: true), null, null, head: false, fill: false);
@@ -458,31 +331,6 @@ public sealed class SourceServerClientPeerTests : IDisposable
     }
 
     /// <summary>
-    /// A stream the peer answers "not paired" is paired once and asked again, only when this client holds a pairing.
-    /// True: a peer that lost the pairing heals on the next play.
-    /// False: every stream would fail until an operator paired by hand, or an unsaved entry would start pairing.
-    /// </summary>
-    [Theory]
-    [InlineData(true, 2, 1, 200)]
-    [InlineData(false, 1, 0, 428)]
-    public async Task OpenPeerStreamAsync_Unpaired_PairsOnceWhenPaired(bool hasPairing, int expectedStreamCalls, int expectedLinkCalls, int expectedStatus)
-    {
-        var server = new ClientStubServer().OnJson("/Sync/Peer/Link", "{\"Listed\":true}");
-        server.On("/Sync/Peer/Stream/abc", _ => new HttpResponseMessage(server.To("/Sync/Peer/Link").Count == 0 ? (HttpStatusCode)HintProtocol.UnpairedStatus : HttpStatusCode.OK));
-        using var client = server.Client();
-        if (hasPairing)
-        {
-            client.Pairing = new PeerPairing(NewPairings(), PeerKey, ThisServer);
-        }
-
-        using var response = await client.OpenPeerStreamAsync("abc", ThisServer, new LinkGrant(null, false), null, null, head: false, fill: false);
-
-        Assert.Equal(expectedStatus, (int)response.StatusCode);
-        Assert.Equal(expectedStreamCalls, server.To("/Sync/Peer/Stream/abc").Count);
-        Assert.Equal(expectedLinkCalls, server.To("/Sync/Peer/Link").Count);
-    }
-
-    /// <summary>
     /// A stream check the peer refuses, or answers with nothing, is not allowed and says why.
     /// True: a refused user sees the peer's reason before playback starts.
     /// False: a failed check would read as allowed and playback would break partway.
@@ -493,7 +341,7 @@ public sealed class SourceServerClientPeerTests : IDisposable
     [InlineData(200, null, false, "the source answered 200: ")]
     public async Task CheckLinkStreamAsync_Answer_IsAllowedOnlyOnAParsedSuccess(int status, string? body, bool expectedAllowed, string? expectedReason)
     {
-        using var client = new ClientStubServer().OnStatus("/Sync/Peer/Stream/Check", (HttpStatusCode)status, body).Client();
+        using var client = new ClientStubServer().OnStatus("/Zooid/Peer/Stream/Check", (HttpStatusCode)status, body).Client();
 
         var result = await client.CheckLinkStreamAsync(new LinkStreamCheckRequest { ServerId = ThisServer, ItemId = "abc" });
 
@@ -513,8 +361,8 @@ public sealed class SourceServerClientPeerTests : IDisposable
     public async Task ReportAndControl_Answer_ThrowOnlyWhenRefused(int status, bool expectThrow)
     {
         var server = new ClientStubServer()
-            .OnStatus("/Sync/Peer/Playback", (HttpStatusCode)status, "p")
-            .OnStatus("/Sync/Peer/Control", (HttpStatusCode)status, "c");
+            .OnStatus("/Zooid/Peer/Playback", (HttpStatusCode)status, "p")
+            .OnStatus("/Zooid/Peer/Control", (HttpStatusCode)status, "c");
         using var client = server.Client();
         var report = new PeerPlaybackReport { ServerId = ThisServer, Event = LinkPlaybackEvent.Stop, ItemId = "abc" };
         var control = new PeerControlRequest { ServerId = ThisServer, Command = "Pause" };
@@ -524,8 +372,8 @@ public sealed class SourceServerClientPeerTests : IDisposable
 
         Assert.Equal(expectThrow, reportFailure is HttpRequestException);
         Assert.Equal(expectThrow, controlFailure is HttpRequestException);
-        Assert.Contains("\"Event\":\"Stop\"", server.To("/Sync/Peer/Playback")[0].Body, StringComparison.Ordinal);
-        Assert.Contains("\"Command\":\"Pause\"", server.To("/Sync/Peer/Control")[0].Body, StringComparison.Ordinal);
+        Assert.Contains("\"Event\":\"Stop\"", server.To("/Zooid/Peer/Playback")[0].Body, StringComparison.Ordinal);
+        Assert.Contains("\"Command\":\"Pause\"", server.To("/Zooid/Peer/Control")[0].Body, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -541,7 +389,7 @@ public sealed class SourceServerClientPeerTests : IDisposable
     [InlineData(500, null, false, "the source answered 500")]
     public async Task DescribeLinksAsync_Answer_IsNullEmptyOrThePeersReason(int status, string? body, bool expectNull, string? expectedFailure)
     {
-        using var client = new ClientStubServer().OnStatus("/Sync/Peer/Links/Describe", (HttpStatusCode)status, body).Client();
+        using var client = new ClientStubServer().OnStatus("/Zooid/Peer/Links/Describe", (HttpStatusCode)status, body).Client();
         var request = new PeerLinkDescribeRequest { ServerId = ThisServer, ItemIds = { "abc" } };
 
         if (expectedFailure is not null)
@@ -570,7 +418,7 @@ public sealed class SourceServerClientPeerTests : IDisposable
         using var response = await client.OpenLinkImageAsync("abc", "Trickplay", 12, 320, ThisServer);
 
         var sent = Assert.Single(server.Seen);
-        Assert.Equal("/Sync/Peer/Links/abc/Images/Trickplay/12", sent.Path);
+        Assert.Equal("/Zooid/Peer/Links/abc/Images/Trickplay/12", sent.Path);
         Assert.Equal("?serverId=" + ThisServer + "&width=320", sent.Query);
         Assert.True(sent.NoRetry);
     }
@@ -587,7 +435,7 @@ public sealed class SourceServerClientPeerTests : IDisposable
     [InlineData(500, false, true)]
     public async Task GetPeerLinksAsync_Answer_IsNullEmptyOrThrown(int status, bool expectNull, bool expectThrow)
     {
-        using var client = new ClientStubServer().OnStatus("/Sync/Peer/Links", (HttpStatusCode)status).Client();
+        using var client = new ClientStubServer().OnStatus("/Zooid/Peer/Links", (HttpStatusCode)status).Client();
 
         if (expectThrow)
         {
@@ -613,7 +461,7 @@ public sealed class SourceServerClientPeerTests : IDisposable
     [InlineData(500, false, true)]
     public async Task GetPeerChangesAsync_Answer_IsParsedNullOrThrown(int status, bool expectNull, bool expectThrow)
     {
-        var server = new ClientStubServer().OnStatus("/Sync/Peer/Changes", (HttpStatusCode)status, status == 200 ? "{\"TooOld\":true,\"RemovedItemIds\":[\"a\",\"b\"]}" : null);
+        var server = new ClientStubServer().OnStatus("/Zooid/Peer/Changes", (HttpStatusCode)status, status == 200 ? "{\"TooOld\":true,\"RemovedItemIds\":[\"a\",\"b\"]}" : null);
         using var client = server.Client();
         var since = new DateTime(2026, 5, 6, 7, 8, 9, DateTimeKind.Utc);
 
@@ -646,7 +494,7 @@ public sealed class SourceServerClientPeerTests : IDisposable
     [InlineData(502, false, true)]
     public async Task GetPeerCopiesAsync_Answer_IsParsedNullOrThrown(int status, bool expectNull, bool expectThrow)
     {
-        using var client = new ClientStubServer().OnStatus("/Sync/Peer/Copies", (HttpStatusCode)status).Client();
+        using var client = new ClientStubServer().OnStatus("/Zooid/Peer/Copies", (HttpStatusCode)status).Client();
 
         if (expectThrow)
         {
@@ -661,94 +509,6 @@ public sealed class SourceServerClientPeerTests : IDisposable
     }
 
     /// <summary>
-    /// A peer call carries the secret the peer issued, and none when there is no pairing or no secret yet.
-    /// True: the peer can verify the sender of every request.
-    /// False: every paired request would be refused as unpaired, or an empty header would be sent.
-    /// </summary>
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task PeerCalls_PairingSecret_IsSentOnlyWhenHeld(bool hasPairing, bool hasSecret)
-    {
-        var secret = PeerPairingStore.NewSecret();
-        var server = new ClientStubServer().OnJson("/Sync/Peer/Capabilities", "{}");
-        using var client = server.Client();
-        if (hasPairing)
-        {
-            var store = NewPairings();
-            if (hasSecret)
-            {
-                store.SetOutbound(PeerKey, secret);
-            }
-
-            client.Pairing = new PeerPairing(store, PeerKey, ThisServer);
-        }
-
-        await client.GetPeerCapabilitiesAsync();
-
-        Assert.Equal(hasSecret ? secret : null, Assert.Single(server.Seen).Header(HintProtocol.PairingHeader));
-    }
-
-    /// <summary>
-    /// A call the peer answers "not paired" asks the peer to pair and goes once more.
-    /// True: a peer that lost the pairing heals on the next request.
-    /// False: hints would fail until an operator paired by hand, or the call would loop forever on a peer that stays unpaired.
-    /// </summary>
-    [Fact]
-    public async Task PeerCalls_Unpaired_PairAndRetryOnce()
-    {
-        var server = new ClientStubServer()
-            .OnJson("/Sync/Peer/Link", "{\"Listed\":true}")
-            .OnStatus("/Sync/Peer/Complete", (HttpStatusCode)HintProtocol.UnpairedStatus, "not paired");
-        using var client = server.Client();
-        client.Pairing = new PeerPairing(NewPairings(), PeerKey, ThisServer);
-
-        var accepted = await client.CompleteHintsAsync(new CompleteRequest());
-
-        Assert.False(accepted);
-        Assert.Equal(2, server.To("/Sync/Peer/Complete").Count);
-        Assert.Equal("?serverId=" + ThisServer, Assert.Single(server.To("/Sync/Peer/Link")).Query);
-    }
-
-    /// <summary>
-    /// The request is not sent again when there is no pairing, when the peer cannot answer the link question, or for a call that must not pair.
-    /// True: an unsaved entry, a peer without the route, and the pairing calls themselves never start a pairing loop.
-    /// False: asking to pair would itself ask to pair, without end.
-    /// </summary>
-    [Theory]
-    [InlineData("no-pairing")]
-    [InlineData("no-link-answer")]
-    [InlineData("call-does-not-pair")]
-    public async Task PeerCalls_UnpairedWithoutAWayToPair_AnswerOnce(string scenario)
-    {
-        var path = scenario == "call-does-not-pair" ? "/Sync/Peer/Lookup" : "/Sync/Peer/Complete";
-        var server = new ClientStubServer().OnStatus(path, (HttpStatusCode)HintProtocol.UnpairedStatus);
-        if (scenario == "call-does-not-pair")
-        {
-            server.OnJson("/Sync/Peer/Link", "{\"Listed\":true}");
-        }
-
-        using var client = server.Client();
-        if (scenario != "no-pairing")
-        {
-            client.Pairing = new PeerPairing(NewPairings(), PeerKey, ThisServer);
-        }
-
-        if (scenario == "call-does-not-pair")
-        {
-            await Assert.ThrowsAsync<HttpRequestException>(() => client.LookupPeerItemAsync(new PeerLookupRequest()));
-        }
-        else
-        {
-            Assert.False(await client.CompleteHintsAsync(new CompleteRequest()));
-        }
-
-        Assert.Single(server.To(path));
-        Assert.Equal(scenario == "no-link-answer" ? 1 : 0, server.To("/Sync/Peer/Link").Count);
-    }
-
-    /// <summary>
     /// A refusal's body is cut to one short line with control characters turned into spaces.
     /// True: a peer's reason is safe to show in a log line, a row, and the dashboard.
     /// False: a hostile peer could forge log lines or flood the dashboard with megabytes of text.
@@ -756,7 +516,7 @@ public sealed class SourceServerClientPeerTests : IDisposable
     [Fact]
     public async Task PeerCalls_RefusalBody_IsCutToOneShortLine()
     {
-        using var client = new ClientStubServer().OnStatus("/Sync/Peer/Queue", HttpStatusCode.BadRequest, "line one\r\nline\ttwo" + new string('x', 5000)).Client();
+        using var client = new ClientStubServer().OnStatus("/Zooid/Peer/Queue", HttpStatusCode.BadRequest, "line one\r\nline\ttwo" + new string('x', 5000)).Client();
 
         var (_, _, body) = await client.SendHintsAsync(new QueueRequest());
 
@@ -774,7 +534,7 @@ public sealed class SourceServerClientPeerTests : IDisposable
     public async Task PeerCalls_DeclaredLengthOverTheCap_IsRefusedUnread()
     {
         var body = new ClientEndlessStream(long.MaxValue);
-        using var client = new ClientStubServer().On("/Sync/Peer/Capabilities", _ =>
+        using var client = new ClientStubServer().On("/Zooid/Peer/Capabilities", _ =>
         {
             var content = new StreamContent(body);
             content.Headers.ContentLength = HintProtocol.MaxPeerResponseBytes + 1;
@@ -796,7 +556,7 @@ public sealed class SourceServerClientPeerTests : IDisposable
     public async Task PeerCalls_UndeclaredLengthPastTheCap_IsCutOff()
     {
         var body = new ClientEndlessStream(long.MaxValue);
-        using var client = new ClientStubServer().On("/Sync/Peer/Capabilities", _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) }).Client();
+        using var client = new ClientStubServer().On("/Zooid/Peer/Capabilities", _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) }).Client();
 
         var failure = await Assert.ThrowsAsync<HttpRequestException>(() => client.GetPeerCapabilitiesAsync());
 
@@ -819,7 +579,7 @@ public sealed class SourceServerClientPeerTests : IDisposable
             await Task.Delay(Timeout.Infinite, token);
             return new HttpResponseMessage(HttpStatusCode.OK);
         });
-        using var client = new SourceServerClient(NullLogger<SourceServerClient>.Instance, new HttpClient(handler), ClientStubServer.Url, "key", "test", "1.0");
+        using var client = new SourceServerClient(NullLogger<SourceServerClient>.Instance, new HttpClient(handler), ClientStubServer.Url, "1.0");
         using var stop = new CancellationTokenSource();
 
         var call = client.GetPeerCapabilitiesAsync(stop.Token);
@@ -840,7 +600,6 @@ public sealed class SourceServerClientPeerTests : IDisposable
         using var client = new ClientStubServer().Client();
 
         await Assert.ThrowsAsync<ArgumentNullException>(() => client.SendHintsAsync(null!));
-        await Assert.ThrowsAsync<ArgumentNullException>(() => client.PairAsync(null!));
         await Assert.ThrowsAsync<ArgumentNullException>(() => client.GetPeerVersionsAsync(null!));
         await Assert.ThrowsAsync<ArgumentNullException>(() => client.CompleteHintsAsync(null!));
         await Assert.ThrowsAsync<ArgumentNullException>(() => client.LookupPeerItemAsync(null!));
@@ -852,15 +611,5 @@ public sealed class SourceServerClientPeerTests : IDisposable
         await Assert.ThrowsAsync<ArgumentNullException>(() => client.OpenPeerStreamAsync("abc", ThisServer, null!, null, null, false, false));
         await Assert.ThrowsAsync<ArgumentNullException>(() => client.OpenLinkImageAsync(null!, "Chapter", 0, 0, ThisServer));
         await Assert.ThrowsAsync<ArgumentNullException>(() => client.OpenLinkImageAsync("abc", null!, 0, 0, ThisServer));
-    }
-
-    private PeerPairingStore NewPairings()
-    {
-        var dir = Path.Combine(Path.GetTempPath(), "zooid-clientpeer-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        _tempDirs.Add(dir);
-        var database = new SyncDatabase(NullLogger<SyncDatabase>.Instance, dir);
-        _databases.Add(database);
-        return new PeerPairingStore(new FixedProvider(database), new SecretProtector("tests", NullLogger.Instance), NullLogger<PeerPairingStore>.Instance);
     }
 }

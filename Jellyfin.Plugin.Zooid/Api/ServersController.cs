@@ -20,7 +20,7 @@ namespace Jellyfin.Plugin.Zooid.Api;
 /// </summary>
 [ApiController]
 [Authorize(Policy = "RequiresElevation")]
-[Route("Sync/Servers")]
+[Route("Zooid/Servers")]
 [Produces(MediaTypeNames.Application.Json)]
 public class ServersController : ControllerBase
 {
@@ -29,7 +29,6 @@ public class ServersController : ControllerBase
     private readonly PeopleSyncTableManager _people;
     private readonly OutboundHintStore _outbound;
     private readonly InboundHintStore _inbound;
-    private readonly Services.Peer.PeerPairingStore _pairings;
     private readonly ILogger<ServersController> _logger;
 
     /// <summary>
@@ -40,7 +39,6 @@ public class ServersController : ControllerBase
     /// <param name="people">Removes the entry's People rows.</param>
     /// <param name="outbound">Removes the hints owed to the entry.</param>
     /// <param name="inbound">Removes the hints the entry sent.</param>
-    /// <param name="pairings">Forgets the secrets shared with the entry.</param>
     /// <param name="logger">Writes log entries.</param>
     public ServersController(
         ContentSyncTableManager content,
@@ -48,7 +46,6 @@ public class ServersController : ControllerBase
         PeopleSyncTableManager people,
         OutboundHintStore outbound,
         InboundHintStore inbound,
-        Services.Peer.PeerPairingStore pairings,
         ILogger<ServersController> logger)
     {
         ArgumentNullException.ThrowIfNull(content);
@@ -56,10 +53,8 @@ public class ServersController : ControllerBase
         ArgumentNullException.ThrowIfNull(people);
         ArgumentNullException.ThrowIfNull(outbound);
         ArgumentNullException.ThrowIfNull(inbound);
-        ArgumentNullException.ThrowIfNull(pairings);
         ArgumentNullException.ThrowIfNull(logger);
 
-        _pairings = pairings;
         _inbound = inbound;
         _content = content;
         _metadata = metadata;
@@ -112,7 +107,6 @@ public class ServersController : ControllerBase
             People = _people.DeleteByServerKey(key),
             Hints = _outbound.DeleteForPeer(key) + (string.IsNullOrWhiteSpace(serverId) ? 0 : _inbound.DeleteForOrigin(serverId))
         };
-        _pairings.Remove(key);
         _logger.LogInformation(
             "Forgot server {Key}: {Content} content, {Metadata} metadata, {People} people row(s), {Hints} queued hint(s)",
             FormatUtilities.SanitizeForLog(key), removed.Content, removed.Metadata, removed.People, removed.Hints);

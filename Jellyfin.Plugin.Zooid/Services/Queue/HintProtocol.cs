@@ -109,12 +109,6 @@ public static class HintProtocol
     /// <summary>The most bytes a peer's answer to a hint request may carry.</summary>
     public const long MaxPeerResponseBytes = 32L * 1024 * 1024;
 
-    /// <summary>The header a server presents on requests that name it as the sender, holding the secret the receiver issued to it.</summary>
-    public const string PairingHeader = "X-Sync-Pairing";
-
-    /// <summary>The status a receiver answers when the sender is not paired with it, so the sender pairs and tries again.</summary>
-    public const int UnpairedStatus = 428;
-
     /// <summary>
     /// How long a hint for an item this server does not have yet waits for it.
     /// A new item's metadata comes with it through the metadata provider, so a hint still waiting after this is dropped.
@@ -123,12 +117,6 @@ public static class HintProtocol
 
     /// <summary>The header carrying the caller's plugin version.</summary>
     public const string VersionHeader = "X-Sync-Version";
-
-    /// <summary>The header carrying the protocol the caller speaks.</summary>
-    public const string ProtocolHeader = "X-Sync-Protocol";
-
-    /// <summary>The header carrying the oldest protocol the caller still speaks.</summary>
-    public const string MinProtocolHeader = "X-Sync-Min-Protocol";
 
     /// <summary>
     /// The protocol this build speaks, kept apart from the plugin version so a patch release does not cut a pool off.

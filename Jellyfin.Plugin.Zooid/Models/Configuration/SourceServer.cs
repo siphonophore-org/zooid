@@ -204,7 +204,7 @@ public class SourceServer
     /// <summary>Gets a value indicating whether the entry has enough to connect.</summary>
     [XmlIgnore]
     [JsonIgnore]
-    public bool IsConfigured => !string.IsNullOrWhiteSpace(Url) && (Identity?.Accepted == true || !string.IsNullOrWhiteSpace(ApiKey));
+    public bool IsConfigured => !string.IsNullOrWhiteSpace(Url) && Identity?.Accepted == true;
 
     /// <summary>Gets a value indicating whether this server scans the peer on a schedule.</summary>
     [XmlIgnore]

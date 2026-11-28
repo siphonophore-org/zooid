@@ -63,9 +63,6 @@ public sealed class FakeConfigManager : IPluginConfigurationManager
     public string DecryptApiKey(string protectedKey) => protectedKey;
 
     /// <inheritdoc/>
-    public string ResolveRequestApiKey(string? requestApiKey, string? serverKey, string? requestUrl) => requestApiKey ?? string.Empty;
-
-    /// <inheritdoc/>
     public void SaveConfiguration() => Saves++;
 
     /// <inheritdoc/>

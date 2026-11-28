@@ -86,7 +86,7 @@ public sealed class QueuePeerHandler : HttpMessageHandler
     /// <param name="url">The address the client is given.</param>
     /// <returns>The client.</returns>
     public SourceServerClient Client(string url = "http://peer:8096")
-        => new(NullLogger<SourceServerClient>.Instance, new HttpClient(this, disposeHandler: false), url, "key", "test", "0.0.0-test");
+        => new(NullLogger<SourceServerClient>.Instance, new HttpClient(this, disposeHandler: false), url, "0.0.0-test");
 
     /// <inheritdoc/>
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

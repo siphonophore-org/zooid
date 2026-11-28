@@ -69,8 +69,8 @@ public sealed class VersionConflictResolverTests : IDisposable
 
     private static ScanSource Peer(StubHandler handler, string key = "peer")
     {
-        var server = new SourceServer { Key = key, Name = "Peer", Url = "http://peer:8096", ApiKey = "k", Mode = ServerMode.Sync };
-        return new ScanSource(server, new SourceServerClient(NullLogger<SourceServerClient>.Instance, new HttpClient(handler), server.Url, "k", "test", PluginVersion), 0);
+        var server = new SourceServer { Key = key, Name = "Peer", Url = "http://peer:8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true }, Mode = ServerMode.Sync };
+        return new ScanSource(server, new SourceServerClient(NullLogger<SourceServerClient>.Instance, new HttpClient(handler), server.Url, PluginVersion), 0);
     }
 
     private static ObjectVersion Version(string server, DateTime at, string key = "item") => new() { Kind = HintKind.Metadata, Key = key, ServerId = server, Timestamp = at };

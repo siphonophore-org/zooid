@@ -45,31 +45,6 @@ public class PluginConfigurationManager : IPluginConfigurationManager
     public string DecryptApiKey(string protectedKey) => _secrets.Unprotect(protectedKey);
 
     /// <inheritdoc />
-    public string ResolveRequestApiKey(string? requestApiKey, string? serverKey, string? requestUrl)
-    {
-        // A protected key posted back is held to the sentinel's rule, or any address could receive it.
-        if (!string.Equals(requestApiKey, SecretProtector.KeptSentinel, StringComparison.Ordinal)
-            && !SecretProtector.IsProtected(requestApiKey))
-        {
-            return requestApiKey ?? string.Empty;
-        }
-
-        var entry = Configuration.FindServer(serverKey);
-        if (entry is null)
-        {
-            return string.Empty;
-        }
-
-        // The stored key only goes to the saved address, or an edited URL could take it.
-        if (requestUrl is not null && !UrlUtilities.SameServer(entry.Url, requestUrl))
-        {
-            throw new ArgumentException("The stored key is only sent to the address saved for this server. Enter the key again to use a new address.");
-        }
-
-        return DecryptApiKey(entry.ApiKey);
-    }
-
-    /// <inheritdoc />
     public void SaveConfiguration()
     {
         var plugin = Plugin.Instance ?? throw new InvalidOperationException("Plugin is not initialized");

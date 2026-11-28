@@ -1,95 +1,72 @@
 using System;
 using System.Net.Http;
-using Jellyfin.Plugin.Zooid.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Utilities;
-using Siphonophore.Stolon;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.Zooid.Services.Clients;
 
 /// <summary>
-/// Builds a <see cref="SourceServerClient"/> for a server entry, after checking its Server URL against the SSRF guard.
+/// Builds a <see cref="SourceServerClient"/> for a connected server entry, after checking its Server URL against the SSRF guard.
+/// Every request the client sends names the connection, so the HTTP client's handlers sign it.
 /// </summary>
 [PluginService(ServiceLifetime.Singleton, ServiceType = typeof(ISourceServerClientFactory))]
 public class SourceServerClientFactory : ISourceServerClientFactory
 {
-    private readonly IHttpClientFactory _httpClientFactory;
+    private readonly IHttpMessageHandlerFactory _handlers;
     private readonly ILoggerFactory _loggerFactory;
     private readonly IPluginConfigurationManager _configManager;
-    private readonly SecretProtector _secrets;
-    private readonly Services.Peer.PeerPairingStore _pairings;
-    private readonly MediaBrowser.Controller.IServerApplicationHost _applicationHost;
+    private readonly TimeProvider _time;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SourceServerClientFactory"/> class.
     /// </summary>
-    /// <param name="httpClientFactory">Builds the named HTTP clients that carry the SSRF guard.</param>
+    /// <param name="handlers">Builds the handler chains of the named HTTP clients, which carry the SSRF guard and the signing handler.</param>
     /// <param name="loggerFactory">Builds each client's logger.</param>
-    /// <param name="configManager">Reads the plugin configuration and version.</param>
-    /// <param name="secrets">Decrypts a stored API key.</param>
-    /// <param name="pairings">Holds the secrets exchanged with peers.</param>
-    /// <param name="applicationHost">Names this server to a peer.</param>
+    /// <param name="configManager">Reads the plugin version.</param>
+    /// <param name="time">The clock, for the rekey overlap.</param>
     public SourceServerClientFactory(
-        IHttpClientFactory httpClientFactory,
+        IHttpMessageHandlerFactory handlers,
         ILoggerFactory loggerFactory,
         IPluginConfigurationManager configManager,
-        SecretProtector secrets,
-        Services.Peer.PeerPairingStore pairings,
-        MediaBrowser.Controller.IServerApplicationHost applicationHost)
+        TimeProvider time)
     {
-        ArgumentNullException.ThrowIfNull(httpClientFactory);
+        ArgumentNullException.ThrowIfNull(handlers);
         ArgumentNullException.ThrowIfNull(loggerFactory);
         ArgumentNullException.ThrowIfNull(configManager);
-        ArgumentNullException.ThrowIfNull(secrets);
-        ArgumentNullException.ThrowIfNull(pairings);
-        ArgumentNullException.ThrowIfNull(applicationHost);
+        ArgumentNullException.ThrowIfNull(time);
 
-        _httpClientFactory = httpClientFactory;
+        _handlers = handlers;
         _loggerFactory = loggerFactory;
         _configManager = configManager;
-        _secrets = secrets;
-        _pairings = pairings;
-        _applicationHost = applicationHost;
+        _time = time;
     }
 
     /// <inheritdoc />
     public SourceServerClient Create(Models.Configuration.SourceServer server)
     {
         ArgumentNullException.ThrowIfNull(server);
-        var client = Create(server.Url, server.ApiKey, server.AllowPrivateNetwork);
-
-        // A pairing secret only goes to the address saved on the server entry.
-        if (_configManager.Configuration.FindServer(server.Key) is { } saved && UrlUtilities.SameServer(saved.Url, server.Url))
+        if (ConfigConnectionDirectory.KeysOf(server, _time.GetUtcNow().UtcDateTime) is not { Accepted: true })
         {
-            client.Pairing = new PeerPairing(_pairings, saved.Key, _applicationHost.SystemId);
+            throw new ArgumentException($"Server '{server.DisplayName}' is not connected", nameof(server));
         }
 
-        return client;
-    }
-
-    /// <summary>
-    /// Builds a client for an address after the SSRF guard accepts it. The named client it picks applies the
-    /// private network rule again at connect time, when a name resolves.
-    /// </summary>
-    private SourceServerClient Create(string serverUrl, string apiKey, bool allowPrivateNetwork)
-    {
-        apiKey = _secrets.Unprotect(apiKey);
-        var ssrfError = ConfigurationUtilities.ValidateServerUrlForSsrf(serverUrl, allowPrivateNetwork);
+        var ssrfError = ConfigurationUtilities.ValidateServerUrlForSsrf(server.Url, server.AllowPrivateNetwork);
         if (ssrfError != null)
         {
-            throw new ArgumentException($"Invalid source server URL: {ssrfError}", nameof(serverUrl));
+            throw new ArgumentException($"Invalid source server URL: {ssrfError}", nameof(server));
         }
 
-        var httpClient = _httpClientFactory.CreateClient(allowPrivateNetwork ? SourceServerClient.HttpClientName : SourceServerClient.PublicHttpClientName);
-        var logger = _loggerFactory.CreateLogger<SourceServerClient>();
+        // The named chain applies the private network rule again at connect time, when a name resolves.
+        var inner = _handlers.CreateHandler(server.AllowPrivateNetwork ? SourceServerClient.HttpClientName : SourceServerClient.PublicHttpClientName);
+        var named = new ConnectionOptionHandler(() => ConfigConnectionDirectory.KeysOf(server, _time.GetUtcNow().UtcDateTime)) { InnerHandler = inner };
+        var httpClient = new HttpClient(named, disposeHandler: false) { Timeout = SlowAnswerHandler.SlowLimit };
         return new SourceServerClient(
-            logger,
+            _loggerFactory.CreateLogger<SourceServerClient>(),
             httpClient,
-            serverUrl,
-            apiKey,
-            _configManager.LocalServerName,
+            server.Url,
             _configManager.PluginVersion);
     }
 }

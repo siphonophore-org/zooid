@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.Zooid.Models.Catalog;
 using Jellyfin.Plugin.Zooid.Models.ContentSync;
 using Jellyfin.Sdk.Generated.Models;
 using Siphonophore.Stolon;
@@ -18,17 +19,40 @@ namespace Jellyfin.Plugin.Zooid.Services.Clients;
 /// </summary>
 public partial class SourceServerClient
 {
+    /// <summary>The kinds of item that are media files.</summary>
+    private static readonly BaseItemKind[] MediaKinds = { BaseItemKind.Movie, BaseItemKind.Episode, BaseItemKind.Audio, BaseItemKind.Video };
+
+    /// <summary>The fields a listing of media files reads.</summary>
+    private static readonly ItemFields[] LeafFields = { ItemFields.Path, ItemFields.DateCreated, ItemFields.MediaSources };
+
+    /// <summary>The fields the Library filter picker shows.</summary>
+    private static readonly ItemFields[] PickerFields = { ItemFields.Path, ItemFields.Overview, ItemFields.DateCreated, ItemFields.ChildCount };
+
+    /// <summary>
+    /// Gets the route that serves an item's file.
+    /// </summary>
+    /// <param name="itemId">The source id of the item.</param>
+    /// <returns>The path under the Server URL.</returns>
+    public static string FilePath(Guid itemId) => "/Zooid/Content/File/" + itemId.ToString("N", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Gets the route that serves an item's external subtitle file.
+    /// </summary>
+    /// <param name="itemId">The source id of the item.</param>
+    /// <param name="streamIndex">The subtitle's media stream index.</param>
+    /// <returns>The path under the Server URL.</returns>
+    public static string CompanionPath(Guid itemId, int streamIndex) =>
+        "/Zooid/Content/Companion/" + itemId.ToString("N", System.Globalization.CultureInfo.InvariantCulture) + "/" + streamIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
     /// <summary>
     /// Lists the media files one whitelisted item stands for, the item itself or every file under it. It walks
     /// one folder at a time, since a recursive query by parent returns nothing for a series.
     /// </summary>
     /// <param name="whitelistedId">The source id of the whitelisted item.</param>
-    /// <param name="playlistUserId">The source user a playlist is read as, or null for any other item.</param>
     /// <param name="cancellationToken">Cancels the walk.</param>
     /// <returns>The leaf items the whitelisted item stands for.</returns>
     public async Task<List<BaseItemDto>> GetWhitelistedItemLeavesAsync(
         Guid whitelistedId,
-        Guid? playlistUserId = null,
         CancellationToken cancellationToken = default)
     {
         var leafTypes = new HashSet<BaseItemDto_Type?>
@@ -45,13 +69,9 @@ public partial class SourceServerClient
         BaseItemDto? rootItem;
 
         // Every failure rethrows, since an empty answer would read as files removed.
-        var rootPage = await GetApiClient().Items.GetAsync(
-            config =>
-            {
-                config.QueryParameters.Ids = new Guid?[] { whitelistedId };
-                config.QueryParameters.Fields = new[] { ItemFields.Path, ItemFields.DateCreated, ItemFields.MediaSources };
-            },
-            cancellationToken: cancellationToken).ConfigureAwait(false);
+        var rootQuery = Query(fields: LeafFields);
+        rootQuery.Ids.Add(whitelistedId);
+        var rootPage = await CatalogItemsAsync(rootQuery, cancellationToken).ConfigureAwait(false);
         rootItem = rootPage?.Items?.FirstOrDefault();
 
         // An entry gone from the source fails, so its files are not read as removed.
@@ -73,7 +93,7 @@ public partial class SourceServerClient
         // A playlist does not answer child queries, so its members seed the walk.
         if (rootItem.Type == BaseItemDto_Type.Playlist)
         {
-            var members = await GetPlaylistItemsAsync(rootItem.Id.Value, playlistUserId, cancellationToken).ConfigureAwait(false);
+            var members = await GetPlaylistItemsAsync(rootItem.Id.Value, cancellationToken).ConfigureAwait(false);
             foreach (var member in members)
             {
                 if (!member.Id.HasValue)
@@ -105,23 +125,17 @@ public partial class SourceServerClient
             var parentId = queue.Dequeue();
 
             var parentSeen = new HashSet<Guid>();
-            var client = GetApiClient();
             await PageThroughAsync(
                 async (startIndex, pageSize, ct) =>
                 {
                     // Every failure rethrows, since a list cut short would read as files removed.
-                    return await client.Items.GetAsync(
-                        config =>
-                        {
-                            config.QueryParameters.ParentId = parentId;
-                            config.QueryParameters.Fields = new[] { ItemFields.Path, ItemFields.DateCreated, ItemFields.MediaSources };
-                            config.QueryParameters.SortBy = new[] { ItemSortBy.SortName };
-                            config.QueryParameters.StartIndex = startIndex;
-                            config.QueryParameters.Limit = pageSize;
-                        },
-                        cancellationToken: ct).ConfigureAwait(false);
+                    var query = Query(fields: LeafFields, sortBy: new[] { ItemSortBy.SortName });
+                    query.ParentId = parentId;
+                    query.StartIndex = startIndex;
+                    query.Limit = pageSize;
+                    return await CatalogItemsAsync(query, ct).ConfigureAwait(false);
                 },
-                1000,
+                CatalogQuery.MaxLimit,
                 child =>
                 {
                     if (!child.Id.HasValue)
@@ -179,22 +193,15 @@ public partial class SourceServerClient
     {
         try
         {
-            var client = GetApiClient();
-            return await WithPeerLinksAsync(await client.Items.GetAsync(
-                config =>
-                {
-                    config.QueryParameters.ParentId = libraryId;
-                    config.QueryParameters.Recursive = true;
-                    config.QueryParameters.IncludeItemTypes = new[] { BaseItemKind.Movie, BaseItemKind.Episode, BaseItemKind.Audio, BaseItemKind.Video };
-                    config.QueryParameters.Fields = new[] { ItemFields.Path, ItemFields.DateCreated, ItemFields.MediaSources };
-                    config.QueryParameters.MinDateLastSaved = changedSince.HasValue ? new DateTimeOffset(Siphonophore.Stolon.UtcTime.AsUtc(changedSince.Value)) : null;
-                    config.QueryParameters.SortBy = new[] { ItemSortBy.DateCreated, ItemSortBy.SortName, ItemSortBy.IndexNumber };
-                    config.QueryParameters.StartIndex = startIndex;
-                    config.QueryParameters.Limit = limit;
-                },
-                cancellationToken: cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+            var query = Query(MediaKinds, LeafFields, new[] { ItemSortBy.DateCreated, ItemSortBy.SortName, ItemSortBy.IndexNumber });
+            query.ParentId = libraryId;
+            query.Recursive = true;
+            query.MinDateLastSaved = changedSince.HasValue ? UtcTime.AsUtc(changedSince.Value) : null;
+            query.StartIndex = startIndex;
+            query.Limit = limit;
+            return await WithPeerLinksAsync(await CatalogItemsAsync(query, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException and not Microsoft.Kiota.Abstractions.ApiException { ResponseStatusCode: >= 400 })
+        catch (Exception ex) when (ex is not OperationCanceledException && !Answered(ex))
         {
             _logger.LogError(ex, "Failed to get items from library {LibraryId}", libraryId);
             return null;
@@ -218,23 +225,12 @@ public partial class SourceServerClient
     {
         try
         {
-            var client = GetApiClient();
-            return await client.Items.GetAsync(
-                config =>
-                {
-                    config.QueryParameters.IncludeItemTypes = new[] { BaseItemKind.BoxSet };
-                    config.QueryParameters.Recursive = true;
-                    config.QueryParameters.Fields = new[] { ItemFields.Path, ItemFields.Overview, ItemFields.DateCreated, ItemFields.ChildCount };
-                    config.QueryParameters.SortBy = new[] { ItemSortBy.SortName };
-                    config.QueryParameters.SortOrder = new[] { SortOrder.Ascending };
-                    config.QueryParameters.StartIndex = startIndex;
-                    config.QueryParameters.Limit = limit;
-                    if (!string.IsNullOrWhiteSpace(searchTerm))
-                    {
-                        config.QueryParameters.SearchTerm = searchTerm;
-                    }
-                },
-                cancellationToken: cancellationToken).ConfigureAwait(false);
+            var query = Query(new[] { BaseItemKind.BoxSet }, PickerFields, new[] { ItemSortBy.SortName });
+            query.Recursive = true;
+            query.StartIndex = startIndex;
+            query.Limit = limit;
+            query.SearchTerm = string.IsNullOrWhiteSpace(searchTerm) ? null : searchTerm;
+            return await CatalogItemsAsync(query, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -247,25 +243,20 @@ public partial class SourceServerClient
     /// Reads a playlist's members, throwing on any error or change during the walk, since a list cut short
     /// would read as items removed from the source.
     /// </summary>
-    private async Task<List<BaseItemDto>> GetPlaylistItemsAsync(Guid playlistId, Guid? userId, CancellationToken cancellationToken)
+    private async Task<List<BaseItemDto>> GetPlaylistItemsAsync(Guid playlistId, CancellationToken cancellationToken)
     {
         var members = new List<BaseItemDto>();
         var memberIds = new HashSet<Guid>();
-        var client = GetApiClient();
         await PageThroughAsync(
             async (startIndex, pageSize, ct) =>
             {
-                return await client.Playlists[playlistId].Items.GetAsync(
-                    config =>
-                    {
-                        config.QueryParameters.UserId = userId;
-                        config.QueryParameters.Fields = new[] { ItemFields.Path, ItemFields.DateCreated, ItemFields.MediaSources };
-                        config.QueryParameters.StartIndex = startIndex;
-                        config.QueryParameters.Limit = pageSize;
-                    },
-                    cancellationToken: ct).ConfigureAwait(false);
+                var query = Query(fields: LeafFields);
+                query.ParentId = playlistId;
+                query.StartIndex = startIndex;
+                query.Limit = pageSize;
+                return await CatalogItemsAsync(query, ct).ConfigureAwait(false);
             },
-            1000,
+            CatalogQuery.MaxLimit,
             item =>
             {
                 // A playlist may hold an item twice, which is not a shifted page.
@@ -300,23 +291,12 @@ public partial class SourceServerClient
     {
         try
         {
-            var client = GetApiClient();
-            return await client.Items.GetAsync(
-                config =>
-                {
-                    config.QueryParameters.IncludeItemTypes = new[] { BaseItemKind.Playlist };
-                    config.QueryParameters.Recursive = true;
-                    config.QueryParameters.Fields = new[] { ItemFields.Path, ItemFields.Overview, ItemFields.DateCreated, ItemFields.ChildCount };
-                    config.QueryParameters.SortBy = new[] { ItemSortBy.SortName };
-                    config.QueryParameters.SortOrder = new[] { SortOrder.Ascending };
-                    config.QueryParameters.StartIndex = startIndex;
-                    config.QueryParameters.Limit = limit;
-                    if (!string.IsNullOrWhiteSpace(searchTerm))
-                    {
-                        config.QueryParameters.SearchTerm = searchTerm;
-                    }
-                },
-                cancellationToken: cancellationToken).ConfigureAwait(false);
+            var query = Query(new[] { BaseItemKind.Playlist }, PickerFields, new[] { ItemSortBy.SortName });
+            query.Recursive = true;
+            query.StartIndex = startIndex;
+            query.Limit = limit;
+            query.SearchTerm = string.IsNullOrWhiteSpace(searchTerm) ? null : searchTerm;
+            return await CatalogItemsAsync(query, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -343,42 +323,20 @@ public partial class SourceServerClient
     {
         try
         {
-            var client = GetApiClient();
-            return await client.Items.GetAsync(
-                config =>
-                {
-                    config.QueryParameters.ParentId = libraryId;
-                    config.QueryParameters.Fields = new[] { ItemFields.Path, ItemFields.Overview, ItemFields.DateCreated };
-                    config.QueryParameters.SortBy = new[] { ItemSortBy.SortName };
-                    config.QueryParameters.SortOrder = new[] { SortOrder.Ascending };
-                    config.QueryParameters.StartIndex = startIndex;
-                    config.QueryParameters.Limit = limit;
-                    config.QueryParameters.EnableImageTypes = new[] { ImageType.Primary };
-                    config.QueryParameters.ImageTypeLimit = 1;
+            var searching = !string.IsNullOrWhiteSpace(searchTerm);
 
-                    // Search only works recursively, so it is limited to top level types.
-                    if (!string.IsNullOrWhiteSpace(searchTerm))
-                    {
-                        config.QueryParameters.SearchTerm = searchTerm;
-                        config.QueryParameters.Recursive = true;
-                        config.QueryParameters.IncludeItemTypes = new[]
-                        {
-                            BaseItemKind.Movie, BaseItemKind.Series, BaseItemKind.BoxSet,
-                            BaseItemKind.MusicAlbum, BaseItemKind.MusicArtist
-                        };
-                    }
-                    else
-                    {
-                        config.QueryParameters.Recursive = false;
-                        config.QueryParameters.IncludeItemTypes = new[]
-                        {
-                            BaseItemKind.Movie, BaseItemKind.Series, BaseItemKind.BoxSet,
-                            BaseItemKind.MusicAlbum, BaseItemKind.MusicArtist,
-                            BaseItemKind.Audio, BaseItemKind.Video
-                        };
-                    }
-                },
-                cancellationToken: cancellationToken).ConfigureAwait(false);
+            // Search only works recursively, so it is limited to top level types.
+            var kinds = searching
+                ? new[] { BaseItemKind.Movie, BaseItemKind.Series, BaseItemKind.BoxSet, BaseItemKind.MusicAlbum, BaseItemKind.MusicArtist }
+                : new[] { BaseItemKind.Movie, BaseItemKind.Series, BaseItemKind.BoxSet, BaseItemKind.MusicAlbum, BaseItemKind.MusicArtist, BaseItemKind.Audio, BaseItemKind.Video };
+            var query = Query(kinds, new[] { ItemFields.Path, ItemFields.Overview, ItemFields.DateCreated }, new[] { ItemSortBy.SortName });
+            query.ParentId = libraryId;
+            query.StartIndex = startIndex;
+            query.Limit = limit;
+            query.EnableImages = true;
+            query.Recursive = searching;
+            query.SearchTerm = searching ? searchTerm : null;
+            return await CatalogItemsAsync(query, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -397,21 +355,15 @@ public partial class SourceServerClient
     {
         try
         {
-            var client = GetApiClient();
-            var result = await client.Items.GetAsync(
-                config =>
-                {
-                    config.QueryParameters.ParentId = libraryId;
-                    config.QueryParameters.Recursive = true;
-                    config.QueryParameters.IncludeItemTypes = new[] { BaseItemKind.Movie, BaseItemKind.Episode, BaseItemKind.Audio, BaseItemKind.Video };
-                    config.QueryParameters.StartIndex = 0;
-                    config.QueryParameters.Limit = 0;
-                },
-                cancellationToken: cancellationToken).ConfigureAwait(false);
+            var query = Query(MediaKinds);
+            query.ParentId = libraryId;
+            query.Recursive = true;
+            query.Limit = 1;
+            var result = await CatalogItemsAsync(query, cancellationToken).ConfigureAwait(false);
 
             return result?.TotalRecordCount ?? 0;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException and not Microsoft.Kiota.Abstractions.ApiException { ResponseStatusCode: >= 400 })
+        catch (Exception ex) when (ex is not OperationCanceledException && !Answered(ex))
         {
             _logger.LogWarning(ex, "Failed to get item count for library {LibraryId}", libraryId);
             return 0;
@@ -443,22 +395,15 @@ public partial class SourceServerClient
         BaseItemDtoQueryResult? page;
         try
         {
-            var client = GetApiClient();
-            page = await client.Items.GetAsync(
-                config =>
-                {
-                    config.QueryParameters.ParentId = libraryId;
-                    config.QueryParameters.Recursive = true;
-                    config.QueryParameters.IncludeItemTypes = includeTypes;
-                    config.QueryParameters.Fields = new[] { ItemFields.Path };
-                    config.QueryParameters.MinDateLastSaved = changedSince.HasValue ? new DateTimeOffset(Siphonophore.Stolon.UtcTime.AsUtc(changedSince.Value)) : null;
-                    config.QueryParameters.SortBy = new[] { ItemSortBy.DateCreated, ItemSortBy.SortName, ItemSortBy.IndexNumber };
-                    config.QueryParameters.StartIndex = startIndex;
-                    config.QueryParameters.Limit = limit;
-                },
-                cancellationToken: cancellationToken).ConfigureAwait(false);
+            var query = Query(includeTypes, new[] { ItemFields.Path }, new[] { ItemSortBy.DateCreated, ItemSortBy.SortName, ItemSortBy.IndexNumber });
+            query.ParentId = libraryId;
+            query.Recursive = true;
+            query.MinDateLastSaved = changedSince.HasValue ? UtcTime.AsUtc(changedSince.Value) : null;
+            query.StartIndex = startIndex;
+            query.Limit = limit;
+            page = await CatalogItemsAsync(query, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException and not Microsoft.Kiota.Abstractions.ApiException { ResponseStatusCode: >= 400 })
+        catch (Exception ex) when (ex is not OperationCanceledException && !Answered(ex))
         {
             throw new InvalidOperationException($"Failed to get item paths from library {libraryId} at index {startIndex}: {ex.Message}", ex);
         }
@@ -493,16 +438,12 @@ public partial class SourceServerClient
         for (var i = 0; i < ids.Count; i += batchSize)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var chunk = ids.Skip(i).Take(batchSize).Cast<Guid?>().ToArray();
+            var chunk = ids.Skip(i).Take(batchSize).ToArray();
 
-            var client = GetApiClient();
-            var response = await client.Items.GetAsync(
-                config =>
-                {
-                    config.QueryParameters.Ids = chunk;
-                    config.QueryParameters.Fields = fields;
-                },
-                cancellationToken: cancellationToken).ConfigureAwait(false);
+            var query = Query(fields: fields);
+            query.Ids.AddRange(chunk);
+            query.Limit = chunk.Length;
+            var response = await CatalogItemsAsync(query, cancellationToken).ConfigureAwait(false);
 
             if (response?.Items != null)
             {
@@ -523,35 +464,31 @@ public partial class SourceServerClient
     /// <returns>The item, or null when the server holds none by that id.</returns>
     public async Task<BaseItemDto?> FindItemDetailsAsync(Guid itemId, CancellationToken cancellationToken = default)
     {
-        var client = GetApiClient();
-        var result = await client.Items.GetAsync(
-            config =>
-            {
-                config.QueryParameters.Ids = new Guid?[] { itemId };
-                config.QueryParameters.Fields = new[] { ItemFields.Path, ItemFields.DateCreated, ItemFields.MediaSources, ItemFields.MediaStreams, ItemFields.ProviderIds };
-            },
-            cancellationToken: cancellationToken).ConfigureAwait(false);
+        var query = Query(fields: new[] { ItemFields.Path, ItemFields.DateCreated, ItemFields.MediaSources, ItemFields.MediaStreams, ItemFields.ProviderIds });
+        query.Ids.Add(itemId);
+        var result = await CatalogItemsAsync(query, cancellationToken).ConfigureAwait(false);
         await ApplyPeerLinksAsync(result?.Items, cancellationToken).ConfigureAwait(false);
         return result?.Items?.FirstOrDefault();
     }
 
     /// <summary>
-    /// Says whether the server holds an item by its id, by reading the item's folders. Unlike a list by ids, this also finds a film's other version.
+    /// Says whether the server offers an item by its id, by reading the item's image list. Unlike a list by ids, this also finds a film's other version.
     /// </summary>
     /// <param name="itemId">The source id of the item.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
-    /// <returns><c>true</c> when the server holds the item, and <c>false</c> when it answers that it holds none.</returns>
+    /// <returns><c>true</c> when the server offers the item, and <c>false</c> when it answers that it offers none.</returns>
+    /// <exception cref="HttpRequestException">Thrown when the server could not be asked or failed.</exception>
     public async Task<bool> HoldsItemAsync(Guid itemId, CancellationToken cancellationToken = default)
     {
-        try
-        {
-            await GetApiClient().Items[itemId].Ancestors.GetAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
-            return true;
-        }
-        catch (Microsoft.Kiota.Abstractions.ApiException ex) when (ex.ResponseStatusCode == 404)
+        using var request = new HttpRequestMessage(HttpMethod.Get, _serverUrl + ImagesPath(itemId));
+        using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
             return false;
         }
+
+        response.EnsureSuccessStatusCode();
+        return true;
     }
 
     /// <summary>
@@ -584,11 +521,10 @@ public partial class SourceServerClient
         var ownershipTransferred = false;
         try
         {
-            var url = $"{_serverUrl}/Items/{itemId}/Download";
+            var url = _serverUrl + FilePath(itemId);
             RangeConditionHeaderValue? ifRange = null;
             var resume = from > 0 && SourceDownload.TryParseIfRange(validator, out ifRange);
             request = new HttpRequestMessage(HttpMethod.Get, url);
-            AddAuthorizationHeader(request);
             if (resume)
             {
                 request.Headers.Range = new RangeHeaderValue(from, null);
@@ -641,8 +577,8 @@ public partial class SourceServerClient
     }
 
     /// <summary>
-    /// Lists an item's external subtitle files, the only external streams Jellyfin can serve for download. A
-    /// failure to read the item throws, so an empty list always means the source has none.
+    /// Lists an item's external subtitle files, the companions this server copies. A failure to read the item
+    /// throws, so an empty list always means the source has none.
     /// </summary>
     /// <param name="itemId">The source id of the item whose subtitles are listed.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
@@ -671,7 +607,7 @@ public partial class SourceServerClient
                 continue;
             }
 
-            // No route serves external audio, and asking for one returns the main file.
+            // Only subtitles are copied beside a file.
             if (stream.Type != MediaStream_Type.Subtitle)
             {
                 skippedNonSubtitle++;
@@ -693,7 +629,7 @@ public partial class SourceServerClient
         if (skippedNonSubtitle > 0)
         {
             _logger.LogDebug(
-                "Item {ItemId} has {Count} external non-subtitle stream(s) (e.g. audio) that cannot be downloaded via the API. Skipping",
+                "Item {ItemId} has {Count} external non-subtitle stream(s), such as audio, which are not copied. Skipping",
                 itemId, skippedNonSubtitle);
         }
 
@@ -701,8 +637,7 @@ public partial class SourceServerClient
     }
 
     /// <summary>
-    /// Downloads an external subtitle in its own format through the subtitle stream route. Routes that take a
-    /// path serve the item's main file instead, which would write video into the subtitle.
+    /// Downloads an external subtitle file as it is on the source.
     /// </summary>
     /// <param name="itemId">The source id of the item the subtitle belongs to.</param>
     /// <param name="companion">The subtitle stream to download.</param>
@@ -716,19 +651,8 @@ public partial class SourceServerClient
         var ownershipTransferred = false;
         try
         {
-            var format = Path.GetExtension(companion.SourcePath).TrimStart('.').ToLowerInvariant();
-
-            // A path without an extension falls back to the codec, so nothing is converted.
-            if (string.IsNullOrEmpty(format))
-            {
-                format = string.Equals(companion.Codec, "subrip", StringComparison.OrdinalIgnoreCase)
-                    ? "srt"
-                    : companion.Codec?.ToLowerInvariant() ?? "srt";
-            }
-
-            var url = $"{_serverUrl}/Videos/{itemId}/{Uri.EscapeDataString(companion.MediaSourceId)}/Subtitles/{companion.StreamIndex}/Stream.{Uri.EscapeDataString(format)}";
+            var url = _serverUrl + CompanionPath(itemId, companion.StreamIndex);
             request = new HttpRequestMessage(HttpMethod.Get, url);
-            AddAuthorizationHeader(request);
 
             response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();

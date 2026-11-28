@@ -646,8 +646,6 @@ public sealed class LinkCacheTests : IDisposable
 
         public string DecryptApiKey(string protectedKey) => protectedKey;
 
-        public string ResolveRequestApiKey(string? requestApiKey, string? serverKey, string? requestUrl) => requestApiKey ?? string.Empty;
-
         public void SaveConfiguration()
         {
         }

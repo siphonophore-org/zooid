@@ -138,7 +138,7 @@ public sealed class LinkStorageTests : IDisposable
         var url = _files.UrlFor("abc");
         var key = url[(url.IndexOf("?k=", StringComparison.Ordinal) + 3)..];
 
-        Assert.StartsWith("http://127.0.0.1:8096/Sync/Link/abc?k=", url, StringComparison.Ordinal);
+        Assert.StartsWith("http://127.0.0.1:8096/Zooid/Link/abc?k=", url, StringComparison.Ordinal);
         Assert.True(_files.SecretMatches("abc", key));
         Assert.False(_files.SecretMatches("abd", key));
         Assert.False(_files.SecretMatches("abc", key + "x"));
@@ -372,7 +372,7 @@ public sealed class LinkStorageTests : IDisposable
         config.Servers.Add(new SourceServer
         {
             Url = "http://source",
-            ApiKey = "key",
+            Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true },
             LibraryMappings = { new LibraryMapping { SourceLibraryId = "s", LocalLibraryId = "l", LocalRootPath = Path.Combine(_dir, "media"), SourceRootPath = "/src" } }
         });
         return config;
@@ -643,7 +643,7 @@ public sealed class LinkStorageTests : IDisposable
         _table.Upsert(Row("cccc", Media("Copy.mkv"), StorageMode.Copy, status: SyncStatus.Synced));
         var answer = "{\"Items\":[{\"ItemId\":\"aaaa\",\"Exists\":false,\"Reason\":\"the file is no longer on the source\"},{\"ItemId\":\"bbbb\",\"Exists\":true,\"Size\":4321}]}";
         var handler = new DescribeHandler(() => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(answer, Encoding.UTF8, "application/json") });
-        using var client = new SourceServerClient(NullLogger<SourceServerClient>.Instance, new HttpClient(handler), "http://peer", "k", "test", "0");
+        using var client = new SourceServerClient(NullLogger<SourceServerClient>.Instance, new HttpClient(handler), "http://peer", "0");
 
         var found = await Verifier().VerifyAsync(_table, key => key == "server" ? client : null, CancellationToken.None);
 
@@ -709,7 +709,7 @@ public sealed class LinkStorageTests : IDisposable
     {
         _table.Upsert(Row("aaaa", Media("A.strm"), StorageMode.Link, status: SyncStatus.Synced));
         var handler = new DescribeHandler(() => new HttpResponseMessage(status) { Content = new StringContent("linking is not allowed for local here") });
-        using var client = new SourceServerClient(NullLogger<SourceServerClient>.Instance, new HttpClient(handler), "http://peer", "k", "test", "0");
+        using var client = new SourceServerClient(NullLogger<SourceServerClient>.Instance, new HttpClient(handler), "http://peer", "0");
 
         await Verifier().VerifyAsync(_table, _ => client, CancellationToken.None);
 

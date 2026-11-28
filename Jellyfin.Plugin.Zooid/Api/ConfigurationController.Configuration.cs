@@ -9,7 +9,6 @@ using Jellyfin.Plugin.Zooid.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.ContentSync.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Clients;
-using Jellyfin.Plugin.Zooid.Utilities;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
@@ -17,165 +16,15 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Zooid.Api;
 
 /// <summary>
-/// The routes that test a connection, sign in, and browse another server while a server entry is set up.
+/// The routes that browse a connected server while a server entry is set up.
 /// </summary>
 public partial class ConfigurationController
 {
     /// <summary>
-    /// Tests the connection to another server with its API Key.
+    /// Lists the libraries a connected server offers this one.
     /// </summary>
-    /// <param name="request">The Server URL and API Key to test.</param>
-    /// <param name="cancellationToken">Cancels the calls to the other server.</param>
-    /// <returns>What the server reported, or why the test failed.</returns>
-    [HttpPost("TestConnection")]
-    [ProducesResponseType(StatusCodes.Status200OK)]
-    public async Task<ActionResult<ConnectionTestResult>> TestConnection([FromBody] TestConnectionRequest request, CancellationToken cancellationToken)
-    {
-        var urlValidation = await ValidateServerUrlAsync(request.ServerUrl, request.AllowPrivateNetwork, cancellationToken).ConfigureAwait(false);
-        if (!urlValidation.IsValid)
-        {
-            return Ok(new ConnectionTestResult
-            {
-                Success = false,
-                Message = urlValidation.Message
-            });
-        }
-
-        if (string.IsNullOrWhiteSpace(request.ApiKey))
-        {
-            return Ok(new ConnectionTestResult
-            {
-                Success = false,
-                Message = Text(TranslationKeys.ErrorEnterApiKey)
-            });
-        }
-
-        SourceServerClient client;
-        try
-        {
-            client = _clientFactory.Create(new SourceServer
-            {
-                Url = urlValidation.NormalizedUrl!,
-                ApiKey = ResolveRequestApiKey(request.ApiKey, request.ServerKey, urlValidation.NormalizedUrl),
-                AllowPrivateNetwork = request.AllowPrivateNetwork
-            });
-        }
-        // The factory runs the SSRF guard again, and the page shows its reason.
-        catch (ArgumentException ex)
-        {
-            return Ok(new ConnectionTestResult
-            {
-                Success = false,
-                ErrorMessage = ex.Message,
-                Message = ex.Message
-            });
-        }
-
-        using (client)
-        {
-            var tested = await client.TestConnectionAsync(StolonTranslations.RequestLanguage(Request), cancellationToken).ConfigureAwait(false);
-            if (tested.Success)
-            {
-                (tested.SyncAccess, tested.SyncAccessMessage) = await client.CheckSyncAccessAsync(StolonTranslations.RequestLanguage(Request), cancellationToken).ConfigureAwait(false);
-            }
-
-            return Ok(tested);
-        }
-    }
-
-    /// <summary>
-    /// Signs in to another server with a username and password to get an access token.
-    /// </summary>
-    /// <param name="request">The Server URL and the credentials to sign in with.</param>
-    /// <param name="cancellationToken">Cancels the calls to the other server.</param>
-    /// <returns>The access token when the sign in worked, or why it did not.</returns>
-    [HttpPost("Authenticate")]
-    [ProducesResponseType(StatusCodes.Status200OK)]
-    public async Task<ActionResult<AuthenticateResponse>> Authenticate([FromBody] AuthenticateRequest request, CancellationToken cancellationToken)
-    {
-        var urlValidation = await ValidateServerUrlAsync(request.ServerUrl, request.AllowPrivateNetwork, cancellationToken).ConfigureAwait(false);
-        if (!urlValidation.IsValid)
-        {
-            return Ok(new AuthenticateResponse
-            {
-                Success = false,
-                Message = urlValidation.Message
-            });
-        }
-
-        if (string.IsNullOrWhiteSpace(request.Username))
-        {
-            return Ok(new AuthenticateResponse
-            {
-                Success = false,
-                Message = Text(TranslationKeys.ErrorEnterUsername)
-            });
-        }
-
-        if (string.IsNullOrWhiteSpace(request.Password))
-        {
-            return Ok(new AuthenticateResponse
-            {
-                Success = false,
-                Message = Text(TranslationKeys.ErrorEnterPassword)
-            });
-        }
-
-        var result = await SourceServerClient.AuthenticateAsync(
-            _httpClientFactory,
-            urlValidation.NormalizedUrl!,
-            request.Username,
-            request.Password,
-            _configManager.LocalServerName,
-            _configManager.PluginVersion,
-            request.AllowPrivateNetwork,
-            StolonTranslations.RequestLanguage(Request),
-            cancellationToken).ConfigureAwait(false);
-
-        if (!result.Success)
-        {
-            result.Message ??= Text(TranslationKeys.ErrorAuthenticationFailed);
-            return Ok(result);
-        }
-
-        SourceServerClient client;
-        try
-        {
-            client = _clientFactory.Create(new SourceServer
-            {
-                Url = urlValidation.NormalizedUrl!,
-                ApiKey = result.AccessToken!,
-                AllowPrivateNetwork = request.AllowPrivateNetwork
-            });
-        }
-        catch (ArgumentException ex)
-        {
-            result.Success = false;
-            result.Message = ex.Message;
-            return Ok(result);
-        }
-
-        using (client)
-        {
-            var connectionTest = await client.TestConnectionAsync(StolonTranslations.RequestLanguage(Request), cancellationToken).ConfigureAwait(false);
-
-            result.ServerName = connectionTest.ServerName;
-            result.ServerId = connectionTest.ServerId;
-            result.Message = Text(TranslationKeys.MessageSignedIn);
-            if (connectionTest.Success)
-            {
-                (result.SyncAccess, result.SyncAccessMessage) = await client.CheckSyncAccessAsync(StolonTranslations.RequestLanguage(Request), cancellationToken).ConfigureAwait(false);
-            }
-        }
-
-        return Ok(result);
-    }
-
-    /// <summary>
-    /// Lists the libraries of another server.
-    /// </summary>
-    /// <param name="request">The Server URL and API Key to connect with.</param>
-    /// <param name="cancellationToken">Cancels the calls to the other server.</param>
+    /// <param name="request">The saved server entry to ask.</param>
+    /// <param name="cancellationToken">Cancels the call to the other server.</param>
     /// <returns>The libraries, or 400 with the reason.</returns>
     [HttpPost("GetSourceLibraries")]
     [ProducesResponseType(StatusCodes.Status200OK)]
@@ -184,30 +33,17 @@ public partial class ConfigurationController
         [FromBody] TestConnectionRequest request,
         CancellationToken cancellationToken)
     {
-        var urlValidation = await ValidateServerUrlAsync(request.ServerUrl, request.AllowPrivateNetwork, cancellationToken).ConfigureAwait(false);
-        if (!urlValidation.IsValid)
+        ArgumentNullException.ThrowIfNull(request);
+        var server = _configManager.Configuration.FindServer(request.ServerKey);
+        if (server is null || !server.IsConfigured)
         {
-            return BadRequest(urlValidation.Message);
-        }
-
-        if (string.IsNullOrWhiteSpace(request.ApiKey))
-        {
-            return BadRequest(Text(TranslationKeys.ErrorEnterApiKey));
+            return BadRequest(Text(TranslationKeys.ErrorServerNotConfigured));
         }
 
         try
         {
-            using var client = _clientFactory.Create(new SourceServer
-            {
-                Url = urlValidation.NormalizedUrl!,
-                ApiKey = ResolveRequestApiKey(request.ApiKey, request.ServerKey, urlValidation.NormalizedUrl),
-                AllowPrivateNetwork = request.AllowPrivateNetwork
-            });
-
-            var authenticatedUserId = request.AuthenticatedUserId
-                ?? _configManager.Configuration.FindServer(request.ServerKey)?.AuthenticatedUserId;
-
-            var libraries = await client.GetLibrariesAsync(authenticatedUserId, cancellationToken).ConfigureAwait(false);
+            using var client = _clientFactory.Create(server);
+            var libraries = await client.GetLibrariesAsync(cancellationToken).ConfigureAwait(false);
 
             return Ok(libraries.Select(l => new LibraryDto
             {
@@ -216,7 +52,7 @@ public partial class ConfigurationController
                 Locations = l.Locations?.ToList() ?? new List<string>()
             }).ToList());
         }
-        // The factory's SSRF guard refused the URL, and the page shows its reason.
+        // The factory refused the entry, and the page shows its reason.
         catch (ArgumentException ex)
         {
             return BadRequest(ex.Message);
@@ -224,62 +60,6 @@ public partial class ConfigurationController
         catch (HttpRequestException ex)
         {
             _logger.LogError(ex, "Failed to get libraries from source server");
-            return BadRequest(Text(TranslationKeys.ErrorConnectSeeLog));
-        }
-    }
-
-    /// <summary>
-    /// Lists the users of another server.
-    /// </summary>
-    /// <param name="request">The Server URL and API Key to connect with.</param>
-    /// <param name="cancellationToken">Cancels the calls to the other server.</param>
-    /// <returns>The users, or 400 with the reason.</returns>
-    [HttpPost("GetSourceUsers")]
-    [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public async Task<ActionResult<List<UserInfoDto>>> GetSourceUsers(
-        [FromBody] TestConnectionRequest request,
-        CancellationToken cancellationToken)
-    {
-        var urlValidation = await ValidateServerUrlAsync(request.ServerUrl, request.AllowPrivateNetwork, cancellationToken).ConfigureAwait(false);
-        if (!urlValidation.IsValid)
-        {
-            return BadRequest(urlValidation.Message);
-        }
-
-        if (string.IsNullOrWhiteSpace(request.ApiKey))
-        {
-            return BadRequest(Text(TranslationKeys.ErrorEnterApiKey));
-        }
-
-        try
-        {
-            using var client = _clientFactory.Create(new SourceServer
-            {
-                Url = urlValidation.NormalizedUrl!,
-                ApiKey = ResolveRequestApiKey(request.ApiKey, request.ServerKey, urlValidation.NormalizedUrl),
-                AllowPrivateNetwork = request.AllowPrivateNetwork
-            });
-
-            var authenticatedUserId = request.AuthenticatedUserId
-                ?? _configManager.Configuration.FindServer(request.ServerKey)?.AuthenticatedUserId;
-
-            var users = await client.GetUsersAsync(authenticatedUserId, cancellationToken).ConfigureAwait(false);
-
-            return Ok(users.Select(u => new UserInfoDto
-            {
-                Id = u.Id?.ToString() ?? string.Empty,
-                Name = u.Name ?? string.Empty
-            }).ToList());
-        }
-        // The factory's SSRF guard refused the URL, and the page shows its reason.
-        catch (ArgumentException ex)
-        {
-            return BadRequest(ex.Message);
-        }
-        catch (HttpRequestException ex)
-        {
-            _logger.LogError(ex, "Failed to get users from source server");
             return BadRequest(Text(TranslationKeys.ErrorConnectSeeLog));
         }
     }
@@ -390,48 +170,5 @@ public partial class ConfigurationController
             _logger.LogWarning(ex, "Failed to get source files for library {LibraryId}", SanitizeForLog(libraryId));
             return BadRequest(Text(TranslationKeys.ErrorLoadServerItems));
         }
-    }
-
-    /// <summary>
-    /// Checks a Server URL with the SSRF guard the client factory enforces and returns it normalized, keeping any sub path a reverse proxy serves Jellyfin at.
-    /// A name is resolved here, so a refused name is reported when the entry is saved.
-    /// </summary>
-    private async Task<ValidateUrlResponse> ValidateServerUrlAsync(string url, bool allowPrivateNetwork, CancellationToken cancellationToken)
-    {
-        using var scope = StolonTranslations.UseLanguage(StolonTranslations.RequestLanguage(Request));
-        var ssrfError = await ConfigurationUtilities.ValidateServerUrlForSsrfAsync(url, allowPrivateNetwork, cancellationToken).ConfigureAwait(false);
-        if (ssrfError != null)
-        {
-            return new ValidateUrlResponse
-            {
-                IsValid = false,
-                Message = ssrfError
-            };
-        }
-
-        var uri = new Uri(url, UriKind.Absolute);
-
-        var isLocalhost = uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
-                          uri.Host.Equals("127.0.0.1", StringComparison.Ordinal) ||
-                          uri.Host.Equals("::1", StringComparison.Ordinal);
-
-        var normalizedUrl = $"{uri.Scheme}://{uri.Host}";
-        if (!uri.IsDefaultPort)
-        {
-            normalizedUrl += $":{uri.Port}";
-        }
-
-        var path = uri.AbsolutePath.TrimEnd('/');
-        if (!string.IsNullOrEmpty(path))
-        {
-            normalizedUrl += path;
-        }
-
-        return new ValidateUrlResponse
-        {
-            IsValid = true,
-            NormalizedUrl = normalizedUrl,
-            Message = isLocalhost ? Text(TranslationKeys.WarningLocalhostUrl) : null
-        };
     }
 }

@@ -38,10 +38,19 @@ public class AuthorizationTests
         action.GetCustomAttributes<Jellyfin.Plugin.Zooid.Api.ZooidSignedAttribute>(inherit: true).Any()
         || action.DeclaringType!.GetCustomAttributes<Jellyfin.Plugin.Zooid.Api.ZooidSignedAttribute>(inherit: true).Any();
 
+    // The controllers another server's Zooid calls. Each skips Jellyfin's sign in only for the signature check.
+    private static readonly Type[] SignedControllers =
+    {
+        typeof(Jellyfin.Plugin.Zooid.Api.PeerController),
+        typeof(Jellyfin.Plugin.Zooid.Api.ZooidCatalogController),
+        typeof(Jellyfin.Plugin.Zooid.Api.ZooidMetadataController),
+        typeof(Jellyfin.Plugin.Zooid.Api.ZooidContentController),
+    };
+
     [Fact]
     public void EveryController_RequiresElevation_ExceptThePeerRoutes()
     {
-        var peerRoutes = new[] { typeof(Jellyfin.Plugin.Zooid.Api.PeerPairController), typeof(Jellyfin.Plugin.Zooid.Api.PeerController), typeof(Jellyfin.Plugin.Zooid.Api.ConnectController) };
+        var peerRoutes = new[] { typeof(Jellyfin.Plugin.Zooid.Api.ConnectController) };
         var controllers = PluginAssembly.GetTypes().Where(t => typeof(ControllerBase).IsAssignableFrom(t) && !t.IsAbstract && !peerRoutes.Contains(t) && t != LinkRoute && !SignedController(t)).ToList();
         Assert.NotEmpty(controllers);
         foreach (var controller in controllers)
@@ -52,14 +61,39 @@ public class AuthorizationTests
         }
     }
 
+    /// <summary>
+    /// The signed controllers are exactly the peer, catalog, metadata, and content routes, each anonymous only alongside the signature check, under Zooid/.
+    /// True: every route another server calls needs a request an accepted connection signed.
+    /// False: a peer route would be open to any caller, or an operator route would skip sign in.
+    /// </summary>
     [Fact]
-    public void PeerRoutes_AreGuardedByTheWhitelist()
+    public void SignedControllers_AreAnonymousOnlyThroughTheSignatureCheck()
     {
-        foreach (var controller in new[] { typeof(Jellyfin.Plugin.Zooid.Api.PeerPairController), typeof(Jellyfin.Plugin.Zooid.Api.PeerController) })
+        var signed = PluginAssembly.GetTypes().Where(t => typeof(ControllerBase).IsAssignableFrom(t) && !t.IsAbstract && SignedController(t)).OrderBy(t => t.Name, StringComparer.Ordinal).ToList();
+        Assert.Equal(SignedControllers.OrderBy(t => t.Name, StringComparer.Ordinal), signed);
+        foreach (var controller in SignedControllers)
         {
-            Assert.NotEmpty(controller.GetCustomAttributes<AuthorizeAttribute>(inherit: true));
-            Assert.NotEmpty(controller.GetCustomAttributes<Jellyfin.Plugin.Zooid.Api.PeerCallerGuardAttribute>(inherit: true));
+            Assert.NotEmpty(controller.GetCustomAttributes<AllowAnonymousAttribute>(inherit: true));
+            Assert.Empty(controller.GetCustomAttributes<AuthorizeAttribute>(inherit: true));
+            Assert.StartsWith("Zooid/", controller.GetCustomAttribute<RouteAttribute>()!.Template, StringComparison.Ordinal);
         }
+    }
+
+    /// <summary>
+    /// A route whose answer is streamed unsigned sits only on a signed controller.
+    /// True: the stream exemption only ever skips signing the answer, never checking the request.
+    /// False: a route could stream files with no signature check at all.
+    /// </summary>
+    [Fact]
+    public void StreamRoutes_AreOnlyOnSignedControllers()
+    {
+        var streams = PluginAssembly.GetTypes()
+            .Where(t => typeof(ControllerBase).IsAssignableFrom(t) && !t.IsAbstract)
+            .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+            .Where(m => m.GetCustomAttributes<Jellyfin.Plugin.Zooid.Api.ZooidStreamAttribute>().Any())
+            .ToList();
+        Assert.NotEmpty(streams);
+        Assert.All(streams, m => Assert.True(Signed(m), $"{m.DeclaringType!.Name}.{m.Name} streams without a signature check"));
     }
 
     [Fact]

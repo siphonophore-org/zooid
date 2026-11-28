@@ -13,8 +13,8 @@ namespace Jellyfin.Plugin.Zooid.Services.Clients;
 /// </summary>
 public partial class SourceServerClient
 {
-    /// <summary>How many people one page of the list asks for.</summary>
-    public const int PersonPageSize = 2000;
+    /// <summary>How many people one page of the list asks for, the most one catalog page holds.</summary>
+    public const int PersonPageSize = Models.Catalog.CatalogQuery.MaxLimit;
 
     /// <summary>The fields the People scan compares, lock state included.</summary>
     private static readonly ItemFields[] PersonFields =
@@ -30,9 +30,8 @@ public partial class SourceServerClient
     };
 
     /// <summary>
-    /// Reads every person from the source, a page at a time from <c>/Items</c>, so no one request has to carry the whole catalog.
-    /// A name the source holds twice is settled by asking the source for that name, which keeps the person <c>/Persons</c> lists.
-    /// A source that lists nothing this way is asked once through the unpaged <c>/Persons</c> call, which an older source needs for a standard user's key.
+    /// Reads every person from the source, a page at a time from its catalog, so no one request has to carry the whole catalog.
+    /// A name the source holds twice is settled by asking the source for that name.
     /// Throws on any failure, since a partial list would make the People scan prune rows for people it never saw.
     /// </summary>
     /// <param name="cancellationToken">Cancels the request.</param>
@@ -42,9 +41,7 @@ public partial class SourceServerClient
         CancellationToken cancellationToken = default)
     {
         var paged = await GetPersonPagesAsync(cancellationToken).ConfigureAwait(false);
-        return paged.Count > 0
-            ? await KeepOnePersonForEachNameAsync(paged, cancellationToken).ConfigureAwait(false)
-            : await GetPersonsUnpagedAsync(cancellationToken).ConfigureAwait(false);
+        return await KeepOnePersonForEachNameAsync(paged, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -52,25 +49,17 @@ public partial class SourceServerClient
     /// </summary>
     private async Task<List<BaseItemDto>> GetPersonPagesAsync(CancellationToken cancellationToken)
     {
-        var client = GetApiClient();
         var people = new List<BaseItemDto>();
         var ids = new HashSet<Guid>();
         await PageThroughAsync(
             async (startIndex, pageSize, ct) =>
             {
-                var page = await client.Items.GetAsync(
-                    config =>
-                    {
-                        config.QueryParameters.IncludeItemTypes = new[] { BaseItemKind.Person };
-                        config.QueryParameters.Recursive = true;
-                        config.QueryParameters.Fields = PersonFields;
-
-                        // A fixed order, so a page boundary never repeats or skips a person.
-                        config.QueryParameters.SortBy = new[] { ItemSortBy.SortName, ItemSortBy.DateCreated };
-                        config.QueryParameters.StartIndex = startIndex;
-                        config.QueryParameters.Limit = pageSize;
-                    },
-                    ct).ConfigureAwait(false);
+                // A fixed order, so a page boundary never repeats or skips a person.
+                var query = Query(new[] { BaseItemKind.Person }, PersonFields, new[] { ItemSortBy.SortName, ItemSortBy.DateCreated });
+                query.Recursive = true;
+                query.StartIndex = startIndex;
+                query.Limit = pageSize;
+                var page = await CatalogItemsAsync(query, ct).ConfigureAwait(false);
 
                 // A missing answer read as no people would prune every row.
                 return page?.Items is null
@@ -126,31 +115,5 @@ public partial class SourceServerClient
 
         _logger.LogDebug("The source holds {Count} names under more than one person, and its lookup by name settled each", doubled.Count);
         return people.Where(p => !dropped.Contains(p)).ToList();
-    }
-
-    /// <summary>
-    /// Reads every person in one unpaged <c>/Persons</c> call, which is sent once and may take thirty minutes on a large source.
-    /// </summary>
-    private async Task<IReadOnlyList<BaseItemDto>> GetPersonsUnpagedAsync(CancellationToken cancellationToken)
-    {
-        var client = GetApiClient();
-        var result = await client.Persons.GetAsync(
-            config =>
-            {
-                config.QueryParameters.Fields = PersonFields;
-
-                // A source with a large catalog takes minutes to start this answer.
-                config.Options.Add(new SlowAnswerOption());
-            },
-            cancellationToken).ConfigureAwait(false);
-
-        // A missing answer read as no people would prune every row.
-        if (result?.Items == null)
-        {
-            throw new InvalidOperationException(
-                "Source server returned no response fetching the Persons catalog");
-        }
-
-        return result.Items;
     }
 }

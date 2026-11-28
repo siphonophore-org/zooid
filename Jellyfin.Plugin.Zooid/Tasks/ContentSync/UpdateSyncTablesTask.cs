@@ -13,6 +13,7 @@ using Jellyfin.Plugin.Zooid.Models.ContentSync;
 using Jellyfin.Plugin.Zooid.Models.ContentSync.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
+using Jellyfin.Plugin.Zooid.Services.ContentSync;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Cleanup;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Tables;
 using Jellyfin.Plugin.Zooid.Services.Database;
@@ -145,6 +146,8 @@ public class UpdateSyncTablesTask
     /// <param name="applicationHost">Gives this server's id and name.</param>
     /// <param name="rehomer">Points links at another server, or null when linking is not available.</param>
     /// <param name="statistics">Keeps what each scan found for the Statistics page, or null to keep nothing.</param>
+    /// <param name="userManager">Finds the local users the watched filter names, or null to skip the filter.</param>
+    /// <param name="userData">Reads whether those users played a file, or null to skip the filter.</param>
     public UpdateSyncTablesTask(
         ILogger<UpdateSyncTablesTask> logger,
         IPluginConfigurationManager configManager,
@@ -155,16 +158,22 @@ public class UpdateSyncTablesTask
         LinkFiles? linkFiles = null,
         MediaBrowser.Controller.IServerApplicationHost? applicationHost = null,
         LinkRehomer? rehomer = null,
-        SyncStatisticsStore? statistics = null)
+        SyncStatisticsStore? statistics = null,
+        IUserManager? userManager = null,
+        IUserDataManager? userData = null)
         : base(logger, manager, clientFactory, configManager, watermarks, statistics)
     {
         _libraryManager = libraryManager;
+        _userManager = userManager;
+        _userData = userData;
         _linkFiles = linkFiles;
         _localServerId = applicationHost?.SystemId;
         _rehomer = rehomer;
     }
 
     private readonly LinkRehomer? _rehomer;
+    private readonly IUserManager? _userManager;
+    private readonly IUserDataManager? _userData;
 
     /// <summary>
     /// Says whether a file this server already had is never replaced by the other server's.
@@ -548,8 +557,6 @@ public class UpdateSyncTablesTask
         // A server that cannot say which files it was given fails its listing here.
         await client.OriginOfAsync("/", cancellationToken).ConfigureAwait(false);
 
-        Guid? playlistUserId = Guid.TryParse(source.Server.AuthenticatedUserId, out var authUserId) ? authUserId : null;
-
         var libraryCounts = new Dictionary<string, int>(enabledMappings.Count);
         var totalExpected = 0;
         foreach (var mapping in enabledMappings)
@@ -581,11 +588,7 @@ public class UpdateSyncTablesTask
 
         progress.Report(totalExpected > 0 ? 1 : 50);
 
-        var watchedFilterUsers = await ResolveWatchedFilterUsersAsync(
-            source,
-            config.SkipWatchedByAllUsers,
-            config.WatchedFilterUserIds,
-            cancellationToken).ConfigureAwait(false);
+        var watchedFilterUsers = LocalWatched.FilterUsers(config.SkipWatchedByAllUsers, config.WatchedFilterUserIds, _userManager);
 
         var work = new List<ContentRefreshWork>();
         var fetched = 0;
@@ -599,12 +602,6 @@ public class UpdateSyncTablesTask
                     mapping.SourceLibraryId, mapping.SourceLibraryName);
                 continue;
             }
-
-            var watchedByAll = await BuildWatchedByAllSetAsync(
-                client,
-                sourceLibraryId,
-                watchedFilterUsers,
-                cancellationToken).ConfigureAwait(false);
 
             if (mapping.FilterMode == LibraryFilterMode.Whitelist)
             {
@@ -650,7 +647,7 @@ public class UpdateSyncTablesTask
                     List<BaseItemDto> leaves;
                     try
                     {
-                        leaves = await client.GetWhitelistedItemLeavesAsync(whitelistedId, playlistUserId, cancellationToken).ConfigureAwait(false);
+                        leaves = await client.GetWhitelistedItemLeavesAsync(whitelistedId, cancellationToken).ConfigureAwait(false);
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                     {
@@ -690,7 +687,7 @@ public class UpdateSyncTablesTask
                             continue;
                         }
 
-                        var hitWatched = watchedByAll != null && watchedByAll.Contains(item.Id.Value);
+                        var hitWatched = WatchedHere(mapping, item, watchedFilterUsers);
                         work.Add(new ContentRefreshWork(source, mapping, item, hitWatched));
                         AddOtherVersions(work, source, mapping, item, hitWatched);
                         collected++;
@@ -745,7 +742,7 @@ public class UpdateSyncTablesTask
 
                     try
                     {
-                        var members = await client.GetWhitelistedItemLeavesAsync(blacklistedCollectionId, playlistUserId, cancellationToken).ConfigureAwait(false);
+                        var members = await client.GetWhitelistedItemLeavesAsync(blacklistedCollectionId, cancellationToken).ConfigureAwait(false);
                         foreach (var member in members)
                         {
                             if (member.Id.HasValue
@@ -796,7 +793,7 @@ public class UpdateSyncTablesTask
                         return Task.FromResult(false);
                     }
 
-                    var hitWatched = watchedByAll != null && item.Id.HasValue && watchedByAll.Contains(item.Id.Value);
+                    var hitWatched = WatchedHere(mapping, item, watchedFilterUsers);
                     work.Add(new ContentRefreshWork(source, mapping, item, hitWatched));
                     AddOtherVersions(work, source, mapping, item, hitWatched);
                     return Task.FromResult(true);
@@ -1582,98 +1579,12 @@ public class UpdateSyncTablesTask
     }
 
     /// <summary>
-    /// Picks the configured watched filter users that exist on one source.
-    /// It returns null when the filter does not apply to that server, as when it is off, an id is invalid, or none of the users exist there.
+    /// Says whether every picked local user has played this server's copy or link of a source file.
     /// </summary>
-    private async Task<List<Guid>?> ResolveWatchedFilterUsersAsync(
-        ScanSource source,
-        bool skipWatchedByAllUsers,
-        List<string> watchedFilterUserIds,
-        CancellationToken cancellationToken)
-    {
-        if (!skipWatchedByAllUsers || watchedFilterUserIds == null || watchedFilterUserIds.Count == 0)
-        {
-            return null;
-        }
-
-        var configured = new List<Guid>(watchedFilterUserIds.Count);
-        foreach (var userIdStr in watchedFilterUserIds)
-        {
-            if (!Guid.TryParse(userIdStr, out var userId))
-            {
-                // Dropping the user would widen the filter, so the whole filter is turned off.
-                Logger.LogWarning(
-                    "Watched-by-all filter disabled: invalid user ID {UserId} in WatchedFilterUserIds. Fix the configuration to re-enable the filter",
-                    userIdStr);
-                return null;
-            }
-
-            configured.Add(userId);
-        }
-
-        HashSet<Guid> serverUserIds;
-        try
-        {
-            var users = await source.Client.GetUsersAsync(source.Server.AuthenticatedUserId, cancellationToken).ConfigureAwait(false);
-            serverUserIds = new HashSet<Guid>(users.Where(u => u.Id.HasValue && source.Server.MaySyncUser(u.Id.Value.ToString("N", CultureInfo.InvariantCulture))).Select(u => u.Id!.Value));
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-        {
-            // Without the server's users the filter cannot apply, and the listing still runs.
-            Logger.LogWarning(ex, "Watched-by-all filter skipped for '{Server}': its users could not be read", source.Name);
-            return null;
-        }
-
-        var present = configured.Where(serverUserIds.Contains).Distinct().ToList();
-        if (present.Count == 0)
-        {
-            Logger.LogDebug("Watched-by-all filter does not apply to '{Server}': none of the selected users exist there", source.Name);
-            return null;
-        }
-
-        return present;
-    }
-
-    /// <summary>
-    /// <summary>
-    /// Builds the set of source items that every given user has played in the given library.
-    /// It returns null when there are no users, which means the filter does not apply.
-    /// </summary>
-    /// </summary>
-    private static async Task<HashSet<Guid>?> BuildWatchedByAllSetAsync(
-        SourceServerClient client,
-        Guid libraryId,
-        List<Guid>? userIds,
-        CancellationToken cancellationToken)
-    {
-        if (userIds == null || userIds.Count == 0)
-        {
-            return null;
-        }
-
-        HashSet<Guid>? intersection = null;
-
-        foreach (var userId in userIds)
-        {
-            var played = await client.GetUserPlayedItemIdsAsync(userId, libraryId, cancellationToken).ConfigureAwait(false);
-
-            if (intersection == null)
-            {
-                intersection = played;
-            }
-            else
-            {
-                intersection.IntersectWith(played);
-            }
-
-            if (intersection.Count == 0)
-            {
-                break;
-            }
-        }
-
-        return intersection ?? new HashSet<Guid>();
-    }
+    private bool WatchedHere(LibraryMapping mapping, BaseItemDto item, IReadOnlyList<Guid>? users)
+        => users is not null
+            && !string.IsNullOrEmpty(item.Path)
+            && LocalWatched.ByAll(PathUtilities.TranslatePath(item.Path, mapping.SourceRootPath, mapping.LocalRootPath), users, _libraryManager, _userManager, _userData);
 
     /// <summary>
     /// Builds an Ignored row for an item every selected user has played.

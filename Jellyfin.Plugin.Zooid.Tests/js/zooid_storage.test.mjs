@@ -60,15 +60,15 @@ function mapping(source, local, extra) {
     return Object.assign({ SourceLibraryId: source, SourceLibraryName: source + ' there', LocalLibraryId: local, LocalLibraryName: local + ' here', IsEnabled: true, FilterMode: 'AllowAll', FilteredItems: [] }, extra || {});
 }
 
-var DEN = { Key: 'den', Name: 'Den', Url: 'u', ApiKey: 'k', Mode: 'Sync', LibraryMappings: [mapping('films', 'movies'), mapping('shows', 'tv', { StorageMode: 'Link' })] };
+var DEN = { Key: 'den', Name: 'Den', Url: 'u', Identity: { Accepted: true }, Mode: 'Sync', LibraryMappings: [mapping('films', 'movies'), mapping('shows', 'tv', { StorageMode: 'Link' })] };
 
 // storageAnswer
 // Answers the LibraryStorage route with the given counts, and every other route with an empty answer.
 function storageAnswer(counts) {
     return function (options) {
         var url = String(options.url);
-        if (url.indexOf('Sync/LibraryStorage') === 0) return Promise.resolve(counts);
-        if (url === 'Sync/LinkCache') return Promise.resolve({ Enabled: false });
+        if (url.indexOf('Zooid/LibraryStorage') === 0) return Promise.resolve(counts);
+        if (url === 'Zooid/LinkCache') return Promise.resolve({ Enabled: false });
         return Promise.resolve({ Items: [], TotalCount: 0 });
     };
 }
@@ -95,7 +95,7 @@ test('with content sync off the page says only the filter applies, and shows no 
 });
 
 test('with no mapped server the page shows the empty state and its way to the Servers page', async function () {
-    var opened = await openPage({ config: { EnableContentSync: true, Servers: [{ Key: 'p', Name: 'P', Url: 'u', ApiKey: 'k', Mode: 'Push', LibraryMappings: [mapping('a', 'b')] }] } });
+    var opened = await openPage({ config: { EnableContentSync: true, Servers: [{ Key: 'p', Name: 'P', Url: 'u', Identity: { Accepted: true }, Mode: 'Push', LibraryMappings: [mapping('a', 'b')] }] } });
     assert.equal(hidden(opened.view, 'storageNoServers'), false);
     assert.equal(hidden(opened.view, 'storageContent'), true);
 });
@@ -103,7 +103,7 @@ test('with no mapped server the page shows the empty state and its way to the Se
 test('the server tabs show only when more than one server has library mappings, named by each server', async function () {
     var one = await openPage({ config: { EnableContentSync: true, Servers: [DEN] }, answer: storageAnswer([]) });
     assert.equal(hidden(one.view, 'storageServerPicker'), true);
-    var cabin = { Key: 'cabin', Name: 'Cabin', Url: 'u', ApiKey: 'k', Mode: 'Pull', LibraryMappings: [mapping('docs', 'docs')] };
+    var cabin = { Key: 'cabin', Name: 'Cabin', Url: 'u', Identity: { Accepted: true }, Mode: 'Pull', LibraryMappings: [mapping('docs', 'docs')] };
     var two = await openPage({ config: { EnableContentSync: true, Servers: [DEN, cabin] }, answer: storageAnswer([]) });
     assert.equal(hidden(two.view, 'storageServerPicker'), false);
     var tabs = all(two.view, '#storageServerPicker .stolon-subtab').map(function (el) { return el.textContent; });
@@ -194,14 +194,14 @@ test('selecting a library opens its editor, and Save writes its Storage to that 
 test('the Content table loads the rows of the picked server, and the cache bar shows how much of the link cache is used while a library links', async function () {
     function answer(cache) {
         return function (options) {
-            if (String(options.url) === 'Sync/LinkCache') return Promise.resolve(cache);
-            if (String(options.url).indexOf('Sync/Items?') === 0) return Promise.resolve({ Items: [], TotalCount: 0 });
+            if (String(options.url) === 'Zooid/LinkCache') return Promise.resolve(cache);
+            if (String(options.url).indexOf('Zooid/Items?') === 0) return Promise.resolve({ Items: [], TotalCount: 0 });
             return Promise.resolve([]);
         };
     }
     var on = await openPage({ config: { EnableContentSync: true, Servers: [DEN] }, answer: answer({ Enabled: true, UsedBytes: 1073741824, LimitBytes: 4294967296 }) });
     assert.equal(hidden(on.view, 'storageItemsSection'), false);
-    var items = on.page.requests.find(function (r) { return String(r.url).indexOf('Sync/Items?') === 0; });
+    var items = on.page.requests.find(function (r) { return String(r.url).indexOf('Zooid/Items?') === 0; });
     assert.ok(items, 'the table asks for the rows');
     assert.match(String(items.url), /serverKey=den/);
     assert.equal(hidden(on.view, 'storageCacheLine'), false);
@@ -212,7 +212,7 @@ test('the Content table loads the rows of the picked server, and the cache bar s
     var off = await openPage({ config: { EnableContentSync: true, Servers: [DEN] }, answer: answer({ Enabled: false, UsedBytes: 0, LimitBytes: 0 }) });
     assert.equal(hidden(off.view, 'storageCacheText'), false);
     assert.equal(hidden(off.view, 'storageCacheMeter'), true);
-    var copiesOnly = { Key: 'c', Name: 'C', Url: 'u', ApiKey: 'k', Mode: 'Pull', LibraryMappings: [mapping('a', 'b')] };
+    var copiesOnly = { Key: 'c', Name: 'C', Url: 'u', Identity: { Accepted: true }, Mode: 'Pull', LibraryMappings: [mapping('a', 'b')] };
     var none = await openPage({ config: { EnableContentSync: true, Servers: [copiesOnly] }, answer: answer({ Enabled: false, UsedBytes: 0, LimitBytes: 0 }) });
     assert.equal(hidden(none.view, 'storageCacheLine'), true);
     var filtersOnly = await openPage({ config: { EnableContentSync: false, EnableMetadataSync: true, Servers: [DEN] }, answer: answer({ Enabled: true, UsedBytes: 0, LimitBytes: 1 }) });

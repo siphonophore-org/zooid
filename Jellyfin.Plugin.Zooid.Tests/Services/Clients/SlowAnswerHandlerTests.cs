@@ -1,12 +1,10 @@
 using System;
-using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
 using Siphonophore.Stolon;
-using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Clients;
@@ -20,20 +18,20 @@ public sealed class SlowAnswerHandlerTests
     private static readonly TimeSpan Answering = TimeSpan.FromMilliseconds(300);
 
     /// <summary>
-    /// The unpaged list of every person reaches the source with the retry turned off, and the paged list before it keeps its retries.
-    /// True: the mark set on the SDK request is read from the HTTP request.
-    /// False: the list would still be cut off at the attempt limit on a large source.
+    /// A marked request reaches the source with the retry turned off.
+    /// True: the mark set on a request is read by the handler.
+    /// False: a slow answer would still be cut off at the attempt limit on a large source.
     /// </summary>
     [Fact]
-    public async Task SendAsync_PersonList_TurnsTheRetryOff()
+    public async Task SendAsync_MarkedRequest_TurnsTheRetryOff()
     {
-        var server = NothingPaged().OnJson("/Persons", ClientJson.Page(0));
-        using var client = Client(new SlowAnswerHandler { InnerHandler = server });
+        var server = new ClientStubServer().OnJson("/slow", "{}");
+        using var http = new HttpClient(new SlowAnswerHandler { InnerHandler = server });
+        using var request = Marked("/slow");
 
-        await client.GetAllPersonsAsync();
+        using var answer = await http.SendAsync(request);
 
-        Assert.True(Assert.Single(server.To("/Persons")).NoRetry);
-        Assert.False(Assert.Single(server.To("/Items")).NoRetry);
+        Assert.True(Assert.Single(server.Seen).NoRetry);
     }
 
     /// <summary>
@@ -53,20 +51,21 @@ public sealed class SlowAnswerHandlerTests
     }
 
     /// <summary>
-    /// A source that takes longer than the attempt limit still answers the list of every person, on the first try.
-    /// True: the People refresh finishes against a large source.
-    /// False: the refresh would fail three times on every run and never list a person.
+    /// A source that takes longer than the attempt limit still answers a marked request, on the first try.
+    /// True: a slow answer finishes against a large source.
+    /// False: the request would fail on every try and never answer.
     /// </summary>
     [Fact]
-    public async Task SendAsync_PersonListSlowerThanTheAttemptLimit_AnswersOnce()
+    public async Task SendAsync_MarkedRequestSlowerThanTheAttemptLimit_AnswersOnce()
     {
-        var server = NothingPaged().OnJson("/Persons", ClientJson.Page(1, ClientJson.Item(Guid.NewGuid(), "Person", name: "Ada")));
-        using var client = Client(Chain(server, Answering, "/Persons"));
+        var server = new ClientStubServer().OnJson("/slow", "{}");
+        using var http = new HttpClient(Chain(server, Answering, "/slow"));
+        using var request = Marked("/slow");
 
-        var people = await client.GetAllPersonsAsync();
+        using var answer = await http.SendAsync(request);
 
-        Assert.Equal("Ada", Assert.Single(people).Name);
-        Assert.Single(server.To("/Persons"));
+        Assert.True(answer.IsSuccessStatusCode);
+        Assert.Single(server.To("/slow"));
     }
 
     /// <summary>
@@ -104,18 +103,19 @@ public sealed class SlowAnswerHandlerTests
 
     /// <summary>
     /// A marked request is not held to the ordinary limit.
-    /// True: the people list may take longer than five minutes.
-    /// False: the list would be cut off at five minutes on a source that needs longer.
+    /// True: a slow answer may take longer than five minutes.
+    /// False: it would be cut off at five minutes on a source that needs longer.
     /// </summary>
     [Fact]
-    public async Task SendAsync_PersonListPastTheOrdinaryLimit_Answers()
+    public async Task SendAsync_MarkedRequestPastTheOrdinaryLimit_Answers()
     {
-        var server = NothingPaged().OnJson("/Persons", ClientJson.Page(0));
-        using var client = Client(new SlowAnswerHandler(TimeSpan.FromMilliseconds(50)) { InnerHandler = new Slow(Answering, "/Persons") { InnerHandler = server } });
+        var server = new ClientStubServer().OnJson("/slow", "{}");
+        using var http = new HttpClient(new SlowAnswerHandler(TimeSpan.FromMilliseconds(50)) { InnerHandler = new Slow(Answering, "/slow") { InnerHandler = server } });
+        using var request = Marked("/slow");
 
-        var people = await client.GetAllPersonsAsync();
+        using var answer = await http.SendAsync(request);
 
-        Assert.Empty(people);
+        Assert.True(answer.IsSuccessStatusCode);
     }
 
     /// <summary>
@@ -143,12 +143,15 @@ public sealed class SlowAnswerHandlerTests
     public void Constructor_LimitNotPositive_Throws()
         => Assert.Throws<ArgumentOutOfRangeException>(() => new SlowAnswerHandler(TimeSpan.Zero));
 
-    private static SourceServerClient Client(HttpMessageHandler handler)
-        => new(NullLogger<SourceServerClient>.Instance, new HttpClient(handler), ClientStubServer.Url, "key", "test", "1.2.3.4");
+    /// <summary>Builds a GET marked as slow to answer, the way the handler reads the mark.</summary>
+    private static HttpRequestMessage Marked(string path)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, ClientStubServer.Url + path);
+        request.Options.Set(new HttpRequestOptionsKey<Microsoft.Kiota.Abstractions.IRequestOption>(typeof(SlowAnswerOption).FullName!), new SlowAnswerOption());
+        return request;
+    }
 
     /// <summary>Builds the plugin's handler order over a slow source, with a 50 ms attempt limit.</summary>
-    /// <summary>A source whose paged list holds no one, so the client goes on to the unpaged list these tests are about.</summary>
-    private static ClientStubServer NothingPaged() => new ClientStubServer().OnJson("/Items", ClientJson.Page(0));
 
     private static SlowAnswerHandler Chain(ClientStubServer server, TimeSpan? wait = null, string? only = null)
     {

@@ -120,7 +120,7 @@ public sealed class CleanupTempFilesTaskTests : IDisposable
     public async Task ExecuteAsync_TempPathOverlapsLibraryRoot_DeletesNothing()
     {
         var old = File("movie.mkv", ageHours: 48);
-        var server = new SourceServer { Key = "a", Url = "http://a", ApiKey = "k" };
+        var server = new SourceServer { Key = "a", Url = "http://a", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true } };
         server.LibraryMappings.Add(new LibraryMapping { SourceLibraryId = "lib", LocalRootPath = _root });
         _config.Configuration.Servers.Add(server);
 

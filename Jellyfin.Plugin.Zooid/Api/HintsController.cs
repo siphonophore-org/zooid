@@ -27,7 +27,7 @@ namespace Jellyfin.Plugin.Zooid.Api;
 /// </summary>
 [ApiController]
 [Authorize(Policy = "RequiresElevation")]
-[Route("Sync/Hints")]
+[Route("Zooid/Hints")]
 [Produces(MediaTypeNames.Application.Json)]
 public class HintsController : ControllerBase
 {
@@ -96,11 +96,10 @@ public class HintsController : ControllerBase
     }
 
     /// <summary>
-    /// Checks a server entry against the Direction it is about to be saved with, so a pairing that would only fail in the queue is caught at setup.
-    /// Pull works against any server, Push needs the other server to list this one as Pull or Sync, and Sync needs it to list this one as Sync.
+    /// Checks a connected server entry against the Direction it is about to be saved with, so a server that would only fail in the queue is caught at setup.
     /// </summary>
-    /// <param name="request">The entry's Server URL, API Key, and Direction.</param>
-    /// <param name="cancellationToken">Cancels the calls to the other server.</param>
+    /// <param name="request">The saved entry's key and the Direction.</param>
+    /// <param name="cancellationToken">Cancels the call to the other server.</param>
     /// <returns>What was learned about the other server, with a verdict for the Direction.</returns>
     [HttpPost("CheckPeer")]
     [ProducesResponseType(StatusCodes.Status200OK)]
@@ -112,17 +111,17 @@ public class HintsController : ControllerBase
         var mode = string.Equals(request.Mode, "Sync", StringComparison.OrdinalIgnoreCase) ? ServerMode.Sync
             : string.Equals(request.Mode, "Push", StringComparison.OrdinalIgnoreCase) ? ServerMode.Push
             : ServerMode.Pull;
-        if (string.IsNullOrWhiteSpace(request.ServerUrl) || string.IsNullOrWhiteSpace(request.ApiKey))
+        var server = _configManager.Configuration.FindServer(request.ServerKey);
+        if (server is null || !server.IsConfigured)
         {
-            result.Message = Tr(lang, TranslationKeys.ErrorEnterUrlAndKey);
+            result.Message = Tr(lang, TranslationKeys.ErrorServerNotConfigured);
             return Ok(result);
         }
 
         SourceServerClient client;
         try
         {
-            var apiKey = _configManager.ResolveRequestApiKey(request.ApiKey, request.ServerKey, request.ServerUrl.Trim());
-            client = _clientFactory.Create(new SourceServer { Key = request.ServerKey ?? SourceServer.NewKey(), Url = request.ServerUrl.Trim(), ApiKey = apiKey, AllowPrivateNetwork = request.AllowPrivateNetwork });
+            client = _clientFactory.Create(server);
         }
         catch (ArgumentException ex)
         {
@@ -132,16 +131,6 @@ public class HintsController : ControllerBase
 
         using (client)
         {
-            var connection = await client.TestConnectionAsync(lang, cancellationToken).ConfigureAwait(false);
-            if (!connection.Success)
-            {
-                result.Message = connection.Message ?? connection.ErrorMessage ?? Tr(lang, TranslationKeys.ErrorServerNoAnswer);
-                return Ok(result);
-            }
-
-            result.Reachable = true;
-            result.ServerName = connection.ServerName;
-            result.ServerId = connection.ServerId;
             PeerCapabilities? capabilities;
             try
             {
@@ -149,8 +138,8 @@ public class HintsController : ControllerBase
             }
             catch (System.Net.Http.HttpRequestException ex) when (ex.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
             {
-                var (_, why) = await client.CheckSyncAccessAsync(lang, cancellationToken).ConfigureAwait(false);
-                result.Message = Tr(lang, TranslationKeys.PeerCheckRefused, why);
+                result.Reachable = true;
+                result.Message = Tr(lang, TranslationKeys.PeerCheckRefused, Tr(lang, TranslationKeys.AccessRefusedStatus, (int)ex.StatusCode));
                 return Ok(result);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -159,6 +148,7 @@ public class HintsController : ControllerBase
                 return Ok(result);
             }
 
+            result.Reachable = true;
             if (capabilities is null)
             {
                 return Limited(
@@ -169,6 +159,8 @@ public class HintsController : ControllerBase
             }
 
             result.HasPlugin = true;
+            result.ServerId = capabilities.ServerId;
+            result.ServerName = server.DisplayName;
             result.PluginVersion = capabilities.PluginVersion;
             if (!HintProtocol.Compatible(capabilities, _configManager.PluginVersion))
             {
@@ -180,141 +172,36 @@ public class HintsController : ControllerBase
 
             var skew = capabilities.ServerTime.HasValue ? (DateTime.UtcNow - Siphonophore.Stolon.UtcTime.AsUtc(capabilities.ServerTime.Value)).Duration() : TimeSpan.Zero;
             result.ClockSkewSeconds = (int)Math.Round(skew.TotalSeconds);
-            var skewNote = skew > HintProtocol.ClockSkewWarning
-                ? " " + Tr(lang, TranslationKeys.PeerCheckClockSkew, FormatSkew(skew, lang))
-                : string.Empty;
-
             result.Accepts = capabilities.Accepts;
-            var acceptsNote = " " + (capabilities.Accepts.Count == 0 ? Tr(lang, TranslationKeys.PeerCheckAcceptsNone)
-                : Tr(lang, TranslationKeys.PeerCheckAcceptsSome, JoinWords(capabilities.Accepts.Select(k => DescribeKind(k, lang)).ToList(), lang)));
-
-            PeerLinkResponse? link;
-            try
+            result.Severity = "ok";
+            result.Headline = Tr(lang, TranslationKeys.MessageConnectionOk);
+            result.Message = Tr(lang, TranslationKeys.MessageConnectionOk) + ".";
+            if (mode is not ServerMode.Pull)
             {
-                link = await client.GetPeerLinkAsync(_applicationHost.SystemId, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-            {
-                result.Message = Tr(lang, TranslationKeys.PeerCheckLinkUnknown, ex.Message);
-                return Ok(result);
+                result.Message += " " + (capabilities.Accepts.Count == 0 ? Tr(lang, TranslationKeys.PeerCheckAcceptsNone)
+                    : Tr(lang, TranslationKeys.PeerCheckAcceptsSome, JoinWords(capabilities.Accepts.Select(k => DescribeKind(k, lang)).ToList(), lang)));
             }
 
-            result.Paired = link is { Paired: true };
-            result.PairingError = link?.PairingError;
-            result.ListsThisServer = link is { Listed: true, Enabled: true, PullsFromYou: true };
-            result.PeerMode = link?.Mode;
-            result.SendsToThisServer = link is { Enabled: true, SendsToYou: true };
-            result.PeerAccessLevel = link?.AccessLevel;
-            result.PeerAccessUser = link?.AccessUser;
-            result.PeerCanDownload = link?.CanDownload;
-            (result.Severity, result.Message, result.Headline) = Verdict(mode, link, capabilities.PluginVersion, result, lang);
-
-            if (mode is not ServerMode.Pull || result.SendsToThisServer)
+            if (skew > HintProtocol.ClockSkewWarning)
             {
-                result.Message += acceptsNote;
+                AppendWarning(result, " " + Tr(lang, TranslationKeys.PeerCheckClockSkew, FormatSkew(skew, lang)));
             }
 
-            AppendWarning(result, skewNote);
-
-            if (link is { Listed: true })
-            {
-                result.Message += PeerAccessNote(link, lang);
-            }
-
-            // A server that could not pair cannot prove itself, so its hints are refused.
-            if (link is { Listed: true } && !result.Paired)
-            {
-                AppendWarning(result, " " + Tr(lang, TranslationKeys.PeerCheckNotPaired, link.PairingError ?? Tr(lang, TranslationKeys.PeerCheckNoReason)));
-            }
-
-            result.Details = Details(mode, link, capabilities, result, skew, lang);
+            result.Details = Details(mode, capabilities, skew, lang);
             return Ok(result);
         }
     }
-
-    /// <summary>
-    /// Builds the verdict for the chosen Direction, given how the peer lists this server.
-    /// </summary>
-    private static (string Severity, string Message, string Headline) Verdict(ServerMode mode, PeerLinkResponse? link, string? version, PeerCheckResult result, string? lang)
-    {
-        var listing = link is { Listed: true }
-            ? Tr(lang, link.Enabled ? TranslationKeys.PeerListsAs : TranslationKeys.PeerListsAsDisabled, ModeName(link.Mode, lang))
-            : Tr(lang, TranslationKeys.PeerNotListed);
-        return mode switch
-        {
-            ServerMode.Pull when result.SendsToThisServer => ("ok", Tr(lang, TranslationKeys.VerdictPullLive, version, listing), Tr(lang, TranslationKeys.HeadlinePullLive)),
-            ServerMode.Pull => ("warn", Tr(lang, TranslationKeys.VerdictPullScheduled, version, listing), Tr(lang, TranslationKeys.HeadlinePullScheduled)),
-            ServerMode.Push when result.ListsThisServer => ("ok", Tr(lang, TranslationKeys.VerdictPushReady, version, listing), Tr(lang, TranslationKeys.HeadlinePushReady)),
-            ServerMode.Push => ("error", Tr(lang, TranslationKeys.VerdictPushNotReady, version, listing), Tr(lang, TranslationKeys.HeadlinePushNotReady)),
-            _ when link is { Listed: true, Enabled: true } && string.Equals(link.Mode, "Sync", StringComparison.OrdinalIgnoreCase)
-                => ("ok", Tr(lang, TranslationKeys.VerdictSyncReady, version), Tr(lang, TranslationKeys.HeadlineSyncReady)),
-            _ => ("error", Tr(lang, TranslationKeys.VerdictSyncNotReady, version, listing), Tr(lang, TranslationKeys.HeadlineSyncNotReady))
-        };
-    }
-
-    /// <summary>Names a Direction, such as Pull, in the reader's language. A name that is not a Direction is kept.</summary>
-    private static string ModeName(string? mode, string? lang) => mode?.ToUpperInvariant() switch
-    {
-        "PULL" => Tr(lang, TranslationKeys.ModePull),
-        "PUSH" => Tr(lang, TranslationKeys.ModePush),
-        "SYNC" => Tr(lang, TranslationKeys.TabSync),
-        _ => mode ?? string.Empty
-    };
 
     /// <summary>Gets a string in a language and fills its placeholders.</summary>
     private static string Tr(string? lang, string key, params object?[] args) => StolonTranslations.Format(key, lang, args);
 
     /// <summary>
-    /// Builds the verdict as lines with badges, covering how the other server lists this one, which way changes travel, what it applies, and its access here.
+    /// Builds the verdict as lines with badges, covering what the other server applies and how far its clock is from this one.
     /// </summary>
-    private static List<PeerCheckDetail> Details(ServerMode mode, PeerLinkResponse? link, PeerCapabilities capabilities, PeerCheckResult result, TimeSpan skew, string? lang)
+    private static List<PeerCheckDetail> Details(ServerMode mode, PeerCapabilities capabilities, TimeSpan skew, string? lang)
     {
         var rows = new List<PeerCheckDetail>();
-        var listed = link is { Listed: true };
-        var needsListing = mode is not ServerMode.Pull;
-        var listedRight = mode switch
-        {
-            ServerMode.Push => result.ListsThisServer,
-            ServerMode.Sync => link is { Listed: true, Enabled: true } && string.Equals(link.Mode, "Sync", StringComparison.OrdinalIgnoreCase),
-            _ => result.SendsToThisServer
-        };
-        var wanted = mode switch { ServerMode.Push => Tr(lang, TranslationKeys.ModePullOrSync), ServerMode.Sync => Tr(lang, TranslationKeys.TabSync), _ => Tr(lang, TranslationKeys.ModePushOrSync) };
-        rows.Add(new PeerCheckDetail
-        {
-            Title = Tr(lang, TranslationKeys.DetailEntryTitle),
-            Text = !listed ? Tr(lang, TranslationKeys.DetailNotOnServersTab, wanted)
-                : link!.Enabled == false ? Tr(lang, TranslationKeys.DetailEntryOff)
-                : listedRight ? Tr(lang, TranslationKeys.DetailListedRight, capabilities.PluginVersion)
-                : Tr(lang, TranslationKeys.DetailNeedsMode, ModeName(mode.ToString(), lang), wanted),
-            Badge = !listed ? Tr(lang, TranslationKeys.BadgeNotListed) : link!.Enabled ? (link.Mode is null ? Tr(lang, TranslationKeys.BadgeListed) : ModeName(link.Mode, lang)) : Tr(lang, TranslationKeys.Disabled),
-            State = listedRight ? "ok" : needsListing ? "no" : "limited"
-        });
-
         if (mode is not ServerMode.Pull)
-        {
-            var pulls = result.ListsThisServer;
-            rows.Add(new PeerCheckDetail
-            {
-                Title = Tr(lang, TranslationKeys.DetailChangesHere),
-                Text = pulls ? Tr(lang, TranslationKeys.DetailPullsAnnounced) : Tr(lang, TranslationKeys.DetailNothingSent),
-                Badge = pulls ? Tr(lang, TranslationKeys.Live) : Tr(lang, TranslationKeys.BadgeNotSent),
-                State = pulls ? "ok" : "no"
-            });
-        }
-
-        if (mode is not ServerMode.Push)
-        {
-            var live = result.SendsToThisServer;
-            rows.Add(new PeerCheckDetail
-            {
-                Title = Tr(lang, TranslationKeys.DetailChangesThere),
-                Text = live ? Tr(lang, TranslationKeys.DetailPulledAndAnnounced) : Tr(lang, TranslationKeys.DetailPulledOnSchedule),
-                Badge = live ? Tr(lang, TranslationKeys.Live) : Tr(lang, TranslationKeys.ColumnScheduled),
-                State = live ? "ok" : mode is ServerMode.Sync ? "no" : "limited"
-            });
-        }
-
-        if (mode is not ServerMode.Pull || result.SendsToThisServer)
         {
             var kinds = Enum.GetNames<HintKind>();
             var on = kinds.Where(k => capabilities.Accepts.Contains(k, StringComparer.OrdinalIgnoreCase)).Select(k => DescribeKind(k, lang)).ToList();
@@ -327,54 +214,6 @@ public class HintsController : ControllerBase
                     : Tr(lang, TranslationKeys.DetailAppliesSome, Sentence(JoinWords(on, lang)), JoinWords(off, lang)),
                 Badge = on.Count == kinds.Length ? Tr(lang, TranslationKeys.BadgeEverything) : on.Count == 0 ? Tr(lang, TranslationKeys.BadgeNothing) : Tr(lang, TranslationKeys.BadgeCountOf, on.Count, kinds.Length),
                 State = on.Count == kinds.Length ? "ok" : on.Count == 0 ? "no" : "limited"
-            });
-        }
-
-        if (listed && !string.IsNullOrEmpty(link!.AccessLevel))
-        {
-            var standard = string.Equals(link.AccessLevel, SourceServer.StandardUserAccess, StringComparison.OrdinalIgnoreCase);
-            var who = string.IsNullOrWhiteSpace(link.AccessUser) ? Tr(lang, TranslationKeys.DetailStandardUser) : link.AccessUser;
-            rows.Add(new PeerCheckDetail
-            {
-                Title = Tr(lang, TranslationKeys.DetailReads),
-                Text = standard
-                    ? Tr(lang, TranslationKeys.DetailSignsInAs, who)
-                    : Tr(lang, TranslationKeys.DetailEveryLibrary),
-                Badge = standard ? Tr(lang, TranslationKeys.BadgeStandardUser) : Tr(lang, TranslationKeys.BadgeAdministrator),
-                State = standard ? "limited" : "ok"
-            });
-            if (link.CanDownload == false)
-            {
-                rows.Add(new PeerCheckDetail
-                {
-                    Title = Tr(lang, TranslationKeys.DetailDownloads),
-                    Text = Tr(lang, TranslationKeys.DetailDownloadsBlocked),
-                    Badge = Tr(lang, TranslationKeys.BadgeBlocked),
-                    State = "no"
-                });
-            }
-        }
-
-        else if (listed)
-        {
-            rows.Add(new PeerCheckDetail
-            {
-                Title = Tr(lang, TranslationKeys.DetailReads),
-                Text = Tr(lang, TranslationKeys.DetailReadsUnknown),
-                Badge = Tr(lang, TranslationKeys.Unknown),
-                State = "none"
-            });
-        }
-
-        if (listed)
-        {
-            rows.Add(new PeerCheckDetail
-            {
-                Title = Tr(lang, TranslationKeys.DetailPairing),
-                Text = result.Paired ? Tr(lang, TranslationKeys.DetailPaired)
-                    : Tr(lang, TranslationKeys.DetailNotPaired, link!.PairingError ?? Tr(lang, TranslationKeys.PeerCheckNoReason)),
-                Badge = result.Paired ? Tr(lang, TranslationKeys.BadgePaired) : Tr(lang, TranslationKeys.BadgeNotPaired),
-                State = result.Paired ? "ok" : "no"
             });
         }
 
@@ -394,25 +233,6 @@ public class HintsController : ControllerBase
 
     /// <summary>Capitalizes the first letter of a text.</summary>
     private static string Sentence(string words) => words.Length == 0 ? words : char.ToUpperInvariant(words[0]) + words[1..];
-
-    /// <summary>Describes the access the peer's key holds on this server.</summary>
-    private static string PeerAccessNote(PeerLinkResponse link, string? lang)
-    {
-        if (string.Equals(link.AccessLevel, SourceServer.StandardUserAccess, StringComparison.OrdinalIgnoreCase))
-        {
-            var who = string.IsNullOrWhiteSpace(link.AccessUser) ? Tr(lang, TranslationKeys.DetailStandardUser) : Tr(lang, TranslationKeys.AccessTheStandardUser, link.AccessUser);
-            var files = link.CanDownload == false ? " " + Tr(lang, TranslationKeys.AccessNoDownloadUser) : string.Empty;
-            return " " + Tr(lang, TranslationKeys.AccessStandardUser, who) + files;
-        }
-
-        if (string.Equals(link.AccessLevel, SourceServer.AdministratorAccess, StringComparison.OrdinalIgnoreCase))
-        {
-            var files = link.CanDownload == false ? " " + Tr(lang, TranslationKeys.AccessNoDownloadAccount) : string.Empty;
-            return " " + Tr(lang, TranslationKeys.AccessAdministrator) + files;
-        }
-
-        return string.Empty;
-    }
 
     /// <summary>
     /// Adds a caveat to the message. A ready link with a caveat is shown as a warning.

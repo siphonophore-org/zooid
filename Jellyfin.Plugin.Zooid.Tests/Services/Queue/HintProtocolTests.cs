@@ -100,22 +100,6 @@ public class HintProtocolTests
     }
 
     /// <summary>
-    /// A server name with emoji or quotes cannot travel in an HTTP header.
-    /// True: a server named with emoji can still negotiate, queue, and complete with its peers.
-    /// False: every hand built peer request from such a server fails before it is sent.
-    /// </summary>
-    [Theory]
-    [InlineData("Living Room", "Living Room")]
-    [InlineData("\U0001F920\U0001F920 Cowboy", "Cowboy")]
-    [InlineData("\U0001F920\U0001F920", "Zooid")]
-    [InlineData("say \"hi\" \\ there", "say hi  there")]
-    [InlineData("", "Zooid")]
-    public void HeaderSafe_KeepsPrintableAscii(string name, string expected)
-    {
-        Assert.Equal(expected, SourceServerClient.HeaderSafe(name));
-    }
-
-    /// <summary>
     /// A version ahead of this server's clock reads as now. One behind it is kept as is.
     /// True: a peer's far future stamp can never outrank every later real edit here.
     /// False: one hint dated 2999 locks an object out of ever being edited again.

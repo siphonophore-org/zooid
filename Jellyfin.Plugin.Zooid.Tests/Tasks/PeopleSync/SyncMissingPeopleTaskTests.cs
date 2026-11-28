@@ -48,7 +48,7 @@ public sealed class SyncMissingPeopleTaskTests : IDisposable
         Directory.CreateDirectory(_tempDir);
         _database = new SyncDatabase(NullLogger<SyncDatabase>.Instance, _tempDir);
         _manager = new PeopleSyncTableManager(new FixedProvider(_database), NullLogger<PeopleSyncTableManager>.Instance);
-        _server = new SourceServer { Key = ServerKey, Name = "Source A", Url = "http://server-a:8096", ApiKey = "k" };
+        _server = new SourceServer { Key = ServerKey, Name = "Source A", Url = "http://server-a:8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true } };
         _config.Configuration.Servers.Add(_server);
         _config.Configuration.EnablePeopleSync = true;
         _config.Configuration.PeopleSyncImages = true;

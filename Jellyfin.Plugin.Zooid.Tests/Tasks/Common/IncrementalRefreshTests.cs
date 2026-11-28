@@ -194,7 +194,7 @@ public sealed class IncrementalRefreshTests : IDisposable
                 Key = key,
                 Name = key,
                 Url = "http://" + key + ":8096",
-                ApiKey = "k",
+                Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true },
                 LibraryMappings = { new LibraryMapping { SourceLibraryId = "lib", SourceRootPath = "/media", LocalLibraryId = "local", LocalRootPath = "/local" } }
             });
         }
@@ -273,7 +273,7 @@ public sealed class IncrementalRefreshTests : IDisposable
             var servers = Config.GetPullServers();
             for (var i = 0; i < servers.Count; i++)
             {
-                sources.Add(new ScanSource(servers[i], new SourceServerClient(NullLogger<SourceServerClient>.Instance, new System.Net.Http.HttpClient(), servers[i].Url, "k", "test", "0"), i));
+                sources.Add(new ScanSource(servers[i], new SourceServerClient(NullLogger<SourceServerClient>.Instance, new System.Net.Http.HttpClient(), servers[i].Url, "0"), i));
             }
 
             Sources = sources;

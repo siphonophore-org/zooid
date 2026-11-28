@@ -23,8 +23,8 @@ namespace Jellyfin.Plugin.Zooid.Tests.Services.Queue;
 public sealed class OutboundHintWorkerTests : IDisposable
 {
     private const string Me = "this-server";
-    private const string QueuePath = "/Sync/Peer/Queue";
-    private const string StatusPath = "/Sync/Peer/Status";
+    private const string QueuePath = "/Zooid/Peer/Queue";
+    private const string StatusPath = "/Zooid/Peer/Status";
     private static readonly DateTime Edited = new(2026, 10, 3, 12, 0, 0, DateTimeKind.Utc);
 
     private readonly QueueTestDatabase _db = new();
@@ -310,7 +310,7 @@ public sealed class OutboundHintWorkerTests : IDisposable
 
     /// <summary>
     /// A pause ends at once when the peer's entry is changed.
-    /// True: fixing the key or the address sends the waiting changes on the next pass.
+    /// True: renewing the keys or fixing the address sends the waiting changes on the next pass.
     /// False: a corrected entry still waits out a pause given for the old one.
     /// </summary>
     [Fact]
@@ -320,7 +320,7 @@ public sealed class OutboundHintWorkerTests : IDisposable
         Queue();
         _factory.Peer("peer").OnStatus(QueuePath, HttpStatusCode.Unauthorized);
         await _worker.DeliverAsync(CancellationToken.None);
-        peer.ApiKey = "corrected-key";
+        peer.Identity!.Counter++;
         Answers(_factory.Peer("peer"), HintCode.Queued);
 
         await _worker.DeliverAsync(CancellationToken.None);
@@ -376,7 +376,7 @@ public sealed class OutboundHintWorkerTests : IDisposable
     {
         AddPeer();
         Queue();
-        _factory.Peer("peer").OnJson("/Sync/Peer/Capabilities", new PeerCapabilities { ServerId = "peer-id", PluginVersion = "99.0", ProtocolVersion = HintProtocol.ProtocolVersion + 1, MinProtocolVersion = HintProtocol.ProtocolVersion + 1 });
+        _factory.Peer("peer").OnJson("/Zooid/Peer/Capabilities", new PeerCapabilities { ServerId = "peer-id", PluginVersion = "99.0", ProtocolVersion = HintProtocol.ProtocolVersion + 1, MinProtocolVersion = HintProtocol.ProtocolVersion + 1 });
 
         await _worker.DeliverAsync(CancellationToken.None);
         _worker.LiftPauses();
@@ -400,9 +400,9 @@ public sealed class OutboundHintWorkerTests : IDisposable
         AddPeer();
         Queue();
         var peer = _factory.Peer("peer");
-        peer.OnJson("/Sync/Peer/Capabilities", new PeerCapabilities { ServerId = "peer-id", ProtocolVersion = HintProtocol.ProtocolVersion + 1, MinProtocolVersion = HintProtocol.ProtocolVersion + 1 });
+        peer.OnJson("/Zooid/Peer/Capabilities", new PeerCapabilities { ServerId = "peer-id", ProtocolVersion = HintProtocol.ProtocolVersion + 1, MinProtocolVersion = HintProtocol.ProtocolVersion + 1 });
         await _worker.DeliverAsync(CancellationToken.None);
-        peer.OnJson("/Sync/Peer/Capabilities", new PeerCapabilities { ServerId = "peer-id", ProtocolVersion = HintProtocol.ProtocolVersion, MinProtocolVersion = HintProtocol.MinProtocolVersion });
+        peer.OnJson("/Zooid/Peer/Capabilities", new PeerCapabilities { ServerId = "peer-id", ProtocolVersion = HintProtocol.ProtocolVersion, MinProtocolVersion = HintProtocol.MinProtocolVersion });
         Answers(peer, HintCode.Queued);
 
         await _worker.DeliverAsync(CancellationToken.None, refreshCapabilities: true);
@@ -421,7 +421,7 @@ public sealed class OutboundHintWorkerTests : IDisposable
     {
         AddPeer();
         Queue();
-        _factory.Peer("peer").OnJson("/Sync/Peer/Interest", new PeerInterest { Kinds = { HintKind.People }, Revision = "r1" });
+        _factory.Peer("peer").OnJson("/Zooid/Peer/Interest", new PeerInterest { Kinds = { HintKind.People }, Revision = "r1" });
 
         await _worker.DeliverAsync(CancellationToken.None);
 
@@ -441,7 +441,7 @@ public sealed class OutboundHintWorkerTests : IDisposable
     {
         AddPeer();
         _suppression.Note("peer", HintKind.Metadata, "item", HintCode.NotMapped, null, DateTime.UtcNow);
-        _factory.Peer("peer").OnJson("/Sync/Peer/Interest", new PeerInterest
+        _factory.Peer("peer").OnJson("/Zooid/Peer/Interest", new PeerInterest
         {
             Kinds = { HintKind.Metadata },
             Libraries = { new PeerInterestLibrary { Root = QueueSamples.LocalRoot } },

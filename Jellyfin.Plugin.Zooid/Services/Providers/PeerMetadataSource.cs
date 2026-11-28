@@ -305,7 +305,7 @@ public sealed class PeerMetadataSource
                     IndexNumber = dto.IndexNumber,
                     ParentIndexNumber = dto.ParentIndexNumber,
                     Overview = dto.Overview,
-                    ImageUrl = $"{match.Client.ServerUrl}/Items/{match.ItemId:N}/Images/Primary?maxHeight=400",
+                    ImageUrl = match.Client.ServerUrl + SourceServerClient.ImagePath(match.ItemId, "Primary", null),
                     SearchProviderName = $"{ProviderName} ({match.Parent.DisplayName})",
                     ProviderIds = ids
                 });
@@ -416,7 +416,7 @@ public sealed class PeerMetadataSource
                     {
                         ProviderName = $"{ProviderName} ({match.Parent.DisplayName})",
                         Type = type,
-                        Url = $"{match.Client.ServerUrl}/Items/{match.ItemId:N}/Images/{type}/{image.ImageIndex ?? 0}",
+                        Url = match.Client.ServerUrl + SourceServerClient.ImagePath(match.ItemId, type.ToString(), image.ImageIndex ?? 0),
                         ThumbnailUrl = $"{browserBase}/Items/{match.ItemId:N}/Images/{type}/{image.ImageIndex ?? 0}?maxHeight=400",
                         Width = image.Width,
                         Height = image.Height
@@ -448,7 +448,7 @@ public sealed class PeerMetadataSource
         using var client = _clientFactory.Create(parent);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(LookupTimeout);
-        return await client.GetAuthorizedAsync(url, deadline.Token).ConfigureAwait(false);
+        return await client.GetSignedAsync(url, deadline.Token).ConfigureAwait(false);
     }
 
     /// <summary>Builds the value that pins an item to a source.</summary>

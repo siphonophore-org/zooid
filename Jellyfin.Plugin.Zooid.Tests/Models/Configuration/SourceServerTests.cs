@@ -17,7 +17,7 @@ public class SourceServerTests
     {
         Name = "peer",
         Url = "http://peer:8096",
-        ApiKey = "k",
+        Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true },
         Mode = mode,
         AccessLevel = SourceServer.StandardUserAccess,
         AuthenticatedUser = "self",

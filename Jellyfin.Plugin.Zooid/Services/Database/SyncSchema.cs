@@ -166,7 +166,7 @@ public static class SyncSchema
     }
 
     /// <summary>
-    /// Creates the tables beside the sync tables, which hold hints sent and received, stamps, pairing secrets, scan watermarks,
+    /// Creates the tables beside the sync tables, which hold hints sent and received, stamps, scan watermarks,
     /// when each failing row first failed, and the files that left the library.
     /// </summary>
     private static void CreateSharedTables(SqliteConnection connection)
@@ -228,14 +228,6 @@ public static class SyncSchema
                 ServerId TEXT NOT NULL,
                 Timestamp TEXT NOT NULL,
                 PRIMARY KEY(Kind, Key)
-            );
-
-            CREATE TABLE IF NOT EXISTS PeerPairings (
-                PeerKey TEXT NOT NULL PRIMARY KEY,
-                InboundSecret TEXT,
-                OutboundSecret TEXT,
-                InboundRefusedAt TEXT,
-                UpdatedAt TEXT NOT NULL
             );
 
             CREATE TABLE IF NOT EXISTS PendingVersions (

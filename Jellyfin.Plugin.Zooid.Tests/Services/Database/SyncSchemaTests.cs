@@ -22,7 +22,7 @@ public sealed class SyncSchemaTests : IDisposable
 {
     // The fingerprint of every table, column, and index at schema v39. A change to the schema changes
     // it, which is the moment to raise SyncSchema.CurrentSchemaVersion and decide what older files do.
-    private const string SchemaFingerprint = "A4920F98CAD94606168288EBC784F29C6AF5383442A00BE6E53FF8957532C0A3";
+    private const string SchemaFingerprint = "585B23CC5AC9D57C1119621BDE1BB2D3F1500517952D81B95B2CF61A8FAADFE1";
 
     private readonly string _dataPath;
 
@@ -59,7 +59,7 @@ public sealed class SyncSchemaTests : IDisposable
         Assert.Equal(
             new[]
             {
-                "InboundHints", "LinkStreamDays", "MetadataSyncItems", "ObjectVersions", "OutboundHints", "PeerPairings",
+                "InboundHints", "LinkStreamDays", "MetadataSyncItems", "ObjectVersions", "OutboundHints",
                 "PendingVersions", "PeopleSyncItems", "RemovedItems", "RemovedItemsLog", "ScanRuns", "ScanWatermarks",
                 "SourceMediaSegments", "SyncAttention", "SyncItems"
             },

@@ -72,12 +72,10 @@ internal sealed class ClientStubServer : HttpMessageHandler
 
     /// <summary>Builds a real client that sends every request to this server.</summary>
     /// <param name="serverUrl">The Server URL the client is given.</param>
-    /// <param name="apiKey">The API Key the client sends.</param>
-    /// <param name="localServerName">The name the client sends as its device.</param>
     /// <param name="pluginVersion">The plugin version the client sends.</param>
     /// <returns>The client.</returns>
-    public SourceServerClient Client(string serverUrl = Url, string apiKey = "key", string localServerName = "test", string pluginVersion = "1.2.3.4")
-        => new(NullLogger<SourceServerClient>.Instance, new HttpClient(this, disposeHandler: false), serverUrl, apiKey, localServerName, pluginVersion);
+    public SourceServerClient Client(string serverUrl = Url, string pluginVersion = "1.2.3.4")
+        => new(NullLogger<SourceServerClient>.Instance, new HttpClient(this, disposeHandler: false), serverUrl, pluginVersion);
 
     /// <inheritdoc/>
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
