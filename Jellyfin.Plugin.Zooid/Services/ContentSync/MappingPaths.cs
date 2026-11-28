@@ -104,6 +104,24 @@ public sealed class MappingPaths
     }
 
     /// <summary>
+    /// Gets the path a local file has on the connection, from whichever of the mapping's paths it sits under.
+    /// </summary>
+    /// <param name="mapping">The library mapping.</param>
+    /// <param name="localPath">The file's path here.</param>
+    /// <returns>The path on the connection, or null when the file is under none of the mapping's paths.</returns>
+    public static string? SourcePathFor(LibraryMapping mapping, string? localPath)
+    {
+        ArgumentNullException.ThrowIfNull(mapping);
+        if (string.IsNullOrEmpty(localPath))
+        {
+            return null;
+        }
+
+        var root = PathContainment.FirstRootUnder(localPath, mapping.LocalRoots());
+        return root is null ? null : PathUtilities.TranslatePath(localPath, root, mapping.SourceRootPath);
+    }
+
+    /// <summary>
     /// Checks whether a local path sits under any of a mapping's paths.
     /// </summary>
     /// <param name="mapping">The library mapping.</param>
