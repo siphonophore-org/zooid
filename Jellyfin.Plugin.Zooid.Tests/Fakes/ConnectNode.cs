@@ -33,7 +33,7 @@ public sealed class ConnectNode
         Book = new ConnectionBook(Config, Keys, NullLogger<ConnectionBook>.Instance);
         Verifier = new RequestVerifier(Identity, Directory, Keys, new NonceCache(network.Clock), network.Clock);
         Signer = new RequestSigner(Identity, Keys, new ClockOffsets(), network.Clock);
-        Peers = new PeerCaller(network.HttpFactoryFor(this), network.Clock);
+        Peers = new PeerCaller(network.HttpFactoryFor(this), new UrlChooser(network.Clock), network.Clock);
         Joins = new JoinService(Identity, Store, Book, Config, network.Transport, network.Clock, NullLogger<JoinService>.Instance);
         Introductions = new IntroductionService(Identity, Store, Book, Config, Peers, network.Transport, network.Clock, NullLogger<IntroductionService>.Instance);
     }
