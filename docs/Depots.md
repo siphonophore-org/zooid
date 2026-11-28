@@ -34,7 +34,7 @@ On the holder, under **Pool cache** in **Settings > Synchronization > Content**,
 
 * **Pool share (%)** is the most of **Cache size** the pool cache may use, from 0 to 100. 0 turns the pool cache off and empties it. The default is 0.
 * **Holders per title** is how many holders should keep each title, from 1 to 5. The default is 2.
-* **Pool fill speed (Mbps)** caps pool fills. 0 is no limit. A fill keeps to the lower of this and the download speed for the hour, as set under **Settings > Bandwidth**. Fills and Content downloads share the download speed, so together they stay under it.
+* **Pool fill speed (Mbps)** caps pool fills. 0 is no limit. A fill keeps to the lower of this and the download speed for the hour, as set under **Settings > Bandwidth**. Fills, Content downloads, and link cache downloads share the download speed, so together they stay under it.
 * **Monthly data (GB)** is the most pool fills and pool serving may move together in one month. 0 is no limit. The count starts again on the 1st of each month, in UTC.
 
 The count for **Monthly data (GB)** is kept in `zooid-pool-data.json` in Zooid's data folder, so a restart does not reset it. **Delete cached files** leaves the pool cache alone.

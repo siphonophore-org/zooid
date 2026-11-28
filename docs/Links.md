@@ -224,7 +224,7 @@ The cache is one folder with one size limit, whichever servers its links stream 
 * **A link someone plays.** Pressing play queues the file, so a resume or a second watch is local.
 * **Episodes ahead.** The episodes after the one a user starts, in order and across a season's end, up to **Pre-cache episodes**. Specials are passed over.
 
-Files download one at a time in the background, from the link's own server only. The source's **Link speed (Mbps)** applies, and so does this server's own download speed and schedule. A download passes the source's checks, counts as no stream, and is held to two at once by the source. A file is kept only once it is whole and the size the source reports.
+Files download one at a time in the background, from the link's own server only. The source's **Link speed (Mbps)** applies, and so does this server's own download speed and schedule, which cache downloads share with Content downloads and pool fills. A download passes the source's checks, counts as no stream, and is held to two at once by the source. A file is kept only once it is whole and the size the source reports.
 
 * A file of unknown size, or larger than **Cache size**, is never cached.
 * A file someone is playing is never dropped to make room.
