@@ -68,10 +68,10 @@ The docs site is MkDocs with the Material theme, built from `docs/` by `mkdocs.y
 Keep the nav in this order.
 
 1. **Overview** (`index.md`). What the plugin is, the risk warning, and the key ideas.
-2. **Getting Started**. Installation and Setup.
+2. **Getting Started**. Installation, Setup, and Examples, which walks through whole setups of several servers, such as a parent and child, equals in a circle, and friends with a depot.
 3. **Sync Types**. One page per sync type.
 4. **Features**. One page per feature that spans sync types.
-5. **Reference**. Connections, API, and Versioning.
+5. **Reference**. Connections, Reverse Proxy, API, and Versioning.
 6. **Development**. [Architecture](../docs/Architecture.md), then building and testing.
 
 Name page files in PascalCase with no spaces, such as `LiveChanges.md`.
@@ -110,10 +110,10 @@ One sentence that says what this sync type copies.
 
 A feature page opens with one sentence on what the feature is, then one section per question a reader asks, then **Security** and **Limitations** where they apply.
 
-An API route follows this shape.
+An API route follows this shape. Write every Zooid path in lowercase, on every page, since Jellyfin's routes match without regard to case. JSON field names keep their own case, since they are matched exactly. `ApiDocsTests` fails on an uppercase path, and on a route the page misses or names wrongly.
 
 ````markdown
-### POST /Zooid/Example?serverId={id}
+### POST /zooid/example?serverkey={key}
 
 One sentence on what the route does and who calls it.
 

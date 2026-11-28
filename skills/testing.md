@@ -101,6 +101,9 @@ Write fakes by hand and share them.
 | `ManualTimeProvider` | The clock, moved by the test |
 | `InterfaceStub` | Any interface a test needs but does not exercise |
 | `ActivityLogStub` | Jellyfin's activity log, read back by `ActivityFeed` |
+| `ConnectNetwork`, `ConnectNode` | Servers that join, introduce, and call each other. Signed calls go through each node's real `RequestSigner` and `ZooidSignedFilter` |
+| `ControllerTestHarness` | The services a route needs, with a signed caller, for calling a controller straight |
+| `NoLinks` | A link registry in which no path is a link |
 
 * Keep each fake in `Fakes/`, one per file, with a header comment like any other class.
 * Never copy a fake into a test file. Extend the shared one.
@@ -135,18 +138,27 @@ node --test 'Jellyfin.Plugin.Zooid.Tests/js/*.test.mjs'
 * Test a page through `installPage` and `loadScript` in `support.mjs`. Dispatch `viewshow` on the view, since Stolon sets the tabs and loads the page when it shows.
 * Answer the page's requests by replacing `ApiClient.fetch` before the script loads, and assert on the requests it recorded.
 * Read a status line with `statusText`, which leaves out the icon Stolon adds.
+* The fake DOM keeps a table cell's content as markup and fills rows on a timer the tests stub, so a test finds a row by the data the route answered for it, not by its text.
+* A paginated table shows nothing until its first `load()`. A page that redraws its table calls `load()` the first time and `refresh()` after.
+* Count card labels are one word, and a page test checks it.
 * Assert on what a Stolon component shows or saves, such as its text and the saved config. Never assert on Stolon's inner markup beyond a documented class.
 
-## API Integration Tests
+## Cross Checks
 
-The suite exercises every call the plugin makes to another server against a real Jellyfin. It only sends GET and HEAD requests, so it never changes the server. It is skipped unless both variables are set.
+Two tests tie the code to the pages and the docs, so a rename cannot leave a page or a doc behind.
 
-```bash
-ZOOID_TEST_SERVER_URL=http://localhost:8111 ZOOID_TEST_API_KEY=<key> dotnet test --filter "FullyQualifiedName~ApiIntegration"
-```
+* `Api/PageRouteTests.cs` reads every path a page in `Web/` calls through `apiRequest(...)` or an `endpoint:` and fails when no controller answers it with that method. Write a page's paths as literals, or as a literal followed by `+`, so the test can read them.
+* `Api/ApiDocsTests.cs` fails when `docs/API.md` misses a route, names one that does not exist, or writes a `/zooid/` path in anything but lowercase.
 
-* Add a test here for every new call in `SourceServerClient`.
-* A test that finds nothing to check fails and says what to add to the server. It never passes on nothing.
+When either fails, fix the page or the doc, never the test.
+
+## Signed Routes
+
+* A route behind `ZooidSignedFilter` is tested through the filter, not around it. `ConnectNetwork` delivers every call through the real filter, and `Api/ZooidSignedFilterTests.cs` covers the filter on its own.
+* A route that throws answers unsigned, since the error is written after the filter. Test that a failure reads as the server's error, never as "did not match its signature".
+* A peer route that reads a file or an item needs a test for a **Plays as** user that was deleted. It must read nothing, as `CatalogService.TryViewer` says.
+* A route that lists anything about items, even removed ones, needs a test that a library not offered to the caller stays out.
+* Every connection pick honors the connection's **Sync types** through `SourceServer.Takes`. A test of a new pick turns one type off on one connection and checks it is left out.
 
 ## Pool Scenarios
 
@@ -168,7 +180,7 @@ python3 tools/integration/run.py reset
 python3 tools/integration/run.py test
 ```
 
-`scenarios` runs every scenario whose title holds any of the words. `test` builds, seeds, runs every scenario, then runs the API suite against `source-a`. A full run takes about 45 minutes. Docker must be running first.
+`scenarios` runs every scenario whose title holds any of the words. `test` builds, seeds, and runs every scenario. A full run takes about an hour. Docker must be running first. The pool also runs an nginx reverse proxy in front of `source-a`, set up as `docs/ReverseProxy.md` says, for the reverse proxy scenario.
 
 `up` also rebuilds the plugin into a running pool, which is how to look at a page change at `http://localhost:8113`.
 
@@ -198,6 +210,8 @@ def scenario_reorder_rehomes(creds, apis):
 * `GET /Zooid/Items` returns at most 200 rows a page. A scenario that needs more pages through them.
 * When one scenario fails, read the server logs for that moment before anything else. Then run it alone with `scenarios`. Call it a timing fault only when the logs show the cause and the scenario passes alone, and report it either way.
 * A run on an earlier build proves nothing about this one. Run the pool again after any change to C#, to the Stolon version, or to a page script.
+* A run builds the plugin once, when it starts. A failure in a run that started before a fix landed is the old code's. Check the build time in the log before chasing it.
+* After a change to the sync database schema, run `reset` first. A pool kept from an older schema tests the migration, not the feature.
 
 ## Matrix
 
@@ -232,5 +246,6 @@ python3 tools/integration/matrix.py reset
 * [ ] Fakes come from `Fakes/`.
 * [ ] `dotnet test` passes.
 * [ ] The JS tests pass.
+* [ ] `PageRouteTests` and `ApiDocsTests` pass after any route or page change.
 * [ ] Matching pool scenarios pass for any change between servers.
 * [ ] The matrix passes for any change to how files follow the source.

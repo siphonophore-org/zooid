@@ -244,7 +244,11 @@ export function createSyncTableModule(view, shared) {
 * Compare a secret a caller presents with `SecretCompare.FixedTimeEquals`, never `==`.
 * Write a key or secret file with `AtomicFile` and `ownerOnly: true`, so it is never readable by others, even for a moment.
 * Put `[AllowAnonymous]` and `[ZooidSigned]` on every route another server calls, and read the caller only with `ZooidSignedFilter.ConnectionOf` or `ZooidCaller`, never from a field in the request. Mark a route that streams file bytes with `ZooidStreamAttribute`. Add `RequireCompatibleProtocolAttribute` to every peer route but `Capabilities`. Guard every operator route with `[Authorize(Policy = "RequiresElevation")]`.
-* Answer a connection only from the libraries offered to it, as its Plays as user sees them, with `CatalogService.IsOffered` and `ZooidCaller.PlaysAs`, before returning or streaming anything.
+* Answer a connection only from the libraries offered to it, as its Plays as user sees them, with `CatalogService.IsOffered` and `CatalogService.TryViewer` or `ZooidCaller.ReadRule`, before returning or streaming anything. A Plays as user that is set but deleted allows nothing. Never treat a missing user as no user.
+* Name nothing from a library the caller is not offered, even an item that is gone. Keep the path of what leaves the library, and filter by the offered folders, as `PeerController.Changes` does.
+* Honor each connection's **Sync types** wherever a connection is picked, scanned, asked, or sent to, through `SourceServer.Takes`. A pick of pull servers without it lets a switched off type through.
+* Let a `HEAD` take no stream, count no stream, and open no download. It reads no bytes.
+* An answer the signed filter cannot cover goes unsigned, never under a signature for another status. A route that throws is answered by Jellyfin after the filter, so the filter signs only an action that finished.
 * Rate limit every route that answers before a signature can be checked, as `ConnectController` does with `JoinRateLimiter`.
 * Record a grant in `LinkGrants` before streaming a link for a user, as a play does. Without one, `LinkGrants.Hold` counts nothing and this server's own stream limits miss the read.
 * Add a field the source must act on, such as `Download`, with an answer field that echoes it. A source on an older build ignores the field, so the caller refuses when the echo is missing.

@@ -191,6 +191,7 @@ The API returns text that the page shows as is, so it follows the same rules.
 * A full sentence that starts with a capital and ends with a period. "Server source-a is not configured on this server."
 * Say what is wrong and, when it helps, what to do. "Set this server's address under Settings first."
 * Never return an exception message, a stack trace, or a type name.
+* Say only what this server knows happened. An introducer cannot tell whether the other side accepts at once, so it says "Introduced *server* to *other server*.", not what happens next.
 
 ## Color
 
@@ -417,6 +418,7 @@ grep -o "export function create[A-Za-z]*" ~/.nuget/packages/siphonophore.stolon/
 
 * Never use `Dashboard.alert` for a result. It blocks the page. Use `setStatus`.
 * A notice holds one sentence. Use a callout for something the reader must know before acting, not for a result.
+* A count card's label is one word, such as **Connections**, **Waiting**, **Joining**, **Codes**, **Blocked**, **Cached**, or **Used**. Reuse the word the table shows for that state, so a card and its rows read the same.
 
 ### Charts
 
