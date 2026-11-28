@@ -1,5 +1,5 @@
 // zooid_dashboard.js
-// The Dashboard tool: one status card for the servers, one for the change queue, and one for each sync type, then
+// The Dashboard tool: one status card for the connections, one for the change queue, and one for each sync type, then
 // Zooid's recent activity. A card opens the tool it sums up, and a sync type card opens that sync type's tool. The
 // page only reads.
 
@@ -53,10 +53,10 @@ export function syncTypeCard(t, type, on, status, runs) {
     return card;
 }
 
-// SERVER_HEALTH
-// Each server health in the order the health bar draws them, with its color and the string that names its part:
+// CONNECTION_HEALTH
+// Each connection's health in the order the health bar draws them, with its color and the string that names its part:
 // green runs Zooid, orange answers without it, red cannot be reached, gray is off or still being checked.
-var SERVER_HEALTH = [
+var CONNECTION_HEALTH = [
     { state: 'ok', color: 'green', key: 'DashboardHealthOk' },
     { state: 'noPlugin', color: 'orange', key: 'DashboardHealthNoPlugin' },
     { state: 'down', color: 'red', key: 'DashboardHealthDown' },
@@ -64,48 +64,49 @@ var SERVER_HEALTH = [
     { state: 'pending', color: 'gray', key: 'DashboardHealthChecking' }
 ];
 
-// serverState
-// A server's health before or after it is asked, as the Servers page works it out. A server that is off or has no
-// address or key needs no asking.
+// connectionState
+// A connection's health before or after it is asked. A connection that is off or has no address needs no asking.
 //
 // Inputs
-// server [object]: The server entry.
+// server [object]: The connection's entry.
 // check [object]: What Hints/CheckPeer answered, null when the ask failed, or undefined before it is asked.
 //
 // Output
-// [string]: A state of SERVER_HEALTH.
-export function serverState(server, check) {
+// [string]: A state of CONNECTION_HEALTH.
+export function connectionState(server, check) {
     if (server.IsEnabled === false) return 'disabled';
-    if (!(server.Url && server.Identity && server.Identity.Accepted)) return 'down';
+    if (!server.Url) return 'down';
     if (check === undefined) return 'pending';
     if (!check || !check.Reachable) return 'down';
     return check.HasPlugin ? 'ok' : 'noPlugin';
 }
 
-// serversCard
-// Sums up the servers: how many are turned on, out of how many there are, with one bar split by health.
+// connectionsCard
+// Sums up the connections: how many are on, out of how many there are, with one bar split by health, the depots among
+// them, and the introductions waiting to be answered.
 //
 // Inputs
 // t [object]: The strings.
 // config [object]: The plugin configuration.
-// checks [object]: What Hints/CheckPeer answered for each server, by key. A server not in it is still being asked.
+// overview [object]: What the Connections route answered, or null when it could not be read.
+// checks [object]: What Hints/CheckPeer answered for each connection, by key. A connection not in it is still being asked.
 //
 // Output
 // [object]: The status card's options, with tool for the tool it opens.
-export function serversCard(t, config, checks) {
-    var servers = (config && config.Servers) || [];
-    var on = servers.filter(function (server) { return server.IsEnabled; }).length;
-    var card = { icon: 'dns', title: t.tr('TabServers'), value: on, tool: 'servers' };
-    if (!servers.length) return Object.assign(card, EMPTY_CHART, { status: t.tr('Off'), statusColor: 'gray', detail: t.tr('DashboardNoServers') });
-    var states = servers.map(function (server) { return serverState(server, (checks || {})[server.Key]); });
-    card.segments = SERVER_HEALTH.map(function (health) {
+export function connectionsCard(t, config, overview, checks) {
+    var conns = ((config && config.Servers) || []).filter(function (s) { return !!(s && s.Identity && s.Identity.Accepted); });
+    var on = conns.filter(function (s) { return s.IsEnabled !== false; }).length;
+    var card = { icon: 'hub', title: t.tr('TabConnections'), value: on, tool: 'connections' };
+    var waiting = ((overview && overview.Pending) || []).filter(function (p) { return !p.Ignored && p.Kind !== 'Join'; }).length;
+    if (!conns.length && !waiting) return Object.assign(card, EMPTY_CHART, { status: t.tr('Off'), statusColor: 'gray', detail: t.tr('DashboardNoConnections') });
+    var depots = conns.filter(function (s) { return s.Identity.Role === 'Depot' || s.Identity.Role === 1; }).length;
+    var states = conns.map(function (server) { return connectionState(server, (checks || {})[server.Key]); });
+    card.segments = CONNECTION_HEALTH.map(function (health) {
         return { label: t.tr(health.key), value: states.filter(function (s) { return s === health.state; }).length, color: health.color };
     });
-    return Object.assign(card, {
-        status: on ? t.tr('OptionEnabled') : t.tr('Off'),
-        statusColor: on ? 'green' : 'gray',
-        detail: t.format('DashboardServersLine', on, servers.length)
-    });
+    card.detail = t.plural(depots, 'DashboardConnectionsLineOne', 'DashboardConnectionsLineMany', on, conns.length);
+    if (waiting > 0) return Object.assign(card, { status: t.plural(waiting, 'DashboardIntroductionsWaitOne', 'DashboardIntroductionsWaitMany'), statusColor: 'orange' });
+    return Object.assign(card, { status: on ? t.tr('OptionEnabled') : t.tr('Off'), statusColor: on ? 'green' : 'gray' });
 }
 
 // queueCard
@@ -224,15 +225,15 @@ export default function (view) {
         }));
     }
 
-    // Asks each server that is on and has an address whether it answers and runs Zooid, and redraws the health bar as
-    // each answer comes. A later load drops the answers of an earlier one.
+    // Asks each connection that is on whether it answers and runs Zooid, and redraws the health bar as each answer comes.
+    // A later load drops the answers of an earlier one.
     var loads = 0;
-    function checkServers(config, card) {
+    function checkConnections(config, overview, card) {
         var load = loads;
         var checks = {};
         var redraw = function () {
             if (load !== loads || !card) return;
-            var next = serversCard(made.shared.t, config, checks);
+            var next = connectionsCard(made.shared.t, config, overview, checks);
             if (next.segments) card.setSegments(next.segments);
         };
         ((config && config.Servers) || []).forEach(function (server) {
@@ -258,7 +259,8 @@ export default function (view) {
                 read('Hints'),
                 read('Statistics'),
                 Promise.all(types.map(function (entry) { return entry.on ? read(entry.type.route) : Promise.resolve(null); })),
-                read('Activity')
+                read('Activity'),
+                read('Connections')
             ]).then(function (answers) {
                 if (current !== loads) return;
                 var stats = answers[1];
@@ -266,10 +268,10 @@ export default function (view) {
                     var found = stats && stats.Types ? stats.Types.filter(function (type) { return type.Key === key; })[0] : null;
                     return found ? found.Runs : null;
                 };
-                var handles = draw([serversCard(t, config, {}), queueCard(t, answers[0])].concat(types.map(function (entry, i) {
+                var handles = draw([connectionsCard(t, config, answers[4], {}), queueCard(t, answers[0])].concat(types.map(function (entry, i) {
                     return syncTypeCard(t, entry.type, entry.on, answers[2][i], runsOf(entry.type.stats));
                 })));
-                checkServers(config, handles && handles[0]);
+                checkConnections(config, answers[4], handles && handles[0]);
                 timeline.setItems(activityItems(answers[3], made.shared));
             });
         }).catch(function () {

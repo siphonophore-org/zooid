@@ -1,6 +1,6 @@
 // zooid_troubleshooting.test.mjs
-// Tests for zooid_troubleshooting.js: that every reset asks first, sends nothing when cancelled, and reports on its
-// status line, never in an alert.
+// Tests for zooid_troubleshooting.js: that every reset and a new identity ask first, send nothing when cancelled, and
+// report on the status line, never in an alert.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,7 +10,7 @@ globalThis.setTimeout = function () { return 1; };
 globalThis.clearTimeout = function () {};
 globalThis.setInterval = function () { return 1; };
 
-var BUTTONS = ['btnResetEntireDatabase', 'btnResetContentTable'];
+var BUTTONS = ['btnResetEntireDatabase', 'btnResetContentTable', 'btnRenewIdentity'];
 
 // openPage
 // Loads the Troubleshooting controller over a view that holds the elements it uses, and shows the page.
@@ -113,4 +113,22 @@ test('a table tile keeps the accent while the table has rows and goes gray while
     var kids = content.element.children;
     assert.equal(kids[kids.indexOf(badge) + 1].id, 'btnResetContentTable', 'the badge sits before the Reset button');
     assert.equal(people.element.querySelector('.zooid-table-count'), null, 'an empty table shows no badge');
+});
+
+test('making a new identity asks first, then posts it and shows the new fingerprint', async function () {
+    var opened = await openPage({ answer: function (options) { return Promise.resolve(/Renew$/.test(options.url) ? { Status: 200, Message: 'ABCD-EFGH-IJKL' } : {}); } });
+    opened.view.querySelector('#btnRenewIdentity').click();
+    await settle(20);
+    var dialog = dialogText(opened.page.dom);
+    assert.equal(dialog.title, 'Make a new identity');
+    assert.match(dialog.body, /accept this server again by hand/);
+    clickDialogButton(opened.page.dom, 'Cancel');
+    await settle(20);
+    assert.equal(posts(opened).length, 0);
+    opened.view.querySelector('#btnRenewIdentity').click();
+    await settle(20);
+    clickDialogButton(opened.page.dom, 'Renew');
+    await settle(20);
+    assert.equal(posts(opened)[0].url, 'Zooid/Connections/Identity/Renew');
+    assert.equal(statusText(opened.view.querySelector('#resetStatus')), 'New identity made. Its fingerprint is ABCD-EFGH-IJKL.');
 });

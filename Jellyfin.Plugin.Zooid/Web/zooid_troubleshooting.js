@@ -1,6 +1,6 @@
 // zooid_troubleshooting.js
-// The Troubleshooting tool: resets that forget Zooid's tracking of one sync table, or of every table at once.
-// Media is never touched. Every reset asks first.
+// The Troubleshooting tool: resets that forget Zooid's tracking of one sync table, or of every table at once, and
+// a new identity for this server. Media is never touched. Every reset asks first.
 
 import * as zooidModule from './configurationpage?name=zooid_shared.js';
 
@@ -70,6 +70,23 @@ export default function (view) {
         });
     }
 
+    // renewIdentity
+    // Asks first, then makes a new identity for this server, which every connection must accept again.
+    function renewIdentity() {
+        confirmDialog(ZooidShared.t.tr('ConfirmRenewIdentity'), {
+            title: ZooidShared.t.tr('TitleRenewIdentity'),
+            confirmText: ZooidShared.t.tr('ButtonRenew'),
+            destructive: true
+        }).then(function (confirmed) {
+            if (!confirmed) return;
+            ZooidShared.apiRequest('Connections/Identity/Renew', 'POST').then(function (result) {
+                ZooidShared.setStatus('resetStatus', ZooidShared.t.format('ToastIdentityRenewed', (result && result.Message) || ''), false, { timeout: 0 });
+            }).catch(function () {
+                ZooidShared.setStatus('resetStatus', ZooidShared.t.tr('ErrorRenewIdentity'), true, { timeout: 10000 });
+            });
+        });
+    }
+
     // Each table's reset button, by the name the counts route gives the table.
     var TABLE_BUTTONS = { Content: 'btnResetContentTable', Metadata: 'btnResetMetadataTable', People: 'btnResetPeopleTable' };
 
@@ -107,5 +124,6 @@ export default function (view) {
         bindClick('btnResetMetadataTable', function() { resetTable('Metadata', ZooidShared.t.tr('TitleResetMetadataTable'), ZooidShared.t.tr('ToastMetadataTableReset'), ZooidShared.t.tr('ErrorResetMetadataTable')); });
         bindClick('btnResetPeopleTable', function() { resetTable('People', ZooidShared.t.tr('TitleResetPeopleTable'), ZooidShared.t.tr('ToastPeopleTableReset'), ZooidShared.t.tr('ErrorResetPeopleTable')); });
         bindClick('btnResetEntireDatabase', resetEntireDatabase);
+        bindClick('btnRenewIdentity', renewIdentity);
     }
 }

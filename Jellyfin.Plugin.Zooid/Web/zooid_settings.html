@@ -1,5 +1,5 @@
 <!-- zooid_settings.html -->
-<!-- The Settings page, with bandwidth, processing, the whitelist, and one section for each sync type. -->
+<!-- The Settings page, with bandwidth, processing, and one section for each sync type. -->
 
 <div id="ZooidSettingsPage" data-role="page" class="page type-interior pluginConfigurationPage"
      data-require="emby-input,emby-button,emby-select,emby-checkbox"
@@ -9,7 +9,7 @@
             <form id="ZooidSettingsForm">
                 <div class="verticalSection verticalSection-extrabottompadding">
 
-                    <div class="fieldDescription" data-str="HelpSettingsIntro">How this server sends changes and who may call it.</div>
+                    <div class="fieldDescription" data-str="HelpSettingsIntro">Sets how this server moves files and sends changes.</div>
                     <div id="settingsStatus" class="stolon-status-text" role="status"></div>
 
                     <h3 class="stolon-subsection-title" data-str="General">General</h3>
@@ -23,7 +23,7 @@
                             <span class="stolon-collapsible-icon">&#9660;</span>
                         </button>
                         <div id="bandwidthConfigContent" class="stolon-collapsible-content stolon-collapsed">
-                            <div class="fieldDescription" data-str="HelpSetsHowFastFiles">How fast files move here and to servers allowed to link. 0 is no limit.</div>
+                            <div class="fieldDescription" data-str="HelpSetsHowFastFiles">Sets how fast files download here. Each connection sets its own link speeds. 0 is no limit.</div>
 
                             <div class="checkboxContainer checkboxContainer-withDescription">
                                 <label class="emby-checkbox-label">
@@ -36,7 +36,6 @@
                             <div class="zooid-form-table zooid-form-table3 zooid-bandwidth" id="bandwidthTable">
                                 <div class="zooid-form-row zooid-form-head"><span></span><span data-str="Normal">Normal</span><span class="zooid-schedule-cell" data-str="ColumnScheduled">Scheduled</span></div>
                                 <div class="zooid-form-row"><span class="zooid-form-label"><span data-str="DownloadManager">Downloads</span><span class="zooid-form-hint" data-str="HintSharedDownloadHere">Shared by every download to here</span></span><span class="zooid-form-cell"><input is="emby-input" type="number" id="txtMaxDownloadSpeed" min="0" class="zooid-form-input" /><span class="zooid-unit" data-str="UnitMbps">Mbps</span></span><span class="zooid-form-cell zooid-schedule-cell"><input is="emby-input" type="number" id="txtScheduledDownloadSpeed" min="0" class="zooid-form-input" /><span class="zooid-unit" data-str="UnitMbps">Mbps</span></span></div>
-                                <div id="streamSpeedRows"></div>
                                 <div class="zooid-form-row zooid-schedule-row" id="scheduleHours"><span class="zooid-form-label"><span data-str="LabelHours">Hours</span><span class="zooid-form-hint" data-str="HintUsesServersClock">Uses the server's clock. 22:00 to 06:00 runs overnight. Equal times run all day.</span></span><span class="zooid-form-cell"><span class="zooid-hours-slot"></span><span class="zooid-unit zooid-unit-spacer" aria-hidden="true" data-str="UnitMbps">Mbps</span></span><span class="zooid-form-cell"><span class="zooid-hours-slot"></span><span class="zooid-unit zooid-unit-spacer" aria-hidden="true" data-str="UnitMbps">Mbps</span></span></div>
                             </div>
                         </div>
@@ -120,15 +119,6 @@
                                         <span class="checkboxLabel" data-str="LabelEnableContentSync">Enable content sync</span>
                                     </label>
                                     <div class="fieldDescription checkboxFieldDescription" data-str="HelpCopiesLinksMediaFiles">Copies or links the media files of mapped libraries to this server.</div>
-                                </div>
-                                <div class="zooid-role-table">
-                                    <div class="zooid-role-row zooid-role-head"><span data-str="ColumnPermission">Permission</span><span data-str="HeaderUser">User</span><span data-str="ColumnAdmin">Admin</span></div>
-                                    <div class="zooid-role-row"><span class="zooid-role-label" data-str="PermissionLibrariesKeysUser">Libraries the key's user can see</span><span><span class="stolon-badge stolon-green" data-str="Yes">Yes</span></span><span><span class="stolon-badge stolon-green" data-str="Yes">Yes</span></span></div>
-                                    <div class="zooid-role-row"><span class="zooid-role-label" data-str="PermissionEveryLibrary">Every library</span><span><span class="stolon-badge stolon-red" data-str="No">No</span></span><span><span class="stolon-badge stolon-green" data-str="Yes">Yes</span></span></div>
-                                    <div class="zooid-role-row"><span class="zooid-role-label" data-str="PermissionFolderPathsLibrary">Folder paths in the library picker</span><span><span class="stolon-badge stolon-red" data-str="No">No</span></span><span><span class="stolon-badge stolon-green" data-str="Yes">Yes</span></span></div>
-                                    <div class="zooid-role-row"><span class="zooid-role-label" data-str="AccessFileDownloads">File downloads</span><span><span class="stolon-badge stolon-orange" data-str="BadgeLimited">Limited</span></span><span><span class="stolon-badge stolon-green" data-str="Yes">Yes</span></span></div>
-                                    <div class="zooid-role-row"><span class="zooid-role-label" data-str="PermissionNewFilesThey">New files as they happen</span><span><span class="stolon-badge stolon-orange" data-str="BadgeLimited">Limited</span></span><span><span class="stolon-badge stolon-green" data-str="Yes">Yes</span></span></div>
-                                    <div class="zooid-role-note" data-str="HelpSignedUsersNeedAllow">Signed in users need Allow media downloading.</div>
                                 </div>
                             </div>
 
@@ -334,14 +324,6 @@
                                     </label>
                                     <div class="fieldDescription checkboxFieldDescription" data-str="HelpCopiesTitlesDescriptionsRatings">Copies titles, descriptions, ratings, and images.</div>
                                 </div>
-                                <div class="zooid-role-table">
-                                    <div class="zooid-role-row zooid-role-head"><span data-str="ColumnPermission">Permission</span><span data-str="HeaderUser">User</span><span data-str="ColumnAdmin">Admin</span></div>
-                                    <div class="zooid-role-row"><span class="zooid-role-label" data-str="PermissionItemsKeysUser">Items the key's user can see</span><span><span class="stolon-badge stolon-green" data-str="Yes">Yes</span></span><span><span class="stolon-badge stolon-green" data-str="Yes">Yes</span></span></div>
-                                    <div class="zooid-role-row"><span class="zooid-role-label" data-str="PermissionEveryItem">Every item</span><span><span class="stolon-badge stolon-red" data-str="No">No</span></span><span><span class="stolon-badge stolon-green" data-str="Yes">Yes</span></span></div>
-                                    <div class="zooid-role-row"><span class="zooid-role-label" data-str="PermissionNewestEditWins">Newest edit wins on conflicts</span><span><span class="stolon-badge stolon-orange" data-str="BadgeLimited">Limited</span></span><span><span class="stolon-badge stolon-green" data-str="Yes">Yes</span></span></div>
-                                    <div class="zooid-role-row"><span class="zooid-role-label" data-str="PermissionChangesTheyHappen">Changes as they happen</span><span><span class="stolon-badge stolon-orange" data-str="BadgeLimited">Limited</span></span><span><span class="stolon-badge stolon-green" data-str="Yes">Yes</span></span></div>
-                                    <div class="zooid-role-note" data-str="HelpLimitedNeedsUserServers">Limited needs the user on that server's whitelist.</div>
-                                </div>
                             </div>
 
                             <div id="metadataSyncOptions">
@@ -354,7 +336,7 @@
                                             <option value="Newest" data-str="OptionNewest">Newest</option>
                                             <option value="Rank" data-str="OptionRanked">Ranked</option>
                                         </select>
-                                        <div class="fieldDescription" data-str="HelpDecidesWhichServerSpeaks">Which server wins for an item several servers hold. Ranked follows the Servers order.</div>
+                                        <div class="fieldDescription" data-str="HelpDecidesWhichServerSpeaks">Which server wins for an item several servers hold. Ranked follows the connections' rank.</div>
                                     </div>
                                 </div>
 
@@ -496,13 +478,6 @@
                                     </label>
                                     <div class="fieldDescription checkboxFieldDescription" data-str="HelpCopiesPersonsBiographyImages">Copies each person's biography and images, matched by name.</div>
                                 </div>
-                                <div class="zooid-role-table">
-                                    <div class="zooid-role-row zooid-role-head"><span data-str="ColumnPermission">Permission</span><span data-str="HeaderUser">User</span><span data-str="ColumnAdmin">Admin</span></div>
-                                    <div class="zooid-role-row"><span class="zooid-role-label" data-str="PermissionPeopleLibrariesKeys">People in libraries the key's user can see</span><span><span class="stolon-badge stolon-green" data-str="Yes">Yes</span></span><span><span class="stolon-badge stolon-green" data-str="Yes">Yes</span></span></div>
-                                    <div class="zooid-role-row"><span class="zooid-role-label" data-str="PermissionEveryPerson">Every person</span><span><span class="stolon-badge stolon-red" data-str="No">No</span></span><span><span class="stolon-badge stolon-green" data-str="Yes">Yes</span></span></div>
-                                    <div class="zooid-role-row"><span class="zooid-role-label" data-str="PermissionChangesTheyHappen">Changes as they happen</span><span><span class="stolon-badge stolon-orange" data-str="BadgeLimited">Limited</span></span><span><span class="stolon-badge stolon-green" data-str="Yes">Yes</span></span></div>
-                                    <div class="zooid-role-note" data-str="HelpLimitedNeedsUserServers">Limited needs the user on that server's whitelist.</div>
-                                </div>
                             </div>
 
                             <div id="peopleSyncOptions">
@@ -514,7 +489,7 @@
                                             <option value="Newest" data-str="OptionNewest">Newest</option>
                                             <option value="Rank" data-str="OptionRanked">Ranked</option>
                                         </select>
-                                        <div class="fieldDescription" data-str="HelpDecidesWhichServerSpeaks">Which server wins for an item several servers hold. Ranked follows the Servers order.</div>
+                                        <div class="fieldDescription" data-str="HelpDecidesWhichServerSpeaks">Which server wins for an item several servers hold. Ranked follows the connections' rank.</div>
                                     </div>
                                 </div>
 

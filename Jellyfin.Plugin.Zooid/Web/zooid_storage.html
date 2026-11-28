@@ -15,12 +15,12 @@
                 <div id="storageFiltersOnly" class="stolon-callout-neutral stolon-hidden" data-str="StorageFiltersOnly">Content sync is off, so only each library's filter applies here.</div>
 
                 <!-- Empty state -->
-                <!-- Shows while no server has a library mapping, with the way to the Servers page. -->
+                <!-- Shows while no server has a library mapping, with the way to the Connections page. -->
 
                 <div id="storageNoServers" class="stolon-empty-section zooid-storage-empty stolon-hidden">
-                    <div data-str="EmptyStorageServers">No server has library mappings yet. Map libraries on the Servers page.</div>
+                    <div data-str="EmptyStorageServers">No connection has library mappings yet. Map libraries on the Connections page.</div>
                     <button is="emby-button" type="button" id="btnStorageMapLibraries" class="raised stolon-button stolon-primary">
-                        <span class="material-icons" aria-hidden="true">dns</span><span data-str="ButtonMapLibraries">Map libraries</span>
+                        <span class="material-icons" aria-hidden="true">hub</span><span data-str="ButtonMapLibraries">Map libraries</span>
                     </button>
                 </div>
 
@@ -36,7 +36,7 @@
                     <!-- Everything that belongs to the picked server. -->
 
                     <div id="storageServerContent" class="stolon-stack">
-                        <div id="storageServerOff" class="stolon-callout-neutral stolon-hidden" data-str="StorageServerOff">This server is off on the Servers page, so its libraries do not sync.</div>
+                        <div id="storageServerOff" class="stolon-callout-neutral stolon-hidden" data-str="StorageServerOff">This connection is off on the Connections page, so its libraries do not sync.</div>
 
                         <!-- Summary -->
                         <!-- Counts for the picked server's libraries. -->
@@ -53,7 +53,7 @@
                             </div>
                             <div class="stolon-collapsible-content stolon-flow">
                                 <div id="storageLibraryList" class="stolon-stack stolon-narrow"></div>
-                                <div id="storageNoLibraries" class="stolon-empty-section stolon-hidden" data-str="EmptyStorageLibraries">This server has no enabled library mappings. Map libraries on the Servers page.</div>
+                                <div id="storageNoLibraries" class="stolon-empty-section stolon-hidden" data-str="EmptyStorageLibraries">This connection has no enabled library mappings. Map libraries on the Connections page.</div>
                             </div>
                         </div>
 

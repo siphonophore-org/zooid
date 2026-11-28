@@ -32,7 +32,7 @@ function configNeverLoads() {
     globalThis.ApiClient.getPluginConfiguration = function () { return new Promise(function () {}); };
 }
 
-var EVERY_TOOL = ['Dashboard', 'Queue', 'Content', 'Metadata', 'People', 'Servers', 'Storage', 'Statistics', 'Settings', 'Troubleshooting'];
+var EVERY_TOOL = ['Dashboard', 'Queue', 'Content', 'Metadata', 'People', 'Connections', 'Storage', 'Statistics', 'Settings', 'Troubleshooting'];
 
 // openApp
 // Builds the Zooid page over a fresh view and returns the view.
@@ -71,7 +71,7 @@ test('every tool shows its own registered page', async function () {
     var shared = await loadScript('zooid_shared.js');
     assert.deepEqual(shared.zooidTools().map(function (tool) { return tool.page; }), [
         'zooid_dashboard', 'zooid_queue', 'zooid_content', 'zooid_metadata', 'zooid_people',
-        'zooid_servers', 'zooid_storage', 'zooid_statistics', 'zooid_settings', 'zooid_troubleshooting'
+        'zooid_connections', 'zooid_storage', 'zooid_statistics', 'zooid_settings', 'zooid_troubleshooting'
     ]);
 });
 
@@ -115,13 +115,13 @@ test('the sidebar has its fold button', async function () {
 
 test('the sync type tools and Statistics leave the sidebar once the stored answers say they are off, before the config loads', async function () {
     var view = await openApp(shown({ content: false, metadata: false, people: false, statistics: false, storage: false }), configNeverLoads);
-    assert.deepEqual(sidebar(view).names, ['Dashboard', 'Queue', 'Servers', 'Settings', 'Troubleshooting']);
+    assert.deepEqual(sidebar(view).names, ['Dashboard', 'Queue', 'Connections', 'Settings', 'Troubleshooting']);
 });
 
 test('a sync type that is off leaves the sidebar once the app reads the config', async function () {
     var view = await openApp({}, null, { EnableContentSync: true, EnableMetadataSync: true, EnablePeopleSync: false, Servers: ALL_ON.Servers });
     await flush();
-    assert.deepEqual(sidebar(view).names, ['Dashboard', 'Queue', 'Content', 'Metadata', 'Servers', 'Storage', 'Statistics', 'Settings', 'Troubleshooting']);
+    assert.deepEqual(sidebar(view).names, ['Dashboard', 'Queue', 'Content', 'Metadata', 'Connections', 'Storage', 'Statistics', 'Settings', 'Troubleshooting']);
     var stored = JSON.parse(view.page.store[SHOWN_KEY]);
     assert.equal(stored.people, false);
     assert.equal(stored.content, true);

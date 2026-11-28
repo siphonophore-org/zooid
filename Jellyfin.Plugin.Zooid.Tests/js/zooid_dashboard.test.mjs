@@ -11,7 +11,8 @@ var CONTENT = { enable: 'EnableContentSync', route: 'Status', view: 'content', s
 // A strings handle that answers with the key, and with the key and its values for a format.
 var strings = {
     tr: function (key) { return key; },
-    format: function (key) { return key + ':' + Array.prototype.slice.call(arguments, 1).join(','); }
+    format: function (key) { return key + ':' + Array.prototype.slice.call(arguments, 1).join(','); },
+    plural: function (count, one, many) { return (count === 1 ? one : many) + ':' + Array.prototype.slice.call(arguments, 3).concat([count]).join(','); }
 };
 
 async function dashboard() {
@@ -58,14 +59,29 @@ test('the last scans draw a sparkline of what each found, once there are two', a
     assert.deepEqual(mod.syncTypeCard(strings, CONTENT, true, { Synced: 1 }, runs.slice(0, 1)).sparkline, [0, 0]);
 });
 
-test('the servers card counts the servers turned on, and says when there are none', async function () {
+test('the connections card counts the connections turned on and the depots, and says when there are none', async function () {
     var mod = await dashboard();
-    var card = mod.serversCard(strings, { Servers: [{ Key: 'a', IsEnabled: true }, { Key: 'b', IsEnabled: false }] }, {});
+    var config = { Servers: [
+        { Key: 'a', IsEnabled: true, Identity: { Accepted: true, Role: 'Depot' } },
+        { Key: 'b', IsEnabled: false, Identity: { Accepted: true, Role: 'Server' } },
+        { Key: 'c', IsEnabled: true, Identity: { Accepted: false } }
+    ] };
+    var card = mod.connectionsCard(strings, config, { Pending: [] }, {});
     assert.equal(card.value, 1);
-    assert.equal(card.detail, 'DashboardServersLine:1,2');
-    assert.equal(card.tool, 'servers');
+    assert.equal(card.detail, 'DashboardConnectionsLineOne:1,2,1');
+    assert.equal(card.tool, 'connections');
     assert.equal(card.status, 'OptionEnabled');
-    assert.equal(mod.serversCard(strings, { Servers: [] }, {}).detail, 'DashboardNoServers');
+    assert.equal(mod.connectionsCard(strings, { Servers: [] }, null, {}).detail, 'DashboardNoConnections');
+});
+
+test('the connections card turns orange for introductions waiting, leaving out ignored ones and joins', async function () {
+    var mod = await dashboard();
+    var config = { Servers: [{ Key: 'a', IsEnabled: true, Identity: { Accepted: true } }] };
+    var pending = [{ Kind: 'Introduction' }, { Kind: 'IntroduceAsk' }, { Kind: 'Introduction', Ignored: true }, { Kind: 'Join' }];
+    var card = mod.connectionsCard(strings, config, { Pending: pending }, {});
+    assert.equal(card.status, 'DashboardIntroductionsWaitMany:2');
+    assert.equal(card.statusColor, 'orange');
+    assert.equal(mod.connectionsCard(strings, config, null, {}).statusColor, 'green');
 });
 
 test('the queue card draws a column per state in the Queue page colors, and totals them', async function () {
@@ -94,10 +110,10 @@ test('every card keeps a chart, a flat gray one when there is nothing to draw, s
     assert.deepEqual(off.sparkline, [0, 0]);
     assert.equal(off.sparklineColor, 'gray');
     assert.equal(off.value, '\u2014');
-    assert.deepEqual(mod.serversCard(strings, { Servers: [] }, {}).sparkline, [0, 0]);
+    assert.deepEqual(mod.connectionsCard(strings, { Servers: [] }, null, {}).sparkline, [0, 0]);
 });
 
-test('the servers card draws one bar split by health, whatever the number of servers', async function () {
+test('the connections card draws one bar split by health, leaving out servers not accepted', async function () {
     var mod = await dashboard();
     var servers = [
         { Key: 'ok', IsEnabled: true, Url: 'http://a', Identity: { Accepted: true } },
@@ -108,12 +124,12 @@ test('the servers card draws one bar split by health, whatever the number of ser
         { Key: 'nokey', IsEnabled: true, Url: 'http://f', Identity: { Accepted: false } }
     ];
     var checks = { ok: { Reachable: true, HasPlugin: true }, bare: { Reachable: true, HasPlugin: false }, down: null };
-    var card = mod.serversCard(strings, { Servers: servers }, checks);
+    var card = mod.connectionsCard(strings, { Servers: servers }, null, checks);
     assert.equal(card.dots, undefined);
     assert.deepEqual(card.segments.map(function (p) { return [p.label, p.value, p.color]; }), [
-        ['DashboardHealthOk', 1, 'green'], ['DashboardHealthNoPlugin', 1, 'orange'], ['DashboardHealthDown', 2, 'red'], ['DashboardHealthOff', 1, 'gray'], ['DashboardHealthChecking', 1, 'gray']
+        ['DashboardHealthOk', 1, 'green'], ['DashboardHealthNoPlugin', 1, 'orange'], ['DashboardHealthDown', 1, 'red'], ['DashboardHealthOff', 1, 'gray'], ['DashboardHealthChecking', 1, 'gray']
     ]);
-    assert.equal(mod.serversCard(strings, { Servers: servers.slice(0, 1) }, checks).segments[0].value, 1);
+    assert.equal(mod.connectionsCard(strings, { Servers: servers.slice(0, 1) }, null, checks).segments[0].value, 1);
 });
 
 // relative

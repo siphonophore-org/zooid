@@ -44,11 +44,8 @@
     <JellyfinString Include="AllowEmbeddedSubtitlesAllowAllOption" Case="sentence" />
     <JellyfinString Include="AspectRatio" Case="sentence" />
     <JellyfinString Include="Blacklist" />
-    <JellyfinString Include="ButtonAddServer" Case="sentence" />
     <JellyfinString Include="ButtonAddUser" Case="sentence" />
     <JellyfinString Include="ButtonClose" />
-    <JellyfinString Include="ButtonRemove" />
-    <JellyfinString Include="ButtonSignIn" Case="sentence" />
     <JellyfinString Include="Collections" />
     <JellyfinString Include="Copy" />
     <JellyfinString Include="Default" />
@@ -59,20 +56,16 @@
     <JellyfinString Include="File" />
     <JellyfinString Include="General" />
     <JellyfinString Include="Genres" />
-    <JellyfinString Include="HeaderApiKey" />
     <JellyfinString Include="HeaderApiKeys" />
     <JellyfinString Include="HeaderError" />
     <JellyfinString Include="HeaderLibraries" />
     <JellyfinString Include="HeaderStatus" />
-    <JellyfinString Include="HeaderUser" />
-    <JellyfinString Include="HeaderUsers" />
     <JellyfinString Include="Image" />
     <JellyfinString Include="Images" />
     <JellyfinString Include="IndexNumber" Case="sentence" />
     <JellyfinString Include="ItemCount" />
     <JellyfinString Include="Items" />
     <JellyfinString Include="Label3DFormat" />
-    <JellyfinString Include="LabelAvailable" />
     <JellyfinString Include="LabelBirthDate" />
     <JellyfinString Include="LabelCountry" />
     <JellyfinString Include="LabelCustomRating" />
@@ -81,14 +74,11 @@
     <JellyfinString Include="LabelFailed" />
     <JellyfinString Include="LabelMetadata" />
     <JellyfinString Include="LabelName" />
-    <JellyfinString Include="LabelNotInstalled" />
     <JellyfinString Include="LabelOriginalTitle" />
-    <JellyfinString Include="LabelPassword" />
     <JellyfinString Include="LabelSize" />
     <JellyfinString Include="LabelSource" />
     <JellyfinString Include="LabelTagline" />
-    <JellyfinString Include="LabelUser" />
-    <JellyfinString Include="LabelUsername" />
+    <JellyfinString Include="LabelType" />
     <JellyfinString Include="LabelYear" />
     <JellyfinString Include="Live" />
     <JellyfinString Include="Name" />
@@ -124,9 +114,12 @@
   </ItemGroup>
 
   <!-- Local strings whose English matches a Jellyfin string of another meaning. Jellyfin's Copied is a clipboard copy, and
-       StatusCopied is a file kept as a full copy. -->
+       StatusCopied is a file kept as a full copy. LabelRole is a server's role, not a person's, and RatingHigh is a reader
+       rating, not a priority. -->
   <ItemGroup>
     <JellyfinTextMatch Include="StatusCopied" />
+    <JellyfinTextMatch Include="LabelRole" />
+    <JellyfinTextMatch Include="RatingHigh" />
   </ItemGroup>
 
 </Project>
