@@ -1,6 +1,12 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Api;
 using Jellyfin.Plugin.Zooid.Models.ContentSync.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Depots;
@@ -90,5 +96,35 @@ public sealed class ConfigurationControllerPoolTests : IDisposable
         Assert.Equal(new[] { "Arrival (2016)" }, _harness.Configuration().GetPoolTitles(_cache, filter: "New").Value!.Items.Select(r => r.Name));
         Assert.Equal(new[] { "Bluey" }, _harness.Configuration().GetPoolTitles(_cache, search: "blu").Value!.Items.Select(r => r.Name));
         Assert.Single(_harness.Configuration().GetPoolTitles(_cache, skip: 1, take: 1).Value!.Items);
+    }
+
+    /// <summary>
+    /// The space list holds this server first with its own pool, then each connection with the pool it last answered, or none.
+    /// True: the Storage tool shows the room every holder has, beside this server's own.
+    /// False: the page could not tell which servers hold titles or how full they are.
+    /// </summary>
+    [Fact]
+    public async Task GetPoolSpace_ThisServerThenEachConnection()
+    {
+        var depot = _harness.AddPeer(key: "depot");
+        depot.Name = "Loft";
+        depot.Url = "http://depot:8096";
+        depot.Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { ServerId = "DEPOTID", Accepted = true, Role = Jellyfin.Plugin.Zooid.Models.Configuration.ServerRole.Depot };
+        var handler = new StubHandler(request => request.RequestUri!.Host == "depot"
+            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new PoolHoldings { PoolBytes = 500, UsedBytes = 120 }), Encoding.UTF8, "application/json") }
+            : new HttpResponseMessage(HttpStatusCode.NotFound));
+        var book = new HoldingsBook(_harness.Config, new LinkStubClientFactory(handler), NullLogger<HoldingsBook>.Instance);
+        await book.RefreshAsync(CancellationToken.None);
+
+        var page = Assert.IsType<Siphonophore.Stolon.PagedResult<PoolSpaceRow>>(_harness.Configuration().GetPoolSpace(_cache, book, _harness.Identity, _harness.Host).Value);
+
+        Assert.Equal(new[] { "This server", "Den", "Loft" }, page.Items.Select(r => r.Name));
+        var mine = page.Items[0];
+        Assert.True(mine.IsThisServer && mine.HasPool);
+        Assert.Equal((60L, _cache.PoolLimitBytes()), (mine.UsedBytes, mine.PoolBytes));
+        Assert.False(page.Items[1].HasPool);
+        var loft = page.Items[2];
+        Assert.True(loft.IsDepot && loft.HasPool);
+        Assert.Equal((120L, 500L), (loft.UsedBytes, loft.PoolBytes));
     }
 }

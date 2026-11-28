@@ -1854,6 +1854,29 @@ Lists a page of the titles the pool cache holds, best scored first, for the **St
 | :--- | :--- |
 | `200` | One page of titles |
 
+#### GET /zooid/poolcache/space?skip={n}&take={n}
+
+Lists the pool space of this server and of each connection that is on, for the **Space** section of the **Storage** page. This server comes first, then the connections in rank order. A connection's space is what it last answered for its holdings, read on each **Sync Content** run. `take` defaults to 50 and is clamped to 200. The page has the shape of a list. See [Lists and Counts](#lists-and-counts).
+
+```json
+{
+  "ServerId": "k7q2m4xwz5r3b6n2c4d5e6f7g2h3j4k5",
+  "Name": "Loft",
+  "IsThisServer": false,
+  "IsDepot": true,
+  "HasPool": true,
+  "UsedBytes": 1073741824,
+  "PoolBytes": 4294967296
+}
+```
+
+* `HasPool` is `false` for a server with no pool cache, or one that has not answered with one.
+* `UsedBytes` and `PoolBytes` are what the pool holds and the most it may hold.
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | One page of servers |
+
 ### Statistics
 
 #### GET /zooid/statistics

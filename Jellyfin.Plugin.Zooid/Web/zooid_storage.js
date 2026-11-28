@@ -339,6 +339,21 @@ export function cacheMeterSpec(cache, pool, t) {
     };
 }
 
+// spaceLine
+// A server's pool space as one line: what it holds of its pool, or that it has none.
+//
+// Inputs
+// row [object]: A row of PoolCache/Space.
+// t [object]: The strings bag.
+// formatSize [function]: Writes a size in bytes, such as 2.4 GB.
+//
+// Output
+// [string]: The line.
+export function spaceLine(row, t, formatSize) {
+    if (!row.HasPool) return t.tr('SpaceNoPool');
+    return t.format('SpaceUsedOf', formatSize(row.UsedBytes || 0), formatSize(row.PoolBytes || 0));
+}
+
 // poolMonthText
 // Says how much the pool cache moved this month, against Monthly data when it has one.
 //
@@ -1045,6 +1060,7 @@ export default function (view) {
     // cache and the pool cache while this server has a pool share. With the cache off it says so instead. It also
     // shows the Pool cache section while there is a pool share.
     function loadCacheLine() {
+        showSpace();
         var linking = storageServers(currentConfig).some(function (server) { return enabledMappings(server).some(function (e) { return isLink(e.mapping); }); });
         if (!contentOn || !linking) {
             setVisible('storageCacheLine', false);
@@ -1083,6 +1099,9 @@ export default function (view) {
 
     var poolTable = null;
 
+    // The table of every server's pool space, or null before it is first shown.
+    var spaceTable = null;
+
     // showPool
     // Shows the Pool cache section while this server has a pool share: Storage offline while a set up pool's drive is missing,
     // this month's data, and the table of titles held.
@@ -1100,6 +1119,59 @@ export default function (view) {
         if (!table) return;
         table.reconnectObserver();
         table.reload();
+    }
+
+    // showSpace
+    // Shows the Space section while any server, this one or a connection, has a pool cache, and reads its table again.
+    function showSpace() {
+        apiRequest('PoolCache/Space?take=200', 'GET').then(function (page) {
+            var rows = (page && page.Items) || [];
+            var any = rows.some(function (r) { return r.HasPool; });
+            setVisible('storageSpaceSection', any);
+            if (!any) return;
+            var table = ensureSpaceTable();
+            if (!table) return;
+            table.reconnectObserver();
+            table.reload();
+        }).catch(function () { setVisible('storageSpaceSection', false); });
+    }
+
+    // ensureSpaceTable
+    // Builds the table of every server's pool space, this server first.
+    //
+    // Output
+    // [object]: The table handle, or null without the table builder or its place on the page.
+    function ensureSpaceTable() {
+        if (spaceTable || !createPaginatedTable || !getEl('storageSpaceTableContainer')) return spaceTable;
+        spaceTable = createPaginatedTable(view, ZooidShared, {
+            containerId: 'storageSpaceTableContainer',
+            endpoint: 'PoolCache/Space',
+            pagination: { pageSize: 50 },
+            emptyState: { message: tr('SpaceNoPool') },
+            columns: [
+                {
+                    key: 'name',
+                    label: tr('ColumnItem'),
+                    type: 'custom',
+                    render: function (item) {
+                        var badges = [];
+                        if (item.IsThisServer) badges.push(ZooidShared.badge('gray', tr('HeaderThisServer')));
+                        if (item.IsDepot) badges.push(ZooidShared.badge('teal', tr('RoleDepot')));
+                        return '<div class="zooid-item-info"><div class="zooid-item-name">' + escapeHtml(item.Name || '') + '</div></div>' + badges.join('');
+                    }
+                },
+                {
+                    key: 'space',
+                    label: tr('HeaderSpace'),
+                    type: 'custom',
+                    className: 'zooid-details-cell',
+                    render: function (item) {
+                        return '<span class="zooid-item-path">' + escapeHtml(spaceLine(item, ZooidShared.t, ZooidShared.formatSize)) + '</span>';
+                    }
+                }
+            ]
+        });
+        return spaceTable;
     }
 
     // ensurePoolTable

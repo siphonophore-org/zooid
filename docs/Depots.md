@@ -190,6 +190,8 @@ The **Pool cache** section shows below it while this server has a pool share. It
 
 The table says "The pool cache holds no titles yet." while it is empty.
 
+The **Space** section shows while this server or any connection has a pool cache. It lists this server first, then each connection that is on, with **Depot** and **This server** badges. **Space** shows "*n* of *m* used" for a server with a pool cache, or "No pool cache". A connection's space is what it last answered for its holdings, read on each **Sync Content** run.
+
 ## Troubleshooting
 
 | What you see | What to do |

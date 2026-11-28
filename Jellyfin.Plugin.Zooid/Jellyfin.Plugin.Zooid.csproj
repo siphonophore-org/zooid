@@ -120,6 +120,7 @@
        rating, not a priority. -->
   <ItemGroup>
     <JellyfinTextMatch Include="StatusCopied" />
+    <JellyfinTextMatch Include="HeaderSpace" />
     <JellyfinTextMatch Include="LabelRole" />
     <JellyfinTextMatch Include="RatingHigh" />
   </ItemGroup>

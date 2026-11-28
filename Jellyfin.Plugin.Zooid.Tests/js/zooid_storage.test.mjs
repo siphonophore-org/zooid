@@ -11,7 +11,7 @@ globalThis.setTimeout = function () { return 1; };
 globalThis.clearTimeout = function () {};
 globalThis.setInterval = function () { return 1; };
 
-var IDS = ['storageStatus', 'storageDisabled', 'storageFiltersOnly', 'storageNoServers', 'btnStorageMapLibraries', 'storageContent', 'storageServerPicker',
+var IDS = ['storageSpaceSection', 'storageSpaceTableContainer', 'storageStatus', 'storageDisabled', 'storageFiltersOnly', 'storageNoServers', 'btnStorageMapLibraries', 'storageContent', 'storageServerPicker',
     'storageServerContent', 'storageServerOff', 'storageSummary', 'storageLibraryList', 'storageNoLibraries', 'storageItemsSection', 'storageItemsStatus',
     'storageItemsTableContainer', 'storageCacheLine', 'storageCacheMeter', 'storageCacheText', 'storagePoolSection', 'storagePoolOffline', 'storagePoolMonth',
     'storagePoolTableContainer'];
@@ -252,6 +252,32 @@ test('cacheMeterSpec splits Cache size into the link cache and the pool cache wh
         total: 1000,
         parts: [{ label: 'Link cache', value: 100 }, { label: 'Pool cache', value: 300 }]
     });
+});
+
+test('the Space section lists every server with its pool space, this server first, and stays hidden while no server has a pool', async function () {
+    function answer(rows) {
+        return function (options) {
+            var url = String(options.url);
+            if (url.indexOf('Zooid/PoolCache/Space') === 0) return Promise.resolve({ Items: rows, TotalCount: rows.length });
+            if (url === 'Zooid/LinkCache') return Promise.resolve({ Enabled: true, UsedBytes: 0, LimitBytes: 4294967296 });
+            if (url === 'Zooid/PoolCache') return Promise.resolve({ Enabled: false });
+            if (url.indexOf('Zooid/Items?') === 0) return Promise.resolve({ Items: [], TotalCount: 0 });
+            return Promise.resolve([]);
+        };
+    }
+    var rows = [
+        { ServerId: 'me', Name: 'Home', IsThisServer: true, IsDepot: false, HasPool: false, UsedBytes: 0, PoolBytes: 0 },
+        { ServerId: 'd', Name: 'Loft', IsThisServer: false, IsDepot: true, HasPool: true, UsedBytes: 1073741824, PoolBytes: 4294967296 }
+    ];
+    var on = await openPage({ config: { EnableContentSync: true, Servers: [DEN] }, answer: answer(rows) });
+    await settle(30);
+    assert.equal(hidden(on.view, 'storageSpaceSection'), false);
+    var storage = await loadScript('zooid_storage.js');
+    assert.equal(storage.spaceLine(rows[1], t, function (b) { return (b / 1073741824) + ' GB'; }), '1 GB of 4 GB used');
+    assert.equal(storage.spaceLine(rows[0], t, String), 'No pool cache');
+    var none = await openPage({ config: { EnableContentSync: true, Servers: [DEN] }, answer: answer([rows[0]]) });
+    await settle(30);
+    assert.equal(hidden(none.view, 'storageSpaceSection'), true);
 });
 
 test('poolMonthText says what moved this month, against Monthly data when there is one', async function () {

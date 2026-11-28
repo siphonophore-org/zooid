@@ -812,5 +812,9 @@
   "EmptyLocalFolders": "Uses the local library's first folder. Add more to split the library across them.",
   "EmptyTheirFolders": "Pick their library first.",
   "LabelLocalFolders": "Local folders",
-  "LabelTheirFolders": "Their folders"
+  "LabelTheirFolders": "Their folders",
+  "HeaderSpace": "Space",
+  "HelpSpace": "Lists the pool space of this server and each server it connects to, as each last answered.",
+  "SpaceNoPool": "No pool cache",
+  "SpaceUsedOf": "{0} of {1} used"
 }
