@@ -17,31 +17,41 @@ Releases use a four part version, `JJ.JJ.F.B`. It matches the supported Jellyfin
 
 Zooid 12.4.1.0 is the first release. It needs Jellyfin 12.4.
 
+## Stable Releases
+
+`build.yaml` holds the version, and `build.sh` reads it from there. `build.sh` packs `dist/zooid-<version>.zip` with its `.md5` checksum and a bundled `meta.json`.
+
+* Every push to `main` builds the zip into a draft release for that version, through `changelog.yaml`. When that version is already published, the workflow raises `B` by one and commits `build.yaml`.
+* Publishing the draft by hand makes it a stable release.
+* `publish.yaml` then tells the Siphonophore repository, so its manifests list the release.
+
 ## Unstable Builds
 
-The unstable channel, `https://repo.siphonophore.org/unstable`, lists only test builds, one of the `unstable` branch each Friday, and the stable channel lists only stable releases. A test build's version is the Jellyfin version, the year, and a count that goes up by one with each build, `JJ.JJ.YYYY.N`, such as `12.4.2026.1` and then `12.4.2026.2`. It sorts after every stable release, so a server on the unstable channel always takes the newest test build.
+The unstable channel, `https://repo.siphonophore.org/unstable`, lists only test builds of the `unstable` branch, and the stable channel lists only stable releases. `release-unstable.yaml` publishes a test build every Friday at 15:00 UTC, and by hand from the Actions tab. A Friday run skips when the newest test build already holds the branch's last commit. A test build's version is the Jellyfin version, the year, and a count that goes up by one with each build, `JJ.JJ.YYYY.N`, such as `12.4.2026.1` and then `12.4.2026.2`. It sorts after every stable release, so a server on the unstable channel always takes the newest test build.
 
 ## What a Release Carries
 
 Each release carries three numbers besides its version.
 
-| Number | 12.4.1.0 | What it decides |
+| Number | 12.4.1.5 | What it decides |
 | :--- | :--- | :--- |
 | Protocol | 1, oldest 1 | Which connections this one exchanges signed calls, live changes, and conflict checks with |
-| Database schema | 1 | The layout of `zooid/sync.db` in the Jellyfin data folder |
-| Minimum reader | 1 | The oldest schema whose code can still use the database |
+| Database schema | 2 | The layout of `zooid/sync.db` in the Jellyfin data folder |
+| Minimum reader | 2 | The oldest schema whose code can still use the database |
 
 A release raises the protocol only when a hint, a signed route, the way calls are signed, or a conflict rule changes in a way another server would misread. It raises the schema when the database layout changes, and the minimum reader only when that change alters or removes something older code relies on. The changelog says when the protocol changes.
 
 ## Mixing Versions in a Pool
 
-Servers in a pool do not need the same plugin version. Each build speaks a numbered protocol and names the oldest protocol it still speaks. Two servers talk as long as those ranges overlap. Every signed call carries the `X-Zooid-Protocol` and `X-Zooid-Min-Protocol` headers, and calls to the peer routes also carry the plugin version in `X-Sync-Version`, so the receiver can tell. See [API](API.md#protocol).
+Servers in a pool do not need the same plugin version. Each build speaks a numbered protocol and names the oldest protocol it still speaks. Two servers talk as long as those ranges overlap. Every signed call carries the `X-Zooid-Protocol` and `X-Zooid-Min-Protocol` headers, and calls to the peer routes also carry the plugin version in `X-Zooid-Version`, so the receiver can tell. See [API](API.md#protocol).
 
-When the protocols do not overlap, the peer routes answer `426`, and changes for the other server wait in the queue while that server is paused. A caller that reports no protocol is compatible only when it runs exactly the same plugin version.
+When the protocols do not overlap, the peer routes answer `426`, and changes for the other server wait in the queue while that server is paused. A caller that sends no protocol also gets `426`.
 
 ## The Database
 
 Zooid's database notes its schema and the oldest schema that can read it. A build that finds a database from a newer schema uses it unchanged when its own schema is at or above that minimum reader. Otherwise it keeps the file as a `.newer-*` backup and starts a fresh database.
+
+A build that finds a database from an older schema brings it forward. A schema 1 database is from before signed connections, so its tables are dropped and made again. Files on disk stay. A database that cannot be brought forward is kept as an `.older-*` backup, and a fresh database is started.
 
 ## Links and Other Servers
 
