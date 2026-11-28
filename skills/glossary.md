@@ -139,15 +139,16 @@ The agreed name for every concept in this plugin. The UI, the docs, messages, an
 
 | Term | Meaning | In Code | Not |
 | :--- | :--- | :--- | :--- |
-| Pool cache | Files a holder keeps ahead of time for its connections, in its own folder beside the link cache | `PoolStore` | Depot cache, store, seed |
+| Pool cache | Whole titles a holder keeps ahead of time for its connections, in its own folder beside the link cache, under the same Cache size | `PoolStore` | Depot cache, store, seed |
 | Pool share | The most of the link cache's **Cache size** the pool cache may use. 0 is off | `PoolSharePercent` | Pool size, quota |
-| Holder | A server with a pool share, whatever its role, or a connection that keeps a file in its pool cache | `PoolHolder`, `IsHolder` | Seeder, mirror |
+| Holder | A server with a pool share and a link cache that is on, whatever its role, or a connection that keeps a file in its pool cache | `PoolHolder`, `IsHolder` | Seeder, mirror |
 | Holders per title | How many holders should keep each title | `HoldersPerTitle` | Copies, replicas |
 | Pool fill speed | The most pool fills may use, under the download speed | `PoolFillSpeedMbps` | Seed speed |
-| Monthly data | The most pool fills and pool serving may move in a month, counted again from the 1st | `MonthlyDataGb`, `PoolAllowance` | Quota, cap |
+| Monthly data | The most pool fills and pool serving may move in a month, counted again from the 1st in UTC | `MonthlyDataGb`, `PoolAllowance` | Quota, cap |
 | Pool fill | Copying a source's file into the pool cache, checked against its piece list | `PoolFiller` | Seed, prefetch |
 | Holdings | What a holder's pool cache holds, as it answers its connections | `PoolHoldings` | Inventory |
-| Storage offline | The pool cache's drive is missing, so it neither fills, drops, nor serves | `PoolStore.IsOnline` | Unmounted, empty |
+| Permit | A source's signed word, given with a piece list, that one connection may read one file from a holder | `FilePermit` | Token, ticket, grant |
+| Storage offline | The pool cache's marker file is missing or does not match, as when its drive is gone, so it neither fills, drops, nor serves | `PoolStore.IsOnline` | Unmounted, empty |
 
 ## Housekeeping
 

@@ -110,6 +110,8 @@ Every answer from a source carries the **Reader rating** that source gives this 
 
 ### When Any Source Rates It Otherwise
 
+This also applies whenever a connection keeps the file in its pool cache. A holder is scored without being asked. See [Playing From a Holder](Depots.md#playing-from-a-holder).
+
 Every server that holds the file is asked at once, and each that allows the play is scored:
 
 1. **Rating.** **High** scores 9, **Medium** 6, and **Low** 3. A server that rates this one **None** is used only when no other server allows the play.
@@ -215,7 +217,7 @@ A link can keep a full local copy of its file in the link cache. The `.strm` nev
 * Playback is not reported to the source.
 * The **Content** page shows its row as **Linked (cached)**, and the **Content** table on the **Storage** page shows **Cached**.
 
-The cache is one folder with one size limit, whichever servers its links stream from. It is off until it is given a size.
+The cache is one folder with one size limit, whichever servers its links stream from. It is off until it is given a size. A pool cache can take part of that size. See [Depots](Depots.md#the-pool-cache).
 
 ### What Is Cached
 
@@ -240,6 +242,8 @@ On the linking server, under **Link cache** in **Settings > Synchronization > Co
 * **Cache retention (days)** drops a file this many days after it was last played, or after it was cached if it was never played. 0 keeps it until the space is needed. The default is 30.
 * **Pre-cache episodes** is how many episodes are cached ahead. The default is 2.
 * **Removal order** decides which file is dropped first when the cache is full. The choices are **Last played, longest ago first**, which is the default, **Oldest in the cache first**, **Newest in the cache first**, and **Largest first**.
+
+The **Pool cache** settings below them give part of **Cache size** to whole titles held for other servers. See [Depots](Depots.md#settings).
 
 Below them the page shows how many files are cached, how much of the size is used, how many wait, and where they are kept. **Delete cached files** deletes every cached file. Links keep playing from their sources.
 

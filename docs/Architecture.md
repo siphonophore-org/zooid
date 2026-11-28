@@ -17,7 +17,9 @@ Live, out     Jellyfin library ──▶ LocalChangeObserver ──▶ LocalHint
 
 Live, in      Other servers ──▶ PeerController.Queue ──▶ InboundHintWorker ──▶ Hint handler ──▶ Jellyfin library
 
-Link          Player ──▶ LinkController ──▶ LinkStreamer ──▶ Source server
+Link          Player ──▶ LinkController ──▶ LinkStreamer ──▶ Source server or holder
+
+Pool          SyncContentTask ──▶ FillPoolTask ──▶ DepotRunner ──▶ PoolFiller ──▶ PoolStore
 
 Provider      Jellyfin refresh ──▶ PeerMetadataProvider ──▶ PeerMetadataSource ──▶ Source server
 ```
@@ -28,18 +30,19 @@ Provider      Jellyfin refresh ──▶ PeerMetadataProvider ──▶ PeerMeta
 * **Copies** download a source's file and check it piece by piece against the source's piece list.
 * **Live changes** carry a hint the moment something changes, between servers that both run Zooid.
 * **Links** stream a source's file through Zooid on both servers instead of copying it.
+* **The pool cache** keeps whole titles on a holder ahead of time, and a link plays from a holder with every piece checked against the source's piece list.
 * **The metadata provider** answers Jellyfin's own refresh, identify, and image lookups from a source.
 * **sync.db** holds every sync table, queue, stamp, and file record. The server's identity and the joins still being made live in their own encrypted files beside it.
 
-A server's `Role` is `Server` or `Depot`. A depot is a server with no users that stores files and ships them.
+A server's `Role` is `Server` or `Depot`. A depot is a server with no users that stores files and ships them. Any server with a pool share is a holder, whatever its role. See [Depots](Depots.md).
 
 ## Startup
 
 `Plugin.cs` builds the plugin on `PluginBase` from Stolon.
 
 * It registers the one dashboard page, `zooid`, every tool page and script in `Web/`, and Stolon's shared pages from `GetSharedPages`.
-* `UpdateConfiguration` saves under `ConfigurationSaveLock`, and `OnConfigurationSaving` sanitizes the values and empties the link cache folder when the cache is turned off or moves.
-* `OnUninstalling` empties the link cache.
+* `UpdateConfiguration` saves under `ConfigurationSaveLock`, and `OnConfigurationSaving` sanitizes the values and empties the link cache folder when the cache is turned off or moves. `PoolStore.SettleOnSave` keeps `PoolMarker`, and empties the pool cache's folder when the pool share goes to 0, the cache is turned off, or the cache moves.
+* `OnUninstalling` empties the link cache and the pool cache.
 
 `PluginServiceRegistrator.cs` registers services.
 
@@ -63,6 +66,7 @@ A server's `Role` is `Server` or `Depot`. A depot is a server with no users that
 * `Enable*Sync` turns each sync type on.
 * `MetadataSyncPrecedence` and `PeopleSyncPrecedence` are each `Newest` or `Rank`. Content is decided by each library mapping's version rule.
 * `HintDebounceSeconds` is **Send changes after**.
+* `PoolSharePercent`, `HoldersPerTitle`, `PoolFillSpeedMbps`, and `MonthlyDataGb` are the pool cache's settings. `IsHolder` holds while `PoolSharePercent` is above 0 and the link cache is on. `PoolMarker` is the value of the pool's marker file, which the page never sets.
 
 `Models/Configuration/SourceServer.cs` is one connection.
 
@@ -174,7 +178,8 @@ Two connected servers share a key that neither sends. `PairKeyCache` works it ou
 | `PeerController` | `/Zooid/Peer` | Signed | Capabilities, hints, completion, status, interest, lookups, media segments, stamps |
 | `PeerController.Links` | `/Zooid/Peer` | Signed | Streams, stream checks, playback reports, remote control, link details, link images, this server's links, removals, copies |
 | `ZooidCatalogController` | `/Zooid/Catalog` | Signed | The offered libraries and a page of their items |
-| `ZooidContentController` | `/Zooid/Content` | Signed | Piece lists, files with ranges, and subtitle files |
+| `ZooidContentController` | `/Zooid/Content` | Signed | Piece lists with their permits, files with ranges, subtitle files, and recent plays |
+| `ZooidDepotController` | `/Zooid/Depot` | Signed | What the pool cache holds, and pool files by File ID with the source's permit |
 | `ZooidMetadataController` | `/Zooid/Metadata` | Signed | An item's image list and each image |
 | `ConnectController` | `/Zooid/Connect` | Anyone, rate limited, for `Join` and `TicketJoin`. Signed for the rest | Joins and the steps of an introduction |
 | `LinkController` | `/Zooid/Link` | This server only, with the link's secret | The address a `.strm` holds |
@@ -190,7 +195,7 @@ Two visible tasks run every six hours. Each runs hidden tasks in order. Each ste
 
 | Visible task | Steps |
 | :--- | :--- |
-| **Sync Content** (`SyncContentTask`) | `UpdateSyncTablesTask`, then `SyncMissingContentTask` when the scan succeeded, then `SyncCollectionsTask` |
+| **Sync Content** (`SyncContentTask`) | `UpdateSyncTablesTask`, then `SyncMissingContentTask` and `FillPoolTask` when the scan succeeded, then `SyncCollectionsTask` |
 | **Sync Information** (`SyncInformationTask`) | Metadata, then People, each a scan then an apply when the scan succeeded, while that sync type is on |
 
 **Empty Recycling Bin** (`EmptyRecyclingBinTask`) and **Clean Temporary Directory** (`CleanupTempFilesTask`) run daily. `POST /Zooid/Tasks/{taskKey}/Run` starts a single step from a sync type's tool.
@@ -292,6 +297,7 @@ A link is a `.strm` holding an address on the linking server itself, `/Zooid/Lin
 | Give the link the source's media info, chapter images, and trickplay | `LinkMediaInfo`, `LinkProbe` |
 | Ask the source whether a user may play | `LinkPlaybackFilter`, `LinkAccess`, `POST /Zooid/Peer/Stream/Check` |
 | Fall back to another server that holds the file | `LinkFallback`, `LinkHealth`, `StandInScore` with each server's `ReaderRating` |
+| Stand in from a holder's pool cache | `HoldingsBook`, `LinkAccess`, `HolderRoute`, then `LinkStreamer.OpenHolderAsync` through `GET /Zooid/Depot/File/{fileId}`, with every piece checked by `PieceCheckedStream` |
 | Allow the stream for a short time | `LinkGrants` |
 | Serve the address in the `.strm` | `LinkController`, which accepts only this server's own requests |
 | Stream the bytes | `LinkStreamer`, from the link cache or `GET /Zooid/Peer/Stream/{itemId}` |
@@ -305,6 +311,28 @@ A link is a `.strm` holding an address on the linking server itself, `/Zooid/Lin
 | Hold a title as a copy | `AlwaysKeep`, `KeptCopies` routes |
 
 `SyncItems.StorageMode` is `Copy`, `Link`, `Promoting` for a link becoming a copy, or `Unkeeping` for a copy going back to a link.
+
+## Depots
+
+A holder keeps whole titles in its pool cache for its connections. The pool cache sits in a `zooid-pool` folder beside the link cache's folder, under the same **Cache size**. See [Depots](Depots.md).
+
+| Step | Where |
+| :--- | :--- |
+| Run the pool's step of **Sync Content** | `FillPoolTask`, which runs `DepotRunner` |
+| Read every connection's holdings, kept when one cannot be asked | `HoldingsBook` through `GET /Zooid/Depot/Holdings` |
+| Turn link rows into whole titles and score them | `PoolTitles`, with plays from `POST /Zooid/Content/Plays` |
+| Plan the spread across every known holder | `DepotPlanner`, by score and weighted rendezvous hashing, with the film and series swap limits |
+| Fill one file, piece list first, then check it | `PoolFiller` through `GET /Zooid/Content/Pieces/{itemId}` and `GET /Zooid/Content/File/{itemId}` |
+| Keep the files, the index, the marker, and **Storage offline** | `PoolStore` |
+| Share one budget with the link cache | `LinkCache.Pool`, `LinkCache.ReservePoolRoom`, and `LinkCache.MakeRoom`, which drops pool files before cached links |
+| Count **Monthly data** | `PoolAllowance`, kept in `<Jellyfin data>/zooid/zooid-pool-data.json` |
+| Sign and check the permit a holder needs | `FilePermit`, given by `ZooidContentController.Pieces` and checked by `ZooidDepotController.PoolFile` |
+| Serve a pool file within the stream limits | `ZooidDepotController`, `LinkSessions`, Stolon's `ThrottledReadStream` and `MeteredReadStream` |
+| Show the pool cache on the **Storage** page | `GET /Zooid/PoolCache` and `GET /Zooid/PoolCache/Titles` in `ConfigurationController.Pool` |
+
+* The pool's index is `index.json` in the pool's folder, and its marker is `zooid-pool.id`. A pool whose marker is missing or does not match reads as **Storage offline**, so it neither fills, drops, nor serves.
+* Every holder plans for every holder it knows the same way, and acts only on its own part.
+* A fill waits while this server streams anything to another server, through `LinkSessions.Count`.
 
 ## Metadata Provider
 
@@ -371,7 +399,7 @@ Every call in the table goes to a route under `/Zooid/`, written here without th
 | **Metadata** | `zooid_metadata.html` and `zooid_sync_metadata.js` | `MetadataItems`, `MetadataItems/{id}`, `MetadataItems/Queue`, `MetadataItems/Ignore`, `MetadataStatus`, `Hints/Version`, `Tasks/{taskKey}/Run` |
 | **People** | `zooid_people.html` and `zooid_sync_people.js` | `PeopleItems`, `PeopleItems/{id}`, `PeopleItems/Queue`, `PeopleItems/Ignore`, `PeopleStatus`, `Hints/Version`, `Tasks/{taskKey}/Run` |
 | **Connections** | `zooid_connections.html` | `Connections`, `Connections/Codes`, `Connections/Codes/{codeId}`, `Connections/Join`, `Connections/Outgoing/{serverId}`, `Connections/Pending/{kind}/{serverId}/{verb}`, `Connections/Introduce`, `Connections/{serverId}/Cut`, `Connections/{serverId}/Block`, `GetSourceLibraries` |
-| **Storage** | `zooid_storage.html` | `LibraryStorage`, `Items`, `SourceLibraryItems`, `KeptCopies/Unkeep`, `LinkCache`, `LinkCache/Remove` |
+| **Storage** | `zooid_storage.html` | `LibraryStorage`, `Items`, `SourceLibraryItems`, `KeptCopies/Unkeep`, `LinkCache`, `LinkCache/Remove`, `PoolCache`, `PoolCache/Titles` |
 | **Statistics** | `zooid_statistics.html` | `Statistics` |
 | **Settings** | `zooid_settings.html` | `LinkCache`, `LinkCache/Clear` |
 | **Troubleshooting** | `zooid_troubleshooting.html` | `Tables`, `Reset/{table}`, `Connections/Identity/Renew` |
@@ -394,7 +422,8 @@ The **Connections** and **Settings** pages also read Jellyfin's own `Users`, and
 | Rank breaks the rest | With **Ranked** precedence, or with no stamps, the higher server wins | `RefreshSyncTaskBase` pull order |
 | Versions do not trade back and forth | A held file is replaced only by one strictly better under the mapping's version rule, and never within a week of arriving | `VersionChooser` |
 | A title stays together | Every file of a show or film sits on one path of a split | `PathPlacement`, `TitlePlacementStore` |
-| Every copy is checked | A downloaded file must match the source's piece list | `DownloadService.CheckPiecesAsync`, `PieceList` |
+| Every copy is checked | A downloaded file must match the source's piece list, and so must a pool fill and every piece a holder sends | `DownloadService.CheckPiecesAsync`, `PoolFiller`, `PieceCheckedStream`, `PieceList` |
+| The source decides who reads its files | A holder serves a pool file only to a connection that brings a permit the file's source signed for it | `FilePermit`, `ZooidDepotController` |
 | Deleted here by hand stays deleted | No connection brings back a file or title a user deleted here until a user queues it again | `HandDeletionStore`, `UpdateSyncTablesTask` |
 | Scans correct everything | A full scan lists every source and settles each item with the source that speaks for it, so a lost hint is settled later. A scan between full scans lists only what was edited | `RefreshSyncTaskBase.DecideRunKind`, watermarks recorded only after a clean run |
 | Never remove in bulk by accident | A scan that would prune half the rows stops | `RefreshSyncTaskBase.MaxPruneFraction`, `PruneIfSafeAsync` |

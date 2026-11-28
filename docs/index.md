@@ -19,6 +19,8 @@ A connection set to **Push** or **Sync** is told about changes as they happen, s
 
 A library can also hold the source's files as **links** instead of copies. A link is a small `.strm` file that appears at once, uses almost no disk, and streams from the source when played. The source decides which libraries may stream and shows each play under its **Plays as** user. See [Links](Links.md).
 
+A depot, or any server, can give part of its link cache to a **pool cache**. It keeps whole titles ahead of time, chosen by how recent and how watched they are, and spread across every server that holds them. A link can then play from a holder, with every piece checked against the source's piece list. See [Depots](Depots.md).
+
 A connection's place in the **Connections** list is its rank. For metadata and people, **Precedence** decides which server speaks for an item that several hold. For content, each library mapping's **Version rule** decides which file it keeps. See [Sync Types](SyncTypes.md#several-servers).
 
 ## Before You Start

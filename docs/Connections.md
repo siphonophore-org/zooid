@@ -9,7 +9,7 @@ The **Connections** page holds everything about connections, in this order: **Th
 **This server** describes this server to the servers it connects to. Select **Save** on its Save Bar after a change.
 
 * **Fingerprint** is the short form of this server's ID, such as `K7Q2-M4XW-Z5R3`. Compare it with what the other server shows before you accept a join.
-* **Role** is **Server** or **Depot**. A depot has no users. It stores files and ships them.
+* **Role** is **Server** or **Depot**. A depot has no users. It stores files and ships them. See [Depots](Depots.md).
 * **Server URLs** are the addresses other servers use to reach this one, the main one first. A join code carries the first one unless you name another, and a join or introduction hands all of them to the other server.
 * **Plays as** is the local user that reads, plays, and downloads from other servers show under. Each connection can name its own user instead. See [Plays As](#plays-as).
 * **Manager** is the one connection that may introduce this server without asking. Its introduction requests and introductions are accepted as they arrive. **None** leaves every one to you.

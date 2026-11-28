@@ -11,7 +11,7 @@ Every route belongs to one of three kinds.
 | Kind | Routes | Who may call |
 | :--- | :--- | :--- |
 | Administrator | [Connections](#connections-routes), [Hints](#hints-routes), and [Configuration](#configuration-routes) | A Jellyfin administrator, through Jellyfin's `RequiresElevation` policy |
-| Signed | [Peer](#peer-routes), [Catalog](#catalog-routes), [Metadata](#metadata-routes), [Content](#content-routes), and three [Connect](#connect-routes) routes | A connection, with every request signed by its pair key |
+| Signed | [Peer](#peer-routes), [Catalog](#catalog-routes), [Metadata](#metadata-routes), [Content](#content-routes), [Depot](#depot-routes), and three [Connect](#connect-routes) routes | A connection, with every request signed by its pair key |
 | Open | `POST /Zooid/Connect/Join`, `POST /Zooid/Connect/TicketJoin`, the [link file route](#link-file-route), and `GET /Zooid/Translations` | Anyone, with the checks each route describes |
 
 An administrator route takes an administrator's Jellyfin token. It answers `401` to a call with no token and `403` to a standard user's token.
@@ -839,13 +839,15 @@ Streams one of an item's images as it is stored, with ranges. The caller and the
 
 ## Content Routes
 
-A connection copies files through these routes, in place of Jellyfin's own download API. They are signed and serve only items in offered libraries. When the connection has a **Plays as** user, that user must be able to see the item and to download.
+A connection copies files through these routes, in place of Jellyfin's own download API, and a holder reads how often items were played. They are signed and serve only items in offered libraries. When the connection has a **Plays as** user, that user must be able to see the item. Every route but `POST /Zooid/Content/Plays` also needs that user to be able to download.
 
 ### GET /Zooid/Content/Pieces/{itemId}
 
-Serves an item's piece list, so the copy the caller downloads can be checked piece by piece. The caller's **Sync Content** calls it before it copies a file. A file not hashed yet is queued for hashing.
+Serves an item's piece list, so the copy the caller downloads can be checked piece by piece. The caller's **Sync Content** calls it before it copies a file or fills it into the pool cache. A linking server calls it before it reads the file from a holder. A file not hashed yet is queued for hashing.
 
 The answer is `application/octet-stream`, the SHA-256 of each 1 MiB of the file, 32 bytes each, in order. The header `X-Zooid-File-Id` carries the File ID. The answer is signed.
+
+The header `X-Zooid-Permit` carries a permit that lets the caller read this file from a holder's pool cache, through [GET /Zooid/Depot/File/{fileId}](#get-zooiddepotfilefileidpermitpermitvieweridid). It is `{expires}.{signature}`. `expires` is a Unix time in seconds, one hour from the answer. `signature` is this server's signature, in base64url, over `zooid/permit/1`, this server's ID, the caller's ID, the File ID, and `expires`, each on its own line. The source gives a permit only with a piece list, so only to a connection that passes this route's checks. See [Depots](Depots.md#security).
 
 | Status | Meaning |
 | :--- | :--- |
@@ -856,7 +858,7 @@ The answer is `application/octet-stream`, the SHA-256 of each 1 MiB of the file,
 
 ### GET /Zooid/Content/File/{itemId}
 
-Serves an item's file, with ranges, so a copy that stopped resumes where it left off. The caller's **Sync Content** calls it, and `HEAD` answers the same way without the body. The answer carries an `ETag` built from the file's size and last write time, so a resume of a file that was replaced starts over. The answer is not signed.
+Serves an item's file, with ranges, so a copy that stopped resumes where it left off. The caller's **Sync Content** calls it for a copy and for a pool fill, and `HEAD` answers the same way without the body. The answer carries an `ETag` built from the file's size and last write time, so a resume of a file that was replaced starts over. The answer is not signed.
 
 | Status | Meaning |
 | :--- | :--- |
@@ -874,6 +876,82 @@ Serves an external subtitle file of an item, as it is stored beside the item's f
 | `200` | The subtitle file |
 | `403` | The **Plays as** user may not download |
 | `404` | The item is not offered or cannot be seen, or it has no external subtitle at that index |
+
+### POST /Zooid/Content/Plays
+
+Answers how often each named item was played in the last 30 days, as the number of this server's users who played it. A holder's **Sync Content** calls it to score the titles it links. No user is named.
+
+```json
+{ "ItemIds": ["9c1e0f4a2b7d4e8f9a3b5c6d7e8f9a0b", "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e"] }
+```
+
+```json
+{ "Plays": { "9c1e0f4a2b7d4e8f9a3b5c6d7e8f9a0b": 3, "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e": 0 } }
+```
+
+Every user of this server counts. An item is answered only when it is a file in an offered library that the **Plays as** user, when one is set, can see. Any other item is left out. The caller sends at most 2000 items in one request, and splits a longer list. The answer is signed.
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | The plays by item ID |
+| `400` | The body has no `ItemIds`, or holds more than 2000 |
+| `403` | The request was not signed by a connection |
+
+## Depot Routes
+
+A connection reads a holder's pool cache through these routes. They are signed, and answer only an accepted connection that is on. Every server calls the holdings route on each of its connections in every **Sync Content** run, so a play can find a holder. See [Depots](Depots.md).
+
+### GET /Zooid/Depot/Holdings
+
+Answers what this server's pool cache holds. The caller's **Sync Content** calls it. A caller that cannot read it keeps what this server last answered.
+
+```json
+{
+  "PoolBytes": 536870912000,
+  "ReaderRating": "Medium",
+  "Titles": [
+    {
+      "TitleId": "k7q2m4xwz5r3b6n2c4d5e6f7g2h3j4k5|/media/Movies/Film (2020)",
+      "Files": [
+        { "SourceServerId": "k7q2m4xwz5r3b6n2c4d5e6f7g2h3j4k5", "SourceItemId": "9c1e0f4a2b7d4e8f9a3b5c6d7e8f9a0b", "FileId": "1482039210-3f9a…" }
+      ]
+    }
+  ]
+}
+```
+
+* `PoolBytes` is the most the pool cache may hold, which is **Pool share (%)** of **Cache size**.
+* `ReaderRating` is how this server rates the caller, `None`, `Low`, `Medium`, or `High`.
+* `TitleId` is the source's server ID and the title folder's path on the source, joined by `|`.
+* `FileId` is the File ID. It starts with the file's size, which the caller matches with its link.
+
+The answer is signed.
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | The holdings |
+| `403` | The caller is not an accepted connection that is on |
+| `404` | This server has no pool share, or its link cache is off |
+| `503` | The pool cache's storage is offline |
+
+### GET /Zooid/Depot/File/{fileId}?permit={permit}&viewerId={id}
+
+Serves a pool file by its File ID, with ranges, for one viewer on the caller. The caller's link file route calls it when a holder stands in for a link, and `HEAD` answers the same way without the body. The answer carries an `ETag` built from the file's size and last write time. The answer is not signed.
+
+* `permit` is the permit from `X-Zooid-Permit` on the source's [piece list](#get-zooidcontentpiecesitemid). It must be signed by the file's source, for the caller and this File ID, and must not have run out.
+* `viewerId` is the opaque ID the caller gives its viewer. It counts against the stream limits.
+
+Each read counts against the caller's **Link streams at once** here, and is held to its **Link speed (Mbps)** and **Scheduled link speed (Mbps)**. Every byte sent counts against **Monthly data (GB)**, and a stream stops once it is used up.
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | The file |
+| `206` | The part of the file the range asked for |
+| `400` | `viewerId` is missing or over 256 characters. The body says "A viewer is required." |
+| `403` | The caller is not an accepted connection that is on, or the permit does not check |
+| `404` | This server has no pool share, or its pool cache does not hold the file |
+| `429` | The caller is at its stream limit here. The body says "the holder's stream limit is reached" |
+| `503` | The pool cache's storage is offline, or this server has moved its **Monthly data (GB)** |
 
 ## Link File Route
 
@@ -1711,6 +1789,56 @@ Drops the named files from the link cache. `SourceItemIds` holds link IDs. Their
 | :--- | :--- |
 | `200` | How many files were dropped |
 | `400` | No file was selected |
+
+#### GET /Zooid/PoolCache
+
+Reports the pool cache's state for the **Storage** page.
+
+```json
+{
+  "Enabled": true,
+  "Online": true,
+  "UsedBytes": 214748364800,
+  "LimitBytes": 536870912000,
+  "Titles": 42,
+  "MonthUsedBytes": 322122547200,
+  "MonthLimitBytes": 1073741824000
+}
+```
+
+* `Enabled` is `true` while this server has a pool share and its link cache is on.
+* `Online` is `false` while the pool cache reads as **Storage offline**. `UsedBytes` and `Titles` are `0` then.
+* `LimitBytes` is **Pool share (%)** of **Cache size**.
+* `MonthUsedBytes` is what pool fills and pool serving moved this month. `MonthLimitBytes` is **Monthly data (GB)**, or `0` for no limit.
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | The pool cache's state |
+
+#### GET /Zooid/PoolCache/Titles?search={text}&filter={reason}&skip={n}&take={n}
+
+Lists a page of the titles the pool cache holds, best scored first, for the **Storage** page. `search` matches the title's name. `filter` is `New`, `Watching`, or `Random`, and any other value lists every title. `take` defaults to 50 and is clamped to 200. The page has the shape of a list. See [Lists and Counts](#lists-and-counts).
+
+```json
+{
+  "TitleId": "k7q2m4xwz5r3b6n2c4d5e6f7g2h3j4k5|/media/Movies/Film (2020)",
+  "Name": "Film (2020)",
+  "Source": "source-a",
+  "Reason": "Watching",
+  "Score": 0.62,
+  "Bytes": 1482039210,
+  "LastReadUtc": "2026-10-03T19:30:47.0000000Z"
+}
+```
+
+* `Name` is the title folder's name on its source.
+* `Source` names the connection the title was filled from, and is empty when that connection is gone.
+* `Score` is the title's score in the last plan, from 0 to 1.
+* `LastReadUtc` is when a connection last read any of its files, or `null`.
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | One page of titles |
 
 ### Statistics
 
