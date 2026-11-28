@@ -8,6 +8,13 @@ using System.Net.Http;
 using System.Net.Http.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Abstractions;
+using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.AspNetCore.Routing;
+using Jellyfin.Plugin.Zooid.Api;
 using Jellyfin.Plugin.Zooid.Models.Connections;
 using Jellyfin.Plugin.Zooid.Services.Connections;
 
@@ -15,7 +22,7 @@ namespace Jellyfin.Plugin.Zooid.Tests.Fakes;
 
 /// <summary>
 /// A network of simulated servers for connection tests. Joins go straight to the node named in the address,
-/// and signed calls pass through each node's real signer and verifier.
+/// and signed calls pass through each node's real signer and signed route filter.
 /// </summary>
 public sealed class ConnectNetwork : IDisposable
 {
@@ -127,32 +134,54 @@ public sealed class ConnectNetwork : IDisposable
             }
 
             var body = request.Content is null ? Array.Empty<byte>() : await request.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
-            string H(string name) => request.Headers.TryGetValues(name, out var v) ? v.First() : string.Empty;
-            var parts = new SignedRequestParts(
-                request.Method.Method,
-                request.RequestUri.AbsolutePath,
-                request.RequestUri.Query,
-                request.Headers.Range?.ToString(),
-                RequestSignature.BodyHash(body),
-                H(RequestSignature.FromHeader),
-                H(RequestSignature.ToHeader),
-                H(RequestSignature.NonceHeader),
-                long.Parse(H(RequestSignature.TimeHeader), CultureInfo.InvariantCulture));
-            var check = node.Verifier.Check(parts, H(RequestSignature.SignatureHeader), IPAddress.Loopback);
-            if (!check.Passed)
+            var http = new DefaultHttpContext();
+            http.Request.Method = request.Method.Method;
+            http.Request.Path = request.RequestUri.AbsolutePath;
+            http.Request.QueryString = new QueryString(request.RequestUri.Query);
+            http.Request.Body = new MemoryStream(body);
+            http.Request.ContentLength = body.Length;
+            http.Connection.RemoteIpAddress = IPAddress.Loopback;
+            foreach (var header in request.Headers)
             {
-                return new HttpResponseMessage((HttpStatusCode)check.Status);
+                http.Request.Headers[header.Key] = header.Value.First();
             }
 
-            _network.SignedCalls.Add(request.RequestUri.AbsolutePath);
-            var answer = await RouteAsync(node, check.Connection!.ServerId, request.RequestUri.AbsolutePath, body, cancellationToken).ConfigureAwait(false);
-            var answerBody = await answer.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
-            var connection = check.Connection;
-            var key = node.Keys.Get(connection.ServerId, connection.ExchangePublicKey, PairKeys.Requests)!;
-            var now = _network.Clock.GetUtcNow().ToUnixTimeSeconds();
-            var parts2 = new SignedAnswerParts((int)answer.StatusCode, RequestSignature.BodyHash(answerBody), node.ServerId, connection.ServerId, parts.Nonce, now);
-            answer.Headers.TryAddWithoutValidation(RequestSignature.TimeHeader, now.ToString(CultureInfo.InvariantCulture));
-            answer.Headers.TryAddWithoutValidation(RequestSignature.SignatureHeader, RequestSignature.Sign(key, RequestSignature.CanonicalAnswer(parts2)));
+            var held = new MemoryStream();
+            http.Response.Body = held;
+            var action = new ActionContext(http, new RouteData(), new ActionDescriptor());
+            var executing = new ResourceExecutingContext(action, new List<IFilterMetadata>(), new List<IValueProviderFactory>());
+            await node.Filter.OnResourceExecutionAsync(executing, async () =>
+            {
+                _network.SignedCalls.Add(request.RequestUri.AbsolutePath);
+                var from = ZooidSignedFilter.ConnectionOf(http)!.ServerId;
+                using var routed = await RouteAsync(node, from, request.RequestUri.AbsolutePath, body, cancellationToken).ConfigureAwait(false);
+                http.Response.StatusCode = (int)routed.StatusCode;
+                var bytes = await routed.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+                if (routed.Content.Headers.ContentType is { } type)
+                {
+                    http.Response.ContentType = type.ToString();
+                }
+
+                await http.Response.Body.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+                return new ResourceExecutedContext(action, new List<IFilterMetadata>());
+            }).ConfigureAwait(false);
+
+            if (executing.Result is StatusCodeResult refused)
+            {
+                return new HttpResponseMessage((HttpStatusCode)refused.StatusCode);
+            }
+
+            var answer = new HttpResponseMessage((HttpStatusCode)http.Response.StatusCode) { Content = new ByteArrayContent(held.ToArray()) };
+            if (http.Response.ContentType is { } contentType)
+            {
+                answer.Content.Headers.TryAddWithoutValidation("Content-Type", contentType);
+            }
+
+            foreach (var header in http.Response.Headers)
+            {
+                answer.Headers.TryAddWithoutValidation(header.Key, header.Value.ToString());
+            }
+
             if (_network.TamperAnswers)
             {
                 answer.Content = new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes("{\"changed\":true}"));
