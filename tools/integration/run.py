@@ -524,7 +524,7 @@ def reset_entry(creds, me, entry, mode, maps):
     entry.update({
         "Name": name, "IsEnabled": True, "Mode": mode, "AllowPrivateNetwork": True, "AlternativeUrls": [], "AddressLock": [],
         "Url": SERVERS[name]["internal"],
-        "OfferedLibraryIds": list(creds["servers"][me]["libraries"].values()),
+        "OfferDefaultLibraries": False, "OfferedLibraryIds": list(creds["servers"][me]["libraries"].values()),
         "LibraryMappings": mappings(creds, me, name) if maps else [],
         "AllowLinking": False, "LinkMaxStreams": 0, "LinkTakeMaxStreams": 0, "LinkMaxStreamsPerViewer": 0,
         "LinkHonorBitrateLimit": False, "LinkStreamSpeedMbps": 0, "LinkScheduledStreamSpeedMbps": 0,
@@ -3694,7 +3694,9 @@ def add_library(api, name, kind, paths):
 def offer(creds, api, peer, library_id):
     """Offers one more library of a server to a connection."""
     config = plugin_config(api)
-    entry_of(config, creds, peer)["OfferedLibraryIds"].append(library_id)
+    entry = entry_of(config, creds, peer)
+    entry["OfferDefaultLibraries"] = False
+    entry["OfferedLibraryIds"].append(library_id)
     save_plugin_config(api, config)
 
 
