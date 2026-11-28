@@ -112,7 +112,7 @@ public sealed class MappingPaths
     public static bool IsUnderAny(LibraryMapping mapping, string? localPath)
     {
         ArgumentNullException.ThrowIfNull(mapping);
-        return !string.IsNullOrEmpty(localPath) && mapping.LocalRoots().Any(root => PathContainment.IsInside(root, localPath));
+        return !string.IsNullOrEmpty(localPath) && PathContainment.IsUnderAny(localPath, mapping.LocalRoots());
     }
 
     /// <summary>
