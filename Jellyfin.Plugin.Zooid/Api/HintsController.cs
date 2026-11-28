@@ -46,7 +46,6 @@ public class HintsController : ControllerBase
     private readonly IServerApplicationHost _applicationHost;
     private readonly VersionStore _versions;
     private readonly ILibraryManager _libraryManager;
-    private readonly IUserManager _userManager;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="HintsController"/> class.
@@ -61,7 +60,6 @@ public class HintsController : ControllerBase
     /// <param name="applicationHost">Gives this server's ID and name.</param>
     /// <param name="versions">Reads the stamp an object carries.</param>
     /// <param name="libraryManager">Names the items of changes still gathering.</param>
-    /// <param name="userManager">Names the users of changes still gathering.</param>
     public HintsController(
         OutboundHintStore outbound,
         InboundHintStore inbound,
@@ -72,8 +70,7 @@ public class HintsController : ControllerBase
         ISourceServerClientFactory clientFactory,
         IServerApplicationHost applicationHost,
         VersionStore versions,
-        ILibraryManager libraryManager,
-        IUserManager userManager)
+        ILibraryManager libraryManager)
     {
         ArgumentNullException.ThrowIfNull(outbound);
         ArgumentNullException.ThrowIfNull(inbound);
@@ -85,10 +82,8 @@ public class HintsController : ControllerBase
         ArgumentNullException.ThrowIfNull(applicationHost);
         ArgumentNullException.ThrowIfNull(versions);
         ArgumentNullException.ThrowIfNull(libraryManager);
-        ArgumentNullException.ThrowIfNull(userManager);
 
         _libraryManager = libraryManager;
-        _userManager = userManager;
         _versions = versions;
         _outbound = outbound;
         _inbound = inbound;
@@ -449,11 +444,11 @@ public class HintsController : ControllerBase
     /// <summary>
     /// Reads Jellyfin's title for a local item with a second line, such as the episode under its series or the year under a film.
     /// </summary>
-    private static (string Title, string? Subtitle) DisplayOf(MediaBrowser.Controller.Entities.BaseItem? item, HintKind kind, string? userName)
+    private static (string Title, string? Subtitle) DisplayOf(MediaBrowser.Controller.Entities.BaseItem? item, HintKind kind, string? name)
     {
         if (item is null)
         {
-            return (userName ?? string.Empty, null);
+            return (name ?? string.Empty, null);
         }
 
         if (item is MediaBrowser.Controller.Entities.TV.Episode episode)
@@ -467,7 +462,7 @@ public class HintsController : ControllerBase
             return (season.SeriesName, item.Name);
         }
 
-        if (kind is HintKind.People or HintKind.Playlists)
+        if (kind is HintKind.People)
         {
             return (item.Name, null);
         }
@@ -481,10 +476,7 @@ public class HintsController : ControllerBase
     /// <summary>Names a kind of hint in the reader's words.</summary>
     private static string DescribeKind(string kind, string? lang) => kind switch
     {
-        "History" => Tr(lang, TranslationKeys.KindWhatHistory),
-        "Users" => Tr(lang, TranslationKeys.KindWhatUsers),
         "Content" => Tr(lang, TranslationKeys.KindFilesLower),
-        "Playlists" => Tr(lang, TranslationKeys.KindPlaylistsLower),
         "Metadata" => Tr(lang, TranslationKeys.KindWhatMetadata),
         "People" => Tr(lang, TranslationKeys.KindPeopleLower),
         _ => kind.ToLowerInvariant()
@@ -539,21 +531,18 @@ public class HintsController : ControllerBase
         {
             // A file whose removal is held is gone from the library, so it is named from its path.
             var item = change.ItemId == Guid.Empty || change.RemovedPath is not null ? null : _libraryManager.GetItemById(change.ItemId);
-            var userName = change.UserId == Guid.Empty ? null : _userManager.GetUserById(change.UserId)?.Username;
-            var name = change.Kind is HintKind.People or HintKind.Playlists ? item?.Name : userName;
+            var name = change.Kind is HintKind.People ? item?.Name : null;
             var (title, subtitle) = change.RemovedPath is { } removedPath
                 ? (System.IO.Path.GetFileNameWithoutExtension(removedPath), (string?)null)
                 : DisplayOf(item, change.Kind, name);
             overview.Gathering.Add(new GatheringDto
             {
                 Kind = change.Kind,
-                Change = HintActivityLog.Subject(change.Kind, item?.Path ?? change.RemovedPath, name, change.ItemId == Guid.Empty ? change.UserId.ToString("N") : change.ItemId.ToString("N"), StolonTranslations.RequestLanguage(Request)),
+                Change = HintActivityLog.Subject(change.Kind, item?.Path ?? change.RemovedPath, name, change.ItemId.ToString("N"), StolonTranslations.RequestLanguage(Request)),
                 Title = title,
                 Subtitle = subtitle,
                 ItemType = change.RemovedPath is not null ? HintProtocol.ContentRemoved : item?.GetType().Name,
                 ItemId = change.ItemId == Guid.Empty ? null : change.ItemId.ToString("N"),
-                UserId = change.UserId == Guid.Empty ? null : change.UserId.ToString("N"),
-                UserName = userName,
                 EditedAt = change.EditedAt,
                 DueAt = change.Due,
                 Recorded = change.Recorded
@@ -568,9 +557,8 @@ public class HintsController : ControllerBase
             {
                 Title = title,
                 Subtitle = subtitle,
-                ItemType = (row.Kind == HintKind.History ? HintProtocol.SplitHistoryItemType(row.ItemType, out _) : row.ItemType) ?? item?.GetType().Name,
+                ItemType = row.ItemType ?? item?.GetType().Name,
                 ItemId = row.ItemId,
-                UserId = row.UserId,
                 Id = row.Id,
                 HintId = row.HintId,
                 PeerKey = row.PeerKey,
@@ -610,25 +598,20 @@ public class HintsController : ControllerBase
     /// Reads the Stamp an object carries on this server, which names the server that last edited it and when.
     /// </summary>
     /// <param name="kind">The sync type the object belongs to.</param>
-    /// <param name="localItemId">The item's ID on this server, for Metadata, Content, History, and Playlists.</param>
-    /// <param name="localUserId">The user's ID on this server, for History and Users.</param>
+    /// <param name="localItemId">The item's ID on this server, for Metadata and Content.</param>
     /// <param name="name">The person's name, for people.</param>
     /// <returns>The stamp, 204 when no edit was recorded, or 400 when the IDs for the kind are missing.</returns>
     [HttpGet("Version")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public ActionResult<ObjectVersionDto> GetVersion([FromQuery] HintKind kind, [FromQuery] string? localItemId = null, [FromQuery] string? localUserId = null, [FromQuery] string? name = null)
+    public ActionResult<ObjectVersionDto> GetVersion([FromQuery] HintKind kind, [FromQuery] string? localItemId = null, [FromQuery] string? name = null)
     {
         var hasItem = Guid.TryParse(localItemId, out var itemId);
-        var hasUser = Guid.TryParse(localUserId, out var userId);
         string? key = kind switch
         {
-            HintKind.History when hasItem && hasUser => HintProtocol.HistoryKey(userId, itemId),
             HintKind.Metadata or HintKind.Content when hasItem => HintProtocol.MetadataKey(itemId),
-            HintKind.Users when hasUser => HintProtocol.UsersKey(userId),
             HintKind.People when !string.IsNullOrWhiteSpace(name) => HintProtocol.PeopleKey(name),
-            HintKind.Playlists when hasItem && _libraryManager.GetItemById(itemId) is { } playlist => Services.Playlists.PlaylistMirror.RootKey(playlist),
             _ => null
         };
         if (key is null)

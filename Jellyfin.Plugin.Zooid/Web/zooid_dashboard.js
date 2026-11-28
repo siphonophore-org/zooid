@@ -10,10 +10,8 @@ import * as zooidModule from './configurationpage?name=zooid_shared.js';
 // key the Statistics route names it by, its title's string key, and its icon, the same as its tool's.
 var SYNC_TYPES = [
     { enable: 'EnableContentSync', route: 'Status', view: 'content', stats: 'Content', title: 'SyncTypeContent', icon: 'video_library' },
-    { enable: 'EnableHistorySync', route: 'HistoryStatus', view: 'history', stats: 'History', title: 'SyncTypeHistory', icon: 'history' },
     { enable: 'EnableMetadataSync', route: 'MetadataStatus', view: 'metadata', stats: 'Metadata', title: 'LabelMetadata', icon: 'info' },
-    { enable: 'EnablePeopleSync', route: 'PeopleStatus', view: 'people', stats: 'People', title: 'People', icon: 'recent_actors' },
-    { enable: 'EnableUserSync', route: 'UserStatus', view: 'users', stats: 'User', title: 'HeaderUsers', icon: 'group' }
+    { enable: 'EnablePeopleSync', route: 'PeopleStatus', view: 'people', stats: 'People', title: 'People', icon: 'recent_actors' }
 ];
 
 // EMPTY_CHART

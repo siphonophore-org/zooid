@@ -154,8 +154,7 @@
     .zooid-health-card {
         min-width: calc(50% - 8px);
     }
-    .zooid-modal-path-row,
-    .zooid-history-user-row {
+    .zooid-modal-path-row {
         flex-direction: column;
     }
 }
@@ -410,11 +409,10 @@ div:not(.zooid-form-row) + .zooid-form-row {
 }
 
 /* zooid-panel */
-/* Bordered sub card, with the narrow spacing helper and muted text so no page sets them inline. */
-/* Example: <div class="zooid-panel zooid-mt-sm"><span class="zooid-muted">None</span></div> */
+/* Bordered sub card, with the narrow spacing helper so no page sets them inline. */
+/* Example: <div class="zooid-panel zooid-mt-sm">None</div> */
 .pluginConfigurationPage .zooid-mt-sm { margin-top: 8px; }
 .pluginConfigurationPage .zooid-panel { padding: 14px; border: 1px solid var(--stolon-border); border-radius: 6px; background: rgba(255, 255, 255, 0.04); }
-.pluginConfigurationPage .zooid-muted, .stolon-dialog .zooid-muted { opacity: 0.5; }
 .pluginConfigurationPage .zooid-empty-cell, .stolon-dialog .zooid-empty-cell { text-align: center; opacity: 0.5; }
 .pluginConfigurationPage .zooid-note-cell, .stolon-dialog .zooid-note-cell { opacity: 0.6; font-size: 0.85em; }
 
@@ -463,7 +461,6 @@ div:not(.zooid-form-row) + .zooid-form-row {
     padding: 8px 12px; border-bottom: 2px solid rgba(255, 255, 255, 0.2);
     text-transform: uppercase; font-size: 0.85em; letter-spacing: 0.5px;
 }
-.zooid-modal-disabled-row td { padding: 8px 12px; }
 .zooid-modal-changed-row { background: var(--stolon-orange-bg); }
 .zooid-modal-changed-row td:first-child { border-left: 3px solid var(--stolon-orange-fg); }
 .zooid-modal-paths-section { margin-bottom: 16px; }
@@ -505,46 +502,6 @@ div:not(.zooid-form-row) + .zooid-form-row {
     font-size: 0.9em;
 }
 
-/* zooid-history-user-section */
-/* Source and local user side by side in the History detail dialog. */
-/* Example: <div class="zooid-history-user-section"><div class="zooid-history-user-row"><div class="zooid-history-user-block"></div></div></div> */
-.zooid-history-user-section { margin-bottom: 16px; }
-.zooid-history-user-row {
-    display: flex; align-items: flex-start; gap: 16px;
-    padding: 12px 16px; background: rgba(0, 0, 0, 0.2); border-radius: 8px;
-}
-.zooid-history-user-block { flex: 1; }
-.zooid-history-user-label {
-    font-size: 0.75em; text-transform: uppercase;
-    letter-spacing: 0.5px; opacity: 0.6; margin-bottom: 4px;
-}
-.zooid-history-user-name { font-weight: 500; margin-bottom: 2px; }
-.zooid-history-user-guid {
-    font-family: var(--stolon-mono);
-    font-size: 0.8em; opacity: 0.5; word-break: break-all;
-}
-
-/* zooid-user-sync-section */
-/* Source and local user side by side in the User detail dialog. */
-/* Example: <div class="zooid-user-sync-section"><div class="zooid-user-sync-block"><div class="zooid-user-sync-label">Source user</div></div></div> */
-.zooid-user-sync-section {
-    display: flex; align-items: center; gap: 16px; margin-bottom: 16px;
-    padding: 16px; background: rgba(0, 0, 0, 0.2); border-radius: 8px;
-}
-.zooid-user-sync-block { flex: 1; display: flex; flex-direction: column; gap: 4px; }
-.zooid-user-sync-label {
-    font-size: 0.75em; opacity: 0.6;
-    text-transform: uppercase; letter-spacing: 0.5px;
-}
-.zooid-user-sync-name {
-    font-family: var(--stolon-mono);
-    font-size: 1em; font-weight: 500;
-}
-.zooid-user-sync-id {
-    font-family: var(--stolon-mono);
-    font-size: 0.8em; opacity: 0.5;
-}
-
 /* zooid-queue-cards */
 /* Summary cards that double as filters, dimmed while their state is hidden. */
 /* Example: <div class="stolon-cards zooid-queue-cards"><div class="stolon-card stolon-gray zooid-queue-card zooid-on"></div></div> */
@@ -578,10 +535,6 @@ div:not(.zooid-form-row) + .zooid-form-row {
 .zooid-queue-title .zooid-queue-episode { color: rgba(255,255,255,.6); font-weight: 400; }
 .zooid-queue-sub { font-size: .85em; line-height: 20px; color: rgba(255,255,255,.55); display: flex; align-items: center; gap: 8px; min-width: 0; margin-top: 3px; }
 .zooid-queue-sub > * { white-space: nowrap; }
-.zooid-queue-who { display: inline-flex; align-items: center; gap: 6px; color: rgba(255,255,255,.75); }
-.zooid-queue-who::after { content: "\00b7"; color: rgba(255,255,255,.35); margin-left: 2px; }
-.zooid-queue-avatar { width: 16px; height: 16px; border-radius: 50%; object-fit: cover; background: rgba(255,255,255,.15); display: inline-block; flex: 0 0 16px; }
-.zooid-queue-avatar.zooid-broken { visibility: hidden; }
 .zooid-queue-badges { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
 .zooid-queue-right { text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; min-width: 190px; max-width: 360px; }
 .zooid-queue-chip { display: inline-flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 14px; font-size: .82em; border: 1px solid; white-space: nowrap; }

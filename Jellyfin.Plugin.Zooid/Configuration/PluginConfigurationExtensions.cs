@@ -41,29 +41,6 @@ public static class PluginConfigurationExtensions
         return config.Servers?.Where(s => s.Pulls || s.Pushes).ToList() ?? new List<SourceServer>();
     }
 
-    /// <summary>
-    /// Whether History for a row of this server and library is also written back to that server.
-    /// Only the Sync direction negotiates, and only for a library mapping that chose to.
-    /// </summary>
-    /// <param name="config">The plugin settings to read.</param>
-    /// <param name="serverKey">The row's server.</param>
-    /// <param name="sourceLibraryId">The row's library on that server.</param>
-    /// <returns><c>true</c> when negotiated.</returns>
-    public static bool NegotiatesHistory(this PluginConfiguration config, string? serverKey, string? sourceLibraryId)
-        => config.FindServer(serverKey) is { IsEnabled: true, Mode: ServerMode.Sync } server
-            && (server.LibraryMappings ?? new List<LibraryMapping>()).Any(m => m.IsEnabled && m.NegotiateHistory
-                && string.Equals(m.SourceLibraryId, sourceLibraryId, StringComparison.OrdinalIgnoreCase));
-
-    /// <summary>Whether any library of any Sync server negotiates History.</summary>
-    /// <param name="config">The plugin settings to read.</param>
-    /// <returns><c>true</c> when one does.</returns>
-    public static bool NegotiatesAnyHistory(this PluginConfiguration config)
-    {
-        ArgumentNullException.ThrowIfNull(config);
-        return (config.Servers ?? new List<SourceServer>()).Any(s => s.IsEnabled && s.Mode == ServerMode.Sync
-            && (s.LibraryMappings ?? new List<LibraryMapping>()).Any(m => m.IsEnabled && m.NegotiateHistory));
-    }
-
     /// <summary>Finds a server entry by key.</summary>
     /// <param name="config">The plugin settings to read.</param>
     /// <param name="key">The entry key carried on a sync row.</param>

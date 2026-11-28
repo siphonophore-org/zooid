@@ -158,44 +158,8 @@ public sealed class LocalHintPublisher
             deletion: removed);
     }
 
-    /// <summary>Publishes a change to a playlist, or its deletion.</summary>
-    /// <param name="localPlaylistId">The local playlist.</param>
-    /// <param name="rootKey">The playlist key, shared by the original and its copies.</param>
-    /// <param name="name">The playlist's name.</param>
-    /// <param name="ownerId">The local owner.</param>
-    /// <param name="version">The stamp the change carries.</param>
-    /// <param name="excludePeerKey">A peer that already holds the change, or null.</param>
-    /// <param name="recorded">Whether the change was made by hand.</param>
-    /// <param name="deleted">Whether the playlist was deleted.</param>
-    /// <param name="copy">Whether the playlist is a copy of another server's.</param>
-    /// <returns>How many peers were queued a hint, or -1 when the change is held.</returns>
-    public int PublishPlaylist(Guid localPlaylistId, string rootKey, string name, Guid ownerId, ObjectVersion version, string? excludePeerKey, bool recorded, bool deleted, bool copy)
-    {
-        ArgumentNullException.ThrowIfNull(version);
-        var owner = ownerId.ToString("N", CultureInfo.InvariantCulture);
-        return Publish(
-            HintKind.Playlists,
-            rootKey,
-            version,
-            excludePeerKey,
-            peer => HintMapping.FindByLocalUser(peer, ownerId) is not null,
-            () => new OutboundHint
-            {
-                Kind = HintKind.Playlists,
-                Key = rootKey,
-                ItemId = localPlaylistId.ToString("N", CultureInfo.InvariantCulture),
-                ItemType = HintProtocol.PlaylistItemType(copy, deleted),
-                UserId = owner,
-                UserName = name,
-                Recorded = recorded
-            },
-            recorded,
-            userId: ownerId,
-            deletion: deleted);
-    }
-
     /// <summary>Records the stamp, checks whether the change is held, and queues a hint for each peer that wants it.</summary>
-    private int Publish(HintKind kind, string localKey, ObjectVersion version, string? excludePeerKey, Func<SourceServer, bool> mapped, Func<OutboundHint> rowFor, bool recorded = true, string? itemPath = null, Guid userId = default, bool deletion = false)
+    private int Publish(HintKind kind, string localKey, ObjectVersion version, string? excludePeerKey, Func<SourceServer, bool> mapped, Func<OutboundHint> rowFor, bool recorded = true, string? itemPath = null, bool deletion = false)
     {
         version.Kind = kind;
         version.Key = localKey;
@@ -214,7 +178,7 @@ public sealed class LocalHintPublisher
         var queued = 0;
         foreach (var peer in _configManager.Configuration.Servers)
         {
-            if (!peer.Pushes || string.Equals(peer.Key, excludePeerKey, StringComparison.OrdinalIgnoreCase) || !mapped(peer) || !_worker.PeerWants(peer.Key, kind, itemPath, userId, localKey))
+            if (!peer.Pushes || string.Equals(peer.Key, excludePeerKey, StringComparison.OrdinalIgnoreCase) || !mapped(peer) || !_worker.PeerWants(peer.Key, kind, itemPath, localKey))
             {
                 continue;
             }
@@ -242,33 +206,5 @@ public sealed class LocalHintPublisher
         }
 
         return queued;
-    }
-
-    /// <summary>Publishes a history change, recording its stamp whether or not any peer is told.</summary>
-    /// <param name="localUserId">The local user.</param>
-    /// <param name="userName">The local username.</param>
-    /// <param name="localItemId">The local item that changed.</param>
-    /// <param name="itemPath">The local path of the item.</param>
-    /// <param name="version">The stamp the change carries.</param>
-    /// <param name="excludePeerKey">A peer that already holds the change and needs no hint, or null.</param>
-    /// <param name="itemType">The item's Jellyfin type, for the queue view.</param>
-    /// <returns>How many peers were queued a hint, or -1 when the change is held.</returns>
-    public int PublishHistory(Guid localUserId, string? userName, Guid localItemId, string itemPath, ObjectVersion version, string? excludePeerKey, string? itemType = null)
-    {
-        ArgumentNullException.ThrowIfNull(version);
-        itemPath = SentPath(itemPath);
-
-        var key = HintProtocol.HistoryKey(localUserId, localItemId);
-        var itemKey = localItemId.ToString("N", CultureInfo.InvariantCulture);
-        var userKey = localUserId.ToString("N", CultureInfo.InvariantCulture);
-        return Publish(
-            HintKind.History,
-            key,
-            version,
-            excludePeerKey,
-            peer => HintMapping.FindByLocalUser(peer, localUserId) is not null && HintMapping.FindByLocalPath(peer, itemPath) is not null,
-            () => new OutboundHint { Kind = HintKind.History, Key = key, ItemPath = itemPath, ItemId = itemKey, ItemType = itemType, UserId = userKey, UserName = userName },
-            itemPath: itemPath,
-            userId: localUserId);
     }
 }

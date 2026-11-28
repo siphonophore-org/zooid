@@ -44,10 +44,10 @@ public sealed class HintStoreTests : IDisposable
         }
     }
 
-    private static OutboundHint Row(string peer = "peer-a", string key = "u|i", int minute = 0) => new()
+    private static OutboundHint Row(string peer = "peer-a", string key = "Jane Doe", int minute = 0) => new()
     {
         PeerKey = peer,
-        Kind = HintKind.History,
+        Kind = HintKind.People,
         Key = key,
         ItemPath = "/local/Movies/A/a.mp4",
         VersionServerId = "me",
@@ -251,9 +251,9 @@ public sealed class HintStoreTests : IDisposable
         var now = DateTime.UtcNow;
         var older = now.AddMinutes(-2);
         var newer = now.AddMinutes(-1);
-        var first = InboundHint.FromHint(new SyncHint { HintId = "a:1", OriginServerId = "a", Kind = HintKind.History, Key = "u|i", VersionTimestamp = older }, now);
+        var first = InboundHint.FromHint(new SyncHint { HintId = "a:1", OriginServerId = "a", Kind = HintKind.People, Key = "Jane Doe", VersionTimestamp = older }, now);
         _inbound.Enqueue(first);
-        var second = InboundHint.FromHint(new SyncHint { HintId = "a:1", OriginServerId = "a", Kind = HintKind.History, Key = "u|i", VersionTimestamp = newer }, now);
+        var second = InboundHint.FromHint(new SyncHint { HintId = "a:1", OriginServerId = "a", Kind = HintKind.People, Key = "Jane Doe", VersionTimestamp = newer }, now);
         _inbound.Enqueue(second);
 
         Assert.Equal(1, _inbound.Count());
@@ -304,7 +304,7 @@ public sealed class HintStoreTests : IDisposable
     public void Inbound_Defer_WaitsAndKeepsError()
     {
         var now = DateTime.UtcNow;
-        var row = InboundHint.FromHint(new SyncHint { HintId = "a:1", OriginServerId = "a", Kind = HintKind.History, Key = "u|i", VersionTimestamp = now }, now);
+        var row = InboundHint.FromHint(new SyncHint { HintId = "a:1", OriginServerId = "a", Kind = HintKind.People, Key = "Jane Doe", VersionTimestamp = now }, now);
         _inbound.Enqueue(row);
         _inbound.Defer(row, now.AddMinutes(1), "origin unreachable");
 
@@ -323,14 +323,14 @@ public sealed class HintStoreTests : IDisposable
     [Fact]
     public void Versions_RoundTrip()
     {
-        Assert.Null(_versions.Get(HintKind.History, "k"));
-        _versions.Set(new ObjectVersion { Kind = HintKind.History, Key = "k", ServerId = "a", Timestamp = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc) });
-        _versions.Set(new ObjectVersion { Kind = HintKind.History, Key = "k", ServerId = "b", Timestamp = new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc) });
+        Assert.Null(_versions.Get(HintKind.People, "k"));
+        _versions.Set(new ObjectVersion { Kind = HintKind.People, Key = "k", ServerId = "a", Timestamp = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc) });
+        _versions.Set(new ObjectVersion { Kind = HintKind.People, Key = "k", ServerId = "b", Timestamp = new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc) });
 
-        var stored = _versions.Get(HintKind.History, "k");
+        var stored = _versions.Get(HintKind.People, "k");
         Assert.Equal("b", stored?.ServerId);
         Assert.Equal(2, stored?.Timestamp.Day);
-        Assert.Single(_versions.GetMany(HintKind.History, new[] { "k", "missing" }));
+        Assert.Single(_versions.GetMany(HintKind.People, new[] { "k", "missing" }));
     }
 
     /// <summary>
@@ -402,7 +402,7 @@ public sealed class HintStoreTests : IDisposable
         var row = InboundHint.FromHint(hint, DateTime.UtcNow);
         Assert.Equal(hint.VersionTimestamp, row.VersionTimestamp);
 
-        var decided = HintProtocol.IncomingVersion(row, HintKind.History, "k");
+        var decided = HintProtocol.IncomingVersion(row, HintKind.People, "k");
         Assert.True(decided.Timestamp <= DateTime.UtcNow.AddSeconds(1));
     }
 
@@ -432,7 +432,7 @@ public sealed class HintStoreTests : IDisposable
 
     /// <summary>
     /// Content rows and the rest are read as separate lanes.
-    /// True: a long download never holds up a history or metadata hint behind it.
+    /// True: a long download never holds up a metadata or people hint behind it.
     /// False: one lane would starve the other.
     /// </summary>
     [Fact]
@@ -440,12 +440,12 @@ public sealed class HintStoreTests : IDisposable
     {
         var now = DateTime.UtcNow;
         _inbound.Enqueue(InboundHint.FromHint(new SyncHint { HintId = "a:1", OriginServerId = "a", Kind = HintKind.Content, Key = "f", VersionTimestamp = now }, now));
-        _inbound.Enqueue(InboundHint.FromHint(new SyncHint { HintId = "a:2", OriginServerId = "a", Kind = HintKind.History, Key = "u|i", VersionTimestamp = now }, now));
+        _inbound.Enqueue(InboundHint.FromHint(new SyncHint { HintId = "a:2", OriginServerId = "a", Kind = HintKind.People, Key = "Jane Doe", VersionTimestamp = now }, now));
 
         Assert.Single(_inbound.GetDue(now, 10, content: true));
         Assert.Equal(HintKind.Content, _inbound.GetDue(now, 10, content: true)[0].Kind);
         Assert.Single(_inbound.GetDue(now, 10, content: false));
-        Assert.Equal(HintKind.History, _inbound.GetDue(now, 10, content: false)[0].Kind);
+        Assert.Equal(HintKind.People, _inbound.GetDue(now, 10, content: false)[0].Kind);
     }
 
     /// <summary>
@@ -561,9 +561,9 @@ public sealed class HintStoreTests : IDisposable
     public void Inbound_DeferIgnoresARowThatMovedOn()
     {
         var now = DateTime.UtcNow;
-        var tried = InboundHint.FromHint(new SyncHint { HintId = "a:1", OriginServerId = "a", Kind = HintKind.History, Key = "u|i", VersionTimestamp = now.AddMinutes(-2) }, now);
+        var tried = InboundHint.FromHint(new SyncHint { HintId = "a:1", OriginServerId = "a", Kind = HintKind.People, Key = "Jane Doe", VersionTimestamp = now.AddMinutes(-2) }, now);
         _inbound.Enqueue(tried);
-        _inbound.Enqueue(InboundHint.FromHint(new SyncHint { HintId = "a:1", OriginServerId = "a", Kind = HintKind.History, Key = "u|i", VersionTimestamp = now.AddMinutes(-1) }, now));
+        _inbound.Enqueue(InboundHint.FromHint(new SyncHint { HintId = "a:1", OriginServerId = "a", Kind = HintKind.People, Key = "Jane Doe", VersionTimestamp = now.AddMinutes(-1) }, now));
 
         _inbound.Defer(tried, now.AddHours(1), "failed");
         _inbound.Postpone(tried, now.AddHours(1), "busy");
@@ -581,8 +581,8 @@ public sealed class HintStoreTests : IDisposable
     public void Inbound_OriginIdsMatchWithoutRegardToCase()
     {
         var now = DateTime.UtcNow;
-        _inbound.Enqueue(InboundHint.FromHint(new SyncHint { HintId = "a:1", OriginServerId = "AbC", Kind = HintKind.History, Key = "u|i", VersionTimestamp = now }, now));
-        _inbound.Enqueue(InboundHint.FromHint(new SyncHint { HintId = "a:2", OriginServerId = "abc ", Kind = HintKind.History, Key = "u|i", VersionTimestamp = now.AddSeconds(1) }, now));
+        _inbound.Enqueue(InboundHint.FromHint(new SyncHint { HintId = "a:1", OriginServerId = "AbC", Kind = HintKind.People, Key = "Jane Doe", VersionTimestamp = now }, now));
+        _inbound.Enqueue(InboundHint.FromHint(new SyncHint { HintId = "a:2", OriginServerId = "abc ", Kind = HintKind.People, Key = "Jane Doe", VersionTimestamp = now.AddSeconds(1) }, now));
 
         Assert.Single(_inbound.GetAll());
         Assert.Equal(1, _inbound.CountForOrigin("ABC"));

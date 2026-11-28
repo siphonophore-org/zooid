@@ -79,12 +79,11 @@ public sealed class OutboundHintStoreTests : IDisposable
         var row = new OutboundHint
         {
             PeerKey = "peer-a",
-            Kind = HintKind.History,
-            Key = "user|item",
+            Kind = HintKind.People,
+            Key = "Jane Doe",
             ItemPath = "/local/movies/a.mkv",
             ItemId = "item",
             ItemType = "Movie",
-            UserId = "user",
             UserName = "viewer",
             VersionServerId = "me",
             VersionTimestamp = Edited,
@@ -97,12 +96,11 @@ public sealed class OutboundHintStoreTests : IDisposable
         Assert.Equal(row.Id, stored.Id);
         Assert.StartsWith("me:", stored.HintId, StringComparison.Ordinal);
         Assert.Equal("peer-a", stored.PeerKey);
-        Assert.Equal(HintKind.History, stored.Kind);
-        Assert.Equal("user|item", stored.Key);
+        Assert.Equal(HintKind.People, stored.Kind);
+        Assert.Equal("Jane Doe", stored.Key);
         Assert.Equal("/local/movies/a.mkv", stored.ItemPath);
         Assert.Equal("item", stored.ItemId);
         Assert.Equal("Movie", stored.ItemType);
-        Assert.Equal("user", stored.UserId);
         Assert.Equal("viewer", stored.UserName);
         Assert.Equal("me", stored.VersionServerId);
         Assert.Equal(Edited, stored.VersionTimestamp);
@@ -135,37 +133,6 @@ public sealed class OutboundHintStoreTests : IDisposable
         Assert.Null(stored.LastError);
         Assert.Equal(row.HintId, stored.HintId);
         Assert.Single(_outbound.GetDue("peer-a", DateTime.UtcNow.AddSeconds(1), 10));
-    }
-
-    /// <summary>
-    /// A history edit joins the parts of a pending row for the same object.
-    /// True: a play still waiting to be sent is not lost when a favorite follows it.
-    /// False: the peer hears only of the favorite and the play waits for a scan.
-    /// </summary>
-    [Fact]
-    public void Enqueue_HistoryPartsForAPendingRow_AddsTheEarlierParts()
-    {
-        Stored(key: "user|item", minute: 1, kind: HintKind.History, itemType: "Movie+Played");
-
-        _outbound.Enqueue(Row(key: "user|item", minute: 2, kind: HintKind.History, itemType: "Movie+Favorite"), "me");
-
-        Assert.Equal("Movie+Played+Favorite", _outbound.GetAll().Single().ItemType);
-    }
-
-    /// <summary>
-    /// A history edit does not take on the parts of a row the peer already accepted.
-    /// True: a part already delivered is not announced a second time as a fresh change.
-    /// False: the peer weighs a stale play against its own newer one.
-    /// </summary>
-    [Fact]
-    public void Enqueue_HistoryPartsForASentRow_KeepsOnlyItsOwnParts()
-    {
-        var sent = Stored(key: "user|item", minute: 1, kind: HintKind.History, itemType: "Movie+Played");
-        _outbound.MarkSent(new[] { sent }, DateTime.UtcNow);
-
-        _outbound.Enqueue(Row(key: "user|item", minute: 2, kind: HintKind.History, itemType: "Movie+Favorite"), "me");
-
-        Assert.Equal("Movie+Favorite", _outbound.GetAll().Single().ItemType);
     }
 
     /// <summary>

@@ -27,7 +27,7 @@ Each release carries three numbers besides its version.
 
 | Number | 12.4.1.0 | What it decides |
 | :--- | :--- | :--- |
-| Protocol | 1, oldest 1 | Which servers this one exchanges live changes, history negotiation, and conflict checks with |
+| Protocol | 1, oldest 1 | Which servers this one exchanges live changes and conflict checks with |
 | Database schema | 1 | The layout of `zooid/sync.db` in the Jellyfin data folder |
 | Minimum reader | 1 | The oldest schema whose code can still use the database |
 

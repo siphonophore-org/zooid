@@ -25,16 +25,6 @@ async function contentTo(p, selector, file) {
   }, selector);
   await p.screenshot({ path: OUT + file, fullPage: true, clip: { x: Math.max(0, r.x - PAD), y: Math.max(0, r.y - PAD), width: r.w + 2 * PAD, height: r.h + 3 * PAD } });
 }
-// The box from the top of one element to the bottom of another.
-async function span(p, from, to, file) {
-  const r = await p.evaluate(([a, b]) => {
-    const top = document.querySelector(a).getBoundingClientRect();
-    const end = document.querySelector(b).getBoundingClientRect();
-    const box = document.querySelector(a).parentElement.getBoundingClientRect();
-    return { x: box.left, y: top.top + scrollY, w: box.width, h: end.bottom - top.top };
-  }, [from, to]);
-  await p.screenshot({ path: OUT + file, fullPage: true, clip: { x: Math.max(0, r.x - PAD), y: Math.max(0, r.y - PAD), width: r.w + 2 * PAD, height: r.h + 2 * PAD } });
-}
 // Opens the collapsible section whose header targets an id, or whose title reads a text, and returns the section.
 async function section(p, target) {
   const h = await p.evaluateHandle((t) => {
@@ -98,10 +88,6 @@ const shots = {
   'settings/Settings': { page: 'settings', act: (p) => content(p, 'settings/Settings.png') },
   'settings/Metadata': { page: 'settings', act: async (p) => element(p, await section(p, 'Metadata'), 'settings/Metadata.png') },
   'settings/People': { page: 'settings', act: async (p) => element(p, await section(p, 'People'), 'settings/People.png') },
-  'settings/Several Servers': { page: 'settings', act: async (p) => {
-      await section(p, 'Users');
-      await span(p, '#userSyncOptions > .stolon-subsection-title', '#userSyncOptions > .zooid-settings-group', 'settings/Several Servers.png');
-    } },
   'Troubleshooting': { page: 'troubleshooting', act: (p) => content(p, 'Troubleshooting.png') },
   'Queue': { page: 'queue', vp: { width: 800, height: 1400 }, act: (p) => content(p, 'Queue.png') },
   'Queue Phone': { page: 'queue', vp: { width: 375, height: 1400 }, act: (p) => content(p, 'Queue Phone.png') },

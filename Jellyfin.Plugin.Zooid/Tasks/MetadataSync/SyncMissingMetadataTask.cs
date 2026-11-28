@@ -167,7 +167,10 @@ public class SyncMissingMetadataTask : SyncQueueTaskBase<MetadataSyncItem, (stri
 
     /// <inheritdoc />
     protected override Task AfterApplySucceededAsync(MetadataSyncItem record, CancellationToken cancellationToken)
-        => _applied.RecordAsync(Models.Queue.HintKind.Metadata, record?.LocalItemId ?? string.Empty, record?.SourceItemId ?? string.Empty, SourceFor(record!), cancellationToken);
+    {
+        _applied.Record(Models.Queue.HintKind.Metadata, record?.LocalItemId ?? string.Empty, SourceFor(record!));
+        return Task.CompletedTask;
+    }
 
     /// <inheritdoc />
     protected override async Task ApplyAsync(MetadataSyncItem record, CancellationToken cancellationToken)

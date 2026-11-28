@@ -147,7 +147,7 @@ public sealed class LinkRouteTests : IDisposable
 
     /// <summary>
     /// Items read from a peer take the copy path for the peer's links, and nothing else changes.
-    /// True: history and metadata match a peer's link by the file it stands in for, and content skips it.
+    /// True: metadata matches a peer's link by the file it stands in for, and content skips it.
     /// False: a peer's link would match nothing here, or a .strm the peer did not list would be renamed.
     /// </summary>
     [Fact]

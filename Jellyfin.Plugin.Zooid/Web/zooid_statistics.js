@@ -6,7 +6,7 @@ import * as zooidModule from './configurationpage?name=zooid_shared.js';
 
 // TYPE_TITLES
 // The string key of each sync type's heading, by the key the Statistics route answers with.
-var TYPE_TITLES = { Content: 'SyncTypeContent', History: 'SyncTypeHistory', Metadata: 'LabelMetadata', People: 'People', User: 'HeaderUsers' };
+var TYPE_TITLES = { Content: 'SyncTypeContent', Metadata: 'LabelMetadata', People: 'People' };
 
 // USAGE_KINDS
 // How a synced file is kept, in the order the Usage chart lists them: the key the Statistics route counts it under

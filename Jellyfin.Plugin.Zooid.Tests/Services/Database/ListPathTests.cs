@@ -4,16 +4,12 @@ using System.Linq;
 using Jellyfin.Plugin.Zooid.Models.Common;
 using Jellyfin.Plugin.Zooid.Models.ContentSync;
 using Jellyfin.Plugin.Zooid.Models.Extensions;
-using Jellyfin.Plugin.Zooid.Models.HistorySync;
 using Jellyfin.Plugin.Zooid.Models.MetadataSync;
 using Jellyfin.Plugin.Zooid.Models.PeopleSync;
-using Jellyfin.Plugin.Zooid.Models.UserSync;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Tables;
 using Jellyfin.Plugin.Zooid.Services.Database;
-using Jellyfin.Plugin.Zooid.Services.HistorySync;
 using Jellyfin.Plugin.Zooid.Services.MetadataSync;
 using Jellyfin.Plugin.Zooid.Services.PeopleSync;
-using Jellyfin.Plugin.Zooid.Services.UserSync;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -87,33 +83,10 @@ public sealed class ListPathTests : IDisposable
                 StatusDate = DateTime.UtcNow
             });
 
-            var history = new HistorySyncTableManager(provider, NullLogger<HistorySyncTableManager>.Instance);
-            history.Upsert(new HistorySyncItem
-            {
-                SourceUserId = "su-1",
-                LocalUserId = "lu-1",
-                SourceLibraryId = "lib-1",
-                LocalLibraryId = "local-1",
-                SourceItemId = "hist-1",
-                ItemName = "Watched thing",
-                Status = SyncStatus.Queued,
-                StatusDate = DateTime.UtcNow
-            });
-
             var people = new PeopleSyncTableManager(provider, NullLogger<PeopleSyncTableManager>.Instance);
             people.Upsert(new PeopleSyncItem
             {
                 PersonName = "Some Actor",
-                Status = SyncStatus.Queued,
-                StatusDate = DateTime.UtcNow
-            });
-
-            var users = new UserSyncTableManager(provider, NullLogger<UserSyncTableManager>.Instance);
-            users.Upsert(new UserSyncItem
-            {
-                SourceUserId = "su-1",
-                LocalUserId = "lu-1",
-                PropertyCategory = UserPropertyCategory.Policy,
                 Status = SyncStatus.Queued,
                 StatusDate = DateTime.UtcNow
             });
@@ -138,17 +111,9 @@ public sealed class ListPathTests : IDisposable
             Assert.Equal(1, contentTotal);
             Assert.Single(contentItems);
 
-            var history = new HistorySyncTableManager(provider, NullLogger<HistorySyncTableManager>.Instance);
-            var (histItems, histTotal) = history.SearchHistoryItemsPaginated(null, null, null, 0, 50);
-            Assert.Equal(1, histTotal);
-            Assert.Single(histItems);
-
             var people = new PeopleSyncTableManager(provider, NullLogger<PeopleSyncTableManager>.Instance);
             var peoplePage = people.Paginate(new PaginationRequest { Page = 1, PageSize = 50 });
             Assert.Equal(1, peoplePage.TotalCount);
-
-            var users = new UserSyncTableManager(provider, NullLogger<UserSyncTableManager>.Instance);
-            Assert.Single(users.GetAllStrict());
         }
     }
 }

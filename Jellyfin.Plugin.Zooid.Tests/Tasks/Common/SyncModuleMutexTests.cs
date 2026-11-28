@@ -34,7 +34,7 @@ public sealed class SyncModuleMutexTests
     /// <summary>
     /// Different keys return different semaphores.
     /// True: one sync type running never blocks another.
-    /// False: a long Content run would stall History and Users.
+    /// False: a long Content run would stall Metadata and People.
     /// </summary>
     [Fact]
     public void ForModule_DifferentKeys_ReturnDifferentSemaphores()

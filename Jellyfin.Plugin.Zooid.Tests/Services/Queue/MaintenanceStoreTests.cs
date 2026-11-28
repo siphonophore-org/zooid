@@ -1,9 +1,9 @@
 using System;
 using Jellyfin.Plugin.Zooid.Models.Common;
 using Jellyfin.Plugin.Zooid.Models.ContentSync;
-using Jellyfin.Plugin.Zooid.Models.HistorySync;
+using Jellyfin.Plugin.Zooid.Models.MetadataSync;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Tables;
-using Jellyfin.Plugin.Zooid.Services.HistorySync;
+using Jellyfin.Plugin.Zooid.Services.MetadataSync;
 using Jellyfin.Plugin.Zooid.Services.Queue;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -20,7 +20,7 @@ public sealed class MaintenanceStoreTests : IDisposable
 
     private readonly QueueTestDatabase _db = new();
     private readonly MaintenanceStore _store;
-    private readonly HistorySyncTableManager _history;
+    private readonly MetadataSyncTableManager _metadata;
     private readonly ContentSyncTableManager _content;
 
     /// <summary>
@@ -29,17 +29,15 @@ public sealed class MaintenanceStoreTests : IDisposable
     public MaintenanceStoreTests()
     {
         _store = new MaintenanceStore(_db.Provider, NullLogger<MaintenanceStore>.Instance);
-        _history = new HistorySyncTableManager(_db.Provider, NullLogger<HistorySyncTableManager>.Instance);
+        _metadata = new MetadataSyncTableManager(_db.Provider, NullLogger<MetadataSyncTableManager>.Instance);
         _content = new ContentSyncTableManager(_db.Provider, NullLogger<ContentSyncTableManager>.Instance);
     }
 
     /// <inheritdoc/>
     public void Dispose() => _db.Dispose();
 
-    private static HistorySyncItem History(string item, string? reason = null, DateTime? erroredAt = null, int retries = 0) => new()
+    private static MetadataSyncItem Metadata(string item, string? reason = null, DateTime? erroredAt = null, int retries = 0) => new()
     {
-        SourceUserId = "su",
-        LocalUserId = "lu",
         SourceLibraryId = "lib",
         LocalLibraryId = "local",
         SourceItemId = item,
@@ -85,14 +83,14 @@ public sealed class MaintenanceStoreTests : IDisposable
     [Fact]
     public void TrackFailures_SeveralRowsFailingForADay_CountsThemWithAReason()
     {
-        _history.Upsert(History("one", "alpha refused"));
-        _history.Upsert(History("two", "beta refused"));
+        _metadata.Upsert(Metadata("one", "alpha refused"));
+        _metadata.Upsert(Metadata("two", "beta refused"));
         _store.TrackFailures(Start, Start.AddDays(-1));
 
         var due = _store.TrackFailures(Start.AddDays(2), Start.AddDays(1));
 
         var report = Assert.Single(due);
-        Assert.Equal("watch history", report.Label);
+        Assert.Equal("metadata", report.Label);
         Assert.Equal(2, report.Count);
         Assert.Equal("beta refused", report.Reason);
     }
@@ -123,7 +121,7 @@ public sealed class MaintenanceStoreTests : IDisposable
     [Fact]
     public void TrackFailures_FailingForLessThanADay_IsNotReported()
     {
-        _history.Upsert(History("one", "refused"));
+        _metadata.Upsert(Metadata("one", "refused"));
         _store.TrackFailures(Start, Start.AddDays(-1));
 
         var due = _store.TrackFailures(Start.AddHours(1), Start.AddHours(-23));
@@ -139,7 +137,7 @@ public sealed class MaintenanceStoreTests : IDisposable
     [Fact]
     public void TrackFailures_RowSetAsideForGood_IsNeverReported()
     {
-        _history.Upsert(History("parked", "refused", retries: 1_000_000));
+        _metadata.Upsert(Metadata("parked", "refused", retries: 1_000_000));
         _store.TrackFailures(Start, Start.AddDays(-1));
 
         var due = _store.TrackFailures(Start.AddDays(2), Start.AddDays(1));
@@ -155,14 +153,14 @@ public sealed class MaintenanceStoreTests : IDisposable
     [Fact]
     public void RequeueErrored_NothingErrored_RequeuesNothing()
     {
-        var row = History("fine");
+        var row = Metadata("fine");
         row.Status = SyncStatus.Synced;
-        _history.Upsert(row);
+        _metadata.Upsert(row);
 
         var requeued = _store.RequeueErrored(Start.AddDays(1));
 
         Assert.Equal(0, requeued);
-        Assert.Equal(SyncStatus.Synced, _history.GetByKey(("su", "fine"))?.Status);
+        Assert.Equal(SyncStatus.Synced, _metadata.GetByKey(("lib", "fine"))?.Status);
     }
 
     /// <summary>
@@ -173,12 +171,12 @@ public sealed class MaintenanceStoreTests : IDisposable
     [Fact]
     public void RequeueErrored_ErroredAfterTheCutoff_IsLeftAlone()
     {
-        _history.Upsert(History("recent", erroredAt: Start, retries: 3));
+        _metadata.Upsert(Metadata("recent", erroredAt: Start, retries: 3));
 
         var requeued = _store.RequeueErrored(Start.AddHours(-1));
 
         Assert.Equal(0, requeued);
-        var held = _history.GetByKey(("su", "recent"));
+        var held = _metadata.GetByKey(("lib", "recent"));
         Assert.Equal(SyncStatus.Errored, held?.Status);
         Assert.Equal(3, held?.RetryCount);
     }
@@ -207,13 +205,13 @@ public sealed class MaintenanceStoreTests : IDisposable
     [Fact]
     public void RequeueErrored_SeveralOldErrors_RequeuesAndCountsThemAll()
     {
-        _history.Upsert(History("one", erroredAt: Start.AddDays(-2), retries: 5));
-        _history.Upsert(History("two", erroredAt: Start.AddDays(-3), retries: 2));
+        _metadata.Upsert(Metadata("one", erroredAt: Start.AddDays(-2), retries: 5));
+        _metadata.Upsert(Metadata("two", erroredAt: Start.AddDays(-3), retries: 2));
 
         var requeued = _store.RequeueErrored(Start);
 
         Assert.Equal(2, requeued);
-        Assert.Equal(SyncStatus.Queued, _history.GetByKey(("su", "one"))?.Status);
-        Assert.Equal(0, _history.GetByKey(("su", "two"))?.RetryCount);
+        Assert.Equal(SyncStatus.Queued, _metadata.GetByKey(("lib", "one"))?.Status);
+        Assert.Equal(0, _metadata.GetByKey(("lib", "two"))?.RetryCount);
     }
 }

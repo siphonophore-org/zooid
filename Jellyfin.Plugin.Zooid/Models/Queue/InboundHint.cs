@@ -32,10 +32,7 @@ public class InboundHint
     /// <summary>Gets or sets the item's Jellyfin type, such as Movie or Episode, so a queue view can show it in the right shape.</summary>
     public string? ItemType { get; set; }
 
-    /// <summary>Gets or sets the origin's user id.</summary>
-    public string? UserId { get; set; }
-
-    /// <summary>Gets or sets the username on the origin.</summary>
+    /// <summary>Gets or sets the person's name, for a People hint.</summary>
     public string? UserName { get; set; }
 
     /// <summary>Gets or sets the server id of the edit the hint carries.</summary>
@@ -78,7 +75,6 @@ public class InboundHint
             ItemPath = hint.ItemPath,
             ItemId = hint.ItemId,
             ItemType = hint.ItemType,
-            UserId = hint.UserId,
             UserName = hint.UserName,
             VersionServerId = hint.VersionServerId,
             VersionTimestamp = hint.VersionTimestamp,

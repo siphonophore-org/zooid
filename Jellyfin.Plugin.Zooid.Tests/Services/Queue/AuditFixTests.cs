@@ -2,9 +2,9 @@ using System;
 using System.IO;
 using Jellyfin.Plugin.Zooid.Models.Common;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
-using Jellyfin.Plugin.Zooid.Models.HistorySync;
+using Jellyfin.Plugin.Zooid.Models.MetadataSync;
 using Jellyfin.Plugin.Zooid.Services.Database;
-using Jellyfin.Plugin.Zooid.Services.HistorySync;
+using Jellyfin.Plugin.Zooid.Services.MetadataSync;
 using Jellyfin.Plugin.Zooid.Services.Peer;
 using Jellyfin.Plugin.Zooid.Services.Queue;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
@@ -43,31 +43,6 @@ public sealed class AuditFixTests : IDisposable
     }
 
     /// <summary>
-    /// A negotiated history base never moves backwards, and a write that carries no base keeps the one held.
-    /// True: a refresh that read the row before a hint recorded a newer base cannot write its older copy back.
-    /// False: the agreement is rolled back and the next merge reverts a real change.
-    /// </summary>
-    [Fact]
-    public void HistoryBase_NeverMovesBackwards()
-    {
-        var table = new HistorySyncTableManager(_provider, NullLogger<HistorySyncTableManager>.Instance);
-        var newer = new DateTime(2026, 10, 4, 12, 0, 0, DateTimeKind.Utc);
-        table.Upsert(Row(negotiatedAt: newer, played: true));
-        table.Upsert(Row(negotiatedAt: newer.AddMinutes(-5), played: false));
-        var held = table.GetByKey(("su", "si"));
-        Assert.Equal(newer, held?.NegotiatedAt);
-        Assert.True(held?.NegotiatedIsPlayed);
-
-        table.Upsert(Row(negotiatedAt: null, played: false));
-        Assert.Equal(newer, table.GetByKey(("su", "si"))?.NegotiatedAt);
-
-        table.Upsert(Row(negotiatedAt: newer.AddMinutes(1), played: false));
-        held = table.GetByKey(("su", "si"));
-        Assert.Equal(newer.AddMinutes(1), held?.NegotiatedAt);
-        Assert.False(held?.NegotiatedIsPlayed);
-    }
-
-    /// <summary>
     /// A row that fails is retried on every run, and the administrator is told once it has gone on
     /// failing for a day, through being queued again in between. A row that settles is forgotten.
     /// True: one notice per row that keeps failing, and none for one that failed and recovered.
@@ -76,8 +51,8 @@ public sealed class AuditFixTests : IDisposable
     [Fact]
     public void Maintenance_ReportsARowOnceAfterADayOfFailing()
     {
-        var table = new HistorySyncTableManager(_provider, NullLogger<HistorySyncTableManager>.Instance);
-        var row = Row(negotiatedAt: null, played: true);
+        var table = new MetadataSyncTableManager(_provider, NullLogger<MetadataSyncTableManager>.Instance);
+        var row = Row();
         row.Status = SyncStatus.Errored;
         row.Reason = "the peer refused";
         table.Upsert(row);
@@ -92,11 +67,11 @@ public sealed class AuditFixTests : IDisposable
         var due = store.TrackFailures(start.AddDays(2), start.AddDays(1));
         Assert.Single(due);
         Assert.Equal(1, due[0].Count);
-        Assert.Equal("watch history", due[0].Label);
+        Assert.Equal("metadata", due[0].Label);
         Assert.Empty(store.TrackFailures(start.AddDays(3), start.AddDays(2)));
 
         // Settled: forgotten, so a later failure starts its day again.
-        var held = table.GetByKey(("su", "si"))!;
+        var held = table.GetByKey(("lib", "si"))!;
         held.Status = SyncStatus.Synced;
         table.Upsert(held);
         Assert.Empty(store.TrackFailures(start.AddDays(4), start.AddDays(3)));
@@ -113,8 +88,8 @@ public sealed class AuditFixTests : IDisposable
     [Fact]
     public void Maintenance_RequeuesErrored()
     {
-        var table = new HistorySyncTableManager(_provider, NullLogger<HistorySyncTableManager>.Instance);
-        var row = Row(negotiatedAt: null, played: true);
+        var table = new MetadataSyncTableManager(_provider, NullLogger<MetadataSyncTableManager>.Instance);
+        var row = Row();
         row.Status = SyncStatus.Errored;
         row.RetryCount = 5;
         row.StatusDate = DateTime.UtcNow.AddDays(-2);
@@ -123,7 +98,7 @@ public sealed class AuditFixTests : IDisposable
         var store = new MaintenanceStore(_provider, NullLogger<MaintenanceStore>.Instance);
         Assert.Equal(1, store.RequeueErrored(DateTime.UtcNow.AddDays(-1)));
 
-        var held = table.GetByKey(("su", "si"));
+        var held = table.GetByKey(("lib", "si"));
         Assert.Equal(SyncStatus.Queued, held?.Status);
         Assert.Equal(0, held?.RetryCount);
     }
@@ -206,19 +181,15 @@ public sealed class AuditFixTests : IDisposable
         Assert.NotNull(ConfigurationUtilities.ValidateServerUrlForSsrf(url, allowPrivateNetwork: false));
     }
 
-    private static HistorySyncItem Row(DateTime? negotiatedAt, bool played) => new()
+    private static MetadataSyncItem Row() => new()
     {
-        SourceUserId = "su",
-        LocalUserId = "lu",
         SourceLibraryId = "lib",
         LocalLibraryId = "local",
         SourceItemId = "si",
         ItemName = "Item",
         ServerKey = "server",
         Status = SyncStatus.Synced,
-        StatusDate = DateTime.UtcNow,
-        NegotiatedAt = negotiatedAt,
-        NegotiatedIsPlayed = played
+        StatusDate = DateTime.UtcNow
     };
 
 }

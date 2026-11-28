@@ -495,7 +495,7 @@ public class SyncQueueTaskBaseTests
     }
 
     /// <summary>
-    /// Modules that never touch itemProgress (History, User, Metadata,
+    /// Modules that never touch itemProgress (Metadata,
     /// People) still complete the apply band normally.
     /// True: the weighting change is invisible to uniform-cost modules.
     /// False: four modules' progress bars broke to improve one.

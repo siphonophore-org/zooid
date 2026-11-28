@@ -7,10 +7,8 @@ import * as zooidModule from './configurationpage?name=zooid_shared.js';
 // Each sync type tool by its key: its registered page, the module that builds its table, and the module's builder.
 export var SYNC_PAGES = {
     content: { page: 'zooid_content', script: 'zooid_sync_content.js', build: 'createContentSyncTableModule' },
-    history: { page: 'zooid_history', script: 'zooid_sync_history.js', build: 'createHistorySyncTableModule' },
     metadata: { page: 'zooid_metadata', script: 'zooid_sync_metadata.js', build: 'createMetadataSyncTableModule' },
-    people: { page: 'zooid_people', script: 'zooid_sync_people.js', build: 'createPeopleSyncTableModule' },
-    users: { page: 'zooid_users', script: 'zooid_sync_users.js', build: 'createUserSyncTableModule' }
+    people: { page: 'zooid_people', script: 'zooid_sync_people.js', build: 'createPeopleSyncTableModule' }
 };
 
 // createSyncTypePage

@@ -29,8 +29,6 @@ public static class SyncSchema
     {
         ArgumentNullException.ThrowIfNull(connection);
         CreateContentTable(connection);
-        CreateHistoryTable(connection);
-        CreateUserTable(connection);
         CreatePeopleTable(connection);
         CreateMetadataTable(connection);
         CreateSharedTables(connection);
@@ -75,105 +73,6 @@ public static class SyncSchema
             CREATE INDEX IF NOT EXISTS idx_local_path ON SyncItems(LocalPath);
         ";
         syncItemsCmd.ExecuteNonQuery();
-    }
-
-    /// <summary>
-    /// Creates the History sync table, one row for each user and item, holding the five history fields as the source, this server, and the merge have them.
-    /// The state hashes fingerprint the source's five fields, so a scan skips a row whose source state has not moved.
-    /// </summary>
-    private static void CreateHistoryTable(SqliteConnection connection)
-    {
-        using var historyCmd = connection.CreateCommand();
-        historyCmd.CommandText = @"
-            CREATE TABLE IF NOT EXISTS HistorySyncItems (
-                Id INTEGER PRIMARY KEY AUTOINCREMENT,
-                SourceUserId TEXT NOT NULL,
-                LocalUserId TEXT NOT NULL,
-                SourceLibraryId TEXT NOT NULL,
-                LocalLibraryId TEXT NOT NULL,
-                SourceItemId TEXT NOT NULL,
-                LocalItemId TEXT,
-                ItemName TEXT,
-                SourcePath TEXT,
-                LocalPath TEXT,
-                SourceIsPlayed INTEGER,
-                SourcePlayCount INTEGER,
-                SourcePlaybackPositionTicks INTEGER,
-                SourceLastPlayedDate TEXT,
-                SourceIsFavorite INTEGER,
-                LocalIsPlayed INTEGER,
-                LocalPlayCount INTEGER,
-                LocalPlaybackPositionTicks INTEGER,
-                LocalLastPlayedDate TEXT,
-                LocalIsFavorite INTEGER,
-                MergedIsPlayed INTEGER,
-                MergedPlayCount INTEGER,
-                MergedPlaybackPositionTicks INTEGER,
-                MergedLastPlayedDate TEXT,
-                MergedIsFavorite INTEGER,
-                NegotiatedIsPlayed INTEGER,
-                NegotiatedPlayCount INTEGER,
-                NegotiatedPlaybackPositionTicks INTEGER,
-                NegotiatedLastPlayedDate TEXT,
-                NegotiatedIsFavorite INTEGER,
-                NegotiatedAt TEXT,
-                Status INTEGER NOT NULL,
-                StatusDate TEXT NOT NULL,
-                LastSyncTime TEXT,
-                Reason TEXT,
-                RetryCount INTEGER NOT NULL DEFAULT 0,
-                ServerKey TEXT,
-                SourceStateHash TEXT,
-                SyncedStateHash TEXT,
-                UNIQUE(SourceUserId, SourceItemId)
-            );
-            CREATE INDEX IF NOT EXISTS idx_history_user ON HistorySyncItems(SourceUserId, LocalUserId);
-            CREATE INDEX IF NOT EXISTS idx_history_status ON HistorySyncItems(Status);
-            CREATE INDEX IF NOT EXISTS idx_history_library ON HistorySyncItems(SourceLibraryId);
-            CREATE INDEX IF NOT EXISTS idx_history_server_local ON HistorySyncItems(ServerKey, LocalItemId);
-        ";
-        historyCmd.ExecuteNonQuery();
-    }
-
-    /// <summary>
-    /// Creates the Users sync table, one row for each user mapping and each of Policy, Configuration, and ProfileImage.
-    /// The value hashes let a scan skip an unchanged row, and the image hashes compare the profile image. On a ProfileImage row, SourceValueHash holds the source's image tag.
-    /// </summary>
-    private static void CreateUserTable(SqliteConnection connection)
-    {
-        using var userCmd = connection.CreateCommand();
-        userCmd.CommandText = @"
-            CREATE TABLE IF NOT EXISTS UserSyncItems (
-                Id INTEGER PRIMARY KEY AUTOINCREMENT,
-                SourceUserId TEXT NOT NULL,
-                LocalUserId TEXT NOT NULL,
-                SourceUserName TEXT,
-                LocalUserName TEXT,
-                PropertyCategory TEXT NOT NULL,
-                SourceValue TEXT,
-                LocalValue TEXT,
-                MergedValue TEXT,
-                SourceValueHash TEXT,
-                SyncedValueHash TEXT,
-                SourceImageHash TEXT,
-                LocalImageHash TEXT,
-                SyncedImageHash TEXT,
-                SourceImageSize INTEGER,
-                LocalImageSize INTEGER,
-                SyncedImageSize INTEGER,
-                Status INTEGER NOT NULL DEFAULT 0,
-                StatusDate TEXT NOT NULL,
-                LastSyncTime TEXT,
-                Reason TEXT,
-                RetryCount INTEGER NOT NULL DEFAULT 0,
-                ServerKey TEXT,
-                UNIQUE(SourceUserId, LocalUserId, PropertyCategory)
-            );
-            CREATE INDEX IF NOT EXISTS idx_user_sync_mapping ON UserSyncItems(SourceUserId, LocalUserId);
-            CREATE INDEX IF NOT EXISTS idx_user_sync_status ON UserSyncItems(Status);
-            CREATE INDEX IF NOT EXISTS idx_user_sync_category ON UserSyncItems(PropertyCategory);
-        ";
-        userCmd.ExecuteNonQuery();
     }
 
     /// <summary>
@@ -267,7 +166,7 @@ public static class SyncSchema
 
     /// <summary>
     /// Creates the tables beside the sync tables, which hold hints sent and received, stamps, pairing secrets, scan watermarks,
-    /// playlists copied from peers, when each failing row first failed, and the files that left the library.
+    /// when each failing row first failed, and the files that left the library.
     /// </summary>
     private static void CreateSharedTables(SqliteConnection connection)
     {
@@ -281,7 +180,6 @@ public static class SyncSchema
                 Key TEXT NOT NULL,
                 ItemPath TEXT,
                 ItemId TEXT,
-                UserId TEXT,
                 UserName TEXT,
                 ItemType TEXT,
                 VersionServerId TEXT NOT NULL,
@@ -307,7 +205,6 @@ public static class SyncSchema
                 Key TEXT NOT NULL,
                 ItemPath TEXT,
                 ItemId TEXT,
-                UserId TEXT,
                 UserName TEXT,
                 ItemType TEXT,
                 VersionServerId TEXT NOT NULL,
@@ -356,13 +253,6 @@ public static class SyncSchema
                 ListedFrom TEXT NOT NULL,
                 FullAt TEXT NOT NULL,
                 PRIMARY KEY(TaskKey, ServerKey)
-            );
-
-            CREATE TABLE IF NOT EXISTS PlaylistCopies (
-                PlaylistId TEXT NOT NULL PRIMARY KEY,
-                RootId TEXT NOT NULL,
-                ServerKey TEXT NOT NULL,
-                CreatedAt TEXT NOT NULL
             );
 
             CREATE TABLE IF NOT EXISTS SyncAttention (

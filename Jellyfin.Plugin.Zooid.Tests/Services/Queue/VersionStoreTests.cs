@@ -49,7 +49,7 @@ public sealed class VersionStoreTests : IDisposable
 
     /// <summary>
     /// The same key under two kinds holds two stamps.
-    /// True: an item's metadata stamp never decides its content or history.
+    /// True: an item's metadata stamp never decides its content.
     /// False: an edit to one sync type wins conflicts in another.
     /// </summary>
     [Fact]
@@ -60,7 +60,7 @@ public sealed class VersionStoreTests : IDisposable
 
         Assert.Equal("a", _versions.Get(HintKind.Metadata, "item")?.ServerId);
         Assert.Equal("b", _versions.Get(HintKind.Content, "item")?.ServerId);
-        Assert.Null(_versions.Get(HintKind.History, "item"));
+        Assert.Null(_versions.Get(HintKind.People, "item"));
     }
 
     /// <summary>
@@ -152,7 +152,7 @@ public sealed class VersionStoreTests : IDisposable
 
     /// <summary>
     /// Only the stamps of the kind asked for come back.
-    /// True: a history request never answers with a metadata stamp.
+    /// True: a metadata request never answers with a content stamp.
     /// False: stamps leak across sync types.
     /// </summary>
     [Fact]
@@ -168,14 +168,14 @@ public sealed class VersionStoreTests : IDisposable
     /// <summary>
     /// The keys of one kind are listed, and no others.
     /// True: pruning walks only the kind it was asked about.
-    /// False: a metadata prune deletes history stamps.
+    /// False: a metadata prune deletes content stamps.
     /// </summary>
     [Fact]
     public void GetKeys_SeveralKinds_ListsOnlyTheKindAsked()
     {
         _versions.Set(Version("m1", HintKind.Metadata));
         _versions.Set(Version("m2", HintKind.Metadata));
-        _versions.Set(Version("h1", HintKind.History));
+        _versions.Set(Version("c1", HintKind.Content));
 
         var keys = _versions.GetKeys(HintKind.Metadata);
 

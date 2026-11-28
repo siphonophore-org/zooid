@@ -80,15 +80,15 @@ test('a config that cannot be loaded shows an error on the page status and never
     assert.ok(status.classList.contains('stolon-status-bad'));
 });
 
-test('the page says nothing applies while content, history, and metadata sync are all off', async function () {
-    var opened = await openPage({ config: { EnableContentSync: false, EnableHistorySync: false, EnableMetadataSync: false } });
+test('the page says nothing applies while content and metadata sync are both off', async function () {
+    var opened = await openPage({ config: { EnableContentSync: false, EnableMetadataSync: false } });
     assert.equal(hidden(opened.view, 'storageDisabled'), false);
     assert.equal(hidden(opened.view, 'storageContent'), true);
     assert.equal(hidden(opened.view, 'storageNoServers'), true);
 });
 
 test('with content sync off the page says only the filter applies, and shows no count cards', async function () {
-    var opened = await openPage({ config: { EnableContentSync: false, EnableHistorySync: true, Servers: [DEN] }, answer: storageAnswer([]) });
+    var opened = await openPage({ config: { EnableContentSync: false, EnableMetadataSync: true, Servers: [DEN] }, answer: storageAnswer([]) });
     assert.equal(hidden(opened.view, 'storageFiltersOnly'), false);
     assert.equal(hidden(opened.view, 'storageSummary'), true);
     assert.equal(opened.page.requests.some(function (r) { return String(r.url).indexOf('LibraryStorage') >= 0; }), false);
@@ -215,7 +215,7 @@ test('the Content table loads the rows of the picked server, and the cache bar s
     var copiesOnly = { Key: 'c', Name: 'C', Url: 'u', ApiKey: 'k', Mode: 'Pull', LibraryMappings: [mapping('a', 'b')] };
     var none = await openPage({ config: { EnableContentSync: true, Servers: [copiesOnly] }, answer: answer({ Enabled: false, UsedBytes: 0, LimitBytes: 0 }) });
     assert.equal(hidden(none.view, 'storageCacheLine'), true);
-    var filtersOnly = await openPage({ config: { EnableContentSync: false, EnableHistorySync: true, Servers: [DEN] }, answer: answer({ Enabled: true, UsedBytes: 0, LimitBytes: 1 }) });
+    var filtersOnly = await openPage({ config: { EnableContentSync: false, EnableMetadataSync: true, Servers: [DEN] }, answer: answer({ Enabled: true, UsedBytes: 0, LimitBytes: 1 }) });
     assert.equal(hidden(filtersOnly.view, 'storageItemsSection'), true);
 });
 

@@ -91,20 +91,6 @@ public sealed class PeerTransportSecurityTests : IDisposable
     }
 
     [Fact]
-    public async Task HistoryHint_ForAnItemOutsideEveryMappedRoot_IsDropped()
-    {
-        var config = new FakeConfigManager();
-        config.Configuration.EnableHistorySync = true;
-        var handler = new HistoryHintHandler(null!, null!, null!, null!, null!, null!, null!, config, TriageWithLocal(config, "/media/movies/claimed.mkv"), null!, NullLogger<HistoryHintHandler>.Instance);
-        using var client = ClientAnswering(ItemsJson("/media/private/secret.mkv"));
-
-        var result = await handler.ApplyAsync(Hint(HintKind.History, HintProtocol.HistoryKey(UserId, ItemId), "/media/movies/claimed.mkv"), Origin(), client, CancellationToken.None);
-
-        Assert.Equal(HintApplyOutcome.Dropped, result.Outcome);
-        Assert.Contains("not in a library mapped here", result.Reason, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public async Task RedirectRefusingHandler_ThrowsOnRedirect()
     {
         using var handler = new RedirectRefusingHandler { InnerHandler = new StubHandler(_ => Redirect("https://elsewhere.example/steal?x=1")) };
@@ -527,18 +513,6 @@ public sealed class PeerTransportSecurityTests : IDisposable
         Assert.IsType<ConflictObjectResult>(controller.Status(OriginId).Result);
     }
 
-    [Fact]
-    public void History_FromAnUnpairedSender_IsRefused()
-    {
-        var config = new FakeConfigManager();
-        config.Configuration.Servers.Add(Origin());
-        var controller = PeerControllerFor(config, "wrong");
-
-        var result = controller.NegotiateHistory(new global::Jellyfin.Plugin.Zooid.Models.Peer.PeerHistoryRequest { SenderServerId = OriginId, Items = new() });
-
-        Assert.Equal(HintProtocol.UnpairedStatus, Assert.IsType<ObjectResult>(result.Result).StatusCode);
-    }
-
     private static Microsoft.AspNetCore.Mvc.Filters.ActionExecutingContext FilterContext(string? presented, int? protocol = null, int? minProtocol = null)
     {
         var services = new ServiceCollection();
@@ -583,7 +557,7 @@ public sealed class PeerTransportSecurityTests : IDisposable
 
     private PeerController PeerControllerFor(FakeConfigManager config, string? presented)
     {
-        var controller = new PeerController(null!, config, null!, null!, null!, null!, null!, null!, _pairings, null!, null!, null!, NullLogger<PeerController>.Instance)
+        var controller = new PeerController(config, null!, null!, null!, null!, null!, null!, _pairings, null!, null!, null!, NullLogger<PeerController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };

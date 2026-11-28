@@ -1,7 +1,7 @@
 // zooid_storage.js
 // The Storage page. It shows each enabled library mapping of the picked server as a row with what it holds, and
 // opens a row in a sidecar that edits how it keeps its files: Copy or Link, the link cache, Always keep, the library
-// filter, and history negotiation. It also lists the permanent copies of the Link libraries and the link cache's use.
+// filter. It also lists the permanent copies of the Link libraries and the link cache's use.
 // The mappings themselves are made on the Servers page, and a save here changes only these fields of the stored mapping.
 
 import * as zooidModule from './configurationpage?name=zooid_shared.js';
@@ -585,7 +585,6 @@ export default function (view) {
     function buildEditor(server, mapping) {
         var serverKey = server.Key;
         var libraryId = mapping.SourceLibraryId || '';
-        var negotiable = !!(currentConfig && currentConfig.EnableHistorySync) && modeOf(server) === 'Sync';
         var selectedFilter = storedPicks(mapping.FilteredItems);
         var selectedPermanent = storedPicks(mapping.PermanentItems);
         var filterBrowse = 'items';
@@ -644,17 +643,7 @@ export default function (view) {
             body.appendChild(permanentSection);
         }
 
-        // Only a Sync server writes history back, so only its libraries offer negotiation, while history sync is on.
-        var negotiate = null;
-        if (negotiable) {
-            var historySection = zooidModule.make('div', 'stolon-stack');
-            historySection.appendChild(zooidModule.make('h3', 'stolon-subsection-title', null, tr('SyncTypeHistory')));
-            negotiate = zooidModule.createCheckboxField({ label: tr('LabelNegotiateHistory'), help: tr('HelpNegotiateHistory'), checked: !!mapping.NegotiateHistory });
-            historySection.appendChild(negotiate.element);
-            body.appendChild(historySection);
-        }
-
-        // The library filter applies to content, history, and metadata.
+        // The library filter applies to content and metadata.
         var filterSection = zooidModule.make('div', 'stolon-stack');
         filterSection.appendChild(zooidModule.make('h3', 'stolon-subsection-title', null, tr('HeaderLibraryFilter')));
         var filterMode = zooidModule.createSelectField({
@@ -732,8 +721,7 @@ export default function (view) {
             read: function () {
                 var values = {
                     FilterMode: filterModeValue(),
-                    FilteredItems: picksToList(selectedFilter),
-                    NegotiateHistory: negotiate && negotiate.input ? !!negotiate.input.checked : !!mapping.NegotiateHistory
+                    FilteredItems: picksToList(selectedFilter)
                 };
                 if (contentOn) {
                     var permanent = picksToList(selectedPermanent);
@@ -1032,9 +1020,9 @@ export default function (view) {
     function loadConfig() {
         ZooidShared.getConfig().then(function (config) {
             currentConfig = config;
-            // The library filter applies to content, history, and metadata sync. How files are kept,
+            // The library filter applies to content and metadata sync. How files are kept,
             // the cache, Always keep, and permanent copies are content sync's alone.
-            var on = !!(config.EnableContentSync || config.EnableHistorySync || config.EnableMetadataSync);
+            var on = !!(config.EnableContentSync || config.EnableMetadataSync);
             contentOn = !!config.EnableContentSync;
             setVisible('storageDisabled', !on);
             setVisible('storageFiltersOnly', on && !contentOn);

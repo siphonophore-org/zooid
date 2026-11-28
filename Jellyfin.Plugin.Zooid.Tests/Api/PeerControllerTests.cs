@@ -12,7 +12,6 @@ using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Models.Queue;
 using Jellyfin.Plugin.Zooid.Services.Peer;
-using Jellyfin.Plugin.Zooid.Services.Playlists;
 using Jellyfin.Plugin.Zooid.Services.Queue;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
 using MediaBrowser.Controller.Entities;
@@ -33,7 +32,6 @@ public sealed class PeerControllerTests : IDisposable
     private const string Secret = "issued-to-the-peer";
     private const string PeerId = ControllerTestHarness.PeerId;
     private static readonly Guid Own = Guid.Parse("22222222222222222222222222222222");
-    private static readonly Guid Other = Guid.Parse("33333333333333333333333333333333");
     private static readonly Guid ItemId = Guid.Parse("11111111111111111111111111111111");
 
     private readonly ControllerTestHarness _harness = new();
@@ -50,14 +48,14 @@ public sealed class PeerControllerTests : IDisposable
     public void GetCapabilities_ModulesOn_NamesThisServerAndWhatItApplies()
     {
         var config = _harness.Config.Configuration;
-        (config.EnableHistorySync, config.EnableMetadataSync, config.EnablePeopleSync, config.EnableContentSync, config.EnablePlaylistSync) = (true, false, true, false, true);
+        (config.EnableMetadataSync, config.EnablePeopleSync, config.EnableContentSync) = (false, true, true);
 
         var result = _harness.PeerRoutes().GetCapabilities();
 
         var body = Assert.IsType<PeerCapabilities>(Assert.IsType<OkObjectResult>(result.Result).Value);
         Assert.Equal((ControllerTestHarness.ThisServerId, "0.0.0-test"), (body.ServerId, body.PluginVersion));
         Assert.Equal((HintProtocol.ProtocolVersion, HintProtocol.MinProtocolVersion), (body.ProtocolVersion, body.MinProtocolVersion));
-        Assert.Equal(new[] { "History", "People", "Playlists" }, body.Accepts);
+        Assert.Equal(new[] { "People", "Content" }, body.Accepts);
         Assert.Empty(body.Features);
         Assert.NotNull(body.ServerTime);
     }
@@ -453,41 +451,6 @@ public sealed class PeerControllerTests : IDisposable
     }
 
     /// <summary>
-    /// A standard user's key whose user no longer exists reads no playlists, and the library is not asked.
-    /// True: a key left behind by a removed user lists nothing.
-    /// False: a key with no user would read every user's playlists.
-    /// </summary>
-    [Fact]
-    public void Playlists_ScopedUserGone_AnswersNoneWithoutReadingTheLibrary()
-    {
-        var reader = new PeerPlaylistReader(_harness.Library, _harness.UserManager);
-
-        var result = _harness.PeerRoutes(scopedUser: Own).Playlists(reader, id: null, serverId: PeerId);
-
-        Assert.Empty(Assert.IsType<PeerPlaylistsResponse>(Assert.IsType<OkObjectResult>(result.Result).Value).Playlists);
-        Assert.DoesNotContain(_harness.LibraryStub.Calls, c => c.Name == nameof(ILibraryManager.GetItemList));
-    }
-
-    /// <summary>
-    /// A full caller on a server with no playlists reads an empty list.
-    /// True: the caller's playlist sync finds nothing to copy.
-    /// False: an empty library would fail the caller's run.
-    /// </summary>
-    [Theory]
-    [InlineData(null)]
-    [InlineData(PeerId)]
-    public void Playlists_NoPlaylistsHere_AnswersAnEmptyList(string? serverId)
-    {
-        _harness.AddPeer();
-        _harness.LibraryStub.Answer(nameof(ILibraryManager.GetItemList), _ => new List<BaseItem>());
-        var reader = new PeerPlaylistReader(_harness.Library, _harness.UserManager);
-
-        var result = _harness.PeerRoutes().Playlists(reader, id: null, serverId: serverId);
-
-        Assert.Empty(Assert.IsType<PeerPlaylistsResponse>(Assert.IsType<OkObjectResult>(result.Result).Value).Playlists);
-    }
-
-    /// <summary>
     /// A lookup that names nothing, or whose fields are too long or too many, is refused with 400.
     /// True: a malformed lookup never reaches the library.
     /// False: an oversized lookup would run an unbounded query.
@@ -643,94 +606,20 @@ public sealed class PeerControllerTests : IDisposable
     }
 
     /// <summary>
-    /// A standard user's key reads History and Users Stamps for its own user only, and other kinds as asked.
-    /// True: a scoped key cannot learn when another user watched or changed anything.
-    /// False: a standard user's key could read every user's activity times.
-    /// </summary>
-    [Theory]
-    [InlineData(HintKind.History, 1)]
-    [InlineData(HintKind.Users, 1)]
-    [InlineData(HintKind.Metadata, 2)]
-    public void Versions_ScopedCaller_ReadsOnlyItsOwnUsersStamps(HintKind kind, int expected)
-    {
-        var (own, other) = kind switch
-        {
-            HintKind.History => (HintProtocol.HistoryKey(Own, ItemId), HintProtocol.HistoryKey(Other, ItemId)),
-            HintKind.Users => (HintProtocol.UsersKey(Own), HintProtocol.UsersKey(Other)),
-            _ => ("a", "b")
-        };
-        Stamp(kind, own);
-        Stamp(kind, other);
-
-        var result = _harness.PeerRoutes(scopedUser: Own).Versions(new VersionsRequest { Kind = kind, Keys = { own, other, "not-a-key" } });
-
-        var body = Assert.IsType<VersionsResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
-        Assert.Equal(expected, body.Items.Count);
-        Assert.Contains(body.Items, v => v.Key == own);
-        Assert.Equal(expected == 2, body.Items.Any(v => v.Key == other));
-    }
-
-    /// <summary>
-    /// A History batch without a body or a list, with a null entry, or with too many entries is refused with 400.
-    /// True: a malformed batch writes nothing.
-    /// False: an oversized batch would be negotiated in full.
-    /// </summary>
-    [Theory]
-    [InlineData("no-body")]
-    [InlineData("no-items")]
-    [InlineData("null-entry")]
-    [InlineData("too-many")]
-    public void NegotiateHistory_MalformedBatch_Answers400(string scenario)
-    {
-        var request = scenario switch
-        {
-            "no-body" => null,
-            "no-items" => new PeerHistoryRequest { Items = null! },
-            "null-entry" => new PeerHistoryRequest { Items = { null! } },
-            _ => new PeerHistoryRequest { Items = Enumerable.Range(0, PeerHistoryNegotiator.MaxEntriesPerRequest + 1).Select(_ => Entry(Own)).ToList() }
-        };
-
-        var result = _harness.PeerRoutes().NegotiateHistory(request!);
-
-        Assert.IsType<BadRequestObjectResult>(result.Result);
-    }
-
-    /// <summary>
-    /// A sender this server lists must prove itself, and one it does not list is answered without proof.
-    /// True: a listed server's rows cannot be written by a caller using its ID, while a one way caller still negotiates.
-    /// False: a caller could write History as a listed server, or a server that only pulls could never negotiate.
-    /// </summary>
-    [Theory]
-    [InlineData(PeerId, "wrong", HintProtocol.UnpairedStatus)]
-    [InlineData(PeerId, Secret, StatusCodes.Status200OK)]
-    [InlineData("ffffffffffffffffffffffffffffffff", null, StatusCodes.Status200OK)]
-    [InlineData("", null, StatusCodes.Status200OK)]
-    public void NegotiateHistory_Sender_MustProveItselfOnlyWhenListed(string senderId, string? presented, int status)
-    {
-        var entry = _harness.AddPeer();
-        _harness.Pairings.SetInbound(entry.Key, Secret);
-
-        var result = _harness.PeerRoutes(presented).NegotiateHistory(new PeerHistoryRequest { SenderServerId = senderId, Items = { Entry(Own) } });
-
-        Assert.Equal(status, Assert.IsAssignableFrom<ObjectResult>(result.Result).StatusCode);
-    }
-
-    /// <summary>
-    /// A standard user's key gets one answer per entry in order, and every entry for another user is failed with the reason.
-    /// True: the key negotiates only its own user's history, and the caller can still match answers by position.
-    /// False: a standard user's key could write another user's watch history, or the answers would shift out of order.
+    /// A standard user's key reads the Stamps of the keys it asks for, since no kind belongs to one user.
+    /// True: a scoped key settles Metadata conflicts like any other caller.
+    /// False: a standard user's key would never learn a Stamp and every conflict would stay open.
     /// </summary>
     [Fact]
-    public void NegotiateHistory_ScopedCaller_FailsEveryEntryForAnotherUser()
+    public void Versions_ScopedCaller_ReadsTheKeysItAsksFor()
     {
-        var request = new PeerHistoryRequest { Items = { Entry(Other), Entry(Own), Entry(Other), new PeerHistoryEntry { UserId = "not-an-id", ItemId = "x" } } };
+        Stamp(HintKind.Metadata, "a");
+        Stamp(HintKind.Metadata, "b");
 
-        var result = _harness.PeerRoutes(scopedUser: Own).NegotiateHistory(request);
+        var result = _harness.PeerRoutes(scopedUser: Own).Versions(new VersionsRequest { Kind = HintKind.Metadata, Keys = { "a", "b", "not-a-key" } });
 
-        var body = Assert.IsType<PeerHistoryResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
-        Assert.Equal(new[] { Other.ToString("N"), Own.ToString("N"), Other.ToString("N"), "not-an-id" }, body.Items.Select(i => i.UserId).ToArray());
-        Assert.All(new[] { body.Items[0], body.Items[2], body.Items[3] }, i => Assert.Equal((PeerHistoryOutcome.Failed, "a standard user may only negotiate its own history"), (i.Outcome, i.Reason)));
-        Assert.NotEqual("a standard user may only negotiate its own history", body.Items[1].Reason);
+        var body = Assert.IsType<VersionsResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal(new[] { "a", "b" }, body.Items.Select(v => v.Key).OrderBy(k => k, StringComparer.Ordinal).ToArray());
     }
 
     /// <summary>
@@ -764,10 +653,8 @@ public sealed class PeerControllerTests : IDisposable
     [InlineData(nameof(PeerController.Complete), "POST", "Complete", true)]
     [InlineData(nameof(PeerController.Status), "GET", "Status", true)]
     [InlineData(nameof(PeerController.Interest), "GET", "Interest", true)]
-    [InlineData(nameof(PeerController.Playlists), "GET", "Playlists", true)]
     [InlineData(nameof(PeerController.Lookup), "POST", "Lookup", true)]
     [InlineData(nameof(PeerController.Versions), "POST", "Versions", true)]
-    [InlineData(nameof(PeerController.NegotiateHistory), "POST", "History", true)]
     public void Route_CarriesItsVerbPathAndProtocolCheck(string action, string verb, string template, bool checksProtocol)
     {
         var method = ControllerRouteAssert.Route(typeof(PeerController), action, verb, template);
@@ -785,8 +672,6 @@ public sealed class PeerControllerTests : IDisposable
         VersionServerId = PeerId,
         VersionTimestamp = DateTime.UtcNow.AddMinutes(-1)
     };
-
-    private static PeerHistoryEntry Entry(Guid user) => new() { UserId = user.ToString("N"), ItemId = ItemId.ToString("N") };
 
     private async Task<PeerLinkResponse> Link(string? serverId)
     {

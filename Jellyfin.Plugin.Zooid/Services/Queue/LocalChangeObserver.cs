@@ -8,11 +8,9 @@ using Siphonophore.Stolon;
 using Jellyfin.Plugin.Zooid.Models.Queue;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Database;
-using Jellyfin.Plugin.Zooid.Services.Playlists;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
-using MediaBrowser.Controller.Playlists;
 using MediaBrowser.Model.Plugins;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -28,8 +26,6 @@ namespace Jellyfin.Plugin.Zooid.Services.Queue;
 [PluginService(ServiceLifetime.Singleton)]
 public sealed class LocalChangeObserver : IHostedService, IDisposable
 {
-    private readonly IUserDataManager _userDataManager;
-    private readonly IUserManager _userManager;
     private readonly ILibraryManager _libraryManager;
     private readonly IHttpContextAccessor _httpContext;
     private readonly IPluginConfigurationManager _configManager;
@@ -54,8 +50,6 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
     /// <summary>
     /// Initializes a new instance of the <see cref="LocalChangeObserver"/> class.
     /// </summary>
-    /// <param name="userDataManager">Raises the event for each history save.</param>
-    /// <param name="userManager">Names the user a history hint is for.</param>
     /// <param name="libraryManager">Raises the events for items added, updated, and removed.</param>
     /// <param name="httpContext">Tells an edit someone made in a request from Jellyfin's own background work.</param>
     /// <param name="configManager">Reads Send changes after and the server entries.</param>
@@ -66,12 +60,9 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
     /// <param name="suppression">Holds the objects peers declined, which are forgotten when the configuration changes.</param>
     /// <param name="inboundWorker">Wakes the hints parked for an item or person that arrives.</param>
     /// <param name="applicationHost">Gives this server's id.</param>
-    /// <param name="playlistCopies">Ensures the list of playlist copies is loaded before a playlist is removed.</param>
     /// <param name="logger">Writes a change that could not be recorded or raised.</param>
     /// <param name="removed">Writes down each media file that leaves the library, or null.</param>
     public LocalChangeObserver(
-        IUserDataManager userDataManager,
-        IUserManager userManager,
         ILibraryManager libraryManager,
         IHttpContextAccessor httpContext,
         IPluginConfigurationManager configManager,
@@ -82,12 +73,9 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
         HintSuppression suppression,
         InboundHintWorker inboundWorker,
         IServerApplicationHost applicationHost,
-        PlaylistCopyStore playlistCopies,
         ILogger<LocalChangeObserver> logger,
         RemovedItemsStore? removed = null)
     {
-        ArgumentNullException.ThrowIfNull(userDataManager);
-        ArgumentNullException.ThrowIfNull(userManager);
         ArgumentNullException.ThrowIfNull(libraryManager);
         ArgumentNullException.ThrowIfNull(httpContext);
         ArgumentNullException.ThrowIfNull(configManager);
@@ -98,7 +86,6 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
         ArgumentNullException.ThrowIfNull(suppression);
         ArgumentNullException.ThrowIfNull(inboundWorker);
         ArgumentNullException.ThrowIfNull(applicationHost);
-        ArgumentNullException.ThrowIfNull(playlistCopies);
         ArgumentNullException.ThrowIfNull(logger);
 
         _removed = removed;
@@ -106,8 +93,6 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
         _inboundWorker = inboundWorker;
         _worker = worker;
         _versions = versions;
-        _userDataManager = userDataManager;
-        _userManager = userManager;
         _libraryManager = libraryManager;
         _httpContext = httpContext;
         _configManager = configManager;
@@ -136,7 +121,7 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
     /// <returns>The description, or null when every change matched.</returns>
     public string? DescribeLastUnmatched(string? language)
         => _unmatched.Values.OrderByDescending(u => u.At).FirstOrDefault() is { } last
-            ? HintActivityLog.Describe(last.Kind, last.ItemPath, last.UserName, last.ItemPath ?? last.UserName ?? string.Empty, language)
+            ? HintActivityLog.Describe(last.Kind, last.ItemPath, last.Name, last.ItemPath ?? last.Name ?? string.Empty, language)
             : null;
 
     /// <summary>Forgets the unmatched changes once the operator has seen them and accepts them.</summary>
@@ -145,8 +130,8 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
     /// <summary>Lists the changes still gathering, newest edit first, for the dashboard.</summary>
     /// <returns>A snapshot of the gathering changes.</returns>
     public IReadOnlyList<GatheringChange> Gathering()
-        => _pending.Values.Select(c => new GatheringChange(c.Kind, c.UserId, c.ItemId, c.EditedAt, c.Due, c.Recorded))
-            .Concat(_heldRemovals.Values.Select(r => new GatheringChange(HintKind.Content, Guid.Empty, r.ItemId, r.RemovedAt, r.Due, true, r.Path)))
+        => _pending.Values.Select(c => new GatheringChange(c.Kind, c.ItemId, c.EditedAt, c.Due, c.Recorded))
+            .Concat(_heldRemovals.Values.Select(r => new GatheringChange(HintKind.Content, r.ItemId, r.RemovedAt, r.Due, true, r.Path)))
             .OrderByDescending(c => c.EditedAt)
             .ToList();
 
@@ -154,7 +139,6 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
     public Task StartAsync(CancellationToken cancellationToken)
     {
         _stopping = new CancellationTokenSource();
-        _userDataManager.UserDataSaved += OnUserDataSaved;
         _libraryManager.ItemUpdated += OnItemUpdated;
         _libraryManager.ItemAdded += OnItemAdded;
         _libraryManager.ItemRemoved += OnItemRemoved;
@@ -164,14 +148,13 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
         }
 
         _flushLoop = Task.Run(() => FlushLoopAsync(_stopping.Token), CancellationToken.None);
-        _logger.LogInformation("Zooid is watching for local changes to watch history, metadata, people, files, and playlists. User settings are not announced live, since Jellyfin raises no event for policy and configuration changes. The scheduled Sync Information task carries them");
+        _logger.LogInformation("Zooid is watching for local changes to metadata, people, and files");
         return Task.CompletedTask;
     }
 
     /// <inheritdoc />
     public async Task StopAsync(CancellationToken cancellationToken)
     {
-        _userDataManager.UserDataSaved -= OnUserDataSaved;
         _libraryManager.ItemUpdated -= OnItemUpdated;
         _libraryManager.ItemAdded -= OnItemAdded;
         _libraryManager.ItemRemoved -= OnItemRemoved;
@@ -294,38 +277,6 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
         _stopping?.Dispose();
     }
 
-    /// <summary>Notes a history change when a user's data for a media file is saved.</summary>
-    private void OnUserDataSaved(object? sender, UserDataSaveEventArgs e)
-    {
-        try
-        {
-            if (e?.Item is null || e.Item is Folder || string.IsNullOrEmpty(e.Item.Path))
-            {
-                return;
-            }
-
-            Note(HintKind.History, HintProtocol.HistoryKey(e.UserId, e.Item.Id), e.UserId, e.Item.Id, itemPath: e.Item.Path, parts: PartsOf(e.SaveReason));
-        }
-        // A Jellyfin event handler must never throw into the save that raised it.
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Could not record a local history change");
-        }
-    }
-
-    /// <summary>
-    /// Tells which parts of a user's history of an item a save changed.
-    /// A save that could have changed either part counts as both.
-    /// </summary>
-    /// <param name="reason">Why Jellyfin saved the user's data.</param>
-    /// <returns>The parts.</returns>
-    public static HistoryParts PartsOf(MediaBrowser.Model.Entities.UserDataSaveReason reason) => reason switch
-    {
-        MediaBrowser.Model.Entities.UserDataSaveReason.UpdateUserRating => HistoryParts.Favorite,
-        MediaBrowser.Model.Entities.UserDataSaveReason.TogglePlayed or MediaBrowser.Model.Entities.UserDataSaveReason.PlaybackStart or MediaBrowser.Model.Entities.UserDataSaveReason.PlaybackProgress or MediaBrowser.Model.Entities.UserDataSaveReason.PlaybackFinished => HistoryParts.Played,
-        _ => HistoryParts.All
-    };
-
     /// <summary>
     /// Sorts an item update into a hand made edit, a provider's work, or nothing to announce.
     /// Only a save with the metadata edit or image update flag alone, made inside a request, is someone's edit.
@@ -345,7 +296,7 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
             : ChangeOrigin.None;
     }
 
-    /// <summary>Notes a playlist, people, or metadata change when an item is updated.</summary>
+    /// <summary>Notes a people or metadata change when an item is updated.</summary>
     private void OnItemUpdated(object? sender, ItemChangeEventArgs e)
     {
         try
@@ -360,7 +311,7 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
                 && !ProviderFills.WasFilled(e.Item.Path, null, DateTime.UtcNow)
                 && IsRewrite(e.Item, e.UpdateReason, _versions.Get(HintKind.Content, HintProtocol.MetadataKey(e.Item.Id)), DateTime.UtcNow))
             {
-                Note(HintKind.Content, HintProtocol.MetadataKey(e.Item.Id), Guid.Empty, e.Item.Id, itemPath: e.Item.Path);
+                Note(HintKind.Content, HintProtocol.MetadataKey(e.Item.Id), e.Item.Id, itemPath: e.Item.Path);
             }
 
             var origin = Classify(e.UpdateReason, _httpContext.HttpContext is not null);
@@ -377,21 +328,11 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
                 return;
             }
 
-            if (e.Item is Playlist playlist)
-            {
-                if (recorded && _configManager.Configuration.EnablePlaylistSync)
-                {
-                    Note(HintKind.Playlists, PlaylistMirror.RootKey(playlist), playlist.OwnerUserId, playlist.Id);
-                }
-
-                return;
-            }
-
             if (e.Item is Person person)
             {
                 if (!string.IsNullOrWhiteSpace(person.Name))
                 {
-                    Note(HintKind.People, HintProtocol.PeopleKey(person.Name), Guid.Empty, person.Id, recorded);
+                    Note(HintKind.People, HintProtocol.PeopleKey(person.Name), person.Id, recorded);
                 }
 
                 return;
@@ -399,7 +340,7 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
 
             if (!string.IsNullOrEmpty(e.Item.Path))
             {
-                Note(HintKind.Metadata, HintProtocol.MetadataKey(e.Item.Id), Guid.Empty, e.Item.Id, recorded, e.Item.Path);
+                Note(HintKind.Metadata, HintProtocol.MetadataKey(e.Item.Id), e.Item.Id, recorded, e.Item.Path);
             }
         }
         // A Jellyfin event handler must never throw into the save that raised it.
@@ -409,7 +350,7 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
         }
     }
 
-    /// <summary>Wakes the hints parked for an item that arrived, and notes a new media file or playlist.</summary>
+    /// <summary>Wakes the hints parked for an item that arrived, and notes a new media file.</summary>
     private void OnItemAdded(object? sender, ItemChangeEventArgs e)
     {
         try
@@ -434,16 +375,6 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
                 _inboundWorker.WakeParked(HintTriage.PathParkKey(e.Item.Path));
             }
 
-            if (e.Item is Playlist created)
-            {
-                if (_httpContext.HttpContext is not null && _configManager.Configuration.EnablePlaylistSync)
-                {
-                    Note(HintKind.Playlists, PlaylistMirror.RootKey(created), created.OwnerUserId, created.Id);
-                }
-
-                return;
-            }
-
             if (e.Item is Folder || e.Item is Person || string.IsNullOrEmpty(e.Item.Path) || e.Item.IsVirtualItem)
             {
                 return;
@@ -460,7 +391,7 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
                 return;
             }
 
-            Note(HintKind.Content, HintProtocol.MetadataKey(e.Item.Id), Guid.Empty, e.Item.Id, itemPath: e.Item.Path);
+            Note(HintKind.Content, HintProtocol.MetadataKey(e.Item.Id), e.Item.Id, itemPath: e.Item.Path);
         }
         // A Jellyfin event handler must never throw into the save that raised it.
         catch (Exception ex)
@@ -487,12 +418,12 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
         _heldRemovals[item.Id] = new HeldRemoval(item.Id, item.Path, item.GetType().Name, now, now + HintProtocol.RemovalHold);
     }
 
-    /// <summary>Notes a media file leaving the library, and announces a playlist someone deleted.</summary>
+    /// <summary>Notes a media file leaving the library.</summary>
     private void OnItemRemoved(object? sender, ItemChangeEventArgs e)
     {
         try
         {
-            if (e?.Item is not null and not Playlist)
+            if (e?.Item is not null)
             {
                 NoteMediaRemoved(e.Item);
             }
@@ -502,43 +433,13 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
         {
             _logger.LogError(ex, "Could not record a media file leaving the library");
         }
-
-        try
-        {
-            if (e?.Item is not Playlist playlist)
-            {
-                return;
-            }
-
-            var rootKey = PlaylistMirror.RootKey(playlist);
-            var copy = PlaylistMirror.IsMirror(playlist);
-            PlaylistCopyStore.Remove(playlist.Id);
-            if (_httpContext.HttpContext is null || !_configManager.Configuration.EnablePlaylistSync)
-            {
-                return;
-            }
-
-            if (_guard.IsApplying(HintProtocol.GuardKey(HintKind.Playlists, rootKey)))
-            {
-                return;
-            }
-
-            _pending.TryRemove(HintProtocol.GuardKey(HintKind.Playlists, rootKey), out _);
-            var version = new ObjectVersion { ServerId = _applicationHost.SystemId, Timestamp = DateTime.UtcNow };
-            _publisher.PublishPlaylist(playlist.Id, rootKey, playlist.Name ?? string.Empty, playlist.OwnerUserId, version, excludePeerKey: null, recorded: true, deleted: true, copy: copy);
-        }
-        // A Jellyfin event handler must never throw into the save that raised it.
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Could not record a local playlist deletion");
-        }
     }
 
     /// <summary>
     /// Adds a change to those gathering for the same object, where one hand made edit makes the whole hint a recorded edit.
     /// A hand made edit is stamped at once, so a peer's older edit arriving during the wait loses to it.
     /// </summary>
-    private void Note(HintKind kind, string localKey, Guid userId, Guid itemId, bool recorded = true, string? itemPath = null, HistoryParts parts = HistoryParts.None)
+    private void Note(HintKind kind, string localKey, Guid itemId, bool recorded = true, string? itemPath = null)
     {
         if (_guard.IsApplying(HintProtocol.GuardKey(kind, localKey)))
         {
@@ -549,19 +450,10 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
         if (recorded)
         {
             _versions.Set(new ObjectVersion { Kind = kind, Key = localKey, ServerId = _applicationHost.SystemId, Timestamp = now });
-
-            foreach (var part in new[] { HistoryParts.Played, HistoryParts.Favorite })
-            {
-                // Each part of history carries its own stamp, which later changes are weighed against.
-                if (kind == HintKind.History && parts.HasFlag(part))
-                {
-                    _versions.Set(new ObjectVersion { Kind = kind, Key = HintProtocol.HistoryPartKey(localKey, part), ServerId = _applicationHost.SystemId, Timestamp = now });
-                }
-            }
         }
 
         // Nothing gathers for a change no peer will take.
-        if (!AnyPeerAccepts(kind, itemPath, userId, localKey))
+        if (!AnyPeerAccepts(kind, itemPath, localKey))
         {
             return;
         }
@@ -569,12 +461,11 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
         var due = now + HintProtocol.Debounce(_configManager.Configuration);
         _pending.AddOrUpdate(
             HintProtocol.GuardKey(kind, localKey),
-            _ => new PendingChange(kind, localKey, userId, itemId, now, due, recorded, now, parts),
+            _ => new PendingChange(kind, localKey, itemId, now, due, recorded, now),
             (_, existing) => existing with
             {
                 EditedAt = now,
                 Due = due,
-                Parts = existing.Parts | parts,
                 Recorded = existing.Recorded || recorded,
                 VersionAt = recorded || !existing.Recorded ? now : existing.VersionAt
             });
@@ -635,21 +526,12 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
 
         switch (change.Kind)
         {
-            case HintKind.History when !string.IsNullOrEmpty(item.Path):
-                var user = _userManager.GetUserById(change.UserId);
-                NoteUnmatched(_publisher.PublishHistory(change.UserId, user?.Username, change.ItemId, item.Path, version, excludePeerKey: null, itemType: HintProtocol.HistoryItemType(item.GetType().Name, change.Parts)), change, HintKind.History, item.Path, user?.Username);
-                break;
-
             case HintKind.Metadata when !string.IsNullOrEmpty(item.Path):
                 NoteUnmatched(_publisher.PublishMetadata(change.ItemId, item.Path, version, excludePeerKey: null, recorded: change.Recorded, itemType: item.GetType().Name), change, HintKind.Metadata, item.Path, null);
                 break;
 
             case HintKind.People when !string.IsNullOrWhiteSpace(item.Name):
                 NoteUnmatched(_publisher.PublishPeople(item.Name, change.ItemId, version, excludePeerKey: null, recorded: change.Recorded), change, HintKind.People, null, item.Name);
-                break;
-
-            case HintKind.Playlists when item is Playlist playlist:
-                NoteUnmatched(_publisher.PublishPlaylist(playlist.Id, change.LocalKey, playlist.Name ?? string.Empty, playlist.OwnerUserId, version, excludePeerKey: null, recorded: change.Recorded, deleted: false, copy: PlaylistMirror.IsMirror(playlist)), change, HintKind.Playlists, null, playlist.Name);
                 break;
 
             case HintKind.Content when !string.IsNullOrEmpty(item.Path):
@@ -659,13 +541,12 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
     }
 
     /// <summary>Whether any Push or Sync server maps the object and takes its kind.</summary>
-    private bool AnyPeerAccepts(HintKind kind, string? itemPath = null, Guid userId = default, string? localKey = null)
+    private bool AnyPeerAccepts(HintKind kind, string? itemPath = null, string? localKey = null)
     {
         foreach (var server in _configManager.Configuration.Servers)
         {
             if (server.Pushes && (itemPath is null || HintMapping.FindByLocalPath(server, itemPath) is not null)
-                && (kind is not (HintKind.History or HintKind.Playlists) || userId == Guid.Empty || HintMapping.FindByLocalUser(server, userId) is not null)
-                && (localKey is null ? _worker.PeerAccepts(server.Key, kind) : _worker.PeerWants(server.Key, kind, itemPath, userId, localKey)))
+                && (localKey is null ? _worker.PeerAccepts(server.Key, kind) : _worker.PeerWants(server.Key, kind, itemPath, localKey)))
             {
                 return true;
             }
@@ -675,15 +556,15 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
     }
 
     /// <summary>Remembers a change that was queued for no peer although a peer takes its kind.</summary>
-    private void NoteUnmatched(int queued, PendingChange change, HintKind kind, string? itemPath, string? userName)
+    private void NoteUnmatched(int queued, PendingChange change, HintKind kind, string? itemPath, string? name)
     {
-        if (queued != 0 || !AnyPeerAccepts(kind, itemPath, change.UserId) || _unmatched.Count >= MaxUnmatched)
+        if (queued != 0 || !AnyPeerAccepts(kind, itemPath) || _unmatched.Count >= MaxUnmatched)
         {
             return;
         }
 
-        var description = HintActivityLog.Describe(kind, itemPath, userName, itemPath ?? userName ?? string.Empty);
-        _unmatched[HintProtocol.GuardKey(change.Kind, change.LocalKey)] = new UnmatchedChange(change, description, DateTime.UtcNow, kind, itemPath, userName);
+        var description = HintActivityLog.Describe(kind, itemPath, name, itemPath ?? name ?? string.Empty);
+        _unmatched[HintProtocol.GuardKey(change.Kind, change.LocalKey)] = new UnmatchedChange(change, description, DateTime.UtcNow, kind, itemPath, name);
         _logger.LogDebug("A local change matched no mapping on any Push or Sync server: {Change}", FormatUtilities.SanitizeForLog(description));
     }
 
@@ -691,10 +572,10 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
     private sealed record HeldRemoval(Guid ItemId, string Path, string ItemType, DateTime RemovedAt, DateTime Due);
 
     /// <summary>A change that matched no mapping, with its description, when it was raised, and what it concerns.</summary>
-    private sealed record UnmatchedChange(PendingChange Change, string Description, DateTime At, HintKind Kind, string? ItemPath, string? UserName);
+    private sealed record UnmatchedChange(PendingChange Change, string Description, DateTime At, HintKind Kind, string? ItemPath, string? Name);
 
     /// <summary>One object's gathering changes, with when it is due and the time its stamp carries.</summary>
-    private sealed record PendingChange(HintKind Kind, string LocalKey, Guid UserId, Guid ItemId, DateTime EditedAt, DateTime Due, bool Recorded, DateTime VersionAt, HistoryParts Parts = HistoryParts.None);
+    private sealed record PendingChange(HintKind Kind, string LocalKey, Guid ItemId, DateTime EditedAt, DateTime Due, bool Recorded, DateTime VersionAt);
 }
 
 /// <summary>What an item update is, as the observer sorts it.</summary>

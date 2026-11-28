@@ -69,8 +69,6 @@ public sealed class LocalHintPublisherTests : IDisposable
         Assert.Throws<ArgumentNullException>(() => _publisher.PublishMetadata(_item, Path, null!, null));
         Assert.Throws<ArgumentNullException>(() => _publisher.PublishPeople("Jane Doe", _item, null!, null));
         Assert.Throws<ArgumentNullException>(() => _publisher.PublishContent(_item, Path, null!, null));
-        Assert.Throws<ArgumentNullException>(() => _publisher.PublishPlaylist(_item, "root", "List", QueueSamples.LocalUserId, null!, null, true, false, false));
-        Assert.Throws<ArgumentNullException>(() => _publisher.PublishHistory(QueueSamples.LocalUserId, "viewer", _item, Path, null!, null));
     }
 
     /// <summary>
@@ -298,113 +296,27 @@ public sealed class LocalHintPublisherTests : IDisposable
     }
 
     /// <summary>
-    /// A playlist change carries the item type that says whether it is a copy and whether it was deleted.
-    /// True: the peer copies, or deletes, the right playlist.
-    /// False: a deletion is read as an edit and the playlist comes back.
-    /// </summary>
-    [Theory]
-    [InlineData(false, false, HintProtocol.PlaylistOriginal)]
-    [InlineData(true, false, HintProtocol.PlaylistCopy)]
-    [InlineData(false, true, HintProtocol.PlaylistDeleted)]
-    [InlineData(true, true, HintProtocol.PlaylistCopyDeleted)]
-    public void PublishPlaylist_OwnerMapped_QueuesWithTheMatchingItemType(bool copy, bool deleted, string expectedType)
-    {
-        AddPeer();
-        var root = HintProtocol.PlaylistKey(Guid.NewGuid());
-
-        var queued = _publisher.PublishPlaylist(_item, root, "Road Trip", QueueSamples.LocalUserId, Version(), excludePeerKey: null, recorded: true, deleted: deleted, copy: copy);
-
-        var row = Assert.Single(_outbound.GetAll());
-        Assert.Equal(1, queued);
-        Assert.Equal(HintKind.Playlists, row.Kind);
-        Assert.Equal(root, row.Key);
-        Assert.Equal(_item.ToString("N"), row.ItemId);
-        Assert.Equal(expectedType, row.ItemType);
-        Assert.Equal(QueueSamples.LocalUserId.ToString("N"), row.UserId);
-        Assert.Equal("Road Trip", row.UserName);
-    }
-
-    /// <summary>
-    /// A playlist whose owner the peer does not map queues nothing for it.
-    /// True: a peer is never told of a playlist it could not give to anyone.
-    /// False: the hint is sent and declined on every edit.
+    /// A file's removal is announced even while the file keeps echoing after applies.
+    /// True: a removed file goes from every server.
+    /// False: the loop breaker swallows the removal and the file returns from a peer.
     /// </summary>
     [Fact]
-    public void PublishPlaylist_OwnerNotMappedOnThePeer_QueuesNothing()
+    public void PublishContent_RemovalWhileTheLoopBreakerHolds_IsStillAnnounced()
     {
         AddPeer();
-
-        var queued = _publisher.PublishPlaylist(_item, HintProtocol.PlaylistKey(Guid.NewGuid()), "Road Trip", Guid.NewGuid(), Version(), excludePeerKey: null, recorded: true, deleted: false, copy: false);
-
-        Assert.Equal(0, queued);
-        Assert.Empty(_outbound.GetAll());
-    }
-
-    /// <summary>
-    /// A playlist's deletion is announced even while the playlist keeps echoing after applies.
-    /// True: a deleted playlist goes from every server.
-    /// False: the loop breaker swallows the deletion and the playlist returns from a peer.
-    /// </summary>
-    [Fact]
-    public void PublishPlaylist_DeletionWhileTheLoopBreakerHolds_IsStillAnnounced()
-    {
-        AddPeer();
-        var root = HintProtocol.PlaylistKey(Guid.NewGuid());
-        new ApplyGuard().Enter(HintProtocol.GuardKey(HintKind.Playlists, root)).Dispose();
-        int Publish(bool deleted) => _publisher.PublishPlaylist(_item, root, "Road Trip", QueueSamples.LocalUserId, Version(), excludePeerKey: null, recorded: true, deleted: deleted, copy: false);
+        new ApplyGuard().Enter(HintProtocol.GuardKey(HintKind.Content, HintProtocol.MetadataKey(_item))).Dispose();
+        int Publish(bool removed) => _publisher.PublishContent(_item, Path, Version(), excludePeerKey: null, itemType: "Movie", removed: removed);
         for (var i = 0; i < LoopBreaker.Limit; i++)
         {
-            Publish(deleted: false);
+            Publish(removed: false);
         }
 
-        var held = Publish(deleted: false);
-        var deletion = Publish(deleted: true);
+        var held = Publish(removed: false);
+        var removal = Publish(removed: true);
 
         Assert.Equal(-1, held);
-        Assert.Equal(1, deletion);
-        Assert.Equal(HintProtocol.PlaylistDeleted, _outbound.GetAll().Single().ItemType);
-    }
-
-    /// <summary>
-    /// A history change goes to a peer that maps both the user and the item, keyed by the two local ids.
-    /// True: the peer can find the user and the item the play belongs to.
-    /// False: the play is sent under a key the peer cannot translate.
-    /// </summary>
-    [Fact]
-    public void PublishHistory_PeerMapsUserAndItem_QueuesAHistoryHint()
-    {
-        AddPeer();
-
-        var queued = _publisher.PublishHistory(QueueSamples.LocalUserId, "viewer", _item, Path, Version(), excludePeerKey: null, itemType: "Movie+Played");
-
-        var row = Assert.Single(_outbound.GetAll());
-        var key = HintProtocol.HistoryKey(QueueSamples.LocalUserId, _item);
-        Assert.Equal(1, queued);
-        Assert.Equal(HintKind.History, row.Kind);
-        Assert.Equal(key, row.Key);
-        Assert.Equal(_item.ToString("N"), row.ItemId);
-        Assert.Equal(QueueSamples.LocalUserId.ToString("N"), row.UserId);
-        Assert.Equal("viewer", row.UserName);
-        Assert.Equal("Movie+Played", row.ItemType);
-        Assert.NotNull(_versions.Get(HintKind.History, key));
-    }
-
-    /// <summary>
-    /// A play by a user the peer does not map queues nothing, and its stamp is still recorded.
-    /// True: one user's history never reaches a server that has no such user, and a later conflict can still be decided.
-    /// False: the play is sent and declined, or the stamp is lost because nobody was told.
-    /// </summary>
-    [Fact]
-    public void PublishHistory_UserNotMappedOnThePeer_QueuesNothingButRecordsTheStamp()
-    {
-        AddPeer();
-        var stranger = Guid.NewGuid();
-
-        var queued = _publisher.PublishHistory(stranger, "stranger", _item, Path, Version(), excludePeerKey: null);
-
-        Assert.Equal(0, queued);
-        Assert.Empty(_outbound.GetAll());
-        Assert.NotNull(_versions.Get(HintKind.History, HintProtocol.HistoryKey(stranger, _item)));
+        Assert.Equal(1, removal);
+        Assert.Equal(HintProtocol.ContentRemoved, _outbound.GetAll().Single().ItemType);
     }
 
     /// <summary>

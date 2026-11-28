@@ -67,7 +67,7 @@ var SOURCE_USERS = {
 function libraryMapping(server, source, local, extra) {
     var s = SOURCE_LIBRARIES[server][source], l = LOCAL_LIBRARIES[local];
     return Object.assign({ SourceLibraryId: s.Id, SourceLibraryName: s.Name, SourceRootPath: s.Locations[0], LocalLibraryId: l.ItemId, LocalLibraryName: l.Name,
-        LocalRootPath: l.Locations[0], IsEnabled: true, FilterMode: 'AllowAll', FilteredItems: [], StorageMode: 'Copy', ExcludeFromLinkCache: false, NegotiateHistory: false, PermanentItems: [] }, extra || {});
+        LocalRootPath: l.Locations[0], IsEnabled: true, FilterMode: 'AllowAll', FilteredItems: [], StorageMode: 'Copy', ExcludeFromLinkCache: false, PermanentItems: [] }, extra || {});
 }
 function userMapping(server, source, local, extra) {
     var s = SOURCE_USERS[server][source], l = LOCAL_USERS[local];
@@ -83,8 +83,8 @@ var SERVERS = [
     server({ Key: 'e1000000000000000000000000000001', Name: 'Basement', Url: 'http://basement:8096', ServerName: 'Basement', ServerId: '3c9e5a1f7b2d48e09a6c4f1b8d2e7a50', Mode: 'Sync',
         AllowLinking: true, LinkMaxStreams: 4, LinkFallbackUserId: LOCAL_USERS[1].Id,
         LibraryMappings: [
-            libraryMapping('basement', 0, 0, { NegotiateHistory: true }),
-            libraryMapping('basement', 1, 1, { StorageMode: 'Link', NegotiateHistory: true,
+            libraryMapping('basement', 0, 0),
+            libraryMapping('basement', 1, 1, { StorageMode: 'Link',
                 PermanentItems: [{ ItemId: '71000000000000000000000000000001', Name: 'The Lighthouse Keepers', Year: 2021, Path: '/data/shows/The Lighthouse Keepers', Type: 'Series' }] }),
             libraryMapping('basement', 2, 2, { FilterMode: 'Blacklist', FilteredItems: [{ ItemId: '72000000000000000000000000000001', Name: 'Midnight Creatures', Year: 2019, Path: '/data/family/Midnight Creatures (2019)', Type: 'Movie' }] })
         ],
@@ -104,16 +104,12 @@ var config = {
     MissingContentAction: 'Keep', DetectUpdatedFiles: true, EnableBandwidthScheduling: true, ScheduledStartHour: 1, ScheduledEndHour: 7, ScheduledDownloadSpeed: 0, ScheduledDownloadSpeedUnit: 'Mbps',
     MinimumFreeDiskSpaceGb: 50, LastSyncStartTime: ago(52), LastSyncEndTime: ago(47), EnableRecyclingBin: true, RecyclingBinPath: '/media/.recycle', RecyclingBinRetentionDays: 7,
     RemoveEmptyFoldersOnDelete: true, MaxRetryCount: 3, SkipWatchedByAllUsers: false, WatchedFilterUserIds: [],
-    EnableHistorySync: true, HistorySyncPlayedStatus: true, HistorySyncPlaybackPosition: true, HistorySyncPlayCount: true, HistorySyncLastPlayedDate: true, HistorySyncFavorites: true,
-    LastHistorySyncTime: ago(46), HistorySyncNegotiate: true,
-    EnableUserSync: true, UserSyncPolicy: true, UserSyncConfiguration: true, UserSyncProfileImage: true, UserSyncPrecedence: 'Newest', UserSyncConflict: 'Restrictive', LastUserSyncTime: ago(46),
     EnableMetadataSync: true, MetadataSyncPrecedence: 'Newest', MetadataSyncMetadata: true, MetadataSyncGenres: true, MetadataSyncTags: true, MetadataSyncStudios: true, MetadataSyncPeople: true,
     MetadataSyncImages: true, MetadataSyncFolderItems: true, MetadataSyncProvider: true, MetadataSyncSegmentProvider: true, MetadataSyncReplaceSegments: false, MetadataSyncRemoveSegments: true,
     MetadataSyncConsolidateIntros: true, MetadataSyncConsolidateOutros: false, MetadataSyncConsolidateOtherSegments: false, LastMetadataSyncTime: ago(46),
     EnablePeopleSync: true, PeopleSyncPrecedence: 'Rank', PeopleSyncImages: true, PeopleSyncProvider: true, LastPeopleSyncTime: ago(46),
     RefreshParallelism: 8, FullScanIntervalHours: 24, HintDebounceSeconds: 60, HintRetrySeconds: 30, HintRetryMaxMinutes: 60, HintMaxRetries: 0, HintRefusedRetryMinutes: 15, HintRefusedMaxRetries: 0,
-    PeerCallerGrants: [], DeepImageVerification: false, MirrorSyncedCollections: true,
-    EnablePlaylistSync: true, PlaylistSyncShares: true, PlaylistSyncPrecedence: 'Newest', PlaylistRemovedAction: 'Delete', LastRunFailures: []
+    PeerCallerGrants: [], DeepImageVerification: false, MirrorSyncedCollections: true, LastRunFailures: []
 };
 
 // A poster drawn from a seed: a gradient and a few soft shapes, so rows have art without showing any real title.
@@ -224,23 +220,23 @@ var METADATA = [
 var HINTS = {
     Pending: 0, Unmatched: 0,
     Gathering: [
-        { Kind: 'History', Change: 'Played', Title: 'Harbor Lights', Subtitle: '2022', ItemType: 'Movie', ItemId: id(0x93001), UserId: LOCAL_USERS[1].Id, UserName: 'jordan', EditedAt: ago(0.4), DueAt: ahead(0.6) },
+        { Kind: 'Content', Change: 'Added', Title: 'Harbor Lights', Subtitle: '2022', ItemType: 'Movie', ItemId: id(0x93001), EditedAt: ago(0.4), DueAt: ahead(0.6) },
         { Kind: 'Metadata', Change: 'Edited', Title: 'The Lighthouse Keepers', Subtitle: 'S01E05 · The Fog Bell', ItemType: 'Episode', ItemId: id(0x93002), EditedAt: ago(0.2), DueAt: ahead(0.8) }
     ],
     Outbound: [
-        { Id: 31, Title: 'Paper Planets', Subtitle: '2020', ItemType: 'Movie', ItemId: id(0x93003), PeerKey: SERVERS[0].Key, PeerName: 'Basement', Kind: 'History', UserId: LOCAL_USERS[2].Id, UserName: 'sam', State: 'Pending', Attempts: 0, NextAttempt: ahead(0.3), CreatedAt: ago(1.5) },
-        { Id: 30, Title: 'Paper Planets', Subtitle: '2020', ItemType: 'Movie', ItemId: id(0x93003), PeerKey: SERVERS[2].Key, PeerName: 'Office', Kind: 'History', UserId: LOCAL_USERS[2].Id, UserName: 'sam', State: 'Sent', Attempts: 1, SentAt: ago(3), CreatedAt: ago(4) },
+        { Id: 31, Title: 'Paper Planets', Subtitle: '2020', ItemType: 'Movie', ItemId: id(0x93003), PeerKey: SERVERS[0].Key, PeerName: 'Basement', Kind: 'Metadata', State: 'Pending', Attempts: 0, NextAttempt: ahead(0.3), CreatedAt: ago(1.5) },
+        { Id: 30, Title: 'Paper Planets', Subtitle: '2020', ItemType: 'Movie', ItemId: id(0x93003), PeerKey: SERVERS[2].Key, PeerName: 'Office', Kind: 'Metadata', State: 'Sent', Attempts: 1, SentAt: ago(3), CreatedAt: ago(4) },
         { Id: 29, Title: 'Night Garden', Subtitle: '2017', ItemType: 'Movie', ItemId: id(0x93004), PeerKey: SERVERS[0].Key, PeerName: 'Basement', Kind: 'Metadata', State: 'Sent', Attempts: 1, SentAt: ago(9), CreatedAt: ago(10) },
-        { Id: 28, Title: 'Road Trip Songs', ItemType: 'Playlist', ItemId: id(0x93005), PeerKey: SERVERS[0].Key, PeerName: 'Basement', Kind: 'Playlists', State: 'Sent', Attempts: 1, SentAt: ago(22), CreatedAt: ago(23) }
+        { Id: 28, Title: 'Alex Rivera', ItemType: 'Person', ItemId: id(0x93005), PeerKey: SERVERS[0].Key, PeerName: 'Basement', Kind: 'People', UserName: 'Alex Rivera', State: 'Sent', Attempts: 1, SentAt: ago(22), CreatedAt: ago(23) }
     ],
     OutboundCounts: { Pending: 1, Sent: 3, Failed: 0 },
     Inbound: [
-        { Id: 12, HintId: 'h12', OriginServerId: SERVERS[0].ServerId, Kind: 'History', Key: 'k12', ItemPath: '/data/shows/The Lighthouse Keepers/Season 01/The Lighthouse Keepers S01E04.mkv', ItemId: id(0x92010), ItemType: 'Episode', UserName: 'alex', ReceivedAt: ago(0.1), Attempts: 0 }
+        { Id: 12, HintId: 'h12', OriginServerId: SERVERS[0].ServerId, Kind: 'Metadata', Key: 'k12', ItemPath: '/data/shows/The Lighthouse Keepers/Season 01/The Lighthouse Keepers S01E04.mkv', ItemId: id(0x92010), ItemType: 'Episode', ReceivedAt: ago(0.1), Attempts: 0 }
     ],
     InboundCount: 1, InboundFailingCount: 0,
     Peers: [
         { Key: SERVERS[0].Key, Name: 'Basement', LastAttempt: ago(3), Sends: null },
-        { Key: SERVERS[2].Key, Name: 'Office', LastAttempt: ago(3), Sends: ['History', 'Metadata', 'Content'] }
+        { Key: SERVERS[2].Key, Name: 'Office', LastAttempt: ago(3), Sends: ['Metadata', 'People', 'Content'] }
     ]
 };
 
@@ -256,7 +252,6 @@ function streamDays() {
 var STATISTICS = {
     Types: [
         { Key: 'Content', Runs: runs([[14, 3, 0], [2, 1, 0], [0, 4, 1], [6, 0, 0], [1, 2, 0], [0, 0, 2], [9, 5, 0], [3, 1, 0], [0, 2, 0], [5, 3, 1]]) },
-        { Key: 'History', Runs: runs([[22, 18, 0], [4, 31, 0], [2, 12, 1], [6, 25, 0], [3, 9, 0], [1, 16, 0], [8, 27, 2], [5, 14, 0], [2, 20, 0], [7, 11, 0]]) },
         { Key: 'Metadata', Runs: runs([[14, 6, 0], [2, 9, 0], [0, 3, 1], [6, 12, 0], [1, 4, 0], [0, 7, 2], [9, 5, 0], [3, 8, 0], [0, 2, 0], [5, 10, 1]]) }
     ],
     Files: [
@@ -299,7 +294,7 @@ function checkPeer(body) {
     var mode = body.Mode || s.Mode;
     var base = { Reachable: true, HasPlugin: true, ServerName: s.ServerName, ServerId: s.ServerId, Paired: true };
     if (mode === 'Pull') return Object.assign(base, { Severity: 'warn', Headline: tr('HeadlinePullScheduled'), Message: tr('VerdictPullScheduled', VERSION, tr('PeerNotListed')), Details: [] });
-    var kinds = [tr('KindWhatHistory'), tr('KindWhatMetadata'), tr('KindPeopleLower'), tr('KindFilesLower'), tr('KindWhatUsers'), tr('KindPlaylistsLower')];
+    var kinds = [tr('KindWhatMetadata'), tr('KindPeopleLower'), tr('KindFilesLower')];
     var everything = joinWords(kinds);
     var details = [
         { Title: tr('DetailEntryTitle'), Text: tr('DetailListedRight', VERSION), Badge: tr(mode === 'Sync' ? 'TabSync' : 'ModePull'), State: 'ok' },
@@ -363,7 +358,7 @@ function route(path, q, method, body) {
     if (path === 'MetadataItems') return page(filtered(METADATA, q), q);
     if (/^MetadataItems\/\d+$/.test(path)) return METADATA.find(function (r) { return String(r.Id) === path.split('/')[1]; }) || null;
     if (path === 'LinkCache') return { Enabled: true, LimitBytes: 500e9, UsedBytes: 318e9 };
-    if (path === 'Tables') return { Content: 1248, History: 3920, Metadata: 860, People: 412, Playlists: 6, Users: 4 };
+    if (path === 'Tables') return { Content: 1248, Metadata: 860, People: 412 };
     if (path === 'LibraryStorage') return LIBRARY_STORAGE[serverKeyName(q.get('serverKey'))] || [];
     if (path === 'KeptCopies') return page([
         { Id: 1, SourceItemId: id(0x94001), ServerKey: SERVERS[0].Key, LocalPath: '/media/tv/The Lighthouse Keepers/Season 01/The Lighthouse Keepers S01E01.mkv', Kept: 'Pick', SourceSizeFormatted: '2.1 GB', Status: 'Synced' },
@@ -371,9 +366,7 @@ function route(path, q, method, body) {
         { Id: 3, SourceItemId: id(0x94003), ServerKey: SERVERS[0].Key, LocalPath: '/media/tv/Small Town Bakers/Season 01/Small Town Bakers S01E02.mkv', Kept: 'Own', SourceSizeFormatted: '980 MB', Status: 'Synced' }
     ], q);
     if (path === 'SourceLibraryItems') return page((SOURCE_ITEMS[q.get('libraryId')] || []).filter(function (i) { return !q.get('search') || i.Name.toLowerCase().indexOf(q.get('search').toLowerCase()) >= 0; }), q);
-    if (path === 'HistoryStatus') return { Synced: 1842, Queued: 6, Errored: 0, Ignored: 3 };
     if (path === 'PeopleStatus') return { Synced: 734, Queued: 2, Errored: 0, Ignored: 0 };
-    if (path === 'UserStatus') return { Synced: 12, Queued: 0, Errored: 0, Ignored: 0 };
     window.__unrouted = (window.__unrouted || []).concat(method + ' ' + path);
     return {};
 }

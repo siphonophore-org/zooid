@@ -52,8 +52,7 @@ public class HintActivityLogTests
     {
         var movie = new Movie { Name = "Only A (2021)" };
         Assert.Equal("Only A (2021)", ItemTitles.TitleOf(movie));
-        Assert.Equal("Metadata for Only A (2021)", HintActivityLog.SubjectOf(HintKind.Metadata, ItemTitles.LineOf(movie), null));
-        Assert.Equal("Watch history for Only A (2021) (viewer)", HintActivityLog.SubjectOf(HintKind.History, ItemTitles.LineOf(movie), "viewer"));
+        Assert.Equal("Metadata for Only A (2021)", HintActivityLog.SubjectOf(HintKind.Metadata, ItemTitles.LineOf(movie)));
     }
 
     /// <summary>

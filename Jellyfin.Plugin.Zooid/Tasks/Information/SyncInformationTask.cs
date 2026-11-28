@@ -1,14 +1,10 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
-using Jellyfin.Plugin.Zooid.Tasks.HistorySync;
 using Jellyfin.Plugin.Zooid.Tasks.MetadataSync;
 using Jellyfin.Plugin.Zooid.Tasks.PeopleSync;
-using Jellyfin.Plugin.Zooid.Tasks.PlaylistSync;
-using Jellyfin.Plugin.Zooid.Tasks.UserSync;
 using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -16,7 +12,7 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Zooid.Tasks.Information;
 
 /// <summary>
-/// Runs the full comparison for metadata, people, users, history, and playlists, scan then apply for each, under one progress bar.
+/// Runs the full comparison for metadata and people, scan then apply for each, under one progress bar.
 /// It is the scheduled safety net for anything the hints missed, including changes made while the plugin was down.
 /// </summary>
 public class SyncInformationTask : IScheduledTask, IConfigurableScheduledTask
@@ -49,7 +45,7 @@ public class SyncInformationTask : IScheduledTask, IConfigurableScheduledTask
     public string Key => "ZooidInformation";
 
     /// <inheritdoc />
-    public string Description => "Compares metadata, people, user settings, watch history, and playlists with each Pull or Sync server and applies the differences.";
+    public string Description => "Compares metadata and people with each Pull or Sync server and applies the differences.";
 
     /// <inheritdoc />
     public string Category => "Zooid";
@@ -69,7 +65,7 @@ public class SyncInformationTask : IScheduledTask, IConfigurableScheduledTask
         ArgumentNullException.ThrowIfNull(progress);
 
         var config = _configManager.Configuration;
-        var modules = new List<(Func<IScheduledTask> Refresh, Func<IScheduledTask>? Sync)>();
+        var modules = new List<(Func<IScheduledTask> Refresh, Func<IScheduledTask> Sync)>();
         if (config.EnableMetadataSync)
         {
             modules.Add((
@@ -84,25 +80,6 @@ public class SyncInformationTask : IScheduledTask, IConfigurableScheduledTask
                 () => ActivatorUtilities.CreateInstance<SyncMissingPeopleTask>(_services)));
         }
 
-        if (config.EnableUserSync)
-        {
-            modules.Add((
-                () => ActivatorUtilities.CreateInstance<RefreshUserSyncTableTask>(_services),
-                () => ActivatorUtilities.CreateInstance<SyncMissingUserTask>(_services)));
-        }
-
-        if (config.EnableHistorySync)
-        {
-            modules.Add((
-                () => ActivatorUtilities.CreateInstance<RefreshHistorySyncTableTask>(_services),
-                () => ActivatorUtilities.CreateInstance<SyncMissingHistoryTask>(_services)));
-        }
-
-        if (config.EnablePlaylistSync)
-        {
-            modules.Add((() => ActivatorUtilities.CreateInstance<SyncPlaylistsTask>(_services), null));
-        }
-
         if (modules.Count == 0)
         {
             _logger.LogDebug("{Task}: no information module is enabled, nothing to do", Name);
@@ -111,16 +88,12 @@ public class SyncInformationTask : IScheduledTask, IConfigurableScheduledTask
         }
 
         var failures = new List<Exception>();
-        var share = 100.0 / modules.Sum(m => m.Sync is null ? 1 : 2);
+        var share = 100.0 / (modules.Count * 2);
         var offset = 0.0;
         foreach (var (refresh, sync) in modules)
         {
             var refreshed = await RunStepAsync(refresh, offset, share, progress, failures, cancellationToken).ConfigureAwait(false);
             offset += share;
-            if (sync is null)
-            {
-                continue;
-            }
 
             // A failed scan leaves the queue stale, so the apply is skipped.
             if (refreshed)

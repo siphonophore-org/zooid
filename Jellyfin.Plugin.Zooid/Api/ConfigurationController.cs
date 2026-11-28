@@ -11,10 +11,8 @@ using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Tables;
 using Jellyfin.Plugin.Zooid.Services.Database;
-using Jellyfin.Plugin.Zooid.Services.HistorySync;
 using Jellyfin.Plugin.Zooid.Services.MetadataSync;
 using Jellyfin.Plugin.Zooid.Services.PeopleSync;
-using Jellyfin.Plugin.Zooid.Services.UserSync;
 using Siphonophore.Stolon;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Tasks;
@@ -206,10 +204,8 @@ public partial class ConfigurationController : ControllerBase
     private static readonly HashSet<string> RunnableTasks = new(StringComparer.Ordinal)
     {
         "ZooidUpdateTables", "ZooidDownloadContent",
-        "ZooidRefreshHistoryTable", "ZooidMissingHistory",
         "ZooidRefreshMetadataTable", "ZooidMissingMetadata",
-        "ZooidRefreshPeopleTable", "ZooidMissingPeople",
-        "ZooidRefreshUserTable", "ZooidMissingUserData"
+        "ZooidRefreshPeopleTable", "ZooidMissingPeople"
     };
 
     /// <summary>
@@ -246,18 +242,15 @@ public partial class ConfigurationController : ControllerBase
         return Ok(new Dictionary<string, int>(StringComparer.Ordinal)
         {
             ["Content"] = services.GetRequiredService<ContentSyncTableManager>().Count(),
-            ["History"] = services.GetRequiredService<HistorySyncTableManager>().Count(),
             ["Metadata"] = services.GetRequiredService<MetadataSyncTableManager>().Count(),
-            ["People"] = services.GetRequiredService<PeopleSyncTableManager>().Count(),
-            ["Playlists"] = Services.Playlists.PlaylistCopyStore.Count(),
-            ["Users"] = services.GetRequiredService<UserSyncTableManager>().Count()
+            ["People"] = services.GetRequiredService<PeopleSyncTableManager>().Count()
         });
     }
 
     /// <summary>
     /// Empties one sync table, or with <c>All</c> deletes the whole sync database and creates it again.
     /// </summary>
-    /// <param name="table">Content, History, Metadata, People, Playlists, Users, or All.</param>
+    /// <param name="table">Content, Metadata, People, or All.</param>
     /// <returns>Whether the reset worked, or 404 for an unknown table.</returns>
     [HttpPost("Reset/{table}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
@@ -268,11 +261,8 @@ public partial class ConfigurationController : ControllerBase
         Func<int>? reset = (table ?? string.Empty).ToUpperInvariant() switch
         {
             "CONTENT" => () => services.GetRequiredService<ContentSyncTableManager>().ResetTable(),
-            "HISTORY" => () => services.GetRequiredService<HistorySyncTableManager>().ResetTable(),
             "METADATA" => () => services.GetRequiredService<MetadataSyncTableManager>().ResetTable(),
             "PEOPLE" => () => services.GetRequiredService<PeopleSyncTableManager>().ResetTable(),
-            "PLAYLISTS" => () => services.GetRequiredService<Services.Playlists.PlaylistCopyStore>().Clear(),
-            "USERS" => () => services.GetRequiredService<UserSyncTableManager>().ResetTable(),
             "ALL" => () =>
             {
                 _databaseProvider.Database.ResetDatabase();

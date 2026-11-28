@@ -12,7 +12,7 @@ namespace Jellyfin.Plugin.Zooid.Services.Queue;
 public sealed class MaintenanceStore : QueueStoreBase
 {
     /// <summary>The tables given fresh retries. Content keeps its own rules, since its applies download and delete files.</summary>
-    private static readonly string[] RetriedTables = { "HistorySyncItems", "UserSyncItems", "PeopleSyncItems", "MetadataSyncItems" };
+    private static readonly string[] RetriedTables = { "PeopleSyncItems", "MetadataSyncItems" };
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MaintenanceStore"/> class.
@@ -26,7 +26,7 @@ public sealed class MaintenanceStore : QueueStoreBase
 
     private static readonly (string Table, string Label)[] WatchedTables =
     {
-        ("SyncItems", "file"), ("HistorySyncItems", "watch history"), ("MetadataSyncItems", "metadata"), ("PeopleSyncItems", "person"), ("UserSyncItems", "user")
+        ("SyncItems", "file"), ("MetadataSyncItems", "metadata"), ("PeopleSyncItems", "person")
     };
 
     /// <summary>

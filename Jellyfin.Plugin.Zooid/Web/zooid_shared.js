@@ -75,23 +75,21 @@ var tabStrings = null;
 // config [object]: The plugin configuration.
 //
 // Output
-// [boolean]: Whether content, history, metadata, people, or user sync is on.
+// [boolean]: Whether content, metadata, or people sync is on.
 function anyTypeOn(config) {
-    return !!(config.EnableContentSync || config.EnableHistorySync || config.EnableMetadataSync || config.EnablePeopleSync || config.EnableUserSync);
+    return !!(config.EnableContentSync || config.EnableMetadataSync || config.EnablePeopleSync);
 }
 
 // TOOL_VISIBLE
 // When each tool that can be hidden shows, by tool. Each sync type's tool shows while that type is on, Storage while
-// content, history, or metadata sync is on and a server this one pulls from has library mappings, and Statistics while
+// content or metadata sync is on and a server this one pulls from has library mappings, and Statistics while
 // any sync type is on or a server may link here.
 export var TOOL_VISIBLE = {
     content: function (config) { return !!config.EnableContentSync; },
-    history: function (config) { return !!config.EnableHistorySync; },
     metadata: function (config) { return !!config.EnableMetadataSync; },
     people: function (config) { return !!config.EnablePeopleSync; },
-    users: function (config) { return !!config.EnableUserSync; },
     storage: function (config) {
-        if (!(config.EnableContentSync || config.EnableHistorySync || config.EnableMetadataSync)) return false;
+        if (!(config.EnableContentSync || config.EnableMetadataSync)) return false;
         return (config.Servers || []).some(function (server) {
             var push = server && (server.Mode === 1 || server.Mode === 'Push');
             return server && !push && (server.LibraryMappings || []).length > 0;
@@ -126,10 +124,8 @@ export function zooidTools() {
         { key: 'dashboard', name: tabName('TabDashboard', 'Dashboard'), icon: 'dashboard', page: 'zooid_dashboard' },
         { key: 'queue', name: tabName('ButtonQueue', 'Queue'), icon: 'swap_horiz', page: 'zooid_queue' },
         { key: 'content', name: tabName('SyncTypeContent', 'Content'), icon: 'video_library', page: 'zooid_content' },
-        { key: 'history', name: tabName('SyncTypeHistory', 'History'), icon: 'history', page: 'zooid_history' },
         { key: 'metadata', name: tabName('LabelMetadata', 'Metadata'), icon: 'info', page: 'zooid_metadata' },
         { key: 'people', name: tabName('People', 'People'), icon: 'recent_actors', page: 'zooid_people' },
-        { key: 'users', name: tabName('HeaderUsers', 'Users'), icon: 'group', page: 'zooid_users' },
         { key: 'servers', name: tabName('TabServers', 'Servers'), icon: 'dns', page: 'zooid_servers' },
         { key: 'storage', name: tabName('TabStorage', 'Storage'), icon: 'storage', page: 'zooid_storage' },
         { key: 'statistics', name: tabName('TabStatistics', 'Statistics'), icon: 'insights', page: 'zooid_statistics' }

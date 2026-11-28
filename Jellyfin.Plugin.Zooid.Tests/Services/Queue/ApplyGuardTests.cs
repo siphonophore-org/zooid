@@ -53,15 +53,15 @@ public class ApplyGuardTests
 
     /// <summary>
     /// A key-wide apply leaves every key of that kind marked as applied for a while after it ends.
-    /// True: a playlist written by a kind-wide apply is not hinted back as a local edit.
+    /// True: a person written by a kind-wide apply is not hinted back as a local edit.
     /// False: the echo of every kind-wide apply is hinted to the peers again.
     /// </summary>
     [Fact]
     public void AppliedRecently_CoversKeysOfAKindWideApply()
     {
         var guard = new ApplyGuard();
-        var key = HintProtocol.GuardKey(HintKind.Playlists, Guid.NewGuid().ToString("N"));
-        using (guard.Enter(HintProtocol.GuardAllKey(HintKind.Playlists)))
+        var key = HintProtocol.GuardKey(HintKind.People, Guid.NewGuid().ToString("N"));
+        using (guard.Enter(HintProtocol.GuardAllKey(HintKind.People)))
         {
         }
 
@@ -76,7 +76,7 @@ public class ApplyGuardTests
     [Fact]
     public void AppliedRecently_IsFalseForKeysNeverApplied()
     {
-        var key = HintProtocol.GuardKey(HintKind.History, Guid.NewGuid().ToString("N"));
+        var key = HintProtocol.GuardKey(HintKind.Content, Guid.NewGuid().ToString("N"));
 
         Assert.False(ApplyGuard.AppliedRecently(key, TimeSpan.FromMinutes(10)));
     }

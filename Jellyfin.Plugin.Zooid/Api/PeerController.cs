@@ -31,7 +31,6 @@ namespace Jellyfin.Plugin.Zooid.Api;
 [Produces(MediaTypeNames.Application.Json)]
 public partial class PeerController : ControllerBase
 {
-    private readonly PeerHistoryService _history;
     private readonly IPluginConfigurationManager _configManager;
     private readonly IServerApplicationHost _applicationHost;
     private readonly InboundHintStore _inbound;
@@ -57,7 +56,6 @@ public partial class PeerController : ControllerBase
     /// <summary>
     /// Initializes a new instance of the <see cref="PeerController"/> class.
     /// </summary>
-    /// <param name="history">Applies the History a peer proposes.</param>
     /// <param name="configManager">Reads and saves the plugin settings.</param>
     /// <param name="applicationHost">Gives this server's ID and name.</param>
     /// <param name="inbound">Holds the hints peers sent that are not yet applied.</param>
@@ -71,7 +69,6 @@ public partial class PeerController : ControllerBase
     /// <param name="lookup">Finds this server's item for a peer's description of one.</param>
     /// <param name="logger">Writes log entries.</param>
     public PeerController(
-        PeerHistoryService history,
         IPluginConfigurationManager configManager,
         IServerApplicationHost applicationHost,
         InboundHintStore inbound,
@@ -87,7 +84,6 @@ public partial class PeerController : ControllerBase
     {
         _triage = triage;
         _lookup = lookup;
-        _history = history;
         _configManager = configManager;
         _applicationHost = applicationHost;
         _inbound = inbound;
@@ -424,25 +420,6 @@ public partial class PeerController : ControllerBase
         return Ok(peer.Pulls ? PeerInterest.For(_configManager.Configuration, peer) : new PeerInterest { Revision = "none" });
     }
 
-    /// <summary>Lists the playlists the caller may read.</summary>
-    /// <param name="reader">Reads this server's playlists.</param>
-    /// <param name="id">One playlist to read, or null for every one.</param>
-    /// <param name="serverId">The Jellyfin ID of the server that asks.</param>
-    /// <returns>The playlists with their items, owners, and shares.</returns>
-    [HttpGet("Playlists")]
-    [RequireCompatibleProtocol]
-    [ProducesResponseType(StatusCodes.Status200OK)]
-    public ActionResult<PeerPlaylistsResponse> Playlists([FromServices] Services.Playlists.PeerPlaylistReader reader, [FromQuery] Guid? id, [FromQuery] string? serverId)
-    {
-        ArgumentNullException.ThrowIfNull(reader);
-        var entry = string.IsNullOrWhiteSpace(serverId) ? null : _configManager.Configuration.FindServerById(serverId);
-        var owners = entry?.GetEnabledUserMappings()
-            .Select(m => Guid.TryParse(m.LocalUserId, out var owner) ? owner : Guid.Empty)
-            .Where(owner => owner != Guid.Empty)
-            .ToList();
-        return Ok(reader.ReadAll(id, PeerCallerGuard.ScopedUser(HttpContext), owners));
-    }
-
     /// <summary>Finds the local item that matches a path, a name, or provider ids.</summary>
     /// <param name="request">The path, name, or provider IDs to match on.</param>
     /// <param name="userManager">Finds the user a standard caller is held to.</param>
@@ -522,70 +499,6 @@ public partial class PeerController : ControllerBase
             return BadRequest($"At most {HintProtocol.MaxHintsPerRequest} keys per request, none of them null.");
         }
 
-        var keys = request.Keys;
-        if (PeerCallerGuard.ScopedUser(HttpContext) is { } scoped)
-        {
-            var own = scoped.ToString("N", System.Globalization.CultureInfo.InvariantCulture);
-            keys = request.Kind switch
-            {
-                HintKind.History => keys.Where(k => HintProtocol.TryParseHistoryKey(k, out var userId, out _) && userId == scoped).ToList(),
-                HintKind.Users => keys.Where(k => string.Equals(k, own, StringComparison.OrdinalIgnoreCase)).ToList(),
-                _ => keys
-            };
-        }
-
-        return Ok(new VersionsResponse { Items = _versions.GetMany(request.Kind, keys).ToList() });
-    }
-
-    /// <summary>
-    /// Applies a batch of merged History states.
-    /// Each is written only when this server's live state matches what the caller expected, so a play made here meanwhile is reported as stale.
-    /// </summary>
-    /// <param name="request">The sender's ID and the writes it proposes.</param>
-    /// <returns>One result per entry, in request order.</returns>
-    [HttpPost("History")]
-    [RequireCompatibleProtocol]
-    [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public ActionResult<PeerHistoryResponse> NegotiateHistory([FromBody] PeerHistoryRequest request)
-    {
-        if (request is null || request.Items is null)
-        {
-            return BadRequest("A request body with Items is required.");
-        }
-
-        if (request.Items.Count > PeerHistoryNegotiator.MaxEntriesPerRequest || request.Items.Any(e => e is null))
-        {
-            return BadRequest($"At most {PeerHistoryNegotiator.MaxEntriesPerRequest} entries per request, none of them null.");
-        }
-
-        // A listed sender is recorded against its own rows, so it must prove itself.
-        if (!string.IsNullOrWhiteSpace(request.SenderServerId)
-            && _configManager.Configuration.FindServerById(request.SenderServerId) is not null)
-        {
-            var (sender, refusal) = Sender(request.SenderServerId);
-            if (sender is null)
-            {
-                return refusal!;
-            }
-        }
-
-        if (PeerCallerGuard.ScopedUser(HttpContext) is not { } scoped)
-        {
-            return Ok(_history.Negotiate(request));
-        }
-
-        var all = request.Items;
-        request.Items = all.Where(e => Guid.TryParse(e.UserId, out var id) && id == scoped).ToList();
-        var answered = new Queue<PeerHistoryResult>(_history.Negotiate(request).Items);
-        var response = new PeerHistoryResponse();
-        foreach (var entry in all)
-        {
-            response.Items.Add(Guid.TryParse(entry.UserId, out var id) && id == scoped && answered.Count > 0
-                ? answered.Dequeue()
-                : new PeerHistoryResult { UserId = entry.UserId, ItemId = entry.ItemId, Outcome = PeerHistoryOutcome.Failed, Reason = "a standard user may only negotiate its own history" });
-        }
-
-        return Ok(response);
+        return Ok(new VersionsResponse { Items = _versions.GetMany(request.Kind, request.Keys).ToList() });
     }
 }

@@ -42,10 +42,10 @@ public sealed class OutboundHintStore : QueueStoreBase
             using var cmd = conn.CreateCommand();
             cmd.CommandText = @"
                 INSERT INTO OutboundHints (
-                    HintId, PeerKey, Kind, Key, ItemPath, ItemId, ItemType, UserId, UserName,
+                    HintId, PeerKey, Kind, Key, ItemPath, ItemId, ItemType, UserName,
                     VersionServerId, VersionTimestamp, Recorded, State, Attempts, NextAttempt, SentAt, LastError, CreatedAt
                 ) VALUES (
-                    @hint, @peer, @kind, @key, @itemPath, @itemId, @itemType, @userId, @userName,
+                    @hint, @peer, @kind, @key, @itemPath, @itemId, @itemType, @userName,
                     @versionServer, @versionAt, @recorded, 0, 0, @now, NULL, NULL, @now
                 )
                 ON CONFLICT(PeerKey, Kind, Key) DO UPDATE SET
@@ -56,7 +56,6 @@ public sealed class OutboundHintStore : QueueStoreBase
                     ItemPath = @itemPath,
                     ItemId = @itemId,
                     ItemType = @itemType,
-                    UserId = @userId,
                     UserName = @userName,
                     State = 0,
                     Attempts = 0,
@@ -70,8 +69,7 @@ public sealed class OutboundHintStore : QueueStoreBase
             Add(cmd, "@key", row.Key);
             Add(cmd, "@itemPath", row.ItemPath);
             Add(cmd, "@itemId", row.ItemId);
-            Add(cmd, "@itemType", WithWaitingParts(conn, row));
-            Add(cmd, "@userId", row.UserId);
+            Add(cmd, "@itemType", row.ItemType);
             Add(cmd, "@userName", row.UserName);
             Add(cmd, "@versionServer", row.VersionServerId);
             Add(cmd, "@versionAt", Stamp(row.VersionTimestamp));
@@ -471,7 +469,6 @@ public sealed class OutboundHintStore : QueueStoreBase
         ItemPath = Text(reader, "ItemPath"),
         ItemType = Text(reader, "ItemType"),
         ItemId = Text(reader, "ItemId"),
-        UserId = Text(reader, "UserId"),
         UserName = Text(reader, "UserName"),
         VersionServerId = reader.GetString(reader.GetOrdinal("VersionServerId")),
         VersionTimestamp = Unstamp(reader.GetString(reader.GetOrdinal("VersionTimestamp"))),
@@ -483,34 +480,4 @@ public sealed class OutboundHintStore : QueueStoreBase
         LastError = Text(reader, "LastError"),
         CreatedAt = Unstamp(reader.GetString(reader.GetOrdinal("CreatedAt")))
     };
-
-    /// <summary>
-    /// Adds the parts of a history hint still waiting for the same object to the hint that replaces it, so the earlier change is still taken.
-    /// </summary>
-    private static string? WithWaitingParts(SqliteConnection conn, OutboundHint row)
-    {
-        if (row.Kind != HintKind.History)
-        {
-            return row.ItemType;
-        }
-
-        var type = HintProtocol.SplitHistoryItemType(row.ItemType, out var parts);
-        if (parts == HistoryParts.None)
-        {
-            return row.ItemType;
-        }
-
-        using var probe = conn.CreateCommand();
-        probe.CommandText = "SELECT ItemType FROM OutboundHints WHERE PeerKey = @owner AND Kind = @kind AND Key = @key AND State = 0";
-        Add(probe, "@owner", row.PeerKey);
-        Add(probe, "@kind", (int)row.Kind);
-        Add(probe, "@key", row.Key);
-        if (probe.ExecuteScalar() is string waiting)
-        {
-            HintProtocol.SplitHistoryItemType(waiting, out var earlier);
-            parts |= earlier;
-        }
-
-        return HintProtocol.HistoryItemType(type, parts);
-    }
 }

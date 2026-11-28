@@ -2,7 +2,7 @@
 
 Zooid talks to every other server with the credential on that server's entry, which is an **API Key** or a token from **Sign in**. That credential decides what this server can read there. Writes always happen on this server through Jellyfin itself, so this server needs no extra rights to apply what it reads.
 
-Give each entry the least access that covers what you want it to do. A standard user can pull, push, and sync. It is limited to what that user can see and to that user's own history, settings, and playlists.
+Give each entry the least access that covers what you want it to do. A standard user can pull, push, and sync. It is limited to what that user can see.
 
 ## Kinds of Credential
 
@@ -26,15 +26,10 @@ Give each entry the least access that covers what you want it to do. A standard 
 | Collections | Only collections in the libraries that user can see | Everything |
 | Playlist whitelists | Only playlists that user owns or that are shared with them | Playlists the account can open |
 | Skip items watched by | Only that user's own plays | Every selected user |
-| Watch history | Only that user's own history | Every mapped user |
-| User settings | Only that user's own settings and profile image | Every mapped user |
-| Playlists | Only the playlists that user can see, all owned by that user here | Every playlist owned by a mapped user. Exact owners and shares need Zooid there |
-| Playlist changes and deletions as they happen | Once that server whitelists the user | Works with Push and Sync |
-| Two way history | Only that user's own history, once that server whitelists the user | Works when Zooid runs there |
 | Push and Sync | Works once that server whitelists the user | Works when Zooid runs there |
-| Metadata provider lookups and edit versions | Only items that user can see and that user's own history and settings, once that server whitelists the user | Works when Zooid runs there |
+| Metadata provider lookups and edit versions | Only items that user can see, once that server whitelists the user | Works when Zooid runs there |
 
-A standard user's mappings to other users stay saved but are skipped, and the **Users** step marks them. History and settings for those users need an administrator.
+A standard user's mappings to other users stay saved but are skipped, and the **Users** step marks them.
 
 These user settings on the other server affect a standard user's entry:
 
@@ -49,7 +44,7 @@ These user settings on the other server affect a standard user's entry:
 With Push and Sync, a change is announced as a hint and the receiving server pulls the change itself. Two credentials are involved.
 
 * **The sender's key for the receiver** must be allowed by the receiver's whitelist. An administrator's key is allowed from any server on the receiver's **Servers** page. A standard user's key needs that user on the receiver's whitelist.
-* **The receiver's key for the sender** decides what the receiver can read when it pulls. If it is a standard user's key, the receiver only gets what that user can see, and only that user's history and settings. The sender is never announced a change the receiver could not read.
+* **The receiver's key for the sender** decides what the receiver can read when it pulls. If it is a standard user's key, the receiver only gets what that user can see. The sender is never announced a change the receiver could not read.
 
 A sender also presents the `X-Sync-Pairing` header on each call that names it as the sender. It holds the secret the receiver issued when the two paired. A receiver that has no pairing with the sender answers `428`, and the sender pairs and tries again.
 
@@ -57,7 +52,7 @@ A sender also presents the `X-Sync-Pairing` header on each call that names it as
 
 ## Whitelist
 
-The routes under `/Sync/Peer` are what other servers call to send changes, pair, look up items, and negotiate history. **Settings > Whitelist** decides who may call them. Your own dashboard is never limited.
+The routes under `/Sync/Peer` are what other servers call to send changes, pair, and look up items. **Settings > Whitelist** decides who may call them. Your own dashboard is never limited.
 
 | Caller | Allowed when |
 | :--- | :--- |
@@ -66,7 +61,7 @@ The routes under `/Sync/Peer` are what other servers call to send changes, pair,
 
 Each whitelist row is one user and the locations they may call from, separated by commas, such as `myserver.example.com, 192.168.1.0/24`. A location is a host name, a URL, an IP address, or a range. Leave the locations blank to allow every location. Select **API Keys** as the user to cover API Keys.
 
-A standard user who is let in reaches only their own data. History and version reads work only for their own user, lookups and playlists cover only what they can see, and playlist items they cannot see are left out.
+A standard user who is let in reaches only what they can see. Lookups and media segment reads leave out the items they cannot see.
 
 **Test connection** on the other server's entry reports whether this server's key may use its sync endpoints, and why not:
 

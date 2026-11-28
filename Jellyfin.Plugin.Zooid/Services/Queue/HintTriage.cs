@@ -64,7 +64,7 @@ public sealed class HintTriage
             return _local.GetPerson(key) is null ? PersonParkKey(key) : null;
         }
 
-        if (kind is not (HintKind.Metadata or HintKind.History) || HintMapping.FindBySourcePath(origin, originPath) is not { } mapping)
+        if (kind != HintKind.Metadata || HintMapping.FindBySourcePath(origin, originPath) is not { } mapping)
         {
             return null;
         }
@@ -108,7 +108,6 @@ public sealed class HintTriage
             || hint.ItemPath?.Length > MaxPathLength
             || hint.ItemId?.Length > MaxIdLength
             || hint.ItemType?.Length > MaxIdLength
-            || hint.UserId?.Length > MaxIdLength
             || hint.UserName?.Length > MaxIdLength
             || hint.OriginServerId?.Length > MaxIdLength
             || hint.VersionServerId?.Length > MaxIdLength;
@@ -163,10 +162,7 @@ public sealed class HintTriage
         {
             HintKind.Metadata => AssessItem(origin, hint, config.EnableMetadataSync, "metadata", utcNow),
             HintKind.Content => AssessItem(origin, hint, config.EnableContentSync, "content", utcNow),
-            HintKind.History => AssessHistory(origin, hint, config.EnableHistorySync, utcNow),
             HintKind.People => AssessPerson(hint, config.EnablePeopleSync, utcNow),
-            HintKind.Playlists => AssessPlaylist(origin, hint, config.EnablePlaylistSync, utcNow),
-            HintKind.Users => new(HintCode.Unsupported, "user settings are not announced live, the scheduled Sync Information task carries them"),
             _ => new(HintCode.Unsupported, $"this server does not apply {hint.Kind} hints")
         };
     }
@@ -210,46 +206,6 @@ public sealed class HintTriage
         return AssessVersion(hint, HintProtocol.MetadataKey(local.Id), utcNow);
     }
 
-    /// <summary>Assesses a history hint against the user mapping, the library mapping, and the local item.</summary>
-    private HintAssessment AssessHistory(SourceServer origin, SyncHint hint, bool enabled, DateTime utcNow)
-    {
-        if (!enabled)
-        {
-            return new(HintCode.ModuleOff, "history sync is off on this server");
-        }
-
-        if (!HintProtocol.TryParseHistoryKey(hint.Key, out var originUserId, out _))
-        {
-            return new(HintCode.Invalid, "the key is not a user id and item id");
-        }
-
-        var userMapping = HintMapping.FindBySourceUser(origin, originUserId);
-        if (userMapping is null || !Guid.TryParse(userMapping.LocalUserId, out var localUserId))
-        {
-            return new(HintCode.NotMapped, "the user is not mapped on this server");
-        }
-
-        var mapping = HintMapping.FindBySourcePath(origin, hint.ItemPath);
-        if (mapping is null)
-        {
-            return new(HintCode.NotMapped, "the path is not in a library mapped on this server");
-        }
-
-        if (IsFiltered(mapping, hint.ItemPath))
-        {
-            return new(HintCode.Filtered, "the path is left out by the library mapping's filter on this server");
-        }
-
-        var localPath = PathUtilities.TranslatePath(hint.ItemPath!, mapping.SourceRootPath, mapping.LocalRootPath);
-        var local = _local.FindByPath(localPath);
-        if (local is null)
-        {
-            return new(HintCode.NoLocalItem, "no local item at the mapped path yet. It applies when the item arrives", PathParkKey(localPath));
-        }
-
-        return AssessVersion(hint, HintProtocol.HistoryKey(localUserId, local.Id), utcNow);
-    }
-
     /// <summary>Assesses a people hint against the local person.</summary>
     private HintAssessment AssessPerson(SyncHint hint, bool enabled, DateTime utcNow)
     {
@@ -264,29 +220,6 @@ public sealed class HintTriage
         }
 
         return AssessVersion(hint, HintProtocol.PeopleKey(hint.Key), utcNow);
-    }
-
-    /// <summary>Assesses a playlist hint against the owner's user mapping.</summary>
-    private HintAssessment AssessPlaylist(SourceServer origin, SyncHint hint, bool enabled, DateTime utcNow)
-    {
-        if (!enabled)
-        {
-            return new(HintCode.ModuleOff, "playlist sync is off on this server");
-        }
-
-        if (!Guid.TryParse(hint.Key, out var rootId) || !Guid.TryParse(hint.ItemId, out _))
-        {
-            return new(HintCode.Invalid, "the key is not a playlist id");
-        }
-
-        if (!Guid.TryParse(hint.UserId, out var ownerId) || HintMapping.FindBySourceUser(origin, ownerId) is null)
-        {
-            return new(HintCode.NotMapped, "the playlist's owner is not mapped on this server");
-        }
-
-        return origin.Mode == ServerMode.Pull
-            ? new(HintCode.Queued, null)
-            : AssessVersion(hint, HintProtocol.PlaylistKey(rootId), utcNow);
     }
 
     /// <summary>Turns away a hint whose stamp this server already holds or has moved past.</summary>

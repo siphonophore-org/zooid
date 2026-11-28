@@ -21,9 +21,6 @@ public class OutboundHintDto
     /// <summary>Gets or sets the local item id, for its poster.</summary>
     public string? ItemId { get; set; }
 
-    /// <summary>Gets or sets the local user id, for the avatar on a History change.</summary>
-    public string? UserId { get; set; }
-
     /// <summary>Gets or sets the hint id.</summary>
     public string HintId { get; set; } = string.Empty;
 
@@ -42,7 +39,7 @@ public class OutboundHintDto
     /// <summary>Gets or sets the item's local path.</summary>
     public string? ItemPath { get; set; }
 
-    /// <summary>Gets or sets the local username.</summary>
+    /// <summary>Gets or sets the person's name, for a People hint.</summary>
     public string? UserName { get; set; }
 
     /// <summary>Gets or sets whether the hint waits, was sent, or failed.</summary>

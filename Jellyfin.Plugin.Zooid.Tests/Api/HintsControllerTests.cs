@@ -24,12 +24,10 @@ namespace Jellyfin.Plugin.Zooid.Tests.Api;
 /// <summary>
 /// The Change queue routes show both queues as stored, act only on the rows named, and judge a server entry by how the other server lists this one.
 /// </summary>
-[Collection(PlaylistCopyStoreCollection.Name)]
 public sealed class HintsControllerTests : IDisposable
 {
     private const string Url = "http://127.0.0.1:8096";
     private static readonly Guid ItemId = Guid.Parse("11111111111111111111111111111111");
-    private static readonly Guid UserId = Guid.Parse("22222222222222222222222222222222");
 
     private readonly ControllerTestHarness _harness = new();
     private PeerCapabilities? _capabilities = new() { PluginVersion = "0.0.0-test", ProtocolVersion = HintProtocol.ProtocolVersion, MinProtocolVersion = HintProtocol.MinProtocolVersion, Accepts = Enum.GetNames<HintKind>().ToList() };
@@ -252,7 +250,7 @@ public sealed class HintsControllerTests : IDisposable
     /// False: a server with every module off would look like it applies everything.
     /// </summary>
     [Theory]
-    [InlineData("History,Users", "It applies watch history and user settings from this server.", "limited")]
+    [InlineData("Metadata,People", "It applies metadata and people from this server.", "limited")]
     [InlineData("Content", "It applies files from this server.", "limited")]
     [InlineData("", "Every module is off there, so it applies no changes from this server.", "no")]
     public async Task CheckPeer_Accepts_AreListedInWords(string accepts, string expected, string state)
@@ -454,19 +452,15 @@ public sealed class HintsControllerTests : IDisposable
     /// False: a lookup with a missing or malformed ID would read some other object's Stamp.
     /// </summary>
     [Theory]
-    [InlineData(HintKind.History, "11111111111111111111111111111111", null, null)]
-    [InlineData(HintKind.History, null, "22222222222222222222222222222222", null)]
-    [InlineData(HintKind.Metadata, "not-an-id", null, null)]
-    [InlineData(HintKind.Content, null, "22222222222222222222222222222222", null)]
-    [InlineData(HintKind.Users, "11111111111111111111111111111111", null, null)]
-    [InlineData(HintKind.People, "11111111111111111111111111111111", null, " ")]
-    [InlineData(HintKind.Playlists, "11111111111111111111111111111111", null, null)]
-    [InlineData((HintKind)999, "11111111111111111111111111111111", "22222222222222222222222222222222", "name")]
-    public void GetVersion_IdsForTheKindMissing_Answers400(HintKind kind, string? itemId, string? userId, string? name)
+    [InlineData(HintKind.Metadata, "not-an-id", null)]
+    [InlineData(HintKind.Content, null, null)]
+    [InlineData(HintKind.People, "11111111111111111111111111111111", " ")]
+    [InlineData((HintKind)999, "11111111111111111111111111111111", "name")]
+    public void GetVersion_IdsForTheKindMissing_Answers400(HintKind kind, string? itemId, string? name)
     {
         var (controller, _) = _harness.Hints();
 
-        var result = controller.GetVersion(kind, itemId, userId, name);
+        var result = controller.GetVersion(kind, itemId, name);
 
         Assert.IsType<BadRequestObjectResult>(result.Result);
     }
@@ -511,27 +505,24 @@ public sealed class HintsControllerTests : IDisposable
 
     /// <summary>
     /// Each kind reads the Stamp stored under its own key.
-    /// True: a History lookup needs the user and the item, a Users lookup the user, and a People lookup the name in any case.
+    /// True: a Metadata or Content lookup needs the item, and a People lookup the name in any case.
     /// False: a lookup would read another kind's Stamp, or miss one over letter case.
     /// </summary>
     [Theory]
-    [InlineData(HintKind.History)]
-    [InlineData(HintKind.Users)]
+    [InlineData(HintKind.Metadata)]
     [InlineData(HintKind.People)]
     [InlineData(HintKind.Content)]
     public void GetVersion_EachKind_ReadsItsOwnKey(HintKind kind)
     {
         var key = kind switch
         {
-            HintKind.History => HintProtocol.HistoryKey(UserId, ItemId),
-            HintKind.Users => HintProtocol.UsersKey(UserId),
             HintKind.People => HintProtocol.PeopleKey("Some Actor"),
             _ => HintProtocol.MetadataKey(ItemId)
         };
         _harness.Versions.Set(new ObjectVersion { Kind = kind, Key = key, ServerId = "someone", Timestamp = DateTime.UtcNow });
         var (controller, _) = _harness.Hints();
 
-        var result = controller.GetVersion(kind, ItemId.ToString("N"), UserId.ToString("N"), " some actor ");
+        var result = controller.GetVersion(kind, ItemId.ToString("N"), " some actor ");
 
         Assert.Equal("someone", Assert.IsType<ObjectVersionDto>(Assert.IsType<OkObjectResult>(result.Result).Value).ServerId);
     }
@@ -685,17 +676,16 @@ public sealed class HintsControllerTests : IDisposable
         var h = _harness;
         var (_, observer) = h.Hints();
 
-        Assert.Throws<ArgumentNullException>(() => new HintsController(null!, h.Inbound, h.OutboundWorker, h.InboundWorker, observer, h.Config, h.Clients, h.Host, h.Versions, h.Library, h.UserManager));
-        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, null!, h.OutboundWorker, h.InboundWorker, observer, h.Config, h.Clients, h.Host, h.Versions, h.Library, h.UserManager));
-        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, null!, h.InboundWorker, observer, h.Config, h.Clients, h.Host, h.Versions, h.Library, h.UserManager));
-        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, h.OutboundWorker, null!, observer, h.Config, h.Clients, h.Host, h.Versions, h.Library, h.UserManager));
-        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, h.OutboundWorker, h.InboundWorker, null!, h.Config, h.Clients, h.Host, h.Versions, h.Library, h.UserManager));
-        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, h.OutboundWorker, h.InboundWorker, observer, null!, h.Clients, h.Host, h.Versions, h.Library, h.UserManager));
-        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, h.OutboundWorker, h.InboundWorker, observer, h.Config, null!, h.Host, h.Versions, h.Library, h.UserManager));
-        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, h.OutboundWorker, h.InboundWorker, observer, h.Config, h.Clients, null!, h.Versions, h.Library, h.UserManager));
-        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, h.OutboundWorker, h.InboundWorker, observer, h.Config, h.Clients, h.Host, null!, h.Library, h.UserManager));
-        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, h.OutboundWorker, h.InboundWorker, observer, h.Config, h.Clients, h.Host, h.Versions, null!, h.UserManager));
-        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, h.OutboundWorker, h.InboundWorker, observer, h.Config, h.Clients, h.Host, h.Versions, h.Library, null!));
+        Assert.Throws<ArgumentNullException>(() => new HintsController(null!, h.Inbound, h.OutboundWorker, h.InboundWorker, observer, h.Config, h.Clients, h.Host, h.Versions, h.Library));
+        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, null!, h.OutboundWorker, h.InboundWorker, observer, h.Config, h.Clients, h.Host, h.Versions, h.Library));
+        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, null!, h.InboundWorker, observer, h.Config, h.Clients, h.Host, h.Versions, h.Library));
+        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, h.OutboundWorker, null!, observer, h.Config, h.Clients, h.Host, h.Versions, h.Library));
+        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, h.OutboundWorker, h.InboundWorker, null!, h.Config, h.Clients, h.Host, h.Versions, h.Library));
+        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, h.OutboundWorker, h.InboundWorker, observer, null!, h.Clients, h.Host, h.Versions, h.Library));
+        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, h.OutboundWorker, h.InboundWorker, observer, h.Config, null!, h.Host, h.Versions, h.Library));
+        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, h.OutboundWorker, h.InboundWorker, observer, h.Config, h.Clients, null!, h.Versions, h.Library));
+        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, h.OutboundWorker, h.InboundWorker, observer, h.Config, h.Clients, h.Host, null!, h.Library));
+        Assert.Throws<ArgumentNullException>(() => new HintsController(h.Outbound, h.Inbound, h.OutboundWorker, h.InboundWorker, observer, h.Config, h.Clients, h.Host, h.Versions, null!));
     }
 
     /// <summary>

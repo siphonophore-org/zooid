@@ -12,7 +12,7 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Zooid.Services.Clients;
 
 /// <summary>
-/// Calls to a peer that runs Zooid: capabilities, pairing, hints, history negotiation, and versions.
+/// Calls to a peer that runs Zooid: capabilities, pairing, hints, and versions.
 /// </summary>
 public partial class SourceServerClient
 {
@@ -110,89 +110,6 @@ public partial class SourceServerClient
         }
 
         return ("Refused", StolonTranslations.Format(TranslationKeys.AccessRefusedStatus, language, status));
-    }
-
-    /// <summary>
-    /// Reads the playlists the peer's Zooid offers this server.
-    /// </summary>
-    /// <param name="callerServerId">This server's id.</param>
-    /// <param name="onlyId">The one playlist to read, or null for all.</param>
-    /// <param name="cancellationToken">Cancels the request.</param>
-    /// <returns>The playlists, or null when the peer's Zooid does not list them.</returns>
-    public async Task<PeerPlaylistsResponse?> GetPeerPlaylistsAsync(string callerServerId, Guid? onlyId = null, CancellationToken cancellationToken = default)
-    {
-        var path = "/Sync/Peer/Playlists?serverId=" + Uri.EscapeDataString(callerServerId ?? string.Empty)
-            + (onlyId is null ? string.Empty : "&id=" + onlyId.Value.ToString("N", System.Globalization.CultureInfo.InvariantCulture));
-        var (status, parsed, body) = await PeerRequestAsync<PeerPlaylistsResponse>(HttpMethod.Get, path, null, cancellationToken, pairOnRefusal: false).ConfigureAwait(false);
-        if (status == 426)
-        {
-            throw new HttpRequestException($"The peer runs another Zooid version, so playlists wait until both match: {body}", null, (System.Net.HttpStatusCode)status);
-        }
-
-        if (status is 401 or 403 or 404)
-        {
-            _logger.LogDebug("The peer's Zooid did not list its playlists ({Status}): {Body}", status, FormatUtilities.SanitizeForLog(body));
-            return null;
-        }
-
-        if (status is < 200 or >= 300)
-        {
-            throw new HttpRequestException($"The peer answered {status} to the playlists request: {body}", null, (System.Net.HttpStatusCode)status);
-        }
-
-        return parsed ?? new PeerPlaylistsResponse();
-    }
-
-    /// <summary>
-    /// Lists the playlists a source user can see through Jellyfin's own API.
-    /// </summary>
-    /// <param name="userId">The source user whose playlists are listed.</param>
-    /// <param name="cancellationToken">Cancels the request.</param>
-    /// <returns>The playlists, sorted by name.</returns>
-    public async Task<List<BaseItemDto>> GetVisiblePlaylistsAsync(Guid userId, CancellationToken cancellationToken = default)
-    {
-        var client = GetApiClient();
-        var result = await client.Items.GetAsync(
-            config =>
-            {
-                config.QueryParameters.UserId = userId;
-                config.QueryParameters.IncludeItemTypes = new[] { BaseItemKind.Playlist };
-                config.QueryParameters.Recursive = true;
-                config.QueryParameters.Fields = new[] { ItemFields.ProviderIds };
-                config.QueryParameters.SortBy = new[] { ItemSortBy.SortName };
-                config.QueryParameters.SortOrder = new[] { SortOrder.Ascending };
-            },
-            cancellationToken: cancellationToken).ConfigureAwait(false);
-        return result?.Items?.ToList() ?? throw new InvalidOperationException("The source returned no playlist list");
-    }
-
-    /// <summary>
-    /// Lists the entries of a playlist in order, keeping repeats.
-    /// </summary>
-    /// <param name="playlistId">The source playlist.</param>
-    /// <param name="userId">The source user the playlist is read as.</param>
-    /// <param name="cancellationToken">Cancels the request.</param>
-    /// <returns>The playlist's entries.</returns>
-    public Task<List<BaseItemDto>> GetPlaylistEntriesAsync(Guid playlistId, Guid userId, CancellationToken cancellationToken = default)
-        => GetPlaylistItemsAsync(playlistId, userId, cancellationToken, distinct: false);
-
-    /// <summary>
-    /// Sends merged history states to the source's Zooid plugin. The source writes each one only
-    /// if its live state still matches what this server expected, and reports the outcome per entry.
-    /// </summary>
-    /// <param name="peerRequest">The entries to negotiate.</param>
-    /// <param name="cancellationToken">Cancels the request.</param>
-    /// <returns>The source's per entry results.</returns>
-    public async Task<PeerHistoryResponse> NegotiateHistoryAsync(PeerHistoryRequest peerRequest, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(peerRequest);
-        var (status, parsed, body) = await PeerRequestAsync<PeerHistoryResponse>(HttpMethod.Post, "/Sync/Peer/History", peerRequest, cancellationToken).ConfigureAwait(false);
-        if (status is < 200 or >= 300)
-        {
-            throw new Peer.PeerRefusedException((System.Net.HttpStatusCode)status, $"Source server refused the history negotiation with {status}: {body}");
-        }
-
-        return parsed ?? new PeerHistoryResponse();
     }
 
     /// <summary>

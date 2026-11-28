@@ -503,15 +503,6 @@ def server_entry(creds, name, key=None, local="local", mode="Pull"):
     }
 
 
-def apply_negotiation(servers, negotiate):
-    """History negotiation is chosen per library and only a Sync server negotiates, so turning it on makes each Pull entry Sync and ticks Negotiate history on every library mapping."""
-    for entry in servers:
-        if negotiate and entry.get("Mode") in ("Pull", 0):
-            entry["Mode"] = "Sync"
-        for mapping in entry.get("LibraryMappings", []):
-            mapping["NegotiateHistory"] = bool(negotiate)
-
-
 def configure_server(creds, api, local, order, modes=None, **flags):
     """Writes one server's peer list in priority order, keeping stored entries so keys round trip, and sets each peer's mode."""
     modes = modes or {}
@@ -524,12 +515,9 @@ def configure_server(creds, api, local, order, modes=None, **flags):
         entry = server_entry(creds, n, local=local, key=(existing.get(n) or {}).get("Key"))
         entry["Mode"] = modes.get(n, "Pull")
         servers.append(entry)
-    negotiate = flags.pop("HistorySyncNegotiate", False)
-    apply_negotiation(servers, negotiate)
     config["Servers"] = servers
     config.update({
-        "EnableContentSync": False, "EnableMetadataSync": False, "EnableHistorySync": False,
-        "EnablePeopleSync": False, "EnableUserSync": False,
+        "EnableContentSync": False, "EnableMetadataSync": False, "EnablePeopleSync": False,
         # Changes are sent once an object has gone untouched this long. The pool keeps it short.
         "HintDebounceSeconds": 5,
         "PeerCallerGrants": open_grants(creds, local),
@@ -548,13 +536,11 @@ def configure_local(creds, api, order, **flags):
     servers = [server_entry(creds, n, key=(existing.get(n) or {}).get("Key")) for n in order]
     for entry in servers:
         entry["Mode"] = "Pull"
-    negotiate = flags.pop("HistorySyncNegotiate", False)
-    apply_negotiation(servers, negotiate)
     config["Servers"] = servers
     config.update({
         "EnableContentSync": True, "DownloadNewContentMode": "Enabled", "ReplaceExistingContentMode": "Enabled",
         "DeleteMissingContentMode": "Disabled", "MinimumFreeDiskSpaceGb": 0,
-        "EnableMetadataSync": False, "EnableHistorySync": False, "EnablePeopleSync": False, "EnableUserSync": False,
+        "EnableMetadataSync": False, "EnablePeopleSync": False,
         "PeerCallerGrants": open_grants(creds, "local"),
     })
     config.update(flags)
@@ -670,88 +656,6 @@ def scenario_reorder_rehomes(creds, apis):
     configure_local(creds, local, ["source-a", "source-b"])
 
 
-def scenario_history_negotiation(creds, apis):
-    """Checks that History sync with negotiation merges played state and favorites between local and source-a."""
-    local, a = apis["local"], apis["source-a"]
-    configure_local(creds, local, ["source-a", "source-b"], EnableHistorySync=True, HistorySyncNegotiate=True)
-    lu, au = creds["servers"]["local"]["userId"], creds["servers"]["source-a"]["userId"]
-    li, ai = movie_id(local, "Only A"), movie_id(a, "Only A")
-    local.post(f"/UserPlayedItems/{li}?userId={lu}&datePlayed=2026-09-30T10:00:00Z", expect=200)
-    a.post(f"/UserFavoriteItems/{ai}?userId={au}", expect=200)
-    run_task(local, "ZooidRefreshHistoryTable")
-    run_task(local, "ZooidMissingHistory")
-    ud_a, ud_l = user_data(a, au, ai), user_data(local, lu, li)
-    expect(ud_a["Played"] and ud_a["IsFavorite"], "the play made locally reached the source and its favorite stayed")
-    expect(ud_l["Played"] and ud_l["IsFavorite"], "the favorite made on the source reached local and its play stayed")
-    # Stale path: the source changes between refresh and sync.
-    run_task(local, "ZooidRefreshHistoryTable")
-    local.call("DELETE", f"/UserFavoriteItems/{li}?userId={lu}", expect=200)
-    run_task(local, "ZooidRefreshHistoryTable")
-    a.call("DELETE", f"/UserPlayedItems/{ai}?userId={au}", expect=200)
-    run_task(local, "ZooidMissingHistory")
-    ud_a, ud_l = user_data(a, au, ai), user_data(local, lu, li)
-    expect(not ud_a["Played"] and not ud_a["IsFavorite"], "after a stale answer the source holds the re-merged state")
-    expect(not ud_l["Played"] and not ud_l["IsFavorite"], "local holds the same re-merged state")
-    # A change made only locally reaches the source.
-    local.post(f"/UserFavoriteItems/{li}?userId={lu}", expect=200)
-    run_task(local, "ZooidRefreshHistoryTable")
-    run_task(local, "ZooidMissingHistory")
-    expect(user_data(a, au, ai)["IsFavorite"], "a favorite set only locally reached the source")
-    configure_local(creds, local, ["source-a", "source-b"])
-
-
-def scenario_history_field_off(creds, apis):
-    """A part of history that is switched off is left alone on both servers, while the parts left on still travel both ways."""
-    local, a = apis["local"], apis["source-a"]
-    lu, au = creds["servers"]["local"]["userId"], creds["servers"]["source-a"]["userId"]
-    li, ai = movie_id(local, "Only A"), movie_id(a, "Only A")
-
-    def favorite(api, user, item, on):
-        """Turns a user's favorite on or off."""
-        api.call("POST" if on else "DELETE", f"/UserFavoriteItems/{item}?userId={user}", expect=200)
-
-    def sync():
-        """Runs the History sync table and download tasks on local."""
-        run_task(local, "ZooidRefreshHistoryTable")
-        run_task(local, "ZooidMissingHistory")
-
-    # Both servers agree first, with everything on: unplayed, and not a favorite.
-    configure_local(creds, local, ["source-a", "source-b"], EnableHistorySync=True, HistorySyncNegotiate=True, HistorySyncFavorites=True)
-    for api, user, item in ((local, lu, li), (a, au, ai)):
-        favorite(api, user, item, False)
-        api.call("DELETE", f"/UserPlayedItems/{item}?userId={user}", expect=200)
-    sync()
-    expect(not user_data(local, lu, li)["IsFavorite"] and not user_data(a, au, ai)["IsFavorite"], "both servers start without the favorite")
-
-    # Favorites off. The source gains a favorite and a play. Only the play may arrive.
-    configure_local(creds, local, ["source-a", "source-b"], EnableHistorySync=True, HistorySyncNegotiate=True, HistorySyncFavorites=False)
-    favorite(a, au, ai, True)
-    a.post(f"/UserPlayedItems/{ai}?userId={au}&datePlayed=2026-11-01T10:00:00Z", expect=200)
-    sync()
-    ud_l, ud_a = user_data(local, lu, li), user_data(a, au, ai)
-    expect(ud_l["Played"], "with Favorites off, a play made on the source still reaches local")
-    expect(not ud_l["IsFavorite"], "with Favorites off, a favorite made on the source is not written locally")
-    expect(ud_a["IsFavorite"], "with Favorites off, the source's favorite is not taken away by local's value")
-
-    # A second pass finds nothing to do: the favorite that differs is not work.
-    run_task(local, "ZooidRefreshHistoryTable")
-    status = local.get("/Sync/HistoryStatus")
-    expect(status.get("Queued", 0) == 0, f"with Favorites off, a favorite that differs alone queues nothing ({status.get('Queued')})")
-
-    # The other way: the source drops its favorite and local gains one. Neither crosses.
-    favorite(a, au, ai, False)
-    favorite(local, lu, li, True)
-    sync()
-    expect(user_data(local, lu, li)["IsFavorite"], "with Favorites off, local keeps the favorite it set")
-    expect(not user_data(a, au, ai)["IsFavorite"], "with Favorites off, a favorite made locally is not written to the source")
-
-    # Favorites back on: the two sides merge as on a first sync, so the favorite reaches the source.
-    configure_local(creds, local, ["source-a", "source-b"], EnableHistorySync=True, HistorySyncNegotiate=True, HistorySyncFavorites=True)
-    sync()
-    expect(user_data(a, au, ai)["IsFavorite"] and user_data(local, lu, li)["IsFavorite"], "with Favorites back on, the favorite reaches the source")
-    configure_local(creds, local, ["source-a", "source-b"])
-
-
 def restamp_seeds(apis):
     """Saves the seeded values again on the sources, so each carries an edit newer than any local edit an earlier run left behind."""
     a, b = apis["source-a"], apis["source-b"]
@@ -794,23 +698,6 @@ def scenario_people_sync(creds, apis):
     expect(alice is not None and "Primary" in (alice.get("ImageTags") or {}), "Alice's image arrived from A")
 
 
-def scenario_user_sync(creds, apis):
-    """Checks that User sync brings a user's settings, permissions, and avatar from the source."""
-    local = apis["local"]
-    configure_local(creds, local, ["source-a", "source-b"], EnableUserSync=True, UserSyncPolicy=True, UserSyncConfiguration=True, UserSyncProfileImage=True)
-    run_task(local, "ZooidRefreshUserTable")
-    run_task(local, "ZooidMissingUserData")
-    viewer = local.get(f"/Users/{creds['servers']['local']['viewerId']}")
-    # The hint scenarios move the session limit later on, so compare against what source-a holds now.
-    limit_on_a = apis["source-a"].get(f"/Users/{creds['servers']['source-a']['viewerId']}")["Policy"].get("MaxActiveSessions")
-    expect(viewer["Configuration"].get("SubtitleMode") == "Always", "viewer's subtitle mode arrived from A")
-    expect(viewer["Configuration"].get("AudioLanguagePreference") == "fra", "viewer's audio language arrived from A")
-    expect(viewer["Policy"].get("MaxActiveSessions") == limit_on_a, "viewer's session limit arrived from A")
-    expect(viewer["Policy"].get("EnableContentDownloading") is True, "viewer's download permission arrived from A")
-    expect(bool(viewer.get("PrimaryImageTag")), "viewer's avatar arrived from A")
-    configure_local(creds, local, ["source-a", "source-b"])
-
-
 def hints(api):
     """Returns a server's hint overview, with parked inbound rows split out."""
     overview = api.get("/Sync/Hints")
@@ -835,283 +722,6 @@ def wait_until(check, timeout, message):
         time.sleep(1)
     expect(False, message + f" (within {timeout}s)")
     return False
-
-
-def scenario_hints_three_servers(creds, apis):
-    """Every server tells the other two about history changes as they happen, and each pulls the change."""
-    names = ["source-a", "source-b", "local"]
-    both = {n: "Sync" for n in names}
-    for n in names:
-        peers = [p for p in names if p != n]
-        configure_server(creds, apis[n], n, peers, both, EnableHistorySync=True, HistorySyncNegotiate=True)
-    ids = {n: (creds["servers"][n]["userId"], movie_id(apis[n], "Shared Movie")) for n in names}
-
-    def played(n):
-        """Returns whether the item is played on a server."""
-        return bool(user_data(apis[n], *ids[n])["Played"])
-
-    def favorite(n):
-        """Returns whether the item is a favorite on a server."""
-        return bool(user_data(apis[n], *ids[n])["IsFavorite"])
-
-    def queues_empty():
-        """Returns whether no server has a hint waiting, sent, or pending."""
-        return all(not hints(apis[n])["Outbound"] and not hints(apis[n])["Inbound"] and hints(apis[n])["Pending"] == 0 for n in names)
-
-    for n in names:
-        apis[n].call("DELETE", f"/UserPlayedItems/{ids[n][1]}?userId={ids[n][0]}", expect=200)
-        apis[n].call("DELETE", f"/UserFavoriteItems/{ids[n][1]}?userId={ids[n][0]}", expect=200)
-    wait_until(queues_empty, 60, "the pool is quiet before the test")
-
-    # A play on local reaches both sources through hints alone. No scheduled task runs.
-    apis["local"].post(f"/UserPlayedItems/{ids['local'][1]}?userId={ids['local'][0]}&datePlayed=2026-10-01T10:00:00Z", expect=200)
-    wait_until(lambda: played("source-a") and played("source-b"), 60, "a play on local reached both sources without a scan")
-    wait_until(queues_empty, 60, "every queue drained after the play")
-
-    # A favorite on source-a reaches the other two.
-    apis["source-a"].post(f"/UserFavoriteItems/{ids['source-a'][1]}?userId={ids['source-a'][0]}", expect=200)
-    wait_until(lambda: favorite("local") and favorite("source-b"), 60, "a favorite on source-a reached local and source-b")
-    wait_until(queues_empty, 60, "every queue drained after the favorite")
-
-    # Nothing echoes: a quiet pool stays quiet and every server agrees.
-    time.sleep(12)
-    expect(queues_empty(), "no hint was raised by an apply, so the pool is loop free")
-    expect(all(played(n) and favorite(n) for n in names), "all three servers hold the same state")
-    wait_until(lambda: all(len(activity(apis[n], "synced")) >= 1 for n in names), 60, "every server wrote one summary entry for the changes it applied")
-
-    # A later edit on source-b reverses the play everywhere, through the three way merge.
-    apis["source-b"].call("DELETE", f"/UserPlayedItems/{ids['source-b'][1]}?userId={ids['source-b'][0]}", expect=200)
-    wait_until(lambda: not played("local") and not played("source-a"), 60, "unmarking on source-b reversed the play on both other servers")
-    expect(all(favorite(n) for n in names), "the favorite survived the reversal")
-    wait_until(queues_empty, 60, "every queue drained after the reversal")
-
-    for n in ("source-a", "source-b"):
-        configure_server(creds, apis[n], n, [])
-    configure_local(creds, apis["local"], ["source-a", "source-b"])
-
-
-def playlists_of(api, user_id, name):
-    """Returns the playlists a user holds under a name."""
-    items = api.get(f"/Items?userId={user_id}&IncludeItemTypes=Playlist&Recursive=true")["Items"]
-    return [i for i in items if i["Name"] == name]
-
-
-def playlist_paths(api, user_id, playlist_id):
-    """Returns the file paths of a playlist's items in order."""
-    items = api.get(f"/Playlists/{playlist_id}/Items?userId={user_id}&Fields=Path")["Items"]
-    return [i.get("Path") for i in items]
-
-
-def scenario_playlist_hints(creds, apis):
-    """A playlist made, edited, or deleted on one server of a Sync pair reaches the other through hints alone."""
-    names = ["source-a", "local"]
-    for n in names:
-        peers = [p for p in names if p != n]
-        configure_server(creds, apis[n], n, peers, {p: "Sync" for p in peers}, EnablePlaylistSync=True)
-    admin = {n: creds["servers"][n]["userId"] for n in names}
-    title = "IT Hint Playlist"
-
-    def queues_empty():
-        """Returns whether no server has a hint waiting, sent, or pending."""
-        return all(not hints(apis[n])["Outbound"] and not hints(apis[n])["Inbound"] and hints(apis[n])["Pending"] == 0 for n in names)
-
-    for n in names:
-        for p in playlists_of(apis[n], admin[n], title):
-            apis[n].call("DELETE", f"/Items/{p['Id']}", expect=204)
-    wait_until(queues_empty, 60, "the pool is quiet before the test")
-    for n in names:
-        for p in playlists_of(apis[n], admin[n], title):
-            apis[n].call("DELETE", f"/Items/{p['Id']}", expect=204)
-
-    ids = [movie_id(apis["local"], "Only A (2021)"), movie_id(apis["local"], "Shared Movie")]
-    _, made = apis["local"].post("/Playlists", {"Name": title, "Ids": ids, "UserId": admin["local"], "MediaType": "Video"}, expect=200)
-    local_paths = playlist_paths(apis["local"], admin["local"], made["Id"])
-
-    def mirrored_paths():
-        """Returns the playlist's item paths on source-a, or None until exactly one playlist is there."""
-        found = playlists_of(apis["source-a"], admin["source-a"], title)
-        return playlist_paths(apis["source-a"], admin["source-a"], found[0]["Id"]) if len(found) == 1 else None
-
-    wait_until(lambda: mirrored_paths() == local_paths, 60, "a playlist made on local reached source-a with its items in order")
-    wait_until(queues_empty, 60, "every queue drained after the playlist was made")
-
-    copy = playlists_of(apis["source-a"], admin["source-a"], title)[0]
-    entries = apis["source-a"].get(f"/Playlists/{copy['Id']}/Items?userId={admin['source-a']}")["Items"]
-    apis["source-a"].call("DELETE", f"/Playlists/{copy['Id']}/Items?entryIds={entries[0]['PlaylistItemId']}", expect=204)
-    wait_until(lambda: playlist_paths(apis["local"], admin["local"], made["Id"]) == local_paths[1:], 60, "removing an item on source-a removed it on local")
-    wait_until(queues_empty, 60, "every queue drained after the edit")
-
-    time.sleep(12)
-    expect(queues_empty(), "no playlist hint was raised by an apply, so the pair is loop free")
-    expect(len(playlists_of(apis["local"], admin["local"], title)) == 1, "local still holds exactly one copy")
-
-    apis["local"].call("DELETE", f"/Items/{made['Id']}", expect=204)
-    wait_until(lambda: not playlists_of(apis["source-a"], admin["source-a"], title), 60, "deleting the playlist on local deleted it on source-a")
-    wait_until(queues_empty, 60, "every queue drained after the deletion")
-
-    configure_server(creds, apis["source-a"], "source-a", [])
-    configure_local(creds, apis["local"], ["source-a", "source-b"])
-
-
-def scenario_playlist_pull(creds, apis):
-    """On Pull the other server's playlist always wins: a copy is made, follows edits, and is deleted with it."""
-    local, a = apis["local"], apis["source-a"]
-    admin = {"local": creds["servers"]["local"]["userId"], "source-a": creds["servers"]["source-a"]["userId"]}
-    title = "IT Pull Playlist"
-    configure_server(creds, a, "source-a", [])
-    configure_local(creds, local, ["source-a", "source-b"], EnablePlaylistSync=True, EnableContentSync=False)
-    for name, api in (("local", local), ("source-a", a)):
-        for p in playlists_of(api, admin[name], title):
-            api.call("DELETE", f"/Items/{p['Id']}", expect=204)
-
-    ids = [movie_id(a, "Only A (2021)"), movie_id(a, "Shared Movie")]
-    if not playlists_of(a, admin["source-a"], "IT Pull Anchor"):
-        a.post("/Playlists", {"Name": "IT Pull Anchor", "Ids": ids[:1], "UserId": admin["source-a"], "MediaType": "Video"}, expect=200)
-    _, made = a.post("/Playlists", {"Name": title, "Ids": ids, "UserId": admin["source-a"], "MediaType": "Video"}, expect=200)
-    run_task(local, "ZooidInformation")
-    copies = playlists_of(local, admin["local"], title)
-    expect(len(copies) == 1 and len(playlist_paths(local, admin["local"], copies[0]["Id"])) == 2, "a Pull copies the playlist with both items")
-
-    local_entries = local.get(f"/Playlists/{copies[0]['Id']}/Items?userId={admin['local']}")["Items"]
-    local.call("DELETE", f"/Playlists/{copies[0]['Id']}/Items?entryIds={local_entries[0]['PlaylistItemId']}", expect=204)
-    run_task(local, "ZooidInformation")
-    expect(len(playlist_paths(local, admin["local"], copies[0]["Id"])) == 2, "a local edit to a pulled copy is replaced by the parent's copy")
-
-    a.call("DELETE", f"/Items/{made['Id']}", expect=204)
-    run_task(local, "ZooidInformation")
-    expect(not playlists_of(local, admin["local"], title), "deleting the playlist on the parent deletes the pulled copy")
-
-    configure_local(creds, local, ["source-a", "source-b"])
-
-
-def peer_playlists(api, name):
-    """Returns the playlists a server offers to peers under a name."""
-    return [p for p in api.get("/Sync/Peer/Playlists")["Playlists"] if p["Name"] == name]
-
-
-def clear_playlists(apis, names, title):
-    """Deletes every playlist with a title from each named server."""
-    for n in names:
-        api = apis[n]
-        for p in peer_playlists(api, title):
-            status, body = api.call("DELETE", f"/Items/{p['Id']}", raw=True)
-            if status == 404:
-                owner = api.get(f"/Users/{p['OwnerUserId']}")["Name"]
-                _, auth = api.post("/Users/AuthenticateByName", {"Username": owner, "Pw": ""}, expect=200)
-                as_owner = Api(api.name, api.base.rsplit(":", 1)[1], api.device + "-owner")
-                as_owner.token = auth["AccessToken"]
-                status, body = as_owner.call("DELETE", f"/Items/{p['Id']}", raw=True)
-            assert status in (204, 404), f"{n}: deleting playlist {p['Id']} returned {status}: {body[:300]!r}"
-
-
-def scenario_playlist_push(creds, apis):
-    """On Push the sender's copy always overrides the receiver's, and deletions follow."""
-    local, a = apis["local"], apis["source-a"]
-    admin = {"local": creds["servers"]["local"]["userId"], "source-a": creds["servers"]["source-a"]["userId"]}
-    title = "IT Push Playlist"
-    configure_server(creds, local, "local", ["source-a"], {"source-a": "Push"}, EnablePlaylistSync=True)
-    configure_server(creds, a, "source-a", ["local"], {"local": "Pull"}, EnablePlaylistSync=True)
-    clear_playlists(apis, ["local", "source-a"], title)
-
-    def queues_empty():
-        """Returns whether local and source-a have no hint waiting, sent, or pending."""
-        return all(not hints(api)["Outbound"] and not hints(api)["Inbound"] and hints(api)["Pending"] == 0 for api in (local, a))
-
-    wait_until(queues_empty, 60, "the pair is quiet before the test")
-    ids = [movie_id(local, "Only A (2021)"), movie_id(local, "Shared Movie")]
-    _, made = local.post("/Playlists", {"Name": title, "Ids": ids, "UserId": admin["local"], "MediaType": "Video"}, expect=200)
-    wait_until(lambda: len(playlists_of(a, admin["source-a"], title)) == 1, 60, "a playlist made on local was pushed to source-a")
-    copy = playlists_of(a, admin["source-a"], title)[0]
-
-    entries = a.get(f"/Playlists/{copy['Id']}/Items?userId={admin['source-a']}")["Items"]
-    a.call("DELETE", f"/Playlists/{copy['Id']}/Items?entryIds={entries[0]['PlaylistItemId']}", expect=204)
-    time.sleep(8)
-    local_entries = local.get(f"/Playlists/{made['Id']}/Items?userId={admin['local']}")["Items"]
-    local.call("DELETE", f"/Playlists/{made['Id']}/Items?entryIds={local_entries[1]['PlaylistItemId']}", expect=204)
-    expected = playlist_paths(local, admin["local"], made["Id"])
-    wait_until(lambda: playlist_paths(a, admin["source-a"], copy["Id"]) == expected, 60, "a later edit on local overrides the copy on source-a")
-    expect(len(playlist_paths(local, admin["local"], made["Id"])) == 1, "the edit on source-a's copy never came back to local")
-
-    local.call("DELETE", f"/Items/{made['Id']}", expect=204)
-    wait_until(lambda: not playlists_of(a, admin["source-a"], title), 60, "deleting on local deletes the pushed copy")
-    wait_until(queues_empty, 60, "every queue drained")
-
-    configure_server(creds, a, "source-a", [])
-    configure_local(creds, local, ["source-a", "source-b"])
-
-
-def scenario_playlist_sharing(creds, apis):
-    """With Sharing on, shares map to the mapped users and the public flag is copied."""
-    local, a = apis["local"], apis["source-a"]
-    ea, el = creds["servers"]["source-a"], creds["servers"]["local"]
-    title = "IT Shared Playlist"
-    configure_server(creds, local, "local", ["source-a"], {"source-a": "Sync"}, EnablePlaylistSync=True, PlaylistSyncShares=True)
-    configure_server(creds, a, "source-a", ["local"], {"local": "Sync"}, EnablePlaylistSync=True, PlaylistSyncShares=True)
-    clear_playlists(apis, ["local", "source-a"], title)
-
-    ids = [movie_id(a, "Only A (2021)")]
-    a.post("/Playlists", {"Name": title, "Ids": ids, "UserId": ea["userId"], "MediaType": "Video", "IsPublic": False,
-                          "Users": [{"UserId": ea["viewerId"], "CanEdit": True}]}, expect=200)
-
-    def copied():
-        """Returns local's copy of the playlist, or None until exactly one is there."""
-        found = peer_playlists(local, title)
-        return found[0] if len(found) == 1 else None
-
-    wait_until(lambda: copied() is not None, 60, "a shared playlist made on source-a reached local")
-    p = copied()
-    expect(p["OwnerUserId"] == el["userId"].replace("-", ""), "the copy belongs to the mapped owner")
-    expect(p["OpenAccess"] is False, "the copy keeps the playlist private")
-    expect([(s["UserId"], s["CanEdit"]) for s in p["Shares"]] == [(el["viewerId"].replace("-", ""), True)], "the copy is shared with the mapped viewer, who may edit it")
-
-    clear_playlists(apis, ["source-a"], title)
-    wait_until(lambda: copied() is None, 60, "deleting the shared playlist on source-a deletes the copy")
-    configure_server(creds, a, "source-a", [])
-    configure_local(creds, local, ["source-a", "source-b"])
-
-
-def scenario_playlist_standard_user(creds, apis):
-    """A standard user's key copies only the playlists that user can see, all owned by that user here."""
-    local, a = apis["local"], apis["source-a"]
-    ea, el = creds["servers"]["source-a"], creds["servers"]["local"]
-    names = ["IT Viewer Own", "IT Viewer Shared", "IT Admin Private"]
-    clear_playlists(apis, ["local", "source-a"], names[0])
-    clear_playlists(apis, ["local", "source-a"], names[1])
-    clear_playlists(apis, ["local", "source-a"], names[2])
-    ids = [movie_id(a, "Only A (2021)")]
-    a.post("/Playlists", {"Name": names[0], "Ids": ids, "UserId": ea["viewerId"], "MediaType": "Video", "IsPublic": False}, expect=200)
-    a.post("/Playlists", {"Name": names[1], "Ids": ids, "UserId": ea["userId"], "MediaType": "Video", "IsPublic": False,
-                          "Users": [{"UserId": ea["viewerId"], "CanEdit": False}]}, expect=200)
-    a.post("/Playlists", {"Name": names[2], "Ids": ids, "UserId": ea["userId"], "MediaType": "Video", "IsPublic": False}, expect=200)
-
-    _, auth = a.post("/Users/AuthenticateByName", {"Username": "viewer", "Pw": ""}, expect=200)
-    configure_local(creds, local, ["source-a"], EnablePlaylistSync=True, PlaylistSyncShares=True, EnableContentSync=False)
-    config = plugin_config(local)
-    entry = next(s for s in config["Servers"] if s["Name"] == "source-a")
-    entry["ApiKey"] = auth["AccessToken"]
-    entry["AccessLevel"] = "User"
-    entry["AuthenticatedUser"] = "viewer"
-    entry["AuthenticatedUserId"] = ea["viewerId"]
-    save_plugin_config(local, config)
-    config = plugin_config(a)
-    config["PeerCallerGrants"] = open_grants(creds, "source-a") + [{"UserId": ea["viewerId"], "UserName": "viewer", "Locations": []}]
-    save_plugin_config(a, config)
-
-    run_task(local, "ZooidInformation")
-    own = peer_playlists(local, names[0])
-    shared = peer_playlists(local, names[1])
-    private = peer_playlists(local, names[2])
-    viewer = el["viewerId"].replace("-", "")
-    expect(len(own) == 1 and own[0]["OwnerUserId"] == viewer, "the viewer's own playlist is copied to the local viewer")
-    expect(len(shared) == 1 and shared[0]["OwnerUserId"] == viewer, "a playlist shared with the viewer is copied, owned by the local viewer")
-    expect(not private, "an administrator's private playlist is not copied")
-
-    for n in names:
-        clear_playlists(apis, ["local", "source-a"], n)
-    config = plugin_config(a)
-    config["PeerCallerGrants"] = open_grants(creds, "source-a")
-    save_plugin_config(a, config)
-    configure_local(creds, local, ["source-a", "source-b"])
 
 
 def scenario_whitelist(creds, apis):
@@ -1150,47 +760,6 @@ def scenario_whitelist(creds, apis):
     grants(open_grants(creds, "source-a"))
     _, t = local.post("/Sync/TestConnection", {"ServerUrl": entry["Url"], "ApiKey": "__JPK_SECRET_KEPT__", "ServerKey": entry["Key"], "AllowPrivateNetwork": True}, expect=200)
     expect(t.get("SyncAccess") == "Allowed", "Test connection reports access once whitelisted")
-
-
-def scenario_history_stale_base(creds, apis):
-    """A base two servers agreed on goes stale when one of them takes a change from a third."""
-    names = ["source-a", "source-b", "local"]
-    mesh = {n: "Sync" for n in names}
-    for n in names:
-        configure_server(creds, apis[n], n, [p for p in names if p != n], mesh, EnableHistorySync=True, HistorySyncNegotiate=True)
-    ids = {n: (creds["servers"][n]["userId"], movie_id(apis[n], "Shared Movie")) for n in names}
-
-    def state(n):
-        """Returns whether the item is played and whether it is a favorite on a server."""
-        data = user_data(apis[n], *ids[n])
-        return bool(data["Played"]), bool(data["IsFavorite"])
-
-    def queues_empty():
-        """Returns whether no server has a hint waiting, sent, or pending."""
-        return all(not hints(apis[n])["Outbound"] and not hints(apis[n])["Inbound"] and hints(apis[n])["Pending"] == 0 for n in names)
-
-    for n in names:
-        apis[n].call("DELETE", f"/UserPlayedItems/{ids[n][1]}?userId={ids[n][0]}", expect=200)
-        apis[n].call("DELETE", f"/UserFavoriteItems/{ids[n][1]}?userId={ids[n][0]}", expect=200)
-    wait_until(queues_empty, 90, "the pool is quiet before the test")
-
-    apis["source-b"].post(f"/UserFavoriteItems/{ids['source-b'][1]}?userId={ids['source-b'][0]}", expect=200)
-    wait_until(lambda: all(state(n) == (False, True) for n in names), 90, "a favorite on source-b reached both others, so source-a and source-b agree on unplayed")
-    wait_until(queues_empty, 90, "every queue drained after the favorite")
-
-    apis["local"].post(f"/UserPlayedItems/{ids['local'][1]}?userId={ids['local'][0]}&datePlayed=2026-10-02T10:00:00Z", expect=200)
-    wait_until(lambda: all(state(n) == (True, True) for n in names), 90, "a play on local reached both sources")
-    wait_until(queues_empty, 90, "every queue drained after the play")
-
-    apis["source-b"].call("DELETE", f"/UserPlayedItems/{ids['source-b'][1]}?userId={ids['source-b'][0]}", expect=200)
-    wait_until(lambda: all(state(n) == (False, True) for n in names), 90, "the unmark on source-b won on every server, the stale base notwithstanding")
-    wait_until(queues_empty, 90, "every queue drained after the unmark")
-    time.sleep(12)
-    expect(all(state(n) == (False, True) for n in names), "nothing pushed the play back: all three still hold unplayed with the favorite")
-
-    for n in ("source-a", "source-b"):
-        configure_server(creds, apis[n], n, [])
-    configure_local(creds, apis["local"], ["source-a", "source-b"])
 
 
 INFO_FLAGS = dict(EnableMetadataSync=True, MetadataSyncMetadata=True, MetadataSyncGenres=True, MetadataSyncTags=True,
@@ -1273,14 +842,13 @@ def scenario_item_hints(creds, apis):
     configure_local(creds, apis["local"], ["source-a", "source-b"])
 
 
-def scenario_content_and_user_hints(creds, apis):
-    """A file that appears on a source is downloaded by local on a hint, and a user's policy change travels both ways with the newest edit winning."""
-    user_flags = dict(EnableUserSync=True, UserSyncPolicy=True, UserSyncConfiguration=True, UserSyncProfileImage=True)
+def scenario_content_hints(creds, apis):
+    """A file that appears on a source is downloaded by local on a hint."""
     configure_server(creds, apis["local"], "local", ["source-a", "source-b"], {"source-a": "Sync", "source-b": "Sync"},
                      EnableContentSync=True, DownloadNewContentMode="Enabled", ReplaceExistingContentMode="Enabled",
-                     DeleteMissingContentMode="Disabled", MinimumFreeDiskSpaceGb=0, **user_flags)
-    configure_server(creds, apis["source-a"], "source-a", ["local"], {"local": "Sync"}, **user_flags)
-    configure_server(creds, apis["source-b"], "source-b", ["local"], {"local": "Sync"}, **user_flags)
+                     DeleteMissingContentMode="Disabled", MinimumFreeDiskSpaceGb=0)
+    configure_server(creds, apis["source-a"], "source-a", ["local"], {"local": "Sync"})
+    configure_server(creds, apis["source-b"], "source-b", ["local"], {"local": "Sync"})
     names = ["source-a", "source-b", "local"]
 
     def queues_empty():
@@ -1302,38 +870,22 @@ def scenario_content_and_user_hints(creds, apis):
     wait_until(queues_empty, 60, "every queue drained after the download")
     wait_until(lambda: find_item(apis["local"], "Movie", "Only A Two") is not None, 120, "local's library picked the new film up through the queued scan")
 
-    # User settings are never announced live, since Jellyfin raises no event for them. A policy change
-    # on source-a stays put until the scheduled task runs, then arrives.
-    viewer_a, viewer_l = (creds["servers"][n]["viewerId"] for n in ("source-a", "local"))
-    before = apis["local"].get(f"/Users/{viewer_l}")["Policy"].get("MaxActiveSessions")
-    # A value the pool has not used before, so a reused pool still sees a change.
-    limit = 10 + (int(time.time()) % 80)
-    policy = apis["source-a"].get(f"/Users/{viewer_a}")["Policy"]
-    policy["MaxActiveSessions"] = limit
-    apis["source-a"].post(f"/Users/{viewer_a}/Policy", policy, expect=204)
-    time.sleep(12)
-    expect(apis["local"].get(f"/Users/{viewer_l}")["Policy"].get("MaxActiveSessions") == before and queues_empty(), "a policy change raises no hint and the pool stays quiet")
-    run_task(apis["local"], "ZooidInformation")
-    expect(apis["local"].get(f"/Users/{viewer_l}")["Policy"].get("MaxActiveSessions") == limit, "the scheduled Sync Information task carries the policy change")
-
     for n in ("source-a", "source-b"):
         configure_server(creds, apis[n], n, [])
     configure_local(creds, apis["local"], ["source-a", "source-b"])
 
 
 POOL_NAMES = ["source-a", "source-b", "local"]
-POOL_FLAGS = dict(EnableHistorySync=True, HistorySyncNegotiate=True, EnablePlaylistSync=True,
-                  EnableUserSync=True, UserSyncPolicy=True, UserSyncConfiguration=True,
+POOL_FLAGS = dict(
                   # Every choice at its default, so one scenario's choice never carries into the next.
-                  MetadataSyncPrecedence="Newest", PeopleSyncPrecedence="Newest", UserSyncPrecedence="Newest",
-                  PlaylistSyncPrecedence="Newest", UserSyncConflict="Newest", PlaylistRemovedAction="Delete", **INFO_FLAGS)
+                  MetadataSyncPrecedence="Newest", PeopleSyncPrecedence="Newest", **INFO_FLAGS)
 
 
 def pool_shape(creds, apis, links, **flags):
     """Sets who syncs with whom."""
     for n in POOL_NAMES:
         peers = links.get(n, [])
-        # POOL_EXTRA holds settings to try a scenario under, as JSON, such as {"UserSyncPrecedence": "Rank"}.
+        # POOL_EXTRA holds settings to try a scenario under, as JSON, such as {"MetadataSyncPrecedence": "Rank"}.
         extra = json.loads(os.environ.get("POOL_EXTRA") or "{}")
         configure_server(creds, apis[n], n, peers, {p: "Sync" for p in peers}, **{**POOL_FLAGS, **flags, **extra})
 
@@ -1362,11 +914,10 @@ def pool_scan(apis, names, rounds=1):
 
 
 def pool_restore(creds, apis):
-    """Puts the pool's precedence, conflict, and playlist settings and server lists back to their starting state."""
+    """Puts the pool's precedence settings and server lists back to their starting state."""
     for n in POOL_NAMES:
         config = plugin_config(apis[n])
-        config.update(MetadataSyncPrecedence="Newest", PeopleSyncPrecedence="Newest", UserSyncPrecedence="Newest",
-                      PlaylistSyncPrecedence="Newest", UserSyncConflict="Newest", PlaylistRemovedAction="Delete")
+        config.update(MetadataSyncPrecedence="Newest", PeopleSyncPrecedence="Newest")
         save_plugin_config(apis[n], config)
     for n in ("source-a", "source-b"):
         configure_server(creds, apis[n], n, [])
@@ -1374,14 +925,12 @@ def pool_restore(creds, apis):
 
 
 class PoolProbe:
-    """Reads and changes one thing of each information type on any server of the pool: the shared film's overview, the administrator's watch history of it, a playlist, and the viewer's session limit."""
+    """Reads and changes the shared film's overview on any server of the pool."""
 
     def __init__(self, creds, apis, title):
         """Initializes the probe and seeds the pool."""
         pool_seed(creds, apis)
         self.creds, self.apis, self.title = creds, apis, title
-        self.admin = {n: creds["servers"][n]["userId"] for n in POOL_NAMES}
-        self.viewer = {n: creds["servers"][n]["viewerId"] for n in POOL_NAMES}
         self.film = {n: movie_id(apis[n], "Shared Movie") for n in POOL_NAMES}
 
     def overview(self, n):
@@ -1397,76 +946,11 @@ class PoolProbe:
         status, version = self.apis[n].call("GET", f"/Sync/Hints/Version?kind=Metadata&localItemId={self.film[n]}")
         return (version or {}).get("ServerId") if status == 200 else None
 
-    def history(self, n):
-        """Returns whether the shared film is played and whether it is a favorite on a server."""
-        data = user_data(self.apis[n], self.admin[n], self.film[n])
-        return bool(data["Played"]), bool(data["IsFavorite"])
-
-    def play(self, n, on=True):
-        """Marks the shared film played or unplayed on a server."""
-        if on:
-            self.apis[n].post(f"/UserPlayedItems/{self.film[n]}?userId={self.admin[n]}&datePlayed={time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}", expect=200)
-        else:
-            self.apis[n].call("DELETE", f"/UserPlayedItems/{self.film[n]}?userId={self.admin[n]}", expect=200)
-
-    def favorite(self, n, on=True):
-        """Marks the shared film a favorite or not on a server."""
-        if on:
-            self.apis[n].post(f"/UserFavoriteItems/{self.film[n]}?userId={self.admin[n]}", expect=200)
-        else:
-            self.apis[n].call("DELETE", f"/UserFavoriteItems/{self.film[n]}?userId={self.admin[n]}", expect=200)
-
-    def playlists(self, n):
-        """Returns the probe's playlists on a server."""
-        return playlists_of(self.apis[n], self.admin[n], self.title)
-
-    def playlist_size(self, n):
-        """How many items the one playlist of this title holds, None when there is none, -1 when there are several."""
-        found = self.playlists(n)
-        if not found:
-            return None
-        if len(found) > 1:
-            return -1
-        try:
-            return len(playlist_paths(self.apis[n], self.admin[n], found[0]["Id"]))
-        except AssertionError:
-            # Deleted between being listed and being read.
-            return None
-
-    def make_playlist(self, n):
-        """Makes a playlist of the shared film on a server and returns its id."""
-        _, made = self.apis[n].post("/Playlists", {"Name": self.title, "Ids": [self.film[n]], "UserId": self.admin[n], "MediaType": "Video"}, expect=200)
-        return made["Id"]
-
-    def delete_playlists(self, n):
-        """Deletes the probe's playlists on a server."""
-        for p in self.playlists(n):
-            # Another server's deletion may take this copy first.
-            status, body = self.apis[n].call("DELETE", f"/Items/{p['Id']}", raw=True)
-            assert status in (204, 404), f"{n}: deleting playlist {p['Id']} returned {status}: {body[:200]!r}"
-
-    def limit(self, n):
-        """Returns the viewer's session limit on a server."""
-        return self.apis[n].get(f"/Users/{self.viewer[n]}")["Policy"].get("MaxActiveSessions")
-
-    def set_limit(self, n, value):
-        """Sets the viewer's session limit on a server."""
-        policy = self.apis[n].get(f"/Users/{self.viewer[n]}")["Policy"]
-        policy["MaxActiveSessions"] = value
-        self.apis[n].post(f"/Users/{self.viewer[n]}/Policy", policy, expect=204)
-
-    def reset_history(self):
-        """Marks the shared film unplayed and not a favorite on every pool server."""
-        for n in POOL_NAMES:
-            self.play(n, False)
-            self.favorite(n, False)
-
 
 def scenario_pool_chain(creds, apis):
     """Source-a and source-b each sync with local and do not know each other."""
     probe = PoolProbe(creds, apis, "IT Chain " + uuid.uuid4().hex[:6])
     pool_shape(creds, apis, {"source-a": ["local"], "source-b": ["local"], "local": ["source-a", "source-b"]})
-    probe.reset_history()
     wait_until(lambda: pool_quiet(apis), 90, "the chain is quiet before the test")
     pool_scan(apis, POOL_NAMES)
     wait_until(lambda: pool_quiet(apis), 90, "the chain is quiet after a first scan of every server")
@@ -1483,53 +967,14 @@ def scenario_pool_chain(creds, apis):
     expect(probe.overview("source-b") == text, f"metadata: source-b took it from local on its next scan ({probe.overview('source-b')!r})")
     expect(probe.editor("source-b") == a_id, "metadata: source-b records source-a, a server it does not know, as the editor")
 
-    # History: a favorite from one end and a play from the other meet in the middle and reach both ends.
-    probe.favorite("source-a")
-    wait_until(lambda: probe.history("local") == (False, True), 60, "history: a favorite on source-a reached local as it happened")
-    probe.play("source-b")
-    wait_until(lambda: probe.history("local") == (True, True), 60, "history: a play on source-b reached local as it happened, beside the favorite")
-    wait_until(lambda: pool_quiet(apis), 90, "history: every queue drained")
-    pool_scan(apis, ["source-a", "source-b"])
-    expect(probe.history("source-a") == (True, True), f"history: source-a holds the play made at the far end ({probe.history('source-a')})")
-    expect(probe.history("source-b") == (True, True), f"history: source-b holds the favorite made at the far end ({probe.history('source-b')})")
-
-    # Playlists: made at one end, one copy on every server, and no copy shrinks the original.
-    probe.make_playlist("source-a")
-    wait_until(lambda: probe.playlist_size("local") == 1, 60, "playlists: one made on source-a reached local as it happened")
-    wait_until(lambda: pool_quiet(apis), 60, "playlists: every queue drained")
-    pool_scan(apis, ["source-b"])
-    expect(probe.playlist_size("source-b") == 1, f"playlists: source-b made one copy from local's on its next scan ({probe.playlist_size('source-b')})")
-
-    # Users: no live change exists for these, so each hop is a scan.
-    limit = 10 + (int(time.time()) % 80)
-    probe.set_limit("source-a", limit)
-    pool_scan(apis, ["local"])
-    expect(probe.limit("local") == limit, f"users: a session limit set on source-a reached local on its scan ({probe.limit('local')})")
-    pool_scan(apis, ["source-b"])
-    expect(probe.limit("source-b") == limit, f"users: and source-b on its scan of local ({probe.limit('source-b')})")
-
-    # Nothing goes round again: more scans change nothing, and the servers that made each change keep it.
+    # Nothing goes round again: more scans change nothing, and the server that made the change keeps it.
     wait_until(lambda: pool_quiet(apis), 90, "every queue drained before the chain is left to settle")
     pool_scan(apis, POOL_NAMES, rounds=2)
     wait_until(lambda: pool_quiet(apis), 90, "every queue drained after two more scans of every server")
     time.sleep(12)
     expect(pool_quiet(apis), "settled: nothing is raised once the chain agrees")
     expect(all(probe.overview(n) == text for n in POOL_NAMES), f"settled: every server holds source-a's overview ({[probe.overview(n) for n in POOL_NAMES]})")
-    expect(all(probe.history(n) == (True, True) for n in POOL_NAMES), f"settled: every server holds the play and the favorite ({[probe.history(n) for n in POOL_NAMES]})")
-    expect(all(probe.playlist_size(n) == 1 for n in POOL_NAMES), f"settled: every server holds exactly one copy of the playlist with its item ({[probe.playlist_size(n) for n in POOL_NAMES]})")
-    expect(all(probe.limit(n) == limit for n in POOL_NAMES), f"settled: every server holds the session limit ({[probe.limit(n) for n in POOL_NAMES]})")
 
-    # A deletion follows the same road.
-    probe.delete_playlists("source-a")
-    wait_until(lambda: probe.playlist_size("local") is None, 60, "playlists: deleting it on source-a deleted local's copy as it happened")
-    pool_scan(apis, ["source-b"])
-    expect(probe.playlist_size("source-b") is None, f"playlists: and source-b's copy on its next scan ({probe.playlist_size('source-b')})")
-    pool_scan(apis, POOL_NAMES)
-    expect(all(probe.playlist_size(n) is None for n in POOL_NAMES), f"playlists: no server brings it back ({[probe.playlist_size(n) for n in POOL_NAMES]})")
-
-    for n in POOL_NAMES:
-        probe.delete_playlists(n)
-    probe.reset_history()
     wait_until(lambda: pool_quiet(apis), 90, "every queue drained before the chain is taken apart")
     pool_restore(creds, apis)
 
@@ -1539,19 +984,14 @@ def scenario_pool_ring_missed(creds, apis):
     probe = PoolProbe(creds, apis, "IT Ring " + uuid.uuid4().hex[:6])
     ring = {"local": ["source-a", "source-b"], "source-a": ["local", "source-b"], "source-b": ["local", "source-a"]}
     pool_shape(creds, apis, ring)
-    probe.reset_history()
     wait_until(lambda: pool_quiet(apis), 90, "the ring is quiet before the test")
     pool_scan(apis, POOL_NAMES)
     wait_until(lambda: pool_quiet(apis), 90, "the ring is quiet after a first scan of every server")
 
-    # Source-b is cut off, changes one thing of every type, and is restarted so nothing it gathered survives.
+    # Source-b is cut off, changes the overview, and is restarted so nothing it gathered survives.
     pool_shape(creds, apis, {"local": ring["local"], "source-a": ring["source-a"], "source-b": []})
     text = f"{probe.title}, written on source-b"
-    limit = 10 + (int(time.time()) % 80)
     probe.set_overview("source-b", text)
-    probe.favorite("source-b")
-    probe.make_playlist("source-b")
-    probe.set_limit("source-b", limit)
     time.sleep(8)
     restart_container("source-b", apis["source-b"])
     pool_shape(creds, apis, ring)
@@ -1563,11 +1003,7 @@ def scenario_pool_ring_missed(creds, apis):
     wait_until(lambda: pool_quiet(apis), 90, "every queue drained after two scans of every server")
     for n in ("local", "source-a"):
         expect(probe.overview(n) == text, f"metadata: {n} took the edit from source-b, the partner it ranks last ({probe.overview(n)!r})")
-        expect(probe.history(n) == (False, True), f"history: {n} took the favorite from source-b ({probe.history(n)})")
-        expect(probe.playlist_size(n) == 1, f"playlists: {n} made one copy of source-b's playlist ({probe.playlist_size(n)})")
-        expect(probe.limit(n) == limit, f"users: {n} took the session limit from source-b ({probe.limit(n)})")
-    expect(probe.overview("source-b") == text and probe.history("source-b") == (False, True) and probe.playlist_size("source-b") == 1 and probe.limit("source-b") == limit,
-           f"source-b kept every change it made ({probe.overview('source-b')!r}, {probe.history('source-b')}, {probe.playlist_size('source-b')}, {probe.limit('source-b')})")
+    expect(probe.overview("source-b") == text, f"source-b kept the change it made ({probe.overview('source-b')!r})")
 
     # Two servers change the same thing within moments of each other. Every server ends on the later one.
     wait_until(lambda: pool_quiet(apis), 90, "the ring is quiet before two servers edit at once")
@@ -1575,21 +1011,14 @@ def scenario_pool_ring_missed(creds, apis):
     probe.set_overview("source-a", first)
     time.sleep(1.5)
     probe.set_overview("source-b", second)
-    probe.play("source-a")
     wait_until(lambda: all(probe.overview(n) == second for n in POOL_NAMES), 90, "metadata: two edits a moment apart end on the later one everywhere")
-    wait_until(lambda: all(probe.history(n) == (True, True) for n in POOL_NAMES), 90, "history: a play on one server and a favorite on another both hold everywhere")
     wait_until(lambda: pool_quiet(apis), 90, "every queue drained after the two edits")
     pool_scan(apis, POOL_NAMES)
     wait_until(lambda: pool_quiet(apis), 90, "every queue drained after one more scan of every server")
     time.sleep(12)
     expect(pool_quiet(apis), "settled: nothing is raised once the ring agrees")
     expect(all(probe.overview(n) == second for n in POOL_NAMES), f"settled: a scan did not bring the earlier edit back ({[probe.overview(n) for n in POOL_NAMES]})")
-    expect(all(probe.history(n) == (True, True) for n in POOL_NAMES), f"settled: every server still holds the play and the favorite ({[probe.history(n) for n in POOL_NAMES]})")
-    expect(all(probe.playlist_size(n) == 1 for n in POOL_NAMES), f"settled: every server still holds exactly one copy of the playlist ({[probe.playlist_size(n) for n in POOL_NAMES]})")
 
-    for n in POOL_NAMES:
-        probe.delete_playlists(n)
-    probe.reset_history()
     wait_until(lambda: pool_quiet(apis), 90, "every queue drained before the ring is taken apart")
     pool_restore(creds, apis)
 
@@ -1597,139 +1026,33 @@ def scenario_pool_ring_missed(creds, apis):
 def scenario_pool_rank(creds, apis):
     """With Precedence set to Ranked, a scan hears only the highest ranked server that holds a thing."""
     probe = PoolProbe(creds, apis, "IT Rank " + uuid.uuid4().hex[:6])
-    by_rank = dict(MetadataSyncPrecedence="Rank", PeopleSyncPrecedence="Rank", UserSyncPrecedence="Rank", PlaylistSyncPrecedence="Rank")
+    by_rank = dict(MetadataSyncPrecedence="Rank", PeopleSyncPrecedence="Rank")
     ring = {"local": ["source-a", "source-b"], "source-a": ["local", "source-b"], "source-b": ["local", "source-a"]}
     pool_shape(creds, apis, ring, **by_rank)
     wait_until(lambda: pool_quiet(apis), 90, "the ring is quiet before the test")
     pool_scan(apis, POOL_NAMES)
     wait_until(lambda: pool_quiet(apis), 90, "the ring is quiet after a first scan of every server")
-    agreed_limit = probe.limit("local")
 
-    def unannounced(name, text, limit):
-        """Changes the overview and the session limit on one server while it announces nothing."""
+    def unannounced(name, text):
+        """Changes the overview on one server while it announces nothing."""
         pool_shape(creds, apis, {**ring, name: []}, **by_rank)
         probe.set_overview(name, text)
-        probe.set_limit(name, limit)
         time.sleep(8)
         restart_container(name, apis[name])
         pool_shape(creds, apis, ring, **by_rank)
         wait_until(lambda: pool_quiet(apis), 90, f"the ring is quiet once {name} is back")
 
     low = f"{probe.title}, written on the server ranked last"
-    low_limit = 10 + (int(time.time()) % 40)
-    unannounced("source-b", low, low_limit)
+    unannounced("source-b", low)
     pool_scan(apis, ["local"], rounds=2)
     expect(probe.overview("local") != low, f"metadata: by rank, local does not take the edit from the server it ranks last ({probe.overview('local')!r})")
-    expect(probe.limit("local") != low_limit, f"users: by rank, local does not take the session limit from the server it ranks last ({probe.limit('local')})")
 
     high = f"{probe.title}, written on the server ranked first"
-    high_limit = 55 + (int(time.time()) % 40)
-    unannounced("source-a", high, high_limit)
+    unannounced("source-a", high)
     pool_scan(apis, ["local"], rounds=2)
     expect(probe.overview("local") == high, f"metadata: by rank, local takes the edit from the server it ranks first ({probe.overview('local')!r})")
-    expect(probe.limit("local") == high_limit, f"users: by rank, local takes the session limit from the server it ranks first ({probe.limit('local')})")
 
-    probe.set_limit("source-a", agreed_limit)
-    probe.set_limit("source-b", agreed_limit)
     wait_until(lambda: pool_quiet(apis), 90, "every queue drained before the ring is taken apart")
-    pool_restore(creds, apis)
-
-
-def scenario_pool_user_conflict(creds, apis):
-    """Between two servers that sync, a user's permissions follow whichever server changed them since the two last agreed."""
-    probe = PoolProbe(creds, apis, "IT Users")
-    pair = {"local": ["source-a"], "source-a": ["local"]}
-    switches = ("EnableContentDownloading", "EnableMediaConversion", "EnableLiveTvAccess")
-
-    def policy(n):
-        """Returns the viewer's permission switches on a server."""
-        held = apis[n].get(f"/Users/{probe.viewer[n]}")["Policy"]
-        return tuple(bool(held.get(k)) for k in switches)
-
-    def set_policy(n, **changes):
-        """Changes the viewer's permissions on a server."""
-        held = apis[n].get(f"/Users/{probe.viewer[n]}")["Policy"]
-        held.update(changes)
-        apis[n].post(f"/Users/{probe.viewer[n]}/Policy", held, expect=204)
-
-    def scan(*names):
-        """Runs Sync Information on each named server."""
-        for n in names:
-            run_task(apis[n], "ZooidInformation")
-
-    pool_shape(creds, apis, pair, UserSyncConflict="Permissive")
-    for n in ("local", "source-a"):
-        set_policy(n, EnableContentDownloading=False, EnableMediaConversion=False, EnableLiveTvAccess=True)
-    scan("local", "source-a", "local")
-    expect(policy("local") == policy("source-a") == (False, False, True), f"the two servers agree before the test ({policy('local')}, {policy('source-a')})")
-
-    # Changed here alone: it stays through this server's own scan, and the other server takes it.
-    set_policy("local", EnableContentDownloading=True)
-    scan("local")
-    expect(policy("local") == (True, False, True), f"a change made here is not undone by this server's scan of a server that has not changed ({policy('local')})")
-    scan("local")
-    expect(policy("local") == (True, False, True), f"nor by the scan after that ({policy('local')})")
-    scan("source-a", "local")
-    expect(policy("source-a") == (True, False, True) and policy("local") == (True, False, True), f"the other server took it on its own scan ({policy('source-a')}, {policy('local')})")
-
-    # Changed there alone: it arrives.
-    set_policy("source-a", EnableLiveTvAccess=False)
-    scan("local", "source-a")
-    expect(policy("local") == (True, False, False) and policy("source-a") == (True, False, False), f"a change made there alone is applied here ({policy('local')}, {policy('source-a')})")
-
-    # Changed on both, Permissive: each permission ends on the more generous of the two.
-    set_policy("local", EnableContentDownloading=False, EnableLiveTvAccess=True)
-    set_policy("source-a", EnableMediaConversion=True)
-    scan("local", "source-a", "local", "source-a")
-    expect(policy("local") == policy("source-a") == (True, True, True), f"Permissive: both servers end with everything either allowed ({policy('local')}, {policy('source-a')})")
-
-    # Changed on both, Restrictive: each permission ends on the stricter of the two.
-    pool_shape(creds, apis, pair, UserSyncConflict="Restrictive")
-    set_policy("local", EnableContentDownloading=False)
-    set_policy("source-a", EnableMediaConversion=False)
-    scan("local", "source-a", "local", "source-a")
-    expect(policy("local") == policy("source-a") == (False, False, True), f"Restrictive: both servers end with only what both allowed ({policy('local')}, {policy('source-a')})")
-
-    scan("local", "source-a")
-    time.sleep(8)
-    expect(pool_quiet(apis) and policy("local") == policy("source-a") == (False, False, True), "settled: more scans change nothing")
-
-    for n in ("local", "source-a"):
-        set_policy(n, EnableContentDownloading=True, EnableMediaConversion=True, EnableLiveTvAccess=True)
-    pool_restore(creds, apis)
-
-
-def scenario_pool_playlist_keep(creds, apis):
-    """With Removed playlists set to keep, a copy stays when the server it came from deletes its playlist."""
-    probe = PoolProbe(creds, apis, "IT Keep " + uuid.uuid4().hex[:6])
-    pair = {"local": ["source-a"], "source-a": ["local"]}
-    pool_shape(creds, apis, pair)
-    config = plugin_config(apis["local"])
-    config["PlaylistRemovedAction"] = "Keep"
-    save_plugin_config(apis["local"], config)
-    wait_until(lambda: pool_quiet(apis), 90, "the pair is quiet before the test")
-
-    probe.make_playlist("source-a")
-    wait_until(lambda: probe.playlist_size("local") == 1, 60, "a playlist made on source-a reached local")
-    wait_until(lambda: pool_quiet(apis), 60, "every queue drained after the playlist was made")
-
-    probe.delete_playlists("source-a")
-    wait_until(lambda: pool_quiet(apis), 60, "every queue drained after the deletion")
-    time.sleep(6)
-    expect(probe.playlist_size("local") == 1, f"local keeps its copy when source-a deletes the playlist ({probe.playlist_size('local')})")
-    pool_scan(apis, ["source-a", "local", "source-a"])
-    expect(probe.playlist_size("source-a") is None, f"the kept copy is not handed back to the server that deleted it ({probe.playlist_size('source-a')})")
-    expect(probe.playlist_size("local") == 1, f"and scans leave the kept copy alone ({probe.playlist_size('local')})")
-
-    # Edited here afterwards, it is a newer change than the deletion, and source-a takes it back.
-    kept = probe.playlists("local")[0]
-    apis["local"].post(f"/Playlists/{kept['Id']}/Items?ids={movie_id(apis['local'], 'Only A (2021)')}&userId={probe.admin['local']}", None, expect=204)
-    wait_until(lambda: probe.playlist_size("source-a") == 2, 90, "edited here after the deletion, the playlist goes back to source-a with both items")
-    wait_until(lambda: pool_quiet(apis), 60, "every queue drained after the edit")
-
-    for n in ("local", "source-a"):
-        probe.delete_playlists(n)
-    wait_until(lambda: pool_quiet(apis), 90, "every queue drained before the pair is taken apart")
     pool_restore(creds, apis)
 
 
@@ -1771,13 +1094,13 @@ def scenario_peer_endpoint_auth(creds, apis):
     e = creds["servers"]["local"]
     anon = Api("local", SERVERS["local"]["port"], "it-anon")
     routes = (("GET", "/Sync/Peer/Capabilities"), ("GET", "/Sync/Peer/Link?serverId=x"), ("POST", "/Sync/Peer/Queue"),
-              ("POST", "/Sync/Peer/Complete"), ("GET", "/Sync/Peer/Status"), ("POST", "/Sync/Peer/Versions"), ("POST", "/Sync/Peer/History"),
+              ("POST", "/Sync/Peer/Complete"), ("GET", "/Sync/Peer/Status"), ("POST", "/Sync/Peer/Versions"),
               ("GET", "/Sync/Peer/Interest?serverId=x"), ("POST", "/Sync/Peer/Lookup"),
               ("GET", "/Sync/Hints"), ("POST", "/Sync/Hints/Run"), ("POST", "/Sync/Hints/CheckPeer"),
               ("GET", "/Sync/Hints/Version?kind=People&name=x"), ("DELETE", "/Sync/Hints/Outbound/1"), ("DELETE", "/Sync/Hints/Inbound/1"),
               ("DELETE", "/Sync/Servers/x/Rows"),
               ("GET", "/Sync/Items"), ("GET", "/Sync/ImageProxy?itemId=00000000000000000000000000000000"), ("GET", "/Sync/MetadataItems"),
-              ("GET", "/Sync/HistoryItems"), ("GET", "/Sync/PeopleItems"), ("GET", "/Sync/UserSyncUsers"), ("POST", "/Sync/TestConnection"),
+              ("GET", "/Sync/PeopleItems"), ("POST", "/Sync/TestConnection"),
               ("POST", "/Sync/Tasks/ZooidDownloadContent/Run"), ("POST", "/Sync/Reset/All"))
     refused = 0
     for method, path in routes:
@@ -1803,8 +1126,8 @@ def scenario_peer_endpoint_auth(creds, apis):
     expect(status == 200 and removed and all(v == 0 for v in removed.values()), "forgetting an unknown server removes nothing and answers with the counts")
 
     # An administrator's key alone does not make a caller a peer. A request that names a configured
-    # server as its sender must carry the secret that server was issued, so a forged batch, a forged
-    # completion, and a forged history negotiation are refused with 428 until the real server pairs.
+    # server as its sender must carry the secret that server was issued, so a forged batch and a forged
+    # completion are refused with 428 until the real server pairs.
     configure_server(creds, local, "local", ["source-a"], {"source-a": "Sync"})
     a_id = creds["servers"]["source-a"]["serverId"]
     status, body = admin.call("POST", "/Sync/Peer/Queue", {"SenderServerId": a_id, "Items": []})
@@ -1813,10 +1136,6 @@ def scenario_peer_endpoint_auth(creds, apis):
     expect(status == 428, f"a completion naming source-a as sender without its pairing secret is refused with 428 ({status})")
     status, body = admin.call("POST", "/Sync/Peer/Complete", {"Items": []})
     expect(status == 400, f"a completion with no sender is malformed ({status})")
-    status, body = admin.call("POST", "/Sync/Peer/History", {"SenderServerId": a_id, "Items": []})
-    expect(status == 428, f"a history negotiation naming source-a as sender without its pairing secret is refused with 428 ({status})")
-    status, body = admin.call("POST", "/Sync/Peer/History", {"SenderServerId": "not-a-configured-server", "Items": []})
-    expect(status == 200, f"a history negotiation from a server this one does not list still negotiates, with nothing recorded ({status})")
     status, body = admin.call("GET", "/Sync/Peer/Status")
     expect(status == 400, f"a status read that does not name the asking server is malformed ({status})")
     other = Api("local", SERVERS["local"]["port"], "it-key")
@@ -1862,7 +1181,7 @@ def scenario_push_responses(creds, apis):
     e = creds["servers"]["local"]
     # 409: source-b wants metadata but does not list local. 403: a bad key for source-a. 404: a path with no plugin behind it.
     configure_server(creds, apis["source-b"], "source-b", [], **INFO_FLAGS)
-    configure_server(creds, apis["source-a"], "source-a", ["local"], {"local": "Sync"}, EnableHistorySync=True, HistorySyncNegotiate=True,
+    configure_server(creds, apis["source-a"], "source-a", ["local"], {"local": "Sync"},
                      EnableMetadataSync=False, EnablePeopleSync=True, PeopleSyncImages=True)
     configure_server(creds, local, "local", ["source-a", "source-b"], {"source-a": "Sync", "source-b": "Sync"}, **INFO_FLAGS)
     config = plugin_config(local)
@@ -2013,10 +1332,8 @@ def scenario_non_admin_peer_key(creds, apis):
     ea, el = creds["servers"]["source-a"], creds["servers"]["local"]
     status, auth = a.post("/Users/AuthenticateByName", {"Username": "viewer", "Pw": ""}, expect=200)
     viewer_token = auth["AccessToken"]
-    user_flags = dict(EnableUserSync=True, UserSyncPolicy=True, UserSyncConfiguration=True, UserSyncProfileImage=True)
     configure_server(creds, local, "local", ["source-a"], {"source-a": "Sync"}, EnableContentSync=True, DownloadNewContentMode="Enabled",
-                     ReplaceExistingContentMode="Enabled", DeleteMissingContentMode="Disabled", MinimumFreeDiskSpaceGb=0,
-                     EnableHistorySync=True, HistorySyncNegotiate=True, **INFO_FLAGS, **user_flags)
+                     ReplaceExistingContentMode="Enabled", DeleteMissingContentMode="Disabled", MinimumFreeDiskSpaceGb=0, **INFO_FLAGS)
     config = plugin_config(local)
     entry = next(s for s in config["Servers"] if s["Name"] == "source-a")
     entry["ApiKey"] = viewer_token
@@ -2024,7 +1341,7 @@ def scenario_non_admin_peer_key(creds, apis):
     entry["AuthenticatedUserId"] = ea["viewerId"]
     entry["UserMappings"] = [{"SourceUserId": ea["viewerId"], "SourceUserName": "viewer", "LocalUserId": el["viewerId"], "LocalUserName": "viewer", "IsEnabled": True}]
     save_plugin_config(local, config)
-    configure_server(creds, a, "source-a", ["local"], {"local": "Sync"}, EnableHistorySync=True, HistorySyncNegotiate=True, **INFO_FLAGS, **user_flags)
+    configure_server(creds, a, "source-a", ["local"], {"local": "Sync"}, **INFO_FLAGS)
 
     status, t = local.post("/Sync/TestConnection", {"ServerUrl": entry["Url"], "ApiKey": "__JPK_SECRET_KEPT__", "ServerKey": entry["Key"], "AllowPrivateNetwork": True}, expect=200)
     expect(t["Success"] and t.get("IsAdministrator") is False, "the connection test reports the key as a standard user's")
@@ -2043,21 +1360,14 @@ def scenario_non_admin_peer_key(creds, apis):
         h = hints(local)
         return not h["Inbound"] and not hints(a)["Outbound"]
 
-    # History: a play by the viewer on source-a reaches local's viewer, one way.
-    ai = movie_id(a, "Shared Movie"); li = movie_id(local, "Shared Movie")
-    a.call("DELETE", f"/UserPlayedItems/{ai}?userId={ea['viewerId']}", expect=200)
-    local.call("DELETE", f"/UserPlayedItems/{li}?userId={el['viewerId']}", expect=200)
-    wait_until(queues_empty, 60, "queues are quiet before the history check")
-    synced_before = synced_count(local, "source-a")
-    a.post(f"/UserPlayedItems/{ai}?userId={ea['viewerId']}&datePlayed={time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}", expect=200)
-    wait_until(lambda: user_data(local, el["viewerId"], li)["Played"], 90, "history: a play by the viewer on source-a reached local with the viewer's key")
-    wait_until(lambda: not hints(local)["Inbound"], 60, "history: local finished the hint")
-    wait_until(lambda: not hints(a)["Outbound"], 60, "history: local reported completion with the whitelisted viewer's key")
-
     # Metadata.
+    wait_until(queues_empty, 60, "queues are quiet before the metadata check")
+    synced_before = synced_count(local, "source-a")
     stamp = f"Non admin metadata {time.strftime('%H:%M:%S')}"
     set_overview(a, "Movie", "Only A", stamp)
     wait_until(lambda: overview(local, "Movie", "Only A") == stamp, 90, "metadata: an edit on source-a reached local with the viewer's key")
+    wait_until(lambda: not hints(local)["Inbound"], 60, "metadata: local finished the hint")
+    wait_until(lambda: not hints(a)["Outbound"], 60, "metadata: local reported completion with the whitelisted viewer's key")
 
     # People.
     bio = f"Alice non admin {time.strftime('%H:%M:%S')}"
@@ -2074,7 +1384,7 @@ def scenario_non_admin_peer_key(creds, apis):
     a.post("/Library/Refresh", None, expect=204)
     target = os.path.join(STATE, "media", "local", "Movies", title, f"{title}.mp4")
     wait_until(lambda: os.path.exists(target), 150, "content: a file added on source-a was downloaded by local with the viewer's key")
-    wait_until(lambda: synced_count(local, "source-a") >= synced_before + 4, 90, "local summed the history, metadata, people, and content changes it applied into summary entries")
+    wait_until(lambda: synced_count(local, "source-a") >= synced_before + 3, 90, "local summed the metadata, people, and content changes it applied into summary entries")
 
     configure_server(creds, a, "source-a", [])
     configure_local(creds, local, ["source-a", "source-b"])
@@ -2083,7 +1393,7 @@ def scenario_non_admin_peer_key(creds, apis):
 def scenario_dashboard_endpoints(creds, apis):
     """The dashboard's bulk and status endpoints answer as the pages expect: every module's Retry errors queues errored rows without listing them, an unknown status is refused, a peer reads only its own queue, and the queue overview answers with its parts."""
     local = apis["local"]
-    for route in ("HistoryItems/Queue", "MetadataItems/Queue", "PeopleItems/Queue", "UserItems/Queue"):
+    for route in ("MetadataItems/Queue", "PeopleItems/Queue"):
         status, body = local.call("POST", f"/Sync/{route}", {"Ids": [], "Status": "Errored"})
         expect(status == 200 and isinstance((body or {}).get("Updated"), int), f"{route} queues every errored row from a status alone ({status})")
         status, _ = local.call("POST", f"/Sync/{route}", {"Ids": [], "Status": "NotAStatus"})
@@ -2236,7 +1546,7 @@ def set_storage(api, server, library, mode):
 
 
 def scenario_links(creds, apis):
-    """A Link mapping writes a .strm that streams from the source through both servers, while copies already there stay copies, and history matches the link in both directions."""
+    """A Link mapping writes a .strm that streams from the source through both servers, while copies already there stay copies."""
     local, a = apis["local"], apis["source-a"]
     lu, au = creds["servers"]["local"]["userId"], creds["servers"]["source-a"]["userId"]
     # Jellyfin derives an item's id from its path, and a pool that keeps removed rows would hand a
@@ -2386,24 +1696,6 @@ def scenario_links(creds, apis):
         links = local.get("/Sync/Peer/Links")["Links"]
         expect(any(l["LinkPath"].endswith(f"{title}.strm") and l["CopiedPath"].endswith(f"{title}.mp4") for l in links),
                "local lists its link with the path its copy would have")
-
-        configure_local(creds, local, ["source-a"], EnableHistorySync=True, HistorySyncNegotiate=True, EnableContentSync=False)
-        local.post(f"/UserPlayedItems/{item['Id']}?userId={lu}&datePlayed=2026-10-01T10:00:00Z", expect=200)
-        run_task(local, "ZooidRefreshHistoryTable")
-        history = [r for r in local.get("/Sync/HistoryItems?take=500")["Items"] if title in (r.get("ItemName") or "")]
-        expect(any(r.get("LocalItemId", "").replace("-", "") == item["Id"].replace("-", "") for r in history), "local's history matches the source film to the link")
-        run_task(local, "ZooidMissingHistory")
-        expect(user_data(a, au, source_item["Id"])["Played"], "a play recorded on the link reaches the source's real file")
-        expect(user_data(a, av, source_item["Id"]).get("PlayCount") == 1 and user_data(local, lv, item["Id"]).get("PlayCount") == 1,
-               "history sync does not double a play the source already counted")
-
-        configure_server(creds, a, "source-a", ["local"], {"local": "Pull"}, EnableHistorySync=True)
-        set_linking(a, "local", True)
-        run_task(a, "ZooidRefreshHistoryTable")
-        reverse = [r for r in a.get("/Sync/HistoryItems?take=500")["Items"] if title in (r.get("ItemName") or "")]
-        expect(any(r.get("LocalItemId", "").replace("-", "") == source_item["Id"].replace("-", "") for r in reverse),
-               "reading local, source-a matches local's link to its own file")
-        expect(all(not (r.get("SourcePath") or "").endswith(".strm") for r in reverse), "source-a records the link by the copy's path")
 
         set_linking(a, "local", False)
         status, _ = local.call("GET", f"/Videos/{item['Id']}/stream?static=true&mediaSourceId={source['Id']}", raw=True)
@@ -4302,15 +3594,10 @@ def scenario_link_embedded_subtitles(creds, apis):
 SCENARIOS = [
     ("content priority across two sources, movies and a show", scenario_content_priority),
     ("reordering re-homes a shared item without deleting", scenario_reorder_rehomes),
-    ("history negotiates both ways with the source", scenario_history_negotiation),
-    ("history: a part switched off is left alone both ways", scenario_history_field_off),
     ("metadata, images, and people carry over by type", scenario_metadata_by_type),
     ("people sync carries bios and images", scenario_people_sync),
-    ("user sync carries policy, configuration, and avatar", scenario_user_sync),
-    ("history hints travel across three servers without loops", scenario_hints_three_servers),
-    ("history: a base made stale by a third server does not revert a newer edit", scenario_history_stale_base),
     ("metadata and people hints, newest edit wins, scan keeps newer local", scenario_item_hints),
-    ("content hints across the pool, user settings by task", scenario_content_and_user_hints),
+    ("content hints across the pool", scenario_content_hints),
     ("file changes: renames, new containers, rewrites, and removals reach a copy", lambda c, a: scenario_file_changes(c, a, "Copy")),
     ("file changes: renames, new containers, rewrites, and removals reach a link", lambda c, a: scenario_file_changes(c, a, "Link")),
     ("peer and operator endpoints require Jellyfin authentication", scenario_peer_endpoint_auth),
@@ -4319,12 +3606,7 @@ SCENARIOS = [
     ("queue: failed changes are retried or dismissed together", scenario_queue_failed_rows),
     ("a standard user's key still receives every category", scenario_non_admin_peer_key),
     ("dashboard bulk and status endpoints", scenario_dashboard_endpoints),
-    ("playlist changes and deletions travel by hints", scenario_playlist_hints),
     ("the whitelist guards the peer routes", scenario_whitelist),
-    ("playlists on pull follow the parent", scenario_playlist_pull),
-    ("playlists on push override the receiver", scenario_playlist_push),
-    ("playlist sharing and public access are copied", scenario_playlist_sharing),
-    ("a standard user's key copies the playlists it can see", scenario_playlist_standard_user),
     ("removed files set to Ignore hide whole titles only", scenario_removed_files_ignore),
     ("links stream from the source and match across servers", scenario_links),
     ("links: seeking reads exactly the bytes asked for", scenario_link_ranges),
@@ -4360,8 +3642,6 @@ SCENARIOS = [
     ("pool: a chain of servers that do not all know each other", scenario_pool_chain),
     ("pool: a ring of equals carries a missed change by scan", scenario_pool_ring_missed),
     ("pool: by rank, only the highest ranked server is heard", scenario_pool_rank),
-    ("pool: user settings go both ways, and Permissive and Restrictive settle a clash", scenario_pool_user_conflict),
-    ("pool: a kept playlist copy is not handed back", scenario_pool_playlist_keep),
 ]
 
 _failures = []

@@ -24,7 +24,7 @@ Which server this is and what it applies. A `404` means the plugin is not instal
   "PluginVersion": "12.4.1.0",
   "ProtocolVersion": 1,
   "MinProtocolVersion": 1,
-  "Accepts": ["History", "Metadata", "People", "Content"],
+  "Accepts": ["Metadata", "People", "Content"],
   "Features": ["Link"],
   "ServerTime": "2026-10-03T19:30:47.9590000Z"
 }
@@ -84,7 +84,6 @@ Offer a batch of change hints. A hint says what changed and where, never the val
       "Key": "9c1e0f…",
       "ItemPath": "/media/Movies/Only A (2021)/Only A (2021).mp4",
       "ItemId": "9c1e0f…",
-      "UserId": null,
       "UserName": null,
       "VersionServerId": "2f40d5…",
       "VersionTimestamp": "2026-10-03T19:30:47Z",
@@ -94,7 +93,7 @@ Offer a batch of change hints. A hint says what changed and where, never the val
 }
 ```
 
-`Recorded` says whether the change was made by hand (`true`) or is a provider's work such as a poster a scan fetched (`false`). Provider work is applied only where the receiver has recorded no edit of its own and leaves no version behind. `Kind` is one of `History`, `Metadata`, `People`, `Content`, or `Playlists`. `Users` is declined, since user settings travel on the scheduled task only. A `Playlists` hint is keyed by the id of the playlist it was first made as, carries the owner in `UserId`, and an `ItemType` of `Playlist` or `PlaylistCopy`, or `PlaylistDeleted` or `PlaylistCopyDeleted` when it was deleted. A copy is a playlist Zooid made from another server's, which matters because Jellyfin gives two playlists with the same name the same id on different servers. `Key` is the sender's own key for the object. It is the item id for metadata and content, the user id for users, the person's name for people, and `userId|itemId` for history. `ItemPath` and `UserName` are what the receiver maps through its own library and user mappings for the sender.
+`Recorded` says whether the change was made by hand (`true`) or is a provider's work such as a poster a scan fetched (`false`). Provider work is applied only where the receiver has recorded no edit of its own and leaves no version behind. `Kind` is one of `Metadata`, `People`, or `Content`. `Key` is the sender's own key for the object. It is the item id for metadata and content, and the person's name for people. `UserName` carries the person's name on a people hint. `ItemPath` is what the receiver maps through its own library mappings for the sender.
 
 The answer is one result per hint, in request order, each with a `Code` and the `Reason` when it is not `Queued`. `Queued` is stored and applied in turn. `NoLocalItem` is stored but parked until the local item arrives, and the receiver holds it, so the sender treats it as done the same as every other code.
 
@@ -163,13 +162,12 @@ The hints the server named by `serverId` sent this one that are still queued, an
 
 ### GET /Sync/Peer/Interest?serverId={id}
 
-What this server wants from the server named by `serverId`. It lists the kinds whose sync type is on, the source roots it maps with their whitelists and blacklists, and the source users it maps. The caller must be that server, paired. A sender reads it every minute and queues nothing outside it. `Revision` changes whenever any of it does, and a new revision lets every held back hint for this server go again. A server this one does not pull from is answered with an empty interest.
+What this server wants from the server named by `serverId`. It lists the kinds whose sync type is on, and the source roots it maps with their whitelists and blacklists. The caller must be that server, paired. A sender reads it every minute and queues nothing outside it. `Revision` changes whenever any of it does, and a new revision lets every held back hint for this server go again. A server this one does not pull from is answered with an empty interest.
 
 ```json
 {
-  "Kinds": ["History", "Metadata", "People", "Content"],
+  "Kinds": ["Metadata", "People", "Content"],
   "Libraries": [ { "Root": "/media/Movies", "FilterMode": "Blacklist", "Filtered": ["/media/Movies/Home Videos"] } ],
-  "Users": ["5c0a71…"],
   "Revision": "9F2C41B07A1D3E55"
 }
 ```
@@ -183,14 +181,6 @@ Finds one of this server's items, so the metadata provider on a server that pull
 ```
 
 Answers `{ "Found": true, "ItemId": "9c1e0f…", "ItemType": "Movie" }`, or `{ "Found": false }`. The caller then reads the item through Jellyfin's own API.
-
-### GET /Sync/Peer/Playlists?serverId={id}&id={id}
-
-Every playlist on this server with its owner, shares, open access, and items in order, so a server that pulls from this one can copy them to the right users. Any whitelisted caller may call it, and it records nothing. `serverId` names the caller. When this server lists it, only playlists owned by users it maps are returned. `id` limits the answer to one playlist. A standard user only gets playlists they can see, and only the items they can see. Each item carries its id and path, and the caller finds its own copy by path. `RootId` is the id of the playlist it was first made as, and `IsCopy` says whether Zooid made it from another server's playlist.
-
-```json
-{ "Playlists": [ { "Id": "5d2c…", "Name": "Road Trip", "MediaType": "Audio", "OwnerUserId": "0f8f…", "OpenAccess": false, "Shares": [ { "UserId": "7c9e…", "CanEdit": false } ], "Entries": [ { "ItemId": "9c1e…", "Path": "/media/Music/Artist/Album/01 Song.flac" } ] } ] }
-```
 
 ### POST /Sync/Peer/Segments
 
@@ -222,36 +212,6 @@ The versions this server holds for a batch of its own keys. Used by the full sca
 ```json
 { "Items": [ { "Kind": "Metadata", "Key": "9c1e0f…", "ServerId": "…", "Timestamp": "2026-10-03T19:30:47Z" } ] }
 ```
-
-### POST /Sync/Peer/History
-
-Negotiate watch history. Each entry proposes a merged state for one of the receiver's user and item pairs and says what the sender believes the receiver currently holds. The receiver writes only when its live state still matches `Expected`, answers `Stale` with its live state otherwise, and records the agreed state in its own row for the sender so both sides merge three way from the same base next time. A sender the receiver lists must be paired, since the agreement is recorded against that sender's row. A sender it does not list negotiates as any whitelisted caller may and nothing is recorded. A standard user only negotiates entries for their own user, and every other entry answers `Failed`. At most 500 entries per request.
-
-```json
-{
-  "SenderServerId": "…",
-  "Items": [
-    {
-      "UserId": "receiver user id",
-      "ItemId": "receiver item id",
-      "Expected": { "Played": true, "PlayCount": 1, "PlaybackPositionTicks": 0, "LastPlayedDate": "…", "IsFavorite": false },
-      "Proposed": { "Played": true, "PlayCount": 2, "PlaybackPositionTicks": 0, "LastPlayedDate": "…", "IsFavorite": true },
-      "SenderUserId": "sender user id",
-      "SenderItemId": "sender item id"
-    }
-  ]
-}
-```
-
-```json
-{
-  "Items": [
-    { "UserId": "…", "ItemId": "…", "Outcome": "Applied", "Reason": null, "Current": { "Played": true, "PlayCount": 2, "PlaybackPositionTicks": 0, "LastPlayedDate": "…", "IsFavorite": true } }
-  ]
-}
-```
-
-`Outcome` is `Applied`, `Unchanged`, `Stale`, `NotFound`, or `Failed`. A null field in a state means no opinion and matches anything.
 
 ### Link Routes
 
@@ -396,13 +356,13 @@ Both queues on this server and the delivery state of every peer it sends to.
 ```json
 {
   "Pending": 0,
-  "Gathering": [ { "Kind": "Metadata", "Change": "Metadata for Only A (2021)", "Title": "Only A", "Subtitle": "2021", "ItemId": "…", "UserId": null, "UserName": null, "EditedAt": "…", "DueAt": "…", "Recorded": true } ],
+  "Gathering": [ { "Kind": "Metadata", "Change": "Metadata for Only A (2021)", "Title": "Only A", "Subtitle": "2021", "ItemId": "…", "EditedAt": "…", "DueAt": "…", "Recorded": true } ],
   "Outbound": [
-    { "Id": 42, "HintId": "…:42", "PeerKey": "…", "PeerName": "source-a", "Kind": "Metadata", "Key": "…", "Title": "Only A", "Subtitle": "2021", "ItemId": "…", "ItemPath": "…", "UserId": null, "UserName": null,
+    { "Id": 42, "HintId": "…:42", "PeerKey": "…", "PeerName": "source-a", "Kind": "Metadata", "Key": "…", "Title": "Only A", "Subtitle": "2021", "ItemId": "…", "ItemPath": "…", "UserName": null,
       "State": "Sent", "Attempts": 1, "NextAttempt": "…", "SentAt": "…", "LastError": null, "CreatedAt": "…" }
   ],
-  "Inbound": [ { "Id": 7, "HintId": "…", "OriginServerId": "…", "Kind": "History", "Key": "…", "ReceivedAt": "…", "Attempts": 0, "LastError": null } ],
-  "Peers": [ { "Key": "…", "Name": "source-a", "LastAttempt": "…", "PausedUntil": null, "Reason": null, "Sends": ["History", "Metadata", "People"] } ]
+  "Inbound": [ { "Id": 7, "HintId": "…", "OriginServerId": "…", "Kind": "People", "Key": "…", "ReceivedAt": "…", "Attempts": 0, "LastError": null } ],
+  "Peers": [ { "Key": "…", "Name": "source-a", "LastAttempt": "…", "PausedUntil": null, "Reason": null, "Sends": ["Metadata", "People"] } ]
 }
 ```
 
@@ -427,7 +387,7 @@ What the **Servers** page's **Check link** button calls. Judges a server entry a
   "Reachable": true, "ServerName": "source-a", "ServerId": "…",
   "HasPlugin": true, "PluginVersion": "12.4.1.0", "Incompatible": false,
   "ListsThisServer": true, "PeerMode": "Sync", "SendsToThisServer": true,
-  "Accepts": ["History", "Metadata", "People"],
+  "Accepts": ["Metadata", "People"],
   "ClockSkewSeconds": 0,
   "Paired": true, "PairingError": null,
   "PeerAccessLevel": "Administrator", "PeerAccessUser": null, "PeerCanDownload": true,
@@ -435,7 +395,7 @@ What the **Servers** page's **Check link** button calls. Judges a server entry a
   "Headline": "Ready. Changes travel both ways as they happen.",
   "Details": [
     { "Title": "Its entry for this server", "Text": "Zooid 12.4.1.0 there has this server on its Servers tab.", "Badge": "Sync", "State": "ok" },
-    { "Title": "What it applies from this server", "Text": "Watch history, metadata, and people. Off there: files, user settings, and playlists.", "Badge": "3 of 6", "State": "limited" }
+    { "Title": "What it applies from this server", "Text": "Metadata and people. Off there: files.", "Badge": "2 of 3", "State": "limited" }
   ],
   "Message": "Ready. Zooid 12.4.1.0 there lists this server as Sync, so changes travel both ways as they happen."
 }
@@ -443,9 +403,9 @@ What the **Servers** page's **Check link** button calls. Judges a server entry a
 
 `Severity` is `ok`, `warn`, or `error`, which the page shows as green, orange, or red. `Headline` is the verdict in one line and `Details` holds one line for each thing learned. These are how the other server lists this one, which way changes travel, what it applies, the access it holds here, pairing, and the clocks when they differ. A line's `State` is `ok`, `limited`, `no`, or `none` when it is not known, which colors its badge. `Details` is empty when the check ended before the link could be judged, and `Message` then says why. `Incompatible` is true when the two servers' protocols do not overlap, and the **Servers** page then refuses to save the entry as Push or Sync, or with a library kept as links. `Message` always holds the whole answer as sentences.
 
-### GET /Sync/Hints/Version?kind={kind}&localItemId={id}&localUserId={id}&name={name}
+### GET /Sync/Hints/Version?kind={kind}&localItemId={id}&name={name}
 
-The version an object carries on this server, which is the server that last edited it and when. Pass `localItemId` for `Metadata` and `Content`, `localUserId` for `Users`, both for `History`, and `name` for `People`. Answers `204` when no edit has been recorded.
+The version an object carries on this server, which is the server that last edited it and when. Pass `localItemId` for `Metadata` and `Content`, and `name` for `People`. Answers `204` when no edit has been recorded.
 
 ```json
 { "ServerId": "…", "ServerName": "source-a", "Timestamp": "2026-10-03T19:30:47Z", "IsThisServer": false }
@@ -470,7 +430,7 @@ Discard one row from either queue by its `Id`. A discarded inbound row is report
 Removes every sync row and queued hint that came from one server entry, by the entry's `Key`. `serverId` is the removed server's Jellyfin id, so the hints it sent go too. The **Servers** page calls this after a server is removed. The links that streamed from that server are removed with their rows. Files already downloaded are not touched.
 
 ```json
-{ "Content": 11, "History": 4, "Metadata": 11, "People": 1, "Users": 2, "Hints": 0 }
+{ "Content": 11, "Metadata": 11, "People": 1, "Hints": 0 }
 ```
 
 ## Configuration Routes
@@ -538,12 +498,10 @@ A count answers the rows in each status, with the last failed run when there is 
 | Sync type | List | One row | Count |
 | :--- | :--- | :--- | :--- |
 | Content | `GET /Sync/Items` | | `GET /Sync/Status` |
-| History | `GET /Sync/HistoryItems` | | `GET /Sync/HistoryStatus` |
 | Metadata | `GET /Sync/MetadataItems` | `GET /Sync/MetadataItems/{id}` | `GET /Sync/MetadataStatus` |
 | People | `GET /Sync/PeopleItems` | `GET /Sync/PeopleItems/{id}` | `GET /Sync/PeopleStatus` |
-| Users | `GET /Sync/UserSyncUsers` | `GET /Sync/UserSyncUsers/{sourceUserId}/{localUserId}` | `GET /Sync/UserStatus` |
 
-Extra filters are `sourceUserId` for History and `sourceLibraryId` for Metadata. Content takes `pendingType`, `cached`, `storage`, and `serverKey`, described under [Content](#content). A Metadata or People row read on its own carries this server's live values and the measured sizes of the source's images. A Users list has one row for each pair of source user and local user, and the row read on its own holds every row of that pair. The Content count also splits `Pending` into `PendingDownload`, `PendingReplacement`, `PendingDeletion`, and `Deleting`. The Metadata count adds `LastSyncTime` and `LibraryCount`, and the People count adds `LastSyncTime` and `PersonCount`.
+An extra filter is `sourceLibraryId` for Metadata. Content takes `pendingType`, `cached`, `storage`, and `serverKey`, described under [Content](#content). A Metadata or People row read on its own carries this server's live values and the measured sizes of the source's images. The Content count also splits `Pending` into `PendingDownload`, `PendingReplacement`, `PendingDeletion`, and `Deleting`. The Metadata count adds `LastSyncTime` and `LibraryCount`, and the People count adds `LastSyncTime` and `PersonCount`.
 
 ### Ignoring and Queueing Rows
 
@@ -552,12 +510,10 @@ One row or many go through the same routes. Each takes the rows to act on and an
 | Sync type | Ignore | Queue | Body |
 | :--- | :--- | :--- | :--- |
 | Content | `POST /Sync/IgnoreItems` | `POST /Sync/QueueItems` | `{ "SourceItemIds": ["…"] }` |
-| History | `POST /Sync/HistoryItems/Ignore` | `POST /Sync/HistoryItems/Queue` | `{ "Ids": [12] }` |
 | Metadata | `POST /Sync/MetadataItems/Ignore` | `POST /Sync/MetadataItems/Queue` | `{ "Ids": [12] }` |
 | People | `POST /Sync/PeopleItems/Ignore` | `POST /Sync/PeopleItems/Queue` | `{ "Ids": [12] }` |
-| Users | `POST /Sync/UserSyncUsers/Ignore` | `POST /Sync/UserSyncUsers/Queue` | `{ "UserMappings": [{ "SourceUserId": "…", "LocalUserId": "…" }] }` |
 
-The History, Metadata, People, and Users queue routes answer `{ "Updated": 2, "Requested": 2, "Failed": [] }`. History rows may also be named by `Items` of `{ "SourceUserId", "SourceItemId" }`. `POST /Sync/UserItems/Queue` queues single Users rows by `Ids`. A queue route for History, Metadata, People, or `UserItems` given no ids and a `Status` queues every row in that status, which is how **Retry** reaches every errored row and not only the loaded page.
+The Metadata and People queue routes answer `{ "Updated": 2, "Requested": 2, "Failed": [] }`. A queue route for Metadata or People given no ids and a `Status` queues every row in that status, which is how **Retry** reaches every errored row and not only the loaded page.
 
 ### Content
 
@@ -667,7 +623,7 @@ What the **Statistics** page charts.
 }
 ```
 
-`Types` lists only the sync types that are on, as `Content`, `History`, `Metadata`, `People`, and `User`, each with up to its last 10 scans, oldest first. `LinkStreams` is null unless a server entry may link to this server. It does not depend on any sync type being on. It holds 30 days, oldest first and in this server's own time, and one entry for each such server with a count for every day.
+`Types` lists only the sync types that are on, as `Content`, `Metadata`, and `People`, each with up to its last 10 scans, oldest first. `LinkStreams` is null unless a server entry may link to this server. It does not depend on any sync type being on. It holds 30 days, oldest first and in this server's own time, and one entry for each such server with a count for every day.
 
 ### Activity
 
@@ -690,22 +646,20 @@ Starts one of Zooid's refresh or sync tasks now, as the **Refresh** and **Sync**
 | Sync type | Refresh | Sync |
 | :--- | :--- | :--- |
 | Content | `ZooidUpdateTables` | `ZooidDownloadContent` |
-| History | `ZooidRefreshHistoryTable` | `ZooidMissingHistory` |
 | Metadata | `ZooidRefreshMetadataTable` | `ZooidMissingMetadata` |
 | People | `ZooidRefreshPeopleTable` | `ZooidMissingPeople` |
-| Users | `ZooidRefreshUserTable` | `ZooidMissingUserData` |
 
 #### GET /Sync/Tables
 
 Counts the rows each sync table holds, by the name its reset takes. **Troubleshooting** grays the tile of a table that is empty.
 
 ```json
-{ "Content": 128, "History": 4210, "Metadata": 96, "People": 0, "Playlists": 3, "Users": 0 }
+{ "Content": 128, "Metadata": 96, "People": 0 }
 ```
 
 #### POST /Sync/Reset/{table}
 
-Empties one sync table, as the resets on the **Troubleshooting** page do. `table` is `Content`, `History`, `Metadata`, `People`, `Playlists`, or `Users`. `Playlists` forgets which playlists are copies of another server's, which the next playlist sync works out again from the copies themselves. `All` deletes the whole sync database and creates it again. Tracking is forgotten and media is never touched. Answers `404` for any other name.
+Empties one sync table, as the resets on the **Troubleshooting** page do. `table` is `Content`, `Metadata`, or `People`. `All` deletes the whole sync database and creates it again. Tracking is forgotten and media is never touched. Answers `404` for any other name.
 
 #### GET /Sync/Translations?language={code}
 

@@ -43,10 +43,10 @@ public sealed class RunFailureLogTests
     {
         var config = new FakeConfigManager();
 
-        Record(config, "History", "Sync", "no scan server is reachable");
+        Record(config, "People", "Sync", "no scan server is reachable");
 
         var failure = Assert.Single(config.Configuration.LastRunFailures);
-        Assert.Equal("History", failure.ModuleKey);
+        Assert.Equal("People", failure.ModuleKey);
         Assert.Equal("Sync", failure.Phase);
         Assert.Equal("no scan server is reachable", failure.Reason);
         Assert.False(failure.Reported);
@@ -65,7 +65,7 @@ public sealed class RunFailureLogTests
         var config = new FakeConfigManager();
         config.Configuration.LastRunFailures.Add(new SyncRunFailure
         {
-            ModuleKey = "History",
+            ModuleKey = "People",
             Phase = "Sync",
             Reason = "old reason",
             Timestamp = Old.AddDays(1),
@@ -73,7 +73,7 @@ public sealed class RunFailureLogTests
             Reported = true
         });
 
-        Record(config, "history", "SYNC", "new reason");
+        Record(config, "people", "SYNC", "new reason");
 
         var failure = Assert.Single(config.Configuration.LastRunFailures);
         Assert.Equal("new reason", failure.Reason);
@@ -108,12 +108,12 @@ public sealed class RunFailureLogTests
     {
         var config = new FakeConfigManager();
 
-        Record(config, "History", "Refresh", "scan failed");
-        Record(config, "History", "Sync", "apply failed");
-        Record(config, "User", "Sync", "apply failed");
+        Record(config, "People", "Refresh", "scan failed");
+        Record(config, "People", "Sync", "apply failed");
+        Record(config, "Metadata", "Sync", "apply failed");
 
         Assert.Equal(
-            new[] { "History/Refresh", "History/Sync", "User/Sync" },
+            new[] { "People/Refresh", "People/Sync", "Metadata/Sync" },
             config.Configuration.LastRunFailures.Select(f => f.ModuleKey + "/" + f.Phase).ToArray());
     }
 
@@ -127,7 +127,7 @@ public sealed class RunFailureLogTests
     {
         var configuration = new PluginConfiguration();
 
-        var thrown = Xunit.Record.Exception(() => Record(FailingSaves(configuration), "History", "Sync", "reason"));
+        var thrown = Xunit.Record.Exception(() => Record(FailingSaves(configuration), "People", "Sync", "reason"));
 
         Assert.Null(thrown);
         Assert.Single(configuration.LastRunFailures);
@@ -141,7 +141,7 @@ public sealed class RunFailureLogTests
     [Fact]
     public void Record_NullConfigManager_Throws()
     {
-        Assert.Throws<ArgumentNullException>(() => Record(null, "History", "Sync", "reason"));
+        Assert.Throws<ArgumentNullException>(() => Record(null, "People", "Sync", "reason"));
     }
 
     /// <summary>
@@ -153,10 +153,10 @@ public sealed class RunFailureLogTests
     public void Clear_MatchingFailure_RemovesOnlyItAndSaves()
     {
         var config = new FakeConfigManager();
-        config.Configuration.LastRunFailures.Add(new SyncRunFailure { ModuleKey = "History", Phase = "Sync" });
-        config.Configuration.LastRunFailures.Add(new SyncRunFailure { ModuleKey = "History", Phase = "Refresh" });
+        config.Configuration.LastRunFailures.Add(new SyncRunFailure { ModuleKey = "People", Phase = "Sync" });
+        config.Configuration.LastRunFailures.Add(new SyncRunFailure { ModuleKey = "People", Phase = "Refresh" });
 
-        Clear(config, "HISTORY", "sync");
+        Clear(config, "PEOPLE", "sync");
 
         Assert.Equal("Refresh", Assert.Single(config.Configuration.LastRunFailures).Phase);
         Assert.Equal(1, config.Saves);
@@ -172,7 +172,7 @@ public sealed class RunFailureLogTests
     {
         var config = new FakeConfigManager();
 
-        Clear(config, "History", "Sync");
+        Clear(config, "People", "Sync");
 
         Assert.Equal(0, config.Saves);
     }
@@ -186,9 +186,9 @@ public sealed class RunFailureLogTests
     public void Clear_SaveThrows_DoesNotThrow()
     {
         var configuration = new PluginConfiguration();
-        configuration.LastRunFailures.Add(new SyncRunFailure { ModuleKey = "History", Phase = "Sync" });
+        configuration.LastRunFailures.Add(new SyncRunFailure { ModuleKey = "People", Phase = "Sync" });
 
-        var thrown = Xunit.Record.Exception(() => Clear(FailingSaves(configuration), "History", "Sync"));
+        var thrown = Xunit.Record.Exception(() => Clear(FailingSaves(configuration), "People", "Sync"));
 
         Assert.Null(thrown);
     }
@@ -202,7 +202,7 @@ public sealed class RunFailureLogTests
     public void TakeUnreported_StandingFailures_ReturnsAndMarksThem()
     {
         var config = new FakeConfigManager();
-        var standing = new SyncRunFailure { ModuleKey = "History", Phase = "Sync", Timestamp = DateTime.UtcNow, FirstSeen = Old };
+        var standing = new SyncRunFailure { ModuleKey = "People", Phase = "Sync", Timestamp = DateTime.UtcNow, FirstSeen = Old };
         var legacy = new SyncRunFailure { ModuleKey = "User", Phase = "Sync", Timestamp = Old };
         config.Configuration.LastRunFailures.Add(standing);
         config.Configuration.LastRunFailures.Add(legacy);
@@ -226,7 +226,7 @@ public sealed class RunFailureLogTests
     public void TakeUnreported_RecentOrAlreadyReported_ReturnsNothing()
     {
         var config = new FakeConfigManager();
-        var recent = new SyncRunFailure { ModuleKey = "History", Phase = "Sync", Timestamp = DateTime.UtcNow, FirstSeen = DateTime.UtcNow };
+        var recent = new SyncRunFailure { ModuleKey = "People", Phase = "Sync", Timestamp = DateTime.UtcNow, FirstSeen = DateTime.UtcNow };
         var told = new SyncRunFailure { ModuleKey = "User", Phase = "Sync", Timestamp = Old, FirstSeen = Old, Reported = true };
         config.Configuration.LastRunFailures.Add(recent);
         config.Configuration.LastRunFailures.Add(told);

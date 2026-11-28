@@ -34,7 +34,7 @@ public sealed class SyncStatisticsStore : QueueStoreBase
     /// <summary>
     /// Records one scan of a sync type and drops the scans older than the last <see cref="RunsKept"/>.
     /// </summary>
-    /// <param name="module">The sync type's key, such as Content or History.</param>
+    /// <param name="module">The sync type's key, such as Content or People.</param>
     /// <param name="run">What the scan found.</param>
     public void RecordRun(string module, ScanRun run)
     {

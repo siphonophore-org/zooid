@@ -4,20 +4,14 @@ using System.Linq;
 using Jellyfin.Plugin.Zooid.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.ContentSync.Configuration;
-using Jellyfin.Plugin.Zooid.Models.HistorySync;
 using Jellyfin.Plugin.Zooid.Models.MetadataSync;
 using Jellyfin.Plugin.Zooid.Models.PeopleSync;
-using Jellyfin.Plugin.Zooid.Models.UserSync;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Database;
-using Jellyfin.Plugin.Zooid.Services.HistorySync;
 using Jellyfin.Plugin.Zooid.Services.MetadataSync;
 using Jellyfin.Plugin.Zooid.Services.PeopleSync;
-using Jellyfin.Plugin.Zooid.Services.UserSync;
-using Jellyfin.Plugin.Zooid.Tasks.HistorySync;
 using Jellyfin.Plugin.Zooid.Tasks.MetadataSync;
 using Jellyfin.Plugin.Zooid.Tasks.PeopleSync;
-using Jellyfin.Plugin.Zooid.Tasks.UserSync;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
 using Jellyfin.Sdk.Generated.Models;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -32,9 +26,6 @@ namespace Jellyfin.Plugin.Zooid.Tests.Tasks.Common;
 /// </summary>
 public sealed class ModuleTaskHooksTests : IDisposable
 {
-    private static readonly string SourceUser = Guid.Parse("11111111111111111111111111111111").ToString("N");
-    private static readonly string LocalUser = Guid.Parse("22222222222222222222222222222222").ToString("N");
-
     private readonly string _tempDir;
     private readonly SyncDatabase _database;
     private readonly FixedProvider _provider;
@@ -53,8 +44,7 @@ public sealed class ModuleTaskHooksTests : IDisposable
             Url = "http://server-a:8096",
             ApiKey = "k",
             Mode = ServerMode.Pull,
-            LibraryMappings = { new LibraryMapping { SourceLibraryId = "lib-1", LocalRootPath = "/local" } },
-            UserMappings = { new UserMapping { SourceUserId = SourceUser, LocalUserId = LocalUser } }
+            LibraryMappings = { new LibraryMapping { SourceLibraryId = "lib-1", LocalRootPath = "/local" } }
         };
         _config.Configuration.Servers.Add(_server);
     }
@@ -71,26 +61,6 @@ public sealed class ModuleTaskHooksTests : IDisposable
         }
     }
 
-    private sealed class HistoryRefreshProbe : RefreshHistorySyncTableTask
-    {
-        public HistoryRefreshProbe(IPluginConfigurationManager config, HistorySyncTableManager manager)
-            : base(NullLogger<RefreshHistorySyncTableTask>.Instance, config, new FakeClientFactory(), null!, null!, new Jellyfin.Plugin.Zooid.Services.Links.NoLinks(), manager)
-        {
-        }
-
-        public bool InScope(HistorySyncItem record) => IsInScope(record);
-    }
-
-    private sealed class UserRefreshProbe : RefreshUserSyncTableTask
-    {
-        public UserRefreshProbe(IPluginConfigurationManager config, UserSyncTableManager manager)
-            : base(NullLogger<RefreshUserSyncTableTask>.Instance, config, new FakeClientFactory(), null!, null!, manager)
-        {
-        }
-
-        public bool InScope(UserSyncItem record) => IsInScope(record);
-    }
-
     private sealed class MetadataRefreshProbe : RefreshMetadataSyncTableTask
     {
         public MetadataRefreshProbe(IPluginConfigurationManager config, MetadataSyncTableManager manager)
@@ -99,16 +69,6 @@ public sealed class ModuleTaskHooksTests : IDisposable
         }
 
         public bool InScope(MetadataSyncItem record) => IsInScope(record);
-    }
-
-    private sealed class HistorySyncProbe : SyncMissingHistoryTask
-    {
-        public HistorySyncProbe(IPluginConfigurationManager config, HistorySyncTableManager manager)
-            : base(NullLogger<SyncMissingHistoryTask>.Instance, config, new FakeClientFactory(), null!, manager, null!)
-        {
-        }
-
-        public void Succeeded(HistorySyncItem record) => OnApplySucceeded(record);
     }
 
     private sealed class MetadataSyncProbe : SyncMissingMetadataTask
@@ -131,82 +91,9 @@ public sealed class ModuleTaskHooksTests : IDisposable
         public void Succeeded(PeopleSyncItem record) => OnApplySucceeded(record);
     }
 
-    private HistoryRefreshProbe HistoryRefresh() => new(_config, new HistorySyncTableManager(_provider, NullLogger<HistorySyncTableManager>.Instance));
-
-    private static HistorySyncItem History(string library = "lib-1", string? sourceUser = null, string? localUser = null) => new()
-    {
-        SourceLibraryId = library,
-        SourceUserId = sourceUser ?? SourceUser,
-        LocalUserId = localUser ?? LocalUser,
-        SourceItemId = "item"
-    };
-
     // -----------------------------------------------------------------------
     // Prune scope
     // -----------------------------------------------------------------------
-
-    /// <summary>
-    /// A history row is in scope only while both its library mapping and its exact user mapping are enabled.
-    /// True: disabling a library or a user mapping keeps that history, Ignored overrides included.
-    /// False: unticking a user mapping prunes every history row for that user.
-    /// </summary>
-    [Fact]
-    public void HistoryRefresh_InScope_NeedsBothLibraryAndUserMapping()
-    {
-        var task = HistoryRefresh();
-
-        Assert.True(task.InScope(History()));
-        Assert.True(task.InScope(History(sourceUser: SourceUser.ToUpperInvariant())));
-        Assert.False(task.InScope(History(library: "lib-other")));
-        Assert.False(task.InScope(History(localUser: Guid.NewGuid().ToString("N"))));
-
-        _server.UserMappings[0].IsEnabled = false;
-        Assert.False(task.InScope(History()));
-
-        _server.UserMappings[0].IsEnabled = true;
-        _server.LibraryMappings[0].IsEnabled = false;
-        Assert.False(task.InScope(History()));
-    }
-
-    /// <summary>
-    /// A server that is disabled takes its mappings out of scope with it.
-    /// True: switching a server off preserves all of its rows.
-    /// False: disabling a server prunes the history it brought.
-    /// </summary>
-    [Fact]
-    public void HistoryRefresh_DisabledServer_IsOutOfScope()
-    {
-        var task = HistoryRefresh();
-        _server.IsEnabled = false;
-
-        Assert.False(task.InScope(History()));
-    }
-
-    /// <summary>
-    /// A user row is in scope only while its exact user mapping is enabled, and, on a standard user's
-    /// key, only for that user.
-    /// True: a disabled mapping, or a key that may only sync itself, keeps the other users' rows.
-    /// False: rows for a user the key may no longer sync are pruned, losing their Ignored overrides.
-    /// </summary>
-    [Fact]
-    public void UserRefresh_InScope_FollowsTheEnabledUserMapping()
-    {
-        var task = new UserRefreshProbe(_config, new UserSyncTableManager(_provider, NullLogger<UserSyncTableManager>.Instance));
-        var row = new UserSyncItem { SourceUserId = SourceUser, LocalUserId = LocalUser, PropertyCategory = "Policy" };
-
-        Assert.True(task.InScope(row));
-        Assert.False(task.InScope(new UserSyncItem { SourceUserId = SourceUser, LocalUserId = Guid.NewGuid().ToString("N"), PropertyCategory = "Policy" }));
-
-        _server.AccessLevel = SourceServer.StandardUserAccess;
-        _server.AuthenticatedUserId = Guid.NewGuid().ToString("N");
-        Assert.False(task.InScope(row));
-
-        _server.AuthenticatedUserId = SourceUser;
-        Assert.True(task.InScope(row));
-
-        _server.UserMappings[0].IsEnabled = false;
-        Assert.False(task.InScope(row));
-    }
 
     /// <summary>
     /// A metadata row is in scope only while its library mapping is enabled.
@@ -226,38 +113,23 @@ public sealed class ModuleTaskHooksTests : IDisposable
         Assert.False(task.InScope(row));
     }
 
+    /// <summary>
+    /// A server that is disabled takes its mappings out of scope with it.
+    /// True: switching a server off preserves all of its rows.
+    /// False: disabling a server prunes the metadata it brought.
+    /// </summary>
+    [Fact]
+    public void MetadataRefresh_DisabledServer_IsOutOfScope()
+    {
+        var task = new MetadataRefreshProbe(_config, new MetadataSyncTableManager(_provider, NullLogger<MetadataSyncTableManager>.Instance));
+        _server.IsEnabled = false;
+
+        Assert.False(task.InScope(new MetadataSyncItem { SourceLibraryId = "lib-1", SourceItemId = "item" }));
+    }
+
     // -----------------------------------------------------------------------
     // What a successful apply marks
     // -----------------------------------------------------------------------
-
-    /// <summary>
-    /// After a history apply the local snapshot takes the merged values, so the row reads as settled
-    /// until the next refresh re-reads the local state.
-    /// True: an applied row is not queued again by the same run's bookkeeping.
-    /// False: the row still compares as changed and is re-applied on every run.
-    /// </summary>
-    [Fact]
-    public void HistorySync_OnApplySucceeded_CopiesMergedIntoLocal()
-    {
-        var task = new HistorySyncProbe(_config, new HistorySyncTableManager(_provider, NullLogger<HistorySyncTableManager>.Instance));
-        var played = new DateTime(2026, 10, 1, 12, 0, 0, DateTimeKind.Utc);
-        var row = History();
-        row.LocalIsPlayed = false;
-        row.LocalPlayCount = 0;
-        row.MergedIsPlayed = true;
-        row.MergedPlayCount = 3;
-        row.MergedPlaybackPositionTicks = 42;
-        row.MergedLastPlayedDate = played;
-        row.MergedIsFavorite = true;
-
-        task.Succeeded(row);
-
-        Assert.True(row.LocalIsPlayed);
-        Assert.Equal(3, row.LocalPlayCount);
-        Assert.Equal(42, row.LocalPlaybackPositionTicks);
-        Assert.Equal(played, row.LocalLastPlayedDate);
-        Assert.True(row.LocalIsFavorite);
-    }
 
     /// <summary>
     /// Metadata and People mark nothing on success: their categories are marked one by one as each

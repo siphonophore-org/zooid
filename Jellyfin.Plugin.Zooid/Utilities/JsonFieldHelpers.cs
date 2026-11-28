@@ -126,7 +126,7 @@ public static class JsonFieldHelpers
     }
 
     /// <summary>
-    /// Whether a provider id is one of this plugin's own marks, such as the Identify pin or a mirrored playlist's tag.
+    /// Whether a provider id is one of this plugin's own marks, such as the Identify pin.
     /// Each names something on this server only, so it is never compared, copied, or removed to match another server.
     /// </summary>
     /// <param name="key">The provider id's name.</param>

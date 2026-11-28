@@ -32,7 +32,7 @@ public sealed class PeerItemExternalIdTests
     /// <summary>
     /// Every kind of item but a playlist can show the pin.
     /// True: films, shows, and people show which server they are matched to.
-    /// False: a playlist, which is mirrored by its own ids, would show a pin that means nothing for it.
+    /// False: a playlist, which no source matches, would show a pin that means nothing for it.
     /// </summary>
     [Theory]
     [InlineData(typeof(Movie), true)]

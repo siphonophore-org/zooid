@@ -31,9 +31,9 @@ public sealed class ModuleBusyExceptionTests
     [Fact]
     public void Constructor_Message_KeepsIt()
     {
-        var exception = new ModuleBusyException("Sync History is running");
+        var exception = new ModuleBusyException("Sync People is running");
 
-        Assert.Equal("Sync History is running", exception.Message);
+        Assert.Equal("Sync People is running", exception.Message);
     }
 
     /// <summary>

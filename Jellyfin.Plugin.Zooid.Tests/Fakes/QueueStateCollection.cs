@@ -3,7 +3,7 @@ using Xunit;
 namespace Jellyfin.Plugin.Zooid.Tests.Fakes;
 
 /// <summary>
-/// Groups the queue tests that touch process-wide state, such as the loop breaker, the apply guard, the provider fills, and the playlist copy registry, so they run alone.
+/// Groups the queue tests that touch process-wide state, such as the loop breaker, the apply guard, and the provider fills, so they run alone.
 /// </summary>
 [CollectionDefinition(Name, DisableParallelization = true)]
 public sealed class QueueStateCollection

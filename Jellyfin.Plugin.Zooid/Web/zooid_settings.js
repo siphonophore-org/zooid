@@ -372,26 +372,6 @@ export default function (view) {
         }).then(loadLinkCacheStatus);
     }
 
-    function loadHistorySettings(config) {
-        needsUserMapping(config, 'chkEnableHistorySync', 'historyNeedsMapping', config.EnableHistorySync === true);
-        setChecked('chkHistorySyncPlayedStatus', config.HistorySyncPlayedStatus !== false);
-        setChecked('chkHistorySyncPlaybackPosition', config.HistorySyncPlaybackPosition !== false);
-        setChecked('chkHistorySyncPlayCount', config.HistorySyncPlayCount !== false);
-        setChecked('chkHistorySyncLastPlayedDate', config.HistorySyncLastPlayedDate !== false);
-        setChecked('chkHistorySyncFavorites', config.HistorySyncFavorites !== false);
-    }
-
-    function saveHistorySettings() {
-        return saveSection(function (config) {
-            config.EnableHistorySync = hasUserMapping(config) && getChecked('chkEnableHistorySync');
-            config.HistorySyncPlayedStatus = getChecked('chkHistorySyncPlayedStatus');
-            config.HistorySyncPlaybackPosition = getChecked('chkHistorySyncPlaybackPosition');
-            config.HistorySyncPlayCount = getChecked('chkHistorySyncPlayCount');
-            config.HistorySyncLastPlayedDate = getChecked('chkHistorySyncLastPlayedDate');
-            config.HistorySyncFavorites = getChecked('chkHistorySyncFavorites');
-        });
-    }
-
     // A choice is saved by name and may be read back by name or by number.
     var PRECEDENCE = ['Newest', 'Rank'];
 
@@ -453,62 +433,6 @@ export default function (view) {
             config.PeopleSyncImages = getChecked('chkPeopleSyncImages');
             config.PeopleSyncProvider = getChecked('chkPeopleSyncProvider');
             config.PeopleSyncPrecedence = getValue('selPeopleSyncPrecedence') || 'Newest';
-        });
-    }
-
-    function loadUserSyncSettings(config) {
-        needsUserMapping(config, 'chkEnableUserSync', 'userNeedsMapping', config.EnableUserSync === true);
-        setChecked('chkUserSyncPolicy', config.UserSyncPolicy !== false);
-        setChecked('chkUserSyncConfiguration', config.UserSyncConfiguration !== false);
-        setChecked('chkUserSyncProfileImage', config.UserSyncProfileImage !== false);
-        setValue('selUserSyncPrecedence', choiceOf(config.UserSyncPrecedence, PRECEDENCE));
-        setValue('selUserSyncConflict', choiceOf(config.UserSyncConflict, ['Newest', 'Permissive', 'Restrictive']));
-    }
-
-    function saveUserSyncSettings() {
-        return saveSection(function (config) {
-            config.EnableUserSync = hasUserMapping(config) && getChecked('chkEnableUserSync');
-            config.UserSyncPolicy = getChecked('chkUserSyncPolicy');
-            config.UserSyncConfiguration = getChecked('chkUserSyncConfiguration');
-            config.UserSyncProfileImage = getChecked('chkUserSyncProfileImage');
-            config.UserSyncPrecedence = getValue('selUserSyncPrecedence') || 'Newest';
-            config.UserSyncConflict = getValue('selUserSyncConflict') || 'Newest';
-        });
-    }
-
-    function hasUserMapping(config) {
-        var norm = function (id) { return (id || '').replace(/-/g, '').toLowerCase(); };
-        return (config.Servers || []).some(function (server) {
-            var self = server.AccessLevel === 'User' ? norm(server.AuthenticatedUserId) : '';
-            return server.IsEnabled !== false && (server.UserMappings || []).some(function (m) {
-                return m.IsEnabled !== false && m.SourceUserId && m.LocalUserId && (!self || norm(m.SourceUserId) === self);
-            });
-        });
-    }
-
-    function loadPlaylistSettings(config) {
-        needsUserMapping(config, 'chkEnablePlaylistSync', 'playlistNeedsMapping', config.EnablePlaylistSync === true);
-        setChecked('chkPlaylistSyncShares', config.PlaylistSyncShares !== false);
-        setValue('selPlaylistSyncPrecedence', choiceOf(config.PlaylistSyncPrecedence, PRECEDENCE));
-        setValue('selPlaylistRemovedAction', choiceOf(config.PlaylistRemovedAction, ['Delete', 'Keep']));
-    }
-
-    // History, playlists, and user settings all travel by user mapping. Without one there is nothing
-    // to sync, so the switch is off and says what to do first.
-    function needsUserMapping(config, toggleId, warningId, on) {
-        var mapped = hasUserMapping(config);
-        var toggle = getEl(toggleId);
-        if (toggle) toggle.disabled = !mapped;
-        setChecked(toggleId, mapped && on);
-        setVisible(warningId, !mapped);
-    }
-
-    function savePlaylistSettings() {
-        return saveSection(function (config) {
-            config.EnablePlaylistSync = hasUserMapping(config) && getChecked('chkEnablePlaylistSync');
-            config.PlaylistSyncShares = getChecked('chkPlaylistSyncShares');
-            config.PlaylistSyncPrecedence = getValue('selPlaylistSyncPrecedence') || 'Newest';
-            config.PlaylistRemovedAction = getValue('selPlaylistRemovedAction') || 'Delete';
         });
     }
 
@@ -647,17 +571,13 @@ export default function (view) {
 
             loadContentSettings(config);
             loadBandwidthSettings(config);
-            loadHistorySettings(config);
             loadMetadataSettings(config);
             loadPeopleSettings(config);
-            loadUserSyncSettings(config);
-            loadPlaylistSettings(config);
             loadProcessingSettings(config);
 
             // A sync type's options only show while it is on.
-            [['chkEnableContentSync', 'contentSyncOptions'], ['chkEnableHistorySync', 'historySyncOptions'],
+            [['chkEnableContentSync', 'contentSyncOptions'],
                 ['chkEnableMetadataSync', 'metadataSyncOptions'], ['chkEnablePeopleSync', 'peopleSyncOptions'],
-                ['chkEnableUserSync', 'userSyncOptions'], ['chkEnablePlaylistSync', 'playlistSyncOptions'],
                 ['chkMetadataSyncSegmentProvider', 'segmentProviderOptions']].forEach(function (pair) {
                 ZooidShared.bindReveal(pair[0], pair[1]);
             });
@@ -686,7 +606,7 @@ export default function (view) {
             return;
         }
         tileSwitches = [];
-        ['chkEnableContentSync', 'chkEnableHistorySync', 'chkEnableMetadataSync', 'chkEnablePeopleSync', 'chkEnablePlaylistSync', 'chkEnableUserSync'].forEach(function (id) {
+        ['chkEnableContentSync', 'chkEnableMetadataSync', 'chkEnablePeopleSync'].forEach(function (id) {
             var box = getEl(id);
             var section = box && box.closest('.stolon-collapsible-section');
             if (section) tileSwitches.push(zooidModule.bindTileToSwitch(section, box));
@@ -702,11 +622,8 @@ export default function (view) {
             ['processingConfigContent', saveProcessingSettings, 'ToastProcessingSettingsSaved', 'ErrorSaveProcessingSettings'],
             ['callerAccessContent', saveCallerAccessSettings, 'ToastWhitelistSaved', 'ErrorSaveWhitelist'],
             ['contentSyncSettingsContent', saveContentSettings, 'ToastContentSettingsSaved', 'ErrorSaveContentSettings'],
-            ['historySyncSettingsContent', saveHistorySettings, 'ToastHistorySettingsSaved', 'ErrorSaveHistorySettings'],
             ['metadataSyncSettingsContent', saveMetadataSettings, 'ToastMetadataSettingsSaved', 'ErrorSaveMetadataSettings'],
-            ['peopleSyncSettingsContent', savePeopleSettings, 'ToastPeopleSettingsSaved', 'ErrorSavePeopleSettings'],
-            ['playlistSyncSettingsContent', savePlaylistSettings, 'ToastPlaylistSettingsSaved', 'ErrorSavePlaylistSettings'],
-            ['userSyncSettingsContent', saveUserSyncSettings, 'ToastUserSettingsSaved', 'ErrorSaveUserSettings']
+            ['peopleSyncSettingsContent', savePeopleSettings, 'ToastPeopleSettingsSaved', 'ErrorSavePeopleSettings']
         ].forEach(function (section) {
             saveBars.add(getEl(section[0]), {
                 savedText: ZooidShared.t.tr(section[2]),

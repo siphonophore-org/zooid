@@ -11,12 +11,10 @@ Open **Zooid** from the dashboard menu. Zooid is one page with a sidebar of tool
 | **Dashboard** | A card for the servers, the queue, and each sync type. A card opens its tool | Always |
 | **Queue** | The changes sent between servers as they happen | Always |
 | **Content** | The content sync table | Content sync is on |
-| **History** | The history sync table | History sync is on |
 | **Metadata** | The metadata sync table | Metadata sync is on |
 | **People** | The people sync table | People sync is on |
-| **Users** | The user sync table | User sync is on |
 | **Servers** | The one time setup of the servers this one syncs with | Always |
-| **Storage** | What each mapped library holds, how it keeps its files, and which items it syncs | Content, history, or metadata sync is on |
+| **Storage** | What each mapped library holds, how it keeps its files, and which items it syncs | Content or metadata sync is on |
 | **Statistics** | How the synced files are kept, what the last scans found, and the link streams served | A sync type is on, or a server may link here |
 | **Settings** | Bandwidth, processing, the whitelist, and one section for each sync type | Always |
 | **Troubleshooting** | Resets that forget Zooid's tracking. Media is untouched | Always |
@@ -38,7 +36,7 @@ Open **Servers** and select **Add server**. A server's place in the list is its 
 | Direction | **Pull**, **Push**, or **Sync**, and **Check link**, which shows what that server's own key reads here |
 | Linking | For Push and Sync servers only. **Allow linking**, **Link streams at once**, and who **Unmapped users** stream as |
 | Libraries | Which library there fills which library here, and their root folders |
-| Users | Which user there maps to which user here, for history, user settings, and playlists |
+| Users | Which user there maps to which user here, for links |
 
 Each step has an icon beside its name.
 
@@ -60,7 +58,7 @@ Each step has an icon beside its name.
 
 Pick **API Key** and paste a key from that server's **Dashboard > API Keys**, or pick **Sign in**, enter a **Username** and **Password**, and select **Generate token**. Only the token is kept. The key is stored encrypted and never shown again.
 
-**Test connection** shows who the key belongs to, whether it may download, whether Zooid there lets it in, and what each sync type can do with it. A standard user's key works in every direction. It is limited to what that user can see and to that user's own history, settings, and playlists. An administrator's key or an API Key reaches everything. See [Permissions](Permissions.md) for each function.
+**Test connection** shows who the key belongs to, whether it may download, whether Zooid there lets it in, and what each sync type can do with it. A standard user's key works in every direction. It is limited to what that user can see. An administrator's key or an API Key reaches everything. See [Permissions](Permissions.md) for each function.
 
 Then pick the **Direction** in its own step.
 
@@ -86,7 +84,7 @@ The libraries load once **Test connection** succeeds. Select **Add library mappi
 
 ![User Mapping](screenshots/settings/User%20Mapping.png)
 
-The users load once **Test connection** succeeds. Select **Add user mapping** and pair a user there with a user here. History, user settings, and playlists follow these mappings. With **Allow linking** on, each mapping can also cap that user's link streams and speed.
+The users load once **Test connection** succeeds. Select **Add user mapping** and pair a user there with a user here. Links follow these mappings. With **Allow linking** on, each mapping can also cap that user's link streams and speed.
 
 ### Linking
 
@@ -103,7 +101,7 @@ A warning shows when that server does not run Zooid. See [Links](Links.md).
 
 ### Several Servers
 
-Add each other server the same way. Their order in the list is their rank. For metadata, people, users, and playlists, **Precedence** under **Settings** decides which server speaks for an item that several hold. See [Sync Types](SyncTypes.md#several-servers).
+Add each other server the same way. Their order in the list is their rank. For metadata and people, **Precedence** under **Settings** decides which server speaks for an item that several hold. See [Sync Types](SyncTypes.md#several-servers).
 
 ## Storage
 
@@ -113,7 +111,7 @@ Add each other server the same way. Their order in the list is their rank. For m
 
 Open **Storage**. With more than one server mapping libraries, a tab for each picks the server. With content sync on, cards at the top count its libraries, copies, links, cached links, the space its copies use, and any errored files. Below them, each enabled library mapping has a row with the icon of its library type, the library it fills, the source library, its **Storage** as a **Copy** or **Link** badge, what it holds, and anything waiting or failed. With no library mapped yet, **Map libraries** opens the **Servers** page.
 
-Select a row to edit that library in a side panel, then select **Save**. The panel shows the two libraries and their root folders above the settings. With content sync off, the page shows no cards, and the panel shows only the history setting and the filter.
+Select a row to edit that library in a side panel, then select **Save**. The panel shows the two libraries and their root folders above the settings. With content sync off, the page shows no cards, and the panel shows only the filter.
 
 ![Storage library](screenshots/settings/Storage%20Library.png)
 
@@ -122,8 +120,7 @@ Select a row to edit that library in a side panel, then select **Save**. The pan
 | **Storage** | **Copy** downloads each file and follows that server, so a file it removes is handled by **Removed files** here. **Link** writes a `.strm` that streams from any server that holds the file, and goes only when none holds it. See [Links](Links.md) |
 | **Link cache** | For a Link library, **Cache this library's links** keeps played links and upcoming episodes in the link cache |
 | **Always keep** | For a Link library, the shows and films that are full copies instead of links |
-| **Negotiate history** | For a Sync server with history sync on, writes merged watch history back to that server. See [History](History.md) |
-| **Library filter** | **Filter mode** syncs everything, or only what is picked, or everything but what is picked. It applies to content, history, and metadata. See [Content](Content.md#collection-syncing) |
+| **Library filter** | **Filter mode** syncs everything, or only what is picked, or everything but what is picked. It applies to content and metadata. See [Content](Content.md#collection-syncing) |
 
 Below the rows, **Content** lists every file that server syncs here, with its library, its size, and a badge for how it is kept: **Copied**, **Linked**, or **Cached** for a link whose file is in the link cache. A full copy in a Link library also shows as **Copied**, and the badge says why on hover. A file that is not synced also shows its status, and a cached link shows when it was last played. Search by name, and filter by **All**, **Copied**, **Linked**, or **Cached**. While a library links, a **Link cache** bar above the table shows how much of the cache is used.
 
@@ -140,7 +137,7 @@ Open **Settings**, turn on each sync type you want, and select **Save**.
 | **Bandwidth** | Every speed limit, in Mbps, where 0 is no limit. **Downloads** is shared by every download to this server, and a **Streams to** row covers each server allowed to link. Each has a **Normal** and a **Scheduled** speed, and **Scheduled speed** uses the second one during the set hours |
 | **Processing** | **Send changes after (seconds)**, **Change retries**, **Failed item retries**, **Refresh parallelism**, **Full scan every (hours)**, and **Deep image verification** |
 | **Whitelist** | Who may call this server's sync routes, and from where. Administrators and API Keys calling from an enabled server on the **Servers** page always may. See [Permissions](Permissions.md#whitelist) |
-| **Synchronization** | One section for each sync type, **Content**, **History**, **Metadata**, **People**, **Playlists**, and **Users**. Each has its own switch, its options, and a table of what a standard user and an administrator can do |
+| **Synchronization** | One section for each sync type, **Content**, **Metadata**, and **People**. Each has its own switch, its options, and a table of what a standard user and an administrator can do |
 
 Each sync type's page describes its options. See [Sync Types](SyncTypes.md).
 
@@ -174,4 +171,4 @@ While a server may link to this one, the page also charts **Link streams**. It s
 
 ![Troubleshooting](screenshots/Troubleshooting.png)
 
-**Troubleshooting** holds resets that forget Zooid's tracking. Media is untouched. **Reset individual tables** has a **Reset** for each of **Content sync**, **History sync**, **Metadata sync**, **People sync**, **Playlist sync**, and **User sync**. A table's tile keeps the accent color while the table holds tracking, with a badge before its **Reset** that counts its records, and turns gray with no badge while it is empty, so there is nothing to reset. **Reset entire database** has **Reset all**, which forgets the tracking of every sync type. Each reset asks first in a dialog that names the table, and it cannot be undone. The next scan starts over.
+**Troubleshooting** holds resets that forget Zooid's tracking. Media is untouched. **Reset individual tables** has a **Reset** for each of **Content sync**, **Metadata sync**, and **People sync**. A table's tile keeps the accent color while the table holds tracking, with a badge before its **Reset** that counts its records, and turns gray with no badge while it is empty, so there is nothing to reset. **Reset entire database** has **Reset all**, which forgets the tracking of every sync type. Each reset asks first in a dialog that names the table, and it cannot be undone. The next scan starts over.

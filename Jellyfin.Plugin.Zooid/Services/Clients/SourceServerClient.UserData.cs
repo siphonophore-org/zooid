@@ -8,72 +8,12 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Zooid.Services.Clients;
 
 /// <summary>
-/// Reads History from the source, as changed items, played items, and items with their user data.
+/// Reads user data from the source, as played items and items with their user data.
 /// </summary>
 public partial class SourceServerClient
 {
     /// <summary>
-    /// Lists the items in a library whose user data changed for a user since a time.
-    /// </summary>
-    /// <param name="userId">The source user whose changes are listed.</param>
-    /// <param name="libraryId">The source library to look in.</param>
-    /// <param name="includeTypes">The item kinds to list.</param>
-    /// <param name="changedSince">The time after which a change counts.</param>
-    /// <param name="cancellationToken">Cancels the listing.</param>
-    /// <returns>The ids of the items changed since then.</returns>
-    public async Task<HashSet<Guid>> GetItemIdsChangedForUserAsync(Guid userId, Guid libraryId, BaseItemKind[] includeTypes, DateTime changedSince, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(includeTypes);
-
-        var ids = new HashSet<Guid>();
-        var client = GetApiClient();
-        await PageThroughAsync(
-            async (startIndex, pageSize, ct) =>
-            {
-                BaseItemDtoQueryResult? page;
-                try
-                {
-                    page = await client.Items.GetAsync(
-                        config =>
-                        {
-                            config.QueryParameters.UserId = userId;
-                            config.QueryParameters.ParentId = libraryId;
-                            config.QueryParameters.Recursive = true;
-                            config.QueryParameters.IncludeItemTypes = includeTypes;
-                            config.QueryParameters.MinDateLastSavedForUser = new DateTimeOffset(Siphonophore.Stolon.UtcTime.AsUtc(changedSince));
-                            config.QueryParameters.EnableImages = false;
-                            config.QueryParameters.EnableUserData = false;
-                            config.QueryParameters.SortBy = new[] { ItemSortBy.DateCreated, ItemSortBy.SortName, ItemSortBy.IndexNumber };
-                            config.QueryParameters.StartIndex = startIndex;
-                            config.QueryParameters.Limit = pageSize;
-                        },
-                        cancellationToken: ct).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    throw new InvalidOperationException($"Failed to list items changed for user {userId} in library {libraryId}: {ex.Message}", ex);
-                }
-
-                return page?.Items is null
-                    ? throw new InvalidOperationException($"No answer listing items changed for user {userId} in library {libraryId}")
-                    : page;
-            },
-            1000,
-            item =>
-            {
-                if (item.Id.HasValue)
-                {
-                    ids.Add(item.Id.Value);
-                }
-            },
-            PageEnd.EmptyEnds,
-            null,
-            cancellationToken).ConfigureAwait(false);
-        return ids;
-    }
-
-    /// <summary>
-    /// Reads a batch of source items by id with one user's history, so a scan asks only for items this server holds.
+    /// Reads a batch of source items by id with one user's data, so a check asks only for the items it needs.
     /// </summary>
     /// <param name="userId">The source user whose user data is read.</param>
     /// <param name="ids">The source item ids to fetch.</param>

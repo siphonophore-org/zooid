@@ -11,37 +11,6 @@ namespace Jellyfin.Plugin.Zooid.Tests.Services.Queue;
 public class HintProtocolTests
 {
     /// <summary>
-    /// A history key round trips through its text form.
-    /// True: the receiver can fetch the origin's object from the key alone.
-    /// False: every history hint would be dropped as malformed.
-    /// </summary>
-    [Fact]
-    public void HistoryKey_RoundTrips()
-    {
-        var user = Guid.NewGuid();
-        var item = Guid.NewGuid();
-        Assert.True(HintProtocol.TryParseHistoryKey(HintProtocol.HistoryKey(user, item), out var u, out var i));
-        Assert.Equal(user, u);
-        Assert.Equal(item, i);
-    }
-
-    /// <summary>
-    /// A key that is not a user and an item id pair is refused.
-    /// True: null, empty, and malformed keys parse as not a history key.
-    /// False: a hostile or damaged key could be read as a user and item.
-    /// </summary>
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("abc")]
-    [InlineData("|")]
-    [InlineData("notaguid|alsonot")]
-    public void TryParseHistoryKey_RejectsBadInput(string? key)
-    {
-        Assert.False(HintProtocol.TryParseHistoryKey(key, out _, out _));
-    }
-
-    /// <summary>
     /// Backoff climbs one, five, fifteen minutes, then holds at an hour forever.
     /// True: a peer that is down is retried gently and never given up on.
     /// False: a down peer is hammered or abandoned.

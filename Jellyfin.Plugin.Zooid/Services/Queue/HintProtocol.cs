@@ -260,19 +260,13 @@ public static class HintProtocol
 
     /// <summary>
     /// Lists the kinds a server applies from hints, by which sync types are on.
-    /// Users are never among them, since Jellyfin raises no event for user settings and the scheduled task carries them.
     /// </summary>
     /// <param name="config">The configuration, which says which sync types are on.</param>
     /// <returns>The kinds whose sync type is on.</returns>
     public static IReadOnlyList<HintKind> AcceptedKinds(PluginConfiguration config)
     {
         ArgumentNullException.ThrowIfNull(config);
-        var kinds = new List<HintKind>(6);
-        if (config.EnableHistorySync)
-        {
-            kinds.Add(HintKind.History);
-        }
-
+        var kinds = new List<HintKind>(3);
         if (config.EnableMetadataSync)
         {
             kinds.Add(HintKind.Metadata);
@@ -288,128 +282,13 @@ public static class HintProtocol
             kinds.Add(HintKind.Content);
         }
 
-        if (config.EnablePlaylistSync)
-        {
-            kinds.Add(HintKind.Playlists);
-        }
-
         return kinds;
-    }
-
-    /// <summary>Builds the history key for a user and an item.</summary>
-    /// <param name="userId">The user the history belongs to.</param>
-    /// <param name="itemId">The item the history is for.</param>
-    /// <returns>The key.</returns>
-    public static string HistoryKey(Guid userId, Guid itemId)
-        => userId.ToString("N", CultureInfo.InvariantCulture) + "|" + itemId.ToString("N", CultureInfo.InvariantCulture);
-
-    /// <summary>Splits a history key back into its ids.</summary>
-    /// <param name="key">The history key, with or without a part name after it.</param>
-    /// <param name="userId">The user id read from the key.</param>
-    /// <param name="itemId">The item id read from the key.</param>
-    /// <returns><c>true</c> when the key was well formed.</returns>
-    public static bool TryParseHistoryKey(string? key, out Guid userId, out Guid itemId)
-    {
-        userId = Guid.Empty;
-        itemId = Guid.Empty;
-        if (string.IsNullOrEmpty(key))
-        {
-            return false;
-        }
-
-        // A part's stamp is keyed by the history key followed by the part's name.
-        var part = key.IndexOf('#', StringComparison.Ordinal);
-        if (part > 0)
-        {
-            key = key[..part];
-        }
-
-        var split = key.IndexOf('|', StringComparison.Ordinal);
-        if (split <= 0 || split == key.Length - 1)
-        {
-            return false;
-        }
-
-        return Guid.TryParse(key.AsSpan(0, split), out userId) && Guid.TryParse(key.AsSpan(split + 1), out itemId);
     }
 
     /// <summary>Builds the metadata key for an item.</summary>
     /// <param name="itemId">The item the key names.</param>
     /// <returns>The key.</returns>
     public static string MetadataKey(Guid itemId) => itemId.ToString("N", CultureInfo.InvariantCulture);
-
-    /// <summary>Builds the playlist key, which the original playlist and its copies share.</summary>
-    /// <param name="rootId">The id of the original playlist.</param>
-    /// <returns>The key.</returns>
-    public static string PlaylistKey(Guid rootId) => rootId.ToString("N", CultureInfo.InvariantCulture);
-
-    /// <summary>The item type a playlist hint carries for an original playlist.</summary>
-    public const string PlaylistOriginal = "Playlist";
-
-    /// <summary>The item type a playlist hint carries for a copy of a playlist.</summary>
-    public const string PlaylistCopy = "PlaylistCopy";
-
-    private const string PlayedPart = "+Played";
-    private const string FavoritePart = "+Favorite";
-
-    /// <summary>
-    /// Builds the item type a history hint carries, which is the item's Jellyfin type and then the parts that changed.
-    /// A receiver takes those parts and leaves the others, so a play on one server does not undo a favorite the sender never heard of.
-    /// </summary>
-    /// <param name="itemType">The item's Jellyfin type, such as Movie.</param>
-    /// <param name="parts">The parts that were changed, or none when that is not known.</param>
-    /// <returns>The item type to send.</returns>
-    public static string? HistoryItemType(string? itemType, HistoryParts parts)
-        => parts == HistoryParts.None
-            ? itemType
-            : (itemType ?? string.Empty) + (parts.HasFlag(HistoryParts.Played) ? PlayedPart : string.Empty) + (parts.HasFlag(HistoryParts.Favorite) ? FavoritePart : string.Empty);
-
-    /// <summary>Splits a history hint's item type into the item's Jellyfin type and the parts that changed.</summary>
-    /// <param name="itemType">The item type the hint carries.</param>
-    /// <param name="parts">The parts, or none when the sender did not say.</param>
-    /// <returns>The item's Jellyfin type.</returns>
-    public static string? SplitHistoryItemType(string? itemType, out HistoryParts parts)
-    {
-        parts = HistoryParts.None;
-        if (string.IsNullOrEmpty(itemType))
-        {
-            return itemType;
-        }
-
-        if (itemType.Contains(PlayedPart, StringComparison.Ordinal))
-        {
-            parts |= HistoryParts.Played;
-        }
-
-        if (itemType.Contains(FavoritePart, StringComparison.Ordinal))
-        {
-            parts |= HistoryParts.Favorite;
-        }
-
-        var cut = itemType.IndexOf('+', StringComparison.Ordinal);
-        var type = cut < 0 ? itemType : itemType[..cut];
-        return type.Length == 0 ? null : type;
-    }
-
-    /// <summary>Builds the key one part of an object's history is stamped under on this server.</summary>
-    /// <param name="historyKey">The history key of the user and item.</param>
-    /// <param name="part">The part to key, which is played or favorite.</param>
-    /// <returns>The key.</returns>
-    public static string HistoryPartKey(string historyKey, HistoryParts part)
-        => historyKey + (part == HistoryParts.Favorite ? "#favorite" : "#played");
-
-    /// <summary>The item type a playlist hint carries when an original playlist was deleted.</summary>
-    public const string PlaylistDeleted = "PlaylistDeleted";
-
-    /// <summary>The item type a playlist hint carries when a copy of a playlist was deleted.</summary>
-    public const string PlaylistCopyDeleted = "PlaylistCopyDeleted";
-
-    /// <summary>Picks the item type a playlist hint carries.</summary>
-    /// <param name="copy">Whether the playlist is a copy.</param>
-    /// <param name="deleted">Whether the playlist was deleted.</param>
-    /// <returns>The item type.</returns>
-    public static string PlaylistItemType(bool copy, bool deleted)
-        => deleted ? (copy ? PlaylistCopyDeleted : PlaylistDeleted) : (copy ? PlaylistCopy : PlaylistOriginal);
 
     /// <summary>
     /// The item type a content hint carries when the file left the library, in place of the item's Jellyfin type.
@@ -430,23 +309,6 @@ public static class HintProtocol
     /// <returns><c>true</c> for a removal.</returns>
     public static bool IsContentRemoval(string? itemType)
         => string.Equals(itemType, ContentRemoved, StringComparison.Ordinal);
-
-    /// <summary>Whether a playlist hint's item type is a deletion.</summary>
-    /// <param name="itemType">The item type the hint carries.</param>
-    /// <returns><c>true</c> for a deletion.</returns>
-    public static bool IsPlaylistDeletion(string? itemType)
-        => itemType is PlaylistDeleted or PlaylistCopyDeleted;
-
-    /// <summary>Whether a playlist hint's item type is a copy.</summary>
-    /// <param name="itemType">The item type the hint carries.</param>
-    /// <returns><c>true</c> for a copy.</returns>
-    public static bool IsPlaylistCopy(string? itemType)
-        => itemType is PlaylistCopy or PlaylistCopyDeleted;
-
-    /// <summary>Builds the users key for a user.</summary>
-    /// <param name="userId">The user the key names.</param>
-    /// <returns>The key.</returns>
-    public static string UsersKey(Guid userId) => userId.ToString("N", CultureInfo.InvariantCulture);
 
     /// <summary>Builds the people key for a person, which is the name folded for comparison.</summary>
     /// <param name="name">The person's name.</param>

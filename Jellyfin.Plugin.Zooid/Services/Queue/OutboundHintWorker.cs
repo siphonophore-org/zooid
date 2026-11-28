@@ -98,13 +98,12 @@ public sealed class OutboundHintWorker : IHostedService, IDisposable
     /// <param name="peerKey">The peer's entry key.</param>
     /// <param name="kind">The sync type of the hint.</param>
     /// <param name="itemPath">The item's local path, when the kind concerns an item.</param>
-    /// <param name="userId">The local user, when the kind concerns a user.</param>
     /// <param name="key">This server's key for the object.</param>
     /// <returns><c>true</c> when the hint should be sent.</returns>
-    public bool PeerWants(string peerKey, HintKind kind, string? itemPath, Guid userId, string key)
+    public bool PeerWants(string peerKey, HintKind kind, string? itemPath, string key)
     {
         var interest = _peers.TryGetValue(peerKey, out var state) ? state.Interest : null;
-        return (interest is null || interest.Wants(kind, itemPath, userId))
+        return (interest is null || interest.Wants(kind, itemPath))
             && !_suppression.IsHeld(peerKey, kind, key, interest?.Revision, DateTime.UtcNow);
     }
 
@@ -388,8 +387,7 @@ public sealed class OutboundHintWorker : IHostedService, IDisposable
         var dropped = 0;
         foreach (var row in due)
         {
-            var userId = Guid.TryParse(row.UserId, out var parsedUser) ? parsedUser : Guid.Empty;
-            if (!Exists(row) || !PeerWants(peer.Key, row.Kind, row.ItemPath, userId, row.Key))
+            if (!Exists(row) || !PeerWants(peer.Key, row.Kind, row.ItemPath, row.Key))
             {
                 _outbound.DeleteSent(row);
                 dropped++;
@@ -407,11 +405,10 @@ public sealed class OutboundHintWorker : IHostedService, IDisposable
         return kept;
     }
 
-    /// <summary>Whether the object a row names still exists here, where a playlist deletion and a file's removal always count, since their object is gone by design.</summary>
+    /// <summary>Whether the object a row names still exists here, where a file's removal always counts, since its object is gone by design.</summary>
     private bool Exists(OutboundHint row)
     {
-        if ((row.Kind == HintKind.Playlists && HintProtocol.IsPlaylistDeletion(row.ItemType))
-            || (row.Kind == HintKind.Content && HintProtocol.IsContentRemoval(row.ItemType)))
+        if (row.Kind == HintKind.Content && HintProtocol.IsContentRemoval(row.ItemType))
         {
             return true;
         }
@@ -588,11 +585,10 @@ public sealed class OutboundHintWorker : IHostedService, IDisposable
             {
                 var cleared = _suppression.ClearPeer(peer.Key);
                 _logger.LogDebug(
-                    "'{Peer}' wants {Kinds} from {Libraries} librar(ies) and {Users} user(s){Cleared}",
+                    "'{Peer}' wants {Kinds} from {Libraries} librar(ies){Cleared}",
                     FormatUtilities.SanitizeForLog(peer.DisplayName),
                     interest.Kinds.Count == 0 ? "no hints" : string.Join(", ", interest.Kinds),
                     interest.Libraries.Count,
-                    interest.Users.Count,
                     cleared > 0 ? $". Its settings changed, so {cleared} held back hint(s) may go again" : string.Empty);
             }
 

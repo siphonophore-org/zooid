@@ -312,93 +312,6 @@ public class PluginConfiguration : BasePluginConfiguration
     /// </summary>
     public List<string> WatchedFilterUserIds { get; set; } = new();
 
-
-    /// <summary>
-    /// Enable watch history synchronization between servers.
-    /// </summary>
-    public bool EnableHistorySync { get; set; }
-
-    /// <summary>
-    /// Sync played/unplayed status.
-    /// </summary>
-    public bool HistorySyncPlayedStatus { get; set; } = true;
-
-    /// <summary>
-    /// Sync playback position (resume point).
-    /// </summary>
-    public bool HistorySyncPlaybackPosition { get; set; } = true;
-
-    /// <summary>
-    /// Sync play count.
-    /// </summary>
-    public bool HistorySyncPlayCount { get; set; } = true;
-
-    /// <summary>
-    /// Sync last played date.
-    /// </summary>
-    public bool HistorySyncLastPlayedDate { get; set; } = true;
-
-    /// <summary>
-    /// Sync favorite status.
-    /// </summary>
-    public bool HistorySyncFavorites { get; set; } = true;
-
-    /// <summary>The parts of watch history the History settings allow to be copied.</summary>
-    /// <returns>The enabled parts.</returns>
-    public Models.HistorySync.HistoryFields GetHistoryFields()
-        => (HistorySyncPlayedStatus ? Models.HistorySync.HistoryFields.Played : 0)
-            | (HistorySyncPlaybackPosition ? Models.HistorySync.HistoryFields.Position : 0)
-            | (HistorySyncPlayCount ? Models.HistorySync.HistoryFields.PlayCount : 0)
-            | (HistorySyncLastPlayedDate ? Models.HistorySync.HistoryFields.LastPlayed : 0)
-            | (HistorySyncFavorites ? Models.HistorySync.HistoryFields.Favorite : 0);
-
-    /// <summary>
-    /// Gets or sets the time the last History run ended.
-    /// </summary>
-    public DateTime? LastHistorySyncTime { get; set; }
-
-    /// <summary>
-    /// Gets or sets a switch that turns History negotiation on for every server.
-    /// <see cref="SanitizeValues"/> moves it onto every library mapping as <see cref="Models.Configuration.LibraryMapping.NegotiateHistory"/> and clears it.
-    /// </summary>
-    public bool HistorySyncNegotiate { get; set; }
-
-    /// <summary>
-    /// Enable user settings synchronization between servers.
-    /// </summary>
-    public bool EnableUserSync { get; set; }
-
-    /// <summary>
-    /// Sync user policy (permissions, restrictions).
-    /// </summary>
-    public bool UserSyncPolicy { get; set; } = true;
-
-    /// <summary>
-    /// Sync user configuration (preferences, settings).
-    /// </summary>
-    public bool UserSyncConfiguration { get; set; } = true;
-
-    /// <summary>
-    /// Sync user profile images.
-    /// </summary>
-    public bool UserSyncProfileImage { get; set; } = true;
-
-    /// <summary>
-    /// Which server speaks for a user's settings when several map a user onto the same local user.
-    /// </summary>
-    public SyncPrecedence UserSyncPrecedence { get; set; } = SyncPrecedence.Newest;
-
-    /// <summary>
-    /// What a user's permissions become when this server and a Sync server both changed them since
-    /// the two last agreed.
-    /// </summary>
-    public UserConflictRule UserSyncConflict { get; set; } = UserConflictRule.Newest;
-
-    /// <summary>
-    /// Gets or sets the time the last Users run ended.
-    /// </summary>
-    public DateTime? LastUserSyncTime { get; set; }
-
     /// <summary>
     /// Enable metadata synchronization between servers.
     /// </summary>
@@ -569,23 +482,6 @@ public class PluginConfiguration : BasePluginConfiguration
     /// </summary>
     public bool MirrorSyncedCollections { get; set; } = true;
 
-    /// <summary>Gets or sets a value indicating whether Playlists sync is on.</summary>
-    public bool EnablePlaylistSync { get; set; }
-
-    /// <summary>Gets or sets a value indicating whether a playlist's shares are copied with it.</summary>
-    public bool PlaylistSyncShares { get; set; } = true;
-
-    /// <summary>
-    /// Which copy of a playlist wins between this server and a Sync server: the one edited last, or
-    /// always the other server's when it ranks above this server's own edits.
-    /// </summary>
-    public SyncPrecedence PlaylistSyncPrecedence { get; set; } = SyncPrecedence.Newest;
-
-    /// <summary>
-    /// What happens to a copied playlist when the server it came from deletes its own.
-    /// </summary>
-    public PlaylistRemovedAction PlaylistRemovedAction { get; set; } = PlaylistRemovedAction.Delete;
-
     /// <summary>
     /// Clamps every setting to its valid range, repairs lists a damaged file left null, and moves each server wide value onto the mappings that hold it.
     /// A path that cannot be parsed is dropped, since a throw would fail every save.
@@ -648,17 +544,6 @@ public class PluginConfiguration : BasePluginConfiguration
         }
 
         SkipWatchedByAllUsers = WatchedFilterUserIds.Count > 0;
-
-        // History negotiation is chosen per library mapping.
-        if (HistorySyncNegotiate)
-        {
-            foreach (var mapping in Servers.SelectMany(s => s.LibraryMappings ?? new List<LibraryMapping>()))
-            {
-                mapping.NegotiateHistory = true;
-            }
-
-            HistorySyncNegotiate = false;
-        }
 
         MissingContentAction = EffectiveMissingContentAction;
         DeleteMissingContentMode = MissingContentAction switch

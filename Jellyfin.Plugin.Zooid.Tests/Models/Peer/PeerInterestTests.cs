@@ -10,20 +10,15 @@ using Xunit;
 namespace Jellyfin.Plugin.Zooid.Tests.Models.Peer;
 
 /// <summary>
-/// What this server tells a peer it wants is exactly its turned on modules, its enabled mappings, and its mapped users, and a hint is wanted only when it falls inside them.
+/// What this server tells a peer it wants is exactly its turned on modules, and its enabled mappings, and a hint is wanted only when it falls inside them.
 /// </summary>
 public sealed class PeerInterestTests
 {
-    private static readonly Guid Alice = Guid.Parse("11111111-1111-1111-1111-111111111111");
-    private static readonly Guid Bob = Guid.Parse("22222222-2222-2222-2222-222222222222");
-
     private static PluginConfiguration AllOn() => new()
     {
-        EnableHistorySync = true,
         EnableMetadataSync = true,
         EnablePeopleSync = true,
-        EnableContentSync = true,
-        EnablePlaylistSync = true
+        EnableContentSync = true
     };
 
     private static SourceServer Entry() => new()
@@ -32,18 +27,13 @@ public sealed class PeerInterestTests
         {
             new() { SourceLibraryId = "shows", SourceRootPath = "/media/shows" },
             new() { SourceLibraryId = "movies", SourceRootPath = "/media/movies" }
-        },
-        UserMappings = new List<UserMapping>
-        {
-            new() { SourceUserId = Alice.ToString("D"), LocalUserId = Guid.NewGuid().ToString("N") }
         }
     };
 
     private static PeerInterest Interest(LibraryFilterMode mode = LibraryFilterMode.AllowAll, params string[] filtered) => new()
     {
-        Kinds = new List<HintKind> { HintKind.History, HintKind.Metadata, HintKind.People, HintKind.Content, HintKind.Playlists },
-        Libraries = new List<PeerInterestLibrary> { new() { Root = "/media/movies", FilterMode = mode, Filtered = filtered.ToList() } },
-        Users = new List<string> { Alice.ToString("N") }
+        Kinds = new List<HintKind> { HintKind.Metadata, HintKind.People, HintKind.Content },
+        Libraries = new List<PeerInterestLibrary> { new() { Root = "/media/movies", FilterMode = mode, Filtered = filtered.ToList() } }
     };
 
     /// <summary>
@@ -99,25 +89,6 @@ public sealed class PeerInterestTests
     }
 
     /// <summary>
-    /// Users are listed as 32 character hex ids, once each, in order, without disabled mappings or ids that are not Guids.
-    /// True: the peer matches a user however this server's settings spelled the id.
-    /// False: a dashed id would never match and that user's history hints would be dropped.
-    /// </summary>
-    [Fact]
-    public void For_UserMappings_ListsDistinctHexIdsOfEnabledMappings()
-    {
-        var entry = Entry();
-        entry.UserMappings.Add(new UserMapping { SourceUserId = Alice.ToString("N").ToUpperInvariant() });
-        entry.UserMappings.Add(new UserMapping { SourceUserId = Bob.ToString("D"), IsEnabled = false });
-        entry.UserMappings.Add(new UserMapping { SourceUserId = "not-a-guid" });
-        entry.UserMappings.Add(new UserMapping { SourceUserId = string.Empty });
-
-        var interest = PeerInterest.For(AllOn(), entry);
-
-        Assert.Equal(new[] { Alice.ToString("N") }, interest.Users.ToArray());
-    }
-
-    /// <summary>
     /// The revision is 16 hex characters and does not change with the order mappings are stored in.
     /// True: a peer refetches the interest only when its content changed.
     /// False: reordering mappings in the settings would make every peer refetch.
@@ -161,12 +132,11 @@ public sealed class PeerInterestTests
     [Fact]
     public void For_EntryWithNoMappings_BuildsEmptyLists()
     {
-        var entry = new SourceServer { LibraryMappings = null!, UserMappings = null! };
+        var entry = new SourceServer { LibraryMappings = null! };
 
         var interest = PeerInterest.For(AllOn(), entry);
 
         Assert.Empty(interest.Libraries);
-        Assert.Empty(interest.Users);
         Assert.Equal(16, interest.Revision.Length);
     }
 
@@ -184,34 +154,19 @@ public sealed class PeerInterestTests
     }
 
     /// <summary>
-    /// A playlist change is wanted for a mapped user only, whatever the path.
-    /// True: a mapped user's playlists arrive and nobody else's do.
-    /// False: an unmapped user's playlists would be sent to a server with nowhere to put them.
-    /// </summary>
-    [Fact]
-    public void Wants_Playlists_FollowsTheUserNotThePath()
-    {
-        var interest = Interest();
-
-        Assert.True(interest.Wants(HintKind.Playlists, null, Alice));
-        Assert.False(interest.Wants(HintKind.Playlists, "/media/movies/a.mkv", Bob));
-    }
-
-    /// <summary>
     /// A kind this server did not list is never wanted, people included.
     /// True: a module that is off draws no hints.
     /// False: the peer would send hints for a module this server turned off.
     /// </summary>
     [Theory]
     [InlineData(HintKind.People)]
-    [InlineData(HintKind.Users)]
     [InlineData(HintKind.Metadata)]
     public void Wants_KindNotListed_IsFalse(HintKind kind)
     {
         var interest = Interest();
-        interest.Kinds = new List<HintKind> { HintKind.History };
+        interest.Kinds = new List<HintKind> { HintKind.Content };
 
-        var wanted = interest.Wants(kind, "/media/movies/a.mkv", Alice);
+        var wanted = interest.Wants(kind, "/media/movies/a.mkv");
 
         Assert.False(wanted);
     }
@@ -228,8 +183,8 @@ public sealed class PeerInterestTests
     {
         var interest = Interest();
 
-        Assert.False(interest.Wants(HintKind.Metadata, path, Alice));
-        Assert.False(interest.Wants(HintKind.History, path, Alice));
+        Assert.False(interest.Wants(HintKind.Metadata, path));
+        Assert.False(interest.Wants(HintKind.Content, path));
     }
 
     /// <summary>
@@ -246,7 +201,7 @@ public sealed class PeerInterestTests
     {
         var interest = Interest();
 
-        var wanted = interest.Wants(HintKind.Content, path, Guid.Empty);
+        var wanted = interest.Wants(HintKind.Content, path);
 
         Assert.Equal(expected, wanted);
     }
@@ -264,7 +219,7 @@ public sealed class PeerInterestTests
     {
         var interest = Interest(LibraryFilterMode.Blacklist, "/media/movies/Blocked");
 
-        var wanted = interest.Wants(HintKind.Metadata, path, Guid.Empty);
+        var wanted = interest.Wants(HintKind.Metadata, path);
 
         Assert.Equal(expected, wanted);
     }
@@ -279,7 +234,7 @@ public sealed class PeerInterestTests
     {
         var interest = Interest(LibraryFilterMode.Whitelist);
 
-        var wanted = interest.Wants(HintKind.Metadata, "/media/movies/Any/a.mkv", Guid.Empty);
+        var wanted = interest.Wants(HintKind.Metadata, "/media/movies/Any/a.mkv");
 
         Assert.True(wanted);
     }
@@ -295,39 +250,8 @@ public sealed class PeerInterestTests
         var interest = Interest();
         interest.Libraries.Add(new PeerInterestLibrary { Root = "/media/movies/kids", FilterMode = LibraryFilterMode.Whitelist, Filtered = new List<string> { "/media/movies/kids/Wanted" } });
 
-        Assert.False(interest.Wants(HintKind.Metadata, "/media/movies/kids/Other/a.mkv", Guid.Empty));
-        Assert.True(interest.Wants(HintKind.Metadata, "/media/movies/kids/Wanted/a.mkv", Guid.Empty));
-        Assert.True(interest.Wants(HintKind.Metadata, "/media/movies/Other/a.mkv", Guid.Empty));
-    }
-
-    /// <summary>
-    /// A history change needs both a mapped user and a path inside a library.
-    /// True: history arrives only where a user and an item can both be matched.
-    /// False: history for an unmapped library or user would be sent and then dropped.
-    /// </summary>
-    [Fact]
-    public void Wants_History_NeedsMappedUserAndMappedPath()
-    {
-        var interest = Interest();
-
-        Assert.True(interest.Wants(HintKind.History, "/media/movies/a.mkv", Alice));
-        Assert.False(interest.Wants(HintKind.History, "/media/shows/a.mkv", Alice));
-        Assert.False(interest.Wants(HintKind.History, "/media/movies/a.mkv", Bob));
-    }
-
-    /// <summary>
-    /// A user id stored in upper case still matches.
-    /// True: an interest another build wrote in another case still works.
-    /// False: a case difference in a stored id would silence that user's history.
-    /// </summary>
-    [Fact]
-    public void Wants_UserIdInAnotherCase_StillMatches()
-    {
-        var interest = Interest();
-        interest.Users = new List<string> { Alice.ToString("N").ToUpperInvariant() };
-
-        var wanted = interest.Wants(HintKind.Playlists, null, Alice);
-
-        Assert.True(wanted);
+        Assert.False(interest.Wants(HintKind.Metadata, "/media/movies/kids/Other/a.mkv"));
+        Assert.True(interest.Wants(HintKind.Metadata, "/media/movies/kids/Wanted/a.mkv"));
+        Assert.True(interest.Wants(HintKind.Metadata, "/media/movies/Other/a.mkv"));
     }
 }

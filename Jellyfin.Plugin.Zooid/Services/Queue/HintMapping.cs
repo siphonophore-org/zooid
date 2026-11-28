@@ -7,21 +7,11 @@ using Jellyfin.Plugin.Zooid.Models.Configuration;
 namespace Jellyfin.Plugin.Zooid.Services.Queue;
 
 /// <summary>
-/// Finds the mapping a hint travels through, by local ids and roots when sending and by source ids and roots when receiving.
+/// Finds the mapping a hint travels through, by local roots when sending and by source roots when receiving.
 /// These are the mappings the scan uses, so a hint and a scan land on the same local object.
 /// </summary>
 public static class HintMapping
 {
-    /// <summary>Finds the enabled user mapping for a local user, on the sending side.</summary>
-    /// <param name="peer">The server entry whose user mappings are searched.</param>
-    /// <param name="localUserId">The local user to find a mapping for.</param>
-    /// <returns>The mapping, or null.</returns>
-    public static UserMapping? FindByLocalUser(SourceServer peer, Guid localUserId)
-    {
-        ArgumentNullException.ThrowIfNull(peer);
-        return peer.GetEnabledUserMappings().FirstOrDefault(m => SameId(m.LocalUserId, localUserId));
-    }
-
     /// <summary>Finds the enabled library mapping whose local root holds a local path, on the sending side.</summary>
     /// <param name="peer">The server entry whose library mappings are searched.</param>
     /// <param name="localPath">The local path a root must hold.</param>
@@ -32,16 +22,6 @@ public static class HintMapping
         return string.IsNullOrEmpty(localPath)
             ? null
             : MostSpecific(peer.GetEnabledLibraryMappings().Where(m => IsUnder(localPath, m.LocalRootPath)), m => m.LocalRootPath);
-    }
-
-    /// <summary>Finds the enabled user mapping for a user id on the origin, on the receiving side.</summary>
-    /// <param name="origin">The server entry of the origin, whose user mappings are searched.</param>
-    /// <param name="originUserId">The origin's user id.</param>
-    /// <returns>The mapping, or null.</returns>
-    public static UserMapping? FindBySourceUser(SourceServer origin, Guid originUserId)
-    {
-        ArgumentNullException.ThrowIfNull(origin);
-        return origin.GetEnabledUserMappings().FirstOrDefault(m => SameId(m.SourceUserId, originUserId));
     }
 
     /// <summary>Finds the enabled library mapping whose source root holds a path on the origin, on the receiving side.</summary>
@@ -84,7 +64,4 @@ public static class HintMapping
 
     /// <summary>Writes a path with forward slashes so both separators compare equal.</summary>
     private static string Normalize(string path) => path.Replace(Path.DirectorySeparatorChar, '/').Replace('\\', '/');
-
-    /// <summary>Whether a stored id parses to the given id.</summary>
-    private static bool SameId(string? stored, Guid id) => Guid.TryParse(stored, out var parsed) && parsed == id;
 }

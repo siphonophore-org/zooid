@@ -22,9 +22,6 @@ public sealed class RingNetwork : IDisposable
     /// <summary>The library root every server uses, so a path means the same file everywhere.</summary>
     public const string Root = "/media/movies";
 
-    /// <summary>The one user every server maps to itself.</summary>
-    public static readonly Guid User = Guid.Parse("44444444444444444444444444444444");
-
     private readonly Dictionary<string, RingServer> _servers = new(StringComparer.Ordinal);
     private DateTime _clock;
 
@@ -304,8 +301,6 @@ public sealed class RingNetwork : IDisposable
         var code = hint.Kind switch
         {
             HintKind.Metadata => ApplyMetadata(inbound, origin, from, to),
-            HintKind.Playlists => ApplyPlaylist(inbound, origin, from, to),
-            HintKind.History => ApplyHistory(inbound, origin, from, to),
             HintKind.Content => ApplyContent(inbound, origin, from, to),
             _ => HintCode.Unsupported
         };
@@ -474,198 +469,6 @@ public sealed class RingNetwork : IDisposable
         throw new InvalidOperationException($"The network still changed after {maxPasses} passes, so it flaps");
     }
 
-    // ---------------------------------------------------------------- playlists
-
-    /// <summary>Makes a hand edit or creation of a playlist on a server and announces it.</summary>
-    /// <param name="server">The server.</param>
-    /// <param name="rootKey">The playlist key shared by the original and its copies.</param>
-    /// <param name="value">The playlist's contents.</param>
-    /// <param name="at">The edit time, or the next tick.</param>
-    /// <returns>How many peers were queued a hint.</returns>
-    public int EditPlaylist(string server, string rootKey, string value, DateTime? at = null)
-    {
-        var s = _servers[server];
-        var time = at ?? Tick();
-        var id = s.PlaylistIds.TryGetValue(rootKey, out var known) ? known : s.PlaylistIds[rootKey] = Guid.NewGuid();
-        s.Playlists[rootKey] = value;
-        s.Versions.Set(new ObjectVersion { Kind = HintKind.Playlists, Key = rootKey, ServerId = s.Id, Timestamp = time });
-        var version = new ObjectVersion { ServerId = s.Id, Timestamp = time };
-        if (s.Versions.Get(HintKind.Playlists, rootKey) is { } current && !s.Resolver.IsThisServer(current) && VersionDecider.IsNewer(current, new ObjectVersion { ServerId = s.Id, Timestamp = time }))
-        {
-            return 0;
-        }
-
-        return s.Publisher.PublishPlaylist(id, rootKey, "List", User, version, excludePeerKey: null, recorded: true, deleted: false, copy: false);
-    }
-
-    /// <summary>Deletes a playlist by hand on a server and announces the deletion, as LocalChangeObserver.OnItemRemoved does.</summary>
-    /// <param name="server">The server.</param>
-    /// <param name="rootKey">The playlist key.</param>
-    /// <param name="at">The deletion time, or the next tick.</param>
-    /// <returns>How many peers were queued a hint.</returns>
-    public int DeletePlaylist(string server, string rootKey, DateTime? at = null)
-    {
-        var s = _servers[server];
-        var id = s.PlaylistIds.TryGetValue(rootKey, out var known) ? known : Guid.NewGuid();
-        s.Playlists.Remove(rootKey);
-        var version = new ObjectVersion { ServerId = s.Id, Timestamp = at ?? Tick() };
-        return s.Publisher.PublishPlaylist(id, rootKey, "List", User, version, excludePeerKey: null, recorded: true, deleted: true, copy: false);
-    }
-
-    /// <summary>Follows PlaylistHintHandler.ApplyLockedAsync for a Sync origin.</summary>
-    private HintCode ApplyPlaylist(InboundHint hint, SourceServer origin, RingServer from, RingServer to)
-    {
-        var rootKey = hint.Key;
-        var incoming = HintProtocol.IncomingVersion(hint, HintKind.Playlists, rootKey);
-        if (origin.Mode != ServerMode.Pull
-            && to.Resolver.Recorded(HintKind.Playlists, rootKey) is { } local
-            && VersionDecider.Decide(local, incoming, valuesEqual: false) == VersionDecision.Keep)
-        {
-            if (to.Resolver.IsThisServer(local) && to.Playlists.ContainsKey(rootKey))
-            {
-                to.Publisher.PublishPlaylist(to.PlaylistIds[rootKey], rootKey, "List", User, local, excludePeerKey: null, recorded: true, deleted: false, copy: false);
-            }
-
-            return HintCode.Superseded;
-        }
-
-        if (HintProtocol.IsPlaylistDeletion(hint.ItemType))
-        {
-            if (to.Playlists.Remove(rootKey))
-            {
-                Writes++;
-            }
-
-            to.Resolver.Record(incoming);
-            return HintCode.Applied;
-        }
-
-        if (!from.Playlists.TryGetValue(rootKey, out var source))
-        {
-            return HintCode.SourceGone;
-        }
-
-        if (!to.Playlists.TryGetValue(rootKey, out var mine) || mine != source)
-        {
-            to.PlaylistIds.TryAdd(rootKey, Guid.NewGuid());
-            to.Playlists[rootKey] = source;
-            Writes++;
-        }
-
-        if (hint.Recorded)
-        {
-            to.Resolver.Record(incoming);
-        }
-
-        return HintCode.Applied;
-    }
-
-    // ---------------------------------------------------------------- history
-
-    /// <summary>Makes a history change on a server, stamping the whole and the changed parts, and announces it.</summary>
-    /// <param name="server">The server.</param>
-    /// <param name="path">The file.</param>
-    /// <param name="part">The part changed.</param>
-    /// <param name="value">The part's new value.</param>
-    /// <param name="at">The change time, or the next tick.</param>
-    /// <returns>How many peers were queued a hint.</returns>
-    public int Play(string server, string path, HistoryParts part, string value, DateTime? at = null)
-    {
-        var s = _servers[server];
-        var time = at ?? Tick();
-        s.SetHistory(path, part, value);
-        var key = s.HistoryKey(path);
-        s.Versions.Set(new ObjectVersion { Kind = HintKind.History, Key = key, ServerId = s.Id, Timestamp = time });
-        s.Versions.Set(new ObjectVersion { Kind = HintKind.History, Key = HintProtocol.HistoryPartKey(key, part), ServerId = s.Id, Timestamp = time });
-        var version = new ObjectVersion { ServerId = s.Id, Timestamp = time };
-        return s.Publisher.PublishHistory(User, "viewer", s.ItemId(path), path, version, excludePeerKey: null, itemType: HintProtocol.HistoryItemType("Movie", part));
-    }
-
-    /// <summary>
-    /// Follows HistoryHintHandler.ApplyAsync on its version path (first contact, or a value taken from a third server):
-    /// each part the origin changed is weighed against its own stamp, both sides end on the merged state, and when the merge
-    /// moved past the origin the receiver announces it under a new stamp of its own to everyone but the origin.
-    /// </summary>
-    private HintCode ApplyHistory(InboundHint hint, SourceServer origin, RingServer from, RingServer to)
-    {
-        var path = hint.ItemPath!;
-        var localKey = to.HistoryKey(path);
-        var incoming = HintProtocol.IncomingVersion(hint, HintKind.History, localKey);
-        HintProtocol.SplitHistoryItemType(hint.ItemType, out var parts);
-        var source = from.History[path];
-        var local = to.History[path];
-        var merged = local;
-        var taken = HistoryParts.None;
-        var localVersion = to.Versions.Get(HintKind.History, localKey);
-
-        if (localVersion is null)
-        {
-            merged = source;
-        }
-        else if (parts != HistoryParts.None)
-        {
-            foreach (var part in new[] { HistoryParts.Played, HistoryParts.Favorite })
-            {
-                if (!parts.HasFlag(part))
-                {
-                    continue;
-                }
-
-                var mine = to.Versions.Get(HintKind.History, HintProtocol.HistoryPartKey(localKey, part)) ?? localVersion;
-                if (VersionDecider.SameVersion(incoming, mine) || !VersionDecider.IsNewer(incoming, mine))
-                {
-                    continue;
-                }
-
-                taken |= part;
-                merged = part == HistoryParts.Played ? merged with { Played = source.Played } : merged with { Favorite = source.Favorite };
-            }
-        }
-        else if (VersionDecider.Decide(localVersion, incoming, local == source) == VersionDecision.Apply)
-        {
-            merged = source;
-        }
-
-        if (merged == local && merged == source)
-        {
-            to.Versions.Set(incoming);
-            return HintCode.Applied;
-        }
-
-        // The origin takes the merged state through the negotiation, under its own guard and with no stamp.
-        if (from.History[path] != merged)
-        {
-            from.History[path] = merged;
-            Writes++;
-        }
-
-        if (to.History[path] != merged)
-        {
-            to.History[path] = merged;
-            Writes++;
-        }
-
-        foreach (var part in new[] { HistoryParts.Played, HistoryParts.Favorite })
-        {
-            if (taken.HasFlag(part))
-            {
-                to.Versions.Set(new ObjectVersion { Kind = HintKind.History, Key = HintProtocol.HistoryPartKey(localKey, part), ServerId = incoming.ServerId, Timestamp = incoming.Timestamp });
-            }
-        }
-
-        if (source != merged)
-        {
-            var version = new ObjectVersion { ServerId = to.Id, Timestamp = Tick() };
-            to.Publisher.PublishHistory(User, "viewer", to.ItemId(path), path, version, excludePeerKey: origin.Key, itemType: HintProtocol.HistoryItemType("Movie", taken == HistoryParts.None ? parts : taken));
-        }
-        else
-        {
-            to.Versions.Set(incoming);
-        }
-
-        return HintCode.Applied;
-    }
-
     // ---------------------------------------------------------------- content
 
     /// <summary>Adds a new media file on a server by hand and announces it, as the observer does for a file it did not write.</summary>
@@ -775,11 +578,6 @@ public sealed class RingNetwork : IDisposable
 /// <param name="Recorded">Whether it was made by hand.</param>
 public sealed record PendingEdit(RingServer Server, string Path, ObjectVersion Version, bool Recorded);
 
-/// <summary>A server's history of one file, as its two parts.</summary>
-/// <param name="Played">Played, play count, and position.</param>
-/// <param name="Favorite">Favorite.</param>
-public sealed record HistoryValue(string Played, string Favorite);
-
 /// <summary>One server in a <see cref="RingNetwork"/>.</summary>
 public sealed class RingServer : IDisposable
 {
@@ -840,15 +638,6 @@ public sealed class RingServer : IDisposable
     /// <summary>Gets the metadata value of each file.</summary>
     public Dictionary<string, string> Values { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>Gets the history of each file.</summary>
-    public Dictionary<string, HistoryValue> History { get; } = new(StringComparer.Ordinal);
-
-    /// <summary>Gets the playlists by key, where a missing key is a deleted or never made playlist.</summary>
-    public Dictionary<string, string> Playlists { get; } = new(StringComparer.Ordinal);
-
-    /// <summary>Gets the local id of each playlist.</summary>
-    public Dictionary<string, Guid> PlaylistIds { get; } = new(StringComparer.Ordinal);
-
     /// <summary>Gets the media files present.</summary>
     public HashSet<string> Files { get; } = new(StringComparer.Ordinal);
 
@@ -877,8 +666,7 @@ public sealed class RingServer : IDisposable
                 ApiKey = "key",
                 ServerId = peer.Id,
                 Mode = sends ? ServerMode.Push : ServerMode.Pull,
-                LibraryMappings = { new LibraryMapping { SourceLibraryId = "lib", SourceRootPath = RingNetwork.Root, LocalLibraryId = "lib", LocalRootPath = RingNetwork.Root } },
-                UserMappings = { new UserMapping { SourceUserId = RingNetwork.User.ToString("N"), LocalUserId = RingNetwork.User.ToString("N") } }
+                LibraryMappings = { new LibraryMapping { SourceLibraryId = "lib", SourceRootPath = RingNetwork.Root, LocalLibraryId = "lib", LocalRootPath = RingNetwork.Root } }
             };
             Config.Configuration.Servers.Add(entry);
             return;
@@ -898,7 +686,6 @@ public sealed class RingServer : IDisposable
         var item = _local.AddItem(path);
         _itemIds[path] = item.Id;
         Values[path] = value;
-        History[path] = new HistoryValue("unplayed", "no");
     }
 
     /// <summary>Gets the local id of a file.</summary>
@@ -910,18 +697,6 @@ public sealed class RingServer : IDisposable
     /// <param name="path">The path.</param>
     /// <returns>The key.</returns>
     public string MetadataKey(string path) => HintProtocol.MetadataKey(_itemIds[path]);
-
-    /// <summary>Gets this server's history key for a file.</summary>
-    /// <param name="path">The path.</param>
-    /// <returns>The key.</returns>
-    public string HistoryKey(string path) => HintProtocol.HistoryKey(RingNetwork.User, _itemIds[path]);
-
-    /// <summary>Sets one part of a file's history.</summary>
-    /// <param name="path">The path.</param>
-    /// <param name="part">The part.</param>
-    /// <param name="value">The value.</param>
-    public void SetHistory(string path, HistoryParts part, string value)
-        => History[path] = part == HistoryParts.Played ? History[path] with { Played = value } : History[path] with { Favorite = value };
 
     /// <summary>Gets the metadata stamp of a file.</summary>
     /// <param name="path">The path.</param>

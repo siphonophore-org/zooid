@@ -176,13 +176,11 @@ Playback of a link shows on the source as a live session named after the viewer'
 
 The session always shows as Direct Play or Direct Stream. The source only sends the file, and when the viewer's client needs a transcode, the linking server runs it.
 
-A link that plays from the linking server's cache does not show on the source, since the source sends nothing for it. History sync carries its played state to the source.
+A link that plays from the linking server's cache does not show on the source, since the source sends nothing for it.
 
 Progress is reported every 30 seconds, and at once on a pause or resume. Playback ends on the source when it stops on the linking server, and a stop report that fails is tried again. If the linking server goes away, or its stop report never arrives, the source stops the playback after ten minutes without a report. The idle session leaves the source's dashboard 20 minutes after its last report.
 
 Jellyfin's own stop of a paused session on the source is not passed on, so the source's housekeeping never stops someone watching elsewhere.
-
-History sync takes the larger play count when both servers counted, so a play counted on the source by its session and on the linking server by Jellyfin stays one play.
 
 ## Downloading a Link
 
@@ -201,7 +199,7 @@ A source whose Zooid cannot check download permission refuses every download thr
 A link can keep a full local copy of its file in the link cache. The `.strm` never changes, so Jellyfin and players notice nothing when a file is cached or dropped. While a link's file is in the cache, these things hold:
 
 * It plays from the linking server, under the linking server's own rules. The source is not asked, its limits do not apply, and the link plays while the source is down.
-* Playback is not reported to the source, since it sends nothing. History sync carries played state there.
+* Playback is not reported to the source, since it sends nothing.
 * The **Content** tool shows the row as **Linked (cached)**.
 
 The cache is one folder with one size limit, whichever servers its links stream from. It is off until it is given a size.
@@ -275,7 +273,7 @@ A link becomes a full copy in any of three ways:
 * Picking it under **Always keep** on its mapping in the **Storage** page. The next refresh marks it under the **New files** approval, the same as below, and a new file under a pick is added as a copy. A pick removed before its copy is approved leaves it a link. A copy made for a pick goes back to being a link when the pick is removed. The next sync checks that the source still has the file and offers links, writes the link, and moves the copy into the link cache, or removes it when the cache is off or cannot hold it. A copy kept by hand stays until you select it in the **Content** table on the **Storage** page and choose **Turn back into links**.
 * Setting the mapping's **Storage** back to **Copy**. The next refresh marks its links under the **New files** approval. They are queued when new files download on their own, wait as Pending replacement when they need approval, and stay links when new files are switched off. Setting it back to Link before approving keeps them links. A link still waiting for its own first approval is left until that is settled.
 
-The next **Sync Content** run moves the link's cached file into place when the cache holds the whole file at the size the source reports, and otherwise downloads the copy through the normal download path. Either way the copy passes the same disk space and validation checks. A move between two disks is a copy, and it never holds up playback of other links. If it fails, the file stays in the cache and the copy is downloaded instead. The `.strm` is removed only once the copy is in place, so the link keeps playing until then. If the download fails, the link stays and the row retries. Zooid's `.nfo` and the subtitles stay beside the copy, since they describe the same film. Jellyfin sees one item removed and one added, and history sync carries watched state across.
+The next **Sync Content** run moves the link's cached file into place when the cache holds the whole file at the size the source reports, and otherwise downloads the copy through the normal download path. Either way the copy passes the same disk space and validation checks. A move between two disks is a copy, and it never holds up playback of other links. If it fails, the file stays in the cache and the copy is downloaded instead. The `.strm` is removed only once the copy is in place, so the link keeps playing until then. If the download fails, the link stays and the row retries. Zooid's `.nfo` and the subtitles stay beside the copy, since they describe the same film. Jellyfin sees one item removed and one added.
 
 Copies already in a library stay copies when its mapping is set to Link.
 

@@ -58,7 +58,7 @@ public class SourceServer
 
     /// <summary>
     /// Gets or sets what the key can do there, "Administrator", "User", or empty when not yet known.
-    /// A standard user's key scans what that user sees and carries only that user's History, and Push, Sync, and Users need an administrator.
+    /// A standard user's key scans what that user sees, and Push and Sync need an administrator.
     /// </summary>
     public string AccessLevel { get; set; } = string.Empty;
 
@@ -243,7 +243,7 @@ public class SourceServer
     public List<UserMapping> GetEnabledUserMappings()
         => UserMappings?.Where(m => m.IsEnabled && MaySyncUser(m.SourceUserId)).ToList() ?? new List<UserMapping>();
 
-    /// <summary>Whether a source user's settings and history may be synced, which a standard user's key limits to that user.</summary>
+    /// <summary>Whether a source user may be synced, which a standard user's key limits to that user.</summary>
     /// <param name="sourceUserId">The user's id on the source.</param>
     /// <returns><c>true</c> when the user may be synced.</returns>
     public bool MaySyncUser(string? sourceUserId)

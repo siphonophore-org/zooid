@@ -60,7 +60,7 @@ public sealed class SourceServerClientPeerTests : IDisposable
     public async Task GetPeerCapabilitiesAsync_Answers_AreToldApart()
     {
         using var missing = new ClientStubServer().Client();
-        using var running = new ClientStubServer().OnJson("/Sync/Peer/Capabilities", "{\"serverId\":\"abc\",\"PluginVersion\":\"9.9\",\"protocolVersion\":3,\"Accepts\":[\"History\"]}").Client();
+        using var running = new ClientStubServer().OnJson("/Sync/Peer/Capabilities", "{\"serverId\":\"abc\",\"PluginVersion\":\"9.9\",\"protocolVersion\":3,\"Accepts\":[\"Metadata\"]}").Client();
         using var refusing = new ClientStubServer().OnStatus("/Sync/Peer/Capabilities", HttpStatusCode.Unauthorized, "bad key").Client();
 
         var none = await missing.GetPeerCapabilitiesAsync();
@@ -71,7 +71,7 @@ public sealed class SourceServerClientPeerTests : IDisposable
         Assert.Equal("abc", capabilities!.ServerId);
         Assert.Equal("9.9", capabilities.PluginVersion);
         Assert.Equal(3, capabilities.ProtocolVersion);
-        Assert.Equal(new[] { "History" }, capabilities.Accepts);
+        Assert.Equal(new[] { "Metadata" }, capabilities.Accepts);
         Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
         Assert.Contains("bad key", refused.Message, StringComparison.Ordinal);
     }
@@ -120,155 +120,6 @@ public sealed class SourceServerClientPeerTests : IDisposable
         Assert.Equal("Unknown", code);
         Assert.Equal("Could not reach Zooid there: no route", message);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => broken.CheckSyncAccessAsync(cancelled.Token));
-    }
-
-    /// <summary>
-    /// The playlist request names this server and the one playlist when asked for one.
-    /// True: the peer lists what it offers this server, or just the playlist a hint named.
-    /// False: the peer could not tell who asks, or one hint would list every playlist.
-    /// </summary>
-    [Fact]
-    public async Task GetPeerPlaylistsAsync_Request_NamesThisServerAndThePlaylist()
-    {
-        var id = Guid.Parse("0123456789abcdef0123456789abcdef");
-        var server = new ClientStubServer().OnJson("/Sync/Peer/Playlists", "{\"Playlists\":[]}");
-        using var client = server.Client();
-
-        await client.GetPeerPlaylistsAsync("this server&1");
-        await client.GetPeerPlaylistsAsync(ThisServer, id);
-
-        Assert.Equal("?serverId=this server&1", server.Seen[0].Query);
-        Assert.Equal("?serverId=" + ThisServer + "&id=0123456789abcdef0123456789abcdef", server.Seen[1].Query);
-    }
-
-    /// <summary>
-    /// A peer that refuses or lacks the route lists nothing, another version or a server error throws, and an empty success is an empty list.
-    /// True: Playlists waits on a mismatch or an error, and skips a peer that does not offer them.
-    /// False: an error would read as no playlists and remove the copies here.
-    /// </summary>
-    [Theory]
-    [InlineData(401, true, false)]
-    [InlineData(403, true, false)]
-    [InlineData(404, true, false)]
-    [InlineData(426, false, true)]
-    [InlineData(500, false, true)]
-    [InlineData(200, false, false)]
-    public async Task GetPeerPlaylistsAsync_Answer_IsNullEmptyOrThrown(int status, bool expectNull, bool expectThrow)
-    {
-        using var client = new ClientStubServer().OnStatus("/Sync/Peer/Playlists", (HttpStatusCode)status).Client();
-
-        if (expectThrow)
-        {
-            var failure = await Assert.ThrowsAsync<HttpRequestException>(() => client.GetPeerPlaylistsAsync(ThisServer));
-            Assert.Equal((HttpStatusCode)status, failure.StatusCode);
-            return;
-        }
-
-        var result = await client.GetPeerPlaylistsAsync(ThisServer);
-
-        Assert.Equal(expectNull, result is null);
-    }
-
-    /// <summary>
-    /// The visible playlists are listed as the user, and an answer with no list throws.
-    /// True: Playlists mirrors what that user can see.
-    /// False: a missing answer would read as a user with no playlists and remove them here.
-    /// </summary>
-    [Fact]
-    public async Task GetVisiblePlaylistsAsync_ListOrNoAnswer_ReturnsOrThrows()
-    {
-        var user = Guid.NewGuid();
-        var server = new ClientStubServer().OnJson("/Items", ClientJson.Page(1, ClientJson.Item(Guid.NewGuid(), "Playlist", name: "Mix")));
-        using var client = server.Client();
-        using var silent = new ClientStubServer().OnJson("/Items", "{}").Client();
-
-        var playlists = await client.GetVisiblePlaylistsAsync(user);
-
-        Assert.Equal("Mix", Assert.Single(playlists).Name);
-        var query = Assert.Single(server.Seen).Query;
-        Assert.Contains("userId=" + user, query, StringComparison.Ordinal);
-        Assert.Contains("includeItemTypes=Playlist", query, StringComparison.Ordinal);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => silent.GetVisiblePlaylistsAsync(user));
-    }
-
-    /// <summary>
-    /// A playlist's entries keep their order and their repeats.
-    /// True: a playlist that holds a song twice has it twice here.
-    /// False: the mirrored playlist would lose every repeat.
-    /// </summary>
-    [Fact]
-    public async Task GetPlaylistEntriesAsync_RepeatedItem_IsKept()
-    {
-        var playlist = Guid.NewGuid();
-        var song = Guid.NewGuid();
-        var other = Guid.NewGuid();
-        using var client = new ClientStubServer()
-            .OnJson("/Playlists/" + playlist + "/Items", ClientJson.Page(null, ClientJson.Item(song, "Audio"), ClientJson.Item(other, "Audio"), ClientJson.Item(song, "Audio")))
-            .Client();
-
-        var entries = await client.GetPlaylistEntriesAsync(playlist, Guid.NewGuid());
-
-        Assert.Equal(new[] { song, other, song }, entries.Select(e => e.Id!.Value));
-    }
-
-    /// <summary>
-    /// A history negotiation posts the entries and returns the peer's results, with enums read as names.
-    /// True: both servers end on the same history state.
-    /// False: the peer's outcome would be misread and the row left unresolved.
-    /// </summary>
-    [Fact]
-    public async Task NegotiateHistoryAsync_Accepted_ReturnsThePeersResults()
-    {
-        var server = new ClientStubServer().OnJson("/Sync/Peer/History", "{\"Items\":[{\"UserId\":\"u\",\"ItemId\":\"i\",\"Outcome\":\"Stale\",\"Current\":{\"Played\":true,\"PlayCount\":2}}]}");
-        using var client = server.Client();
-        var request = new PeerHistoryRequest { SenderServerId = ThisServer, Items = { new PeerHistoryEntry { UserId = "u", ItemId = "i", Proposed = new PeerHistoryState { Played = true } } } };
-
-        var response = await client.NegotiateHistoryAsync(request);
-
-        var result = Assert.Single(response.Items);
-        Assert.Equal(PeerHistoryOutcome.Stale, result.Outcome);
-        Assert.True(result.Current!.Played);
-        Assert.Equal(2, result.Current.PlayCount);
-        var sent = Assert.Single(server.Seen);
-        Assert.Equal(HttpMethod.Post, sent.Method);
-        Assert.Contains("\"SenderServerId\":\"" + ThisServer + "\"", sent.Body, StringComparison.Ordinal);
-        Assert.Contains("\"Proposed\":{\"Played\":true", sent.Body, StringComparison.Ordinal);
-    }
-
-    /// <summary>
-    /// A refused negotiation throws with the status, which says whether the key itself was refused.
-    /// True: History reports a refused key apart from a peer that is down.
-    /// False: a refusal would read as an empty set of results, and every row would look settled.
-    /// </summary>
-    [Theory]
-    [InlineData(401, true)]
-    [InlineData(403, true)]
-    [InlineData(404, false)]
-    [InlineData(503, false)]
-    public async Task NegotiateHistoryAsync_Refused_ThrowsWithTheStatus(int status, bool keyRefused)
-    {
-        using var client = new ClientStubServer().OnStatus("/Sync/Peer/History", (HttpStatusCode)status, "why").Client();
-
-        var failure = await Assert.ThrowsAsync<PeerRefusedException>(() => client.NegotiateHistoryAsync(new PeerHistoryRequest()));
-
-        Assert.Equal((HttpStatusCode)status, failure.StatusCode);
-        Assert.Equal(keyRefused, failure.KeyRefused);
-        Assert.EndsWith(": why", failure.Message, StringComparison.Ordinal);
-    }
-
-    /// <summary>
-    /// An accepted negotiation with no body is an empty set of results.
-    /// True: a peer with nothing to say does not fail the run.
-    /// False: an empty answer would throw a null reference.
-    /// </summary>
-    [Fact]
-    public async Task NegotiateHistoryAsync_EmptyAnswer_IsEmpty()
-    {
-        using var client = new ClientStubServer().OnStatus("/Sync/Peer/History", HttpStatusCode.OK).Client();
-
-        var response = await client.NegotiateHistoryAsync(new PeerHistoryRequest());
-
-        Assert.Empty(response.Items);
     }
 
     /// <summary>
@@ -428,14 +279,14 @@ public sealed class SourceServerClientPeerTests : IDisposable
     [Fact]
     public async Task GetPeerInterestAsync_AnswerOrRefusal_ParsesOrThrows()
     {
-        var server = new ClientStubServer().OnJson("/Sync/Peer/Interest", "{\"Kinds\":[\"History\",\"Playlists\"],\"Users\":[\"u1\"],\"Revision\":\"r1\"}");
+        var server = new ClientStubServer().OnJson("/Sync/Peer/Interest", "{\"Kinds\":[\"Metadata\",\"People\"],\"Revision\":\"r1\"}");
         using var client = server.Client();
         using var refusing = new ClientStubServer().OnStatus("/Sync/Peer/Interest", HttpStatusCode.Forbidden, "no").Client();
 
         var interest = await client.GetPeerInterestAsync("this/server");
         var refused = await Assert.ThrowsAsync<HttpRequestException>(() => refusing.GetPeerInterestAsync(ThisServer));
 
-        Assert.Equal(new[] { HintKind.History, HintKind.Playlists }, interest!.Kinds);
+        Assert.Equal(new[] { HintKind.Metadata, HintKind.People }, interest!.Kinds);
         Assert.Equal("r1", interest.Revision);
         Assert.Equal("?serverId=this/server", Assert.Single(server.Seen).Query);
         Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
@@ -988,7 +839,6 @@ public sealed class SourceServerClientPeerTests : IDisposable
     {
         using var client = new ClientStubServer().Client();
 
-        await Assert.ThrowsAsync<ArgumentNullException>(() => client.NegotiateHistoryAsync(null!));
         await Assert.ThrowsAsync<ArgumentNullException>(() => client.SendHintsAsync(null!));
         await Assert.ThrowsAsync<ArgumentNullException>(() => client.PairAsync(null!));
         await Assert.ThrowsAsync<ArgumentNullException>(() => client.GetPeerVersionsAsync(null!));

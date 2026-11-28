@@ -125,10 +125,10 @@ test('setHealthLastSync and setHealthCount ignore an element that is not on the 
 
 test('showObjectVersion says where and when an object was last edited', async function () {
     responses.push({ Timestamp: new Date().toISOString(), IsThisServer: true });
-    kit.showObjectVersion('version', { kind: 'History', localItemId: 'i1', localUserId: '' });
+    kit.showObjectVersion('version', { kind: 'Metadata', localItemId: 'i1', name: '' });
     await flush();
     assert.equal(view.querySelector('#version').textContent, 'Just now here');
-    assert.equal(page.requests[page.requests.length - 1].url, 'Sync/Hints/Version?kind=History&localItemId=i1');
+    assert.equal(page.requests[page.requests.length - 1].url, 'Sync/Hints/Version?kind=Metadata&localItemId=i1');
 });
 
 test('showObjectVersion names the other server, and says Not recorded when nobody edited the object', async function () {
@@ -155,47 +155,47 @@ test('showObjectVersion drops a reply that a newer request has replaced', async 
         if (calls === 1) return first;
         return Promise.resolve({ Timestamp: new Date().toISOString(), IsThisServer: false, ServerName: 'Second' });
     };
-    kit.showObjectVersion('version', { kind: 'History' });
-    kit.showObjectVersion('version', { kind: 'History' });
+    kit.showObjectVersion('version', { kind: 'Metadata' });
+    kit.showObjectVersion('version', { kind: 'Metadata' });
     await flush();
     release({ Timestamp: new Date().toISOString(), IsThisServer: false, ServerName: 'First' });
     await flush();
     assert.equal(view.querySelector('#version').textContent, 'Just now on Second');
 });
 
-// historySpec
-// A spec like the History view's, for the module tests.
-function historySpec() {
+// metadataSpec
+// A spec like the Metadata view's, for the module tests.
+function metadataSpec() {
     return {
-        name: 'History',
-        prefix: 'history',
-        containerId: 'historyItemsTableContainer',
-        listEndpoint: 'HistoryItems',
-        statusEndpoint: 'HistoryStatus',
-        itemsEndpoint: 'HistoryItems',
-        retryEndpoint: 'HistoryItems/Queue',
-        modalId: 'historyItemDetailModal',
-        modalButtonPrefix: 'btnHistoryModal',
+        name: 'Metadata',
+        prefix: 'metadata',
+        containerId: 'metadataSyncItemsTableContainer',
+        listEndpoint: 'MetadataItems',
+        statusEndpoint: 'MetadataStatus',
+        itemsEndpoint: 'MetadataItems',
+        retryEndpoint: 'MetadataItems/Queue',
+        modalId: 'metadataSyncItemDetailModal',
+        modalButtonPrefix: 'btnMetadataSyncModal',
         tasks: { refresh: { key: 'RefreshKey' }, sync: { key: 'SyncKey' } },
         messages: {
-            startRefreshFailed: 'MessageStartHistoryRefreshFailed',
-            startSyncFailed: 'MessageStartHistorySyncFailed',
+            startRefreshFailed: 'ErrorStartMetadataRefresh',
+            startSyncFailed: 'ErrorStartMetadataSync',
             ignoredOne: 'ToastItemsIgnoredOne',
             ignoredMany: 'ToastItemsIgnoredMany',
             queuedOne: 'ToastItemsQueuedOne',
             queuedMany: 'ToastItemsQueuedMany',
             ignoreFailed: 'ErrorIgnoreItems',
             queueFailed: 'ErrorQueueItems',
-            retryNone: 'MessageNoErroredHistoryItems',
-            retriedOne: 'MessageErroredHistoryItemsRetriedOne',
-            retriedMany: 'MessageErroredHistoryItemsRetriedMany',
-            retriedUnknown: 'MessageErroredHistoryItemsRetried',
-            retryFailed: 'ErrorRetryHistoryItems',
+            retryNone: 'ToastNoErroredMetadata',
+            retriedOne: 'ToastErroredMetadataRetriedOne',
+            retriedMany: 'ToastErroredMetadataRetriedMany',
+            retriedUnknown: 'ToastErroredMetadataRetried',
+            retryFailed: 'ErrorRetryMetadata',
             statusUpdated: 'ToastItemStatusUpdated',
             statusFailed: 'ErrorItemStatusUpdate'
         },
         columns: function () { return []; },
-        statusRequest: function (item, status) { return { endpoint: 'HistoryItems/' + (status === 'Ignored' ? 'Ignore' : 'Queue'), body: { Ids: [item.Id] } }; }
+        statusRequest: function (item, status) { return { endpoint: 'MetadataItems/' + (status === 'Ignored' ? 'Ignore' : 'Queue'), body: { Ids: [item.Id] } }; }
     };
 }
 
@@ -213,24 +213,24 @@ function fakeTable(selected) {
 }
 
 test('a module builds its element ids from the view name', async function () {
-    await setup(['syncStatus', 'historySyncedCount', 'historyStatusGroupSynced', 'btnRetryHistoryErrors']);
-    var module = kit.createSyncTableModule(historySpec());
+    await setup(['syncStatus', 'metadataSyncedCount', 'metadataStatusGroupSynced', 'btnRetryMetadataErrors']);
+    var module = kit.createSyncTableModule(metadataSpec());
     module._showStatusCounts({ Synced: 7, Queued: 0, Errored: 2, Ignored: 0 });
-    assert.equal(view.querySelector('#historySyncedCount').textContent, '7');
-    assert.equal(view.querySelector('#historyStatusGroupSynced').getAttribute('title'), 'Synced: 7');
-    assert.equal(view.querySelector('#btnRetryHistoryErrors').classList.contains('stolon-hidden'), false);
+    assert.equal(view.querySelector('#metadataSyncedCount').textContent, '7');
+    assert.equal(view.querySelector('#metadataStatusGroupSynced').getAttribute('title'), 'Synced: 7');
+    assert.equal(view.querySelector('#btnRetryMetadataErrors').classList.contains('stolon-hidden'), false);
     module._showStatusCounts({ Synced: 7, Errored: 0 });
-    assert.equal(view.querySelector('#btnRetryHistoryErrors').classList.contains('stolon-hidden'), true);
+    assert.equal(view.querySelector('#btnRetryMetadataErrors').classList.contains('stolon-hidden'), true);
 });
 
 test('a bulk action posts the selected ids and reports how many were changed', async function () {
     await setup(['syncStatus']);
-    var module = kit.createSyncTableModule(historySpec());
+    var module = kit.createSyncTableModule(metadataSpec());
     module.table = fakeTable(['a', 'b']);
     module.bulkIgnore();
     await flush();
     var post = page.requests.find(function (r) { return r.type === 'POST'; });
-    assert.equal(post.url, 'Sync/HistoryItems/Ignore');
+    assert.equal(post.url, 'Sync/MetadataItems/Ignore');
     assert.deepEqual(JSON.parse(post.data), { Ids: ['a', 'b'] });
     assert.equal(statusText(view.querySelector('#syncStatus')), '2 items ignored.');
     assert.ok(module.table.log.includes('clear'));
@@ -238,7 +238,7 @@ test('a bulk action posts the selected ids and reports how many were changed', a
 
 test('a bulk action with nothing selected does nothing', async function () {
     await setup(['syncStatus']);
-    var module = kit.createSyncTableModule(historySpec());
+    var module = kit.createSyncTableModule(metadataSpec());
     module.table = fakeTable([]);
     module.bulkQueue();
     await flush();
@@ -247,7 +247,7 @@ test('a bulk action with nothing selected does nothing', async function () {
 
 test('a bulk action that fails reports it as an error', async function () {
     await setup(['syncStatus']);
-    var module = kit.createSyncTableModule(historySpec());
+    var module = kit.createSyncTableModule(metadataSpec());
     module.table = fakeTable(['a']);
     responses.push(new Error('refused'));
     module.bulkQueue();
@@ -259,47 +259,47 @@ test('a bulk action that fails reports it as an error', async function () {
 
 test('retryErrors asks the server to requeue every errored row and says how many it queued', async function () {
     await setup(['syncStatus']);
-    var module = kit.createSyncTableModule(historySpec());
+    var module = kit.createSyncTableModule(metadataSpec());
     module.table = fakeTable([]);
     responses.push({ Updated: 2 });
     await module.retryErrors();
     var post = page.requests.find(function (r) { return r.type === 'POST'; });
-    assert.equal(post.url, 'Sync/HistoryItems/Queue');
+    assert.equal(post.url, 'Sync/MetadataItems/Queue');
     assert.deepEqual(JSON.parse(post.data), { Ids: [], Status: 'Errored' });
-    assert.equal(statusText(view.querySelector('#syncStatus')), '2 errored history items queued for retry.');
+    assert.equal(statusText(view.querySelector('#syncStatus')), '2 errored metadata items queued for retry.');
 });
 
 test('retryErrors says so when no row was errored, and when the request fails', async function () {
     await setup(['syncStatus']);
-    var module = kit.createSyncTableModule(historySpec());
+    var module = kit.createSyncTableModule(metadataSpec());
     module.table = fakeTable([]);
     responses.push({ Updated: 0 });
     await module.retryErrors();
-    assert.equal(statusText(view.querySelector('#syncStatus')), 'No errored history items to retry.');
+    assert.equal(statusText(view.querySelector('#syncStatus')), 'No errored metadata items to retry.');
     responses.push(new Error('refused'));
     await module.retryErrors();
-    assert.equal(statusText(view.querySelector('#syncStatus')), 'Could not retry the errored history items.');
+    assert.equal(statusText(view.querySelector('#syncStatus')), 'Could not retry the errored metadata items.');
 });
 
 test('retryErrors counts a single row with the singular noun', async function () {
     await setup(['syncStatus']);
-    var module = kit.createSyncTableModule(historySpec());
+    var module = kit.createSyncTableModule(metadataSpec());
     module.table = fakeTable([]);
     responses.push({ Updated: 1 });
     await module.retryErrors();
-    assert.equal(statusText(view.querySelector('#syncStatus')), '1 errored history item queued for retry.');
+    assert.equal(statusText(view.querySelector('#syncStatus')), '1 errored metadata item queued for retry.');
 });
 
 test('setModalStatus posts the status change, closes the modal, and reports it', async function () {
     await setup(['syncStatus']);
-    var module = kit.createSyncTableModule(historySpec());
+    var module = kit.createSyncTableModule(metadataSpec());
     module.table = fakeTable([]);
     module._sidecar = { isOpen: function () { return false; }, close: function () {} };
     module.currentModalItem = { Id: 9 };
     module.setModalStatus('Queued');
     await flush();
     var post = page.requests.find(function (r) { return r.type === 'POST'; });
-    assert.equal(post.url, 'Sync/HistoryItems/Queue');
+    assert.equal(post.url, 'Sync/MetadataItems/Queue');
     assert.deepEqual(JSON.parse(post.data), { Ids: [9] });
     assert.equal(statusText(view.querySelector('#syncStatus')), 'Item status updated to Queued.');
     assert.equal(module.currentModalItem, null);
@@ -307,7 +307,7 @@ test('setModalStatus posts the status change, closes the modal, and reports it',
 
 test('setModalStatus reports an error when the change is refused', async function () {
     await setup(['syncStatus']);
-    var module = kit.createSyncTableModule(historySpec());
+    var module = kit.createSyncTableModule(metadataSpec());
     module.table = fakeTable([]);
     module.currentModalItem = { Id: 9 };
     responses.push(new Error('refused'));
@@ -318,9 +318,9 @@ test('setModalStatus reports an error when the change is refused', async functio
 
 test('a task that cannot start reports it and puts the button back', async function () {
     await setup(['syncStatus']);
-    var button = page.dom.el('button', { id: 'btnRefreshHistoryItems' }, [page.dom.el('span')]);
+    var button = page.dom.el('button', { id: 'btnRefreshMetadataItems' }, [page.dom.el('span')]);
     view.appendChild(button);
-    var module = kit.createSyncTableModule(historySpec());
+    var module = kit.createSyncTableModule(metadataSpec());
     responses.push(new Error('refused'));
     module.runTask('refresh');
     assert.equal(button.disabled, true);
@@ -328,12 +328,12 @@ test('a task that cannot start reports it and puts the button back', async funct
     await flush();
     assert.equal(button.disabled, false);
     assert.equal(button.querySelector('span').textContent, 'Refresh');
-    assert.equal(statusText(view.querySelector('#syncStatus')), 'Could not start the history refresh task.');
+    assert.equal(statusText(view.querySelector('#syncStatus')), 'Could not start the metadata refresh task.');
 });
 
 test('a spec method replaces the shared method of the same name', async function () {
     await setup([]);
-    var spec = historySpec();
+    var spec = metadataSpec();
     spec.methods = { bulkIgnore: function () { return 'custom'; } };
     var module = kit.createSyncTableModule(spec);
     assert.equal(module.bulkIgnore(), 'custom');
