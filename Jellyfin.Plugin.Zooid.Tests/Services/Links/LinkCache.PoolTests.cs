@@ -112,6 +112,25 @@ public sealed class LinkCachePoolTests : IDisposable
     }
 
     /// <summary>
+    /// The bytes a kept part file already holds count once, inside the file's size, so a resumed fill that fits gets its room.
+    /// True: a fill that waited for Monthly data resumes when the whole file fits Pool share.
+    /// False: the kept bytes would count twice, and a file that fits would be refused or push other titles out.
+    /// </summary>
+    [Fact]
+    public void ReservePoolRoom_KeptPart_CountsItsBytesOnce()
+    {
+        var pool = Online();
+        using (var part = File.Create(pool.PartPathFor("kept")))
+        {
+            part.SetLength(300 * M);
+        }
+
+        Assert.Null(_cache.ReservePoolRoom(400 * M, NoTitles));
+        using var room = _cache.ReservePoolRoom(400 * M, NoTitles, alreadyHere: 300 * M);
+        Assert.NotNull(room);
+    }
+
+    /// <summary>
     /// A fill that cannot fit, even with every other pool file gone, gets no room, and the title being filled is kept.
     /// True: the pool never passes its share or Cache size.
     /// False: a fill would run past the limit, or drop the files of its own title.

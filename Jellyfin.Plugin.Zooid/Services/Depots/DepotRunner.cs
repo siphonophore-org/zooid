@@ -117,13 +117,17 @@ public sealed class DepotRunner
             dropped += pool.RemoveTitle(titleId) > 0 ? 1 : 0;
         }
 
-        // Fills come best first, then titles already held that lost a file, so a held title is whole again.
+        // A title with a part file Monthly data cut short goes first, so it picks up before new data goes elsewhere.
+        // Then fills come best first, then titles already held that lost a file, so a held title is whole again.
         var dropIds = plan.Drops.Where(d => d.DepotId == me).Select(d => d.TitleId).ToHashSet(StringComparer.Ordinal);
+        var keptIds = pool.KeptParts().Select(k => k.TitleId).ToHashSet(StringComparer.Ordinal);
         var targets = plan.Fills.Where(f => f.DepotId == me).Select(f => f.TitleId)
             .Concat(pool.List().Select(e => e.TitleId).Distinct(StringComparer.Ordinal).Where(byId.ContainsKey))
             .Where(id => !dropIds.Contains(id))
             .Distinct(StringComparer.Ordinal)
+            .OrderBy(id => keptIds.Contains(id) ? 0 : 1)
             .ToList();
+        pool.DropKeptPartsExcept(targets.ToHashSet(StringComparer.Ordinal));
         var swaps = plan.Swaps.Where(s => s.DepotId == me).Select(s => s.TitleId).ToHashSet(StringComparer.Ordinal);
 
         var filled = 0;
@@ -143,7 +147,7 @@ public sealed class DepotRunner
             progress.Report(20 + (80.0 * (i + 1) / targets.Count));
             if (ended == PoolFill.DataReached)
             {
-                _logger.LogInformation("Monthly data is used up, so the pool cache fills no more until the 1st");
+                _logger.LogInformation("Monthly data is used up, so pool fills wait until the 1st and then pick up where they stopped");
                 break;
             }
         }

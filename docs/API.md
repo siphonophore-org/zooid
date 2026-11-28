@@ -899,9 +899,13 @@ Every user of this server counts. An item is answered only when it is a file in 
 
 A connection reads a holder's pool cache through these routes. They are signed, and answer only an accepted connection that is on. Every server calls the holdings route on each of its connections in every **Sync Content** run, so a play can find a holder. See [Depots](Depots.md).
 
-### GET /zooid/depot/holdings
+### GET /zooid/depot/holdings?sources={ids}
 
-Answers what this server's pool cache holds. The caller's **Sync Content** calls it. A caller that cannot read it keeps what this server last answered.
+Answers what this server's pool cache holds from the sources the caller is connected to. The caller's **Sync Content** calls it. A caller that cannot read it keeps what this server last answered.
+
+* `sources` lists the server IDs of the caller's connections that are on, joined by commas. Only the first 200 count. It may be left out.
+
+A title or file is named only when its source is the caller itself or one of `sources`. A title from any other source is left out of `Titles` and `Linkable`. A server that links a title is connected to its source, so every title it could plan or play is named.
 
 ```json
 {
@@ -920,8 +924,8 @@ Answers what this server's pool cache holds. The caller's **Sync Content** calls
 }
 ```
 
-* `PoolBytes` is the most the pool cache may hold, which is **Pool share (%)** of **Cache size**. `UsedBytes` is what it holds.
-* `Linkable` lists the titles this server links and so can fill, as its last plan found them.
+* `PoolBytes` is the most the pool cache may hold, which is **Pool share (%)** of **Cache size**. `UsedBytes` is what it holds, with titles that were left out. Neither counts part files.
+* `Linkable` lists the titles this server links and so can fill, as its last plan found them, from the sources above.
 * `ReaderRating` is how this server rates the caller, `None`, `Low`, `Medium`, or `High`.
 * `TitleId` is the source's server ID and the title folder's path on the source, joined by `|`.
 * `FileId` is the File ID. It starts with the file's size, which the caller matches with its link.

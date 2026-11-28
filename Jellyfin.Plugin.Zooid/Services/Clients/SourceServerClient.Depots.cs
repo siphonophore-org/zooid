@@ -23,15 +23,18 @@ public partial class SourceServerClient
     public const string PlaysPath = "/Zooid/Content/Plays";
 
     /// <summary>
-    /// Reads what the connected server's pool cache holds.
+    /// Reads what the connected server's pool cache holds from the sources this server is connected to.
     /// </summary>
+    /// <param name="sources">The server IDs of this server's connections, whose titles the holder answers. Titles from other sources are left out.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The holdings, or null when the server keeps no pool cache.</returns>
     /// <exception cref="HttpRequestException">The server refused or failed.</exception>
-    public virtual async Task<PoolHoldings?> GetHoldingsAsync(CancellationToken cancellationToken = default)
+    public virtual async Task<PoolHoldings?> GetHoldingsAsync(IEnumerable<string>? sources = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var (status, parsed, body) = await PeerRequestAsync<PoolHoldings>(HttpMethod.Get, HoldingsPath, null, cancellationToken).ConfigureAwait(false);
+        var ids = (sources ?? Enumerable.Empty<string>()).Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).Take(Api.ZooidDepotController.MaxSources).Select(Uri.EscapeDataString).ToList();
+        var path = ids.Count == 0 ? HoldingsPath : HoldingsPath + "?sources=" + string.Join(",", ids);
+        var (status, parsed, body) = await PeerRequestAsync<PoolHoldings>(HttpMethod.Get, path, null, cancellationToken).ConfigureAwait(false);
 
         // Only a missing route or pool says the server holds nothing.
         if (status == 404)

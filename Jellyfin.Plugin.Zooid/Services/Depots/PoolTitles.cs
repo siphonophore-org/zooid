@@ -27,6 +27,18 @@ public static class PoolTitles
     public static string TitleKey(string sourceServerId, string titlePath) => sourceServerId + "|" + titlePath;
 
     /// <summary>
+    /// Reads the source's server ID back out of a title key.
+    /// </summary>
+    /// <param name="titleKey">The title key.</param>
+    /// <returns>The source's server ID, or the whole key when it has no separator.</returns>
+    public static string SourceOf(string titleKey)
+    {
+        ArgumentNullException.ThrowIfNull(titleKey);
+        var cut = titleKey.IndexOf('|', StringComparison.Ordinal);
+        return cut >= 0 ? titleKey[..cut] : titleKey;
+    }
+
+    /// <summary>
     /// Groups link rows into titles and scores how new and how watched each is.
     /// </summary>
     /// <param name="links">This server's link rows.</param>

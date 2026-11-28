@@ -23,7 +23,8 @@ namespace Jellyfin.Plugin.Zooid.Services.Depots;
 /// <summary>
 /// Fills one file into the pool cache from its source: the source's piece list first, then the file into a part file,
 /// resumed when the read drops, checked against the piece list, and only then taken into the pool.
-/// A fill waits while any link streams from this server, keeps to Pool fill speed and the download speed, and stops at Monthly data.
+/// A fill waits while any link streams from this server, and keeps to Pool fill speed and the download speed. At Monthly data
+/// it stops and keeps its part file, which a fill in a later month picks up where it stopped.
 /// </summary>
 [PluginService(ServiceLifetime.Singleton)]
 public sealed class PoolFiller
@@ -142,19 +143,33 @@ public sealed class PoolFiller
             return PoolFill.Waiting;
         }
 
-        using var room = _cache.ReservePoolRoom(row.SourceSize, new HashSet<string>(StringComparer.Ordinal) { title.TitleId });
+        // A part kept for another copy of this item is of a file that changed on the source, so no fill picks it up.
+        foreach (var stale in pool.KeptParts().Where(k => k.FromServerId == server.PeerId && string.Equals(k.SourceItemId, row.SourceItemId, StringComparison.OrdinalIgnoreCase) && k.FileId != pieces.FileId))
+        {
+            pool.DropPart(stale.FileId);
+        }
+
+        var kept = pool.KeptParts().FirstOrDefault(k => k.FileId == pieces.FileId);
+        var part = pool.PartPathFor(pieces.FileId);
+        var alreadyHere = kept is not null && File.Exists(part) ? new FileInfo(part).Length : 0;
+        using var room = _cache.ReservePoolRoom(row.SourceSize, new HashSet<string>(StringComparer.Ordinal) { title.TitleId }, alreadyHere);
         if (room is null)
         {
             return PoolFill.NoRoom;
         }
 
-        var part = pool.PartPathFor(pieces.FileId);
         try
         {
-            var ended = await DownloadAsync(client, itemId, part, row.SourceSize, cancellationToken).ConfigureAwait(false);
+            var (ended, validator) = await DownloadAsync(client, itemId, part, row.SourceSize, kept?.Validator, cancellationToken).ConfigureAwait(false);
+            if (ended == PoolFill.DataReached && !string.IsNullOrEmpty(validator) && File.Exists(part))
+            {
+                pool.KeepPart(new PoolPart { FileId = pieces.FileId, TitleId = title.TitleId, FromServerId = server.PeerId, SourceItemId = row.SourceItemId, Validator = validator });
+                return ended;
+            }
+
             if (ended != PoolFill.Filled)
             {
-                Delete(part);
+                Discard(pool, pieces.FileId, part);
                 return ended;
             }
 
@@ -168,7 +183,7 @@ public sealed class PoolFiller
             if (!string.Equals(local.FileId, pieces.FileId, StringComparison.Ordinal))
             {
                 _logger.LogWarning("The copy of {Path} from '{Server}' does not match its piece list, so it was not taken into the pool cache", FormatUtilities.SanitizeForLog(row.SourcePath), FormatUtilities.SanitizeForLog(server.DisplayName));
-                Delete(part);
+                Discard(pool, pieces.FileId, part);
                 return PoolFill.Failed;
             }
 
@@ -186,20 +201,20 @@ public sealed class PoolFiller
             });
             if (!taken)
             {
-                Delete(part);
+                Discard(pool, pieces.FileId, part);
             }
 
             return taken ? PoolFill.Filled : PoolFill.Failed;
         }
         catch (OperationCanceledException)
         {
-            Delete(part);
+            Discard(pool, pieces.FileId, part);
             throw;
         }
         catch (IOException ex)
         {
             _logger.LogWarning(ex, "Could not write {Path} into the pool cache", FormatUtilities.SanitizeForLog(row.SourcePath));
-            Delete(part);
+            Discard(pool, pieces.FileId, part);
             return PoolFill.Failed;
         }
         finally
@@ -210,10 +225,10 @@ public sealed class PoolFiller
 
     /// <summary>
     /// Downloads a file into its part file, resuming from what arrived when the read drops or a pause closed it.
+    /// With the validator of a kept part file, it picks up from that part file's end. It also gives the latest validator.
     /// </summary>
-    private async Task<PoolFill> DownloadAsync(SourceServerClient client, Guid itemId, string part, long size, CancellationToken cancellationToken)
+    private async Task<(PoolFill Ended, string? Validator)> DownloadAsync(SourceServerClient client, Guid itemId, string part, long size, string? validator, CancellationToken cancellationToken)
     {
-        string? validator = null;
         var resumes = 0;
         var buffer = ArrayPool<byte>.Shared.Rent(BufferBytes);
         try
@@ -229,7 +244,7 @@ public sealed class PoolFiller
                     var ended = await CopyAsync(download, part, size, buffer, cancellationToken).ConfigureAwait(false);
                     if (ended is not null)
                     {
-                        return ended.Value;
+                        return (ended.Value, validator);
                     }
                 }
                 catch (Exception ex) when (ex is IOException or HttpRequestException or InvalidOperationException && !cancellationToken.IsCancellationRequested)
@@ -237,7 +252,7 @@ public sealed class PoolFiller
                     if (++resumes > MaxResumes)
                     {
                         _logger.LogDebug(ex, "Gave up a pool fill of item {Item} after {Resumes} tries", itemId, resumes);
-                        return PoolFill.Failed;
+                        return (PoolFill.Failed, validator);
                     }
                 }
             }
@@ -285,7 +300,9 @@ public sealed class PoolFiller
                 }
 
                 await file.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
-                if (!_allowance.Take(read))
+
+                // The last bytes of a file finish it, even when they pass Monthly data.
+                if (!_allowance.Take(read) && written < size)
                 {
                     return PoolFill.DataReached;
                 }
@@ -335,6 +352,13 @@ public sealed class PoolFiller
     {
         var clean = new string(Path.GetExtension(path).Where(char.IsLetterOrDigit).Take(8).ToArray());
         return clean.Length == 0 ? string.Empty : "." + clean.ToLowerInvariant();
+    }
+
+    /// <summary>Deletes a fill's part file and forgets it was kept.</summary>
+    private void Discard(PoolStore pool, string fileId, string path)
+    {
+        Delete(path);
+        pool.DropPart(fileId);
     }
 
     private void Delete(string path)

@@ -68,8 +68,9 @@ public sealed partial class LinkCache
     /// </summary>
     /// <param name="incoming">The size of the file about to be filled.</param>
     /// <param name="keepTitles">Titles whose files must not go, such as the one being filled.</param>
+    /// <param name="alreadyHere">The bytes of the file a kept part file already holds, which count once, inside <paramref name="incoming"/>.</param>
     /// <returns>The held room, or null when the pool is offline or the file does not fit.</returns>
-    public IDisposable? ReservePoolRoom(long incoming, IReadOnlySet<string> keepTitles)
+    public IDisposable? ReservePoolRoom(long incoming, IReadOnlySet<string> keepTitles, long alreadyHere = 0)
     {
         ArgumentNullException.ThrowIfNull(keepTitles);
         lock (_lock)
@@ -83,7 +84,7 @@ public sealed partial class LinkCache
             var limit = LimitBytes();
             var share = (long)(limit * (_configManager.Configuration.PoolSharePercent / 100.0));
             var room = Math.Min(share, limit - UsedBytes() - DownloadingBytes());
-            var held = PoolHeldBytes();
+            var held = PoolHeldBytes() - Math.Clamp(alreadyHere, 0, incoming);
             foreach (var next in PoolRemovalOrder(pool.List()).Where(e => !keepTitles.Contains(e.TitleId) && !PoolPlaying(e)).ToList())
             {
                 if (held + incoming <= room)

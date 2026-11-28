@@ -92,6 +92,34 @@ public sealed class DepotRunnerTests : IDisposable
     }
 
     /// <summary>
+    /// While Monthly data is used up, a kept part file of a title this run fills stays, and one of a title it does not fill is deleted.
+    /// True: a fill Monthly data cut short picks up next month, and no part waits for a fill that never comes.
+    /// False: the kept bytes would be lost each run, or a dropped title's part would sit on the disk for good.
+    /// </summary>
+    [Fact]
+    public async Task RunAsync_DataUsedUp_KeepsOnlyPartsItFills()
+    {
+        var config = _harness.Config.Configuration;
+        config.MonthlyDataGb = 1;
+        config.PoolMarker = _cache.Pool()!.SetUp();
+        var pool = _cache.Pool()!;
+        File.WriteAllBytes(pool.PartPathFor("3000-mine"), new byte[10]);
+        File.WriteAllBytes(pool.PartPathFor("9-gone"), new byte[9]);
+        pool.KeepPart(new PoolPart { FileId = "3000-mine", TitleId = TitleId, Validator = "\"v1\"" });
+        pool.KeepPart(new PoolPart { FileId = "9-gone", TitleId = "X|/gone", Validator = "\"v1\"" });
+        var used = new PoolAllowance(Path.Combine(_harness.TempDir, PoolAllowance.FileName), _harness.Config, _time, NullLogger<PoolAllowance>.Instance);
+        used.Take(int.MaxValue);
+        used.Flush();
+
+        await Runner().RunAsync(new TaskProgress(), CancellationToken.None);
+
+        Assert.Equal(new[] { "3000-mine" }, pool.KeptParts().Select(k => k.FileId));
+        Assert.True(File.Exists(pool.PartPathFor("3000-mine")));
+        Assert.False(File.Exists(pool.PartPathFor("9-gone")));
+        Assert.Empty(pool.List());
+    }
+
+    /// <summary>
     /// A server with no pool share still reads every connection's holdings, and keeps no pool.
     /// True: a linking server knows its holders for stand-ins without holding anything itself.
     /// False: holders would never stand in, or a server would fill a pool nobody gave it.
@@ -103,7 +131,7 @@ public sealed class DepotRunnerTests : IDisposable
 
         await Runner().RunAsync(new TaskProgress(), CancellationToken.None);
 
-        Assert.Contains(_handler.Requests, r => r.Path == "/Zooid/Depot/Holdings");
+        Assert.Contains(_handler.Requests, r => r.Path.StartsWith("/Zooid/Depot/Holdings?sources=", StringComparison.Ordinal));
         Assert.DoesNotContain(_handler.Requests, r => r.Path.StartsWith("/Zooid/Content/File/", StringComparison.Ordinal));
         Assert.Empty(_harness.Config.Configuration.PoolMarker);
     }

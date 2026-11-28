@@ -16,7 +16,7 @@ namespace Jellyfin.Plugin.Zooid.Services.Depots;
 
 /// <summary>
 /// Keeps what each connection's pool cache holds, read again every Sync Content run, so a play can find a holder of its file without asking.
-/// A connection that could not be asked keeps what it last answered.
+/// Each holder is told this server's connections and answers only titles from those sources. A connection that could not be asked keeps what it last answered.
 /// </summary>
 [PluginService(ServiceLifetime.Singleton)]
 public sealed class HoldingsBook
@@ -52,7 +52,8 @@ public sealed class HoldingsBook
     public async Task RefreshAsync(CancellationToken cancellationToken)
     {
         var servers = _config.Configuration.Servers.Where(s => s is { IsEnabled: true, IsConfigured: true } && s.PeerId.Length > 0).ToList();
-        var answers = await Task.WhenAll(servers.Select(s => AskAsync(s, cancellationToken))).ConfigureAwait(false);
+        var sources = servers.Select(s => s.PeerId).ToList();
+        var answers = await Task.WhenAll(servers.Select(s => AskAsync(s, sources, cancellationToken))).ConfigureAwait(false);
         lock (_lock)
         {
             var next = new Dictionary<string, PoolHoldings>(StringComparer.Ordinal);
@@ -151,13 +152,13 @@ public sealed class HoldingsBook
         _byItem = byItem;
     }
 
-    /// <summary>Asks one connection, and says whether it answered.</summary>
-    private async Task<(bool Answered, PoolHoldings? Holdings)> AskAsync(SourceServer server, CancellationToken cancellationToken)
+    /// <summary>Asks one connection for its titles from this server's sources, and says whether it answered.</summary>
+    private async Task<(bool Answered, PoolHoldings? Holdings)> AskAsync(SourceServer server, IReadOnlyList<string> sources, CancellationToken cancellationToken)
     {
         try
         {
             using var client = _clients.Create(server);
-            return (true, await client.GetHoldingsAsync(cancellationToken).ConfigureAwait(false));
+            return (true, await client.GetHoldingsAsync(sources, cancellationToken).ConfigureAwait(false));
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {

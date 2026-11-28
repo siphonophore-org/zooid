@@ -25,6 +25,7 @@ public sealed class HoldingsBookTests : IDisposable
 
     private readonly FakeConfigManager _config = new();
     private readonly Dictionary<string, Func<HttpResponseMessage>> _answers = new(StringComparer.Ordinal);
+    private readonly List<Uri> _asked = new();
     private readonly StubHandler _handler;
 
     /// <summary>
@@ -32,7 +33,11 @@ public sealed class HoldingsBookTests : IDisposable
     /// </summary>
     public HoldingsBookTests()
     {
-        _handler = new StubHandler(request => _answers.TryGetValue(request.RequestUri!.Host, out var answer) ? answer() : new HttpResponseMessage(HttpStatusCode.NotFound));
+        _handler = new StubHandler(request =>
+        {
+            _asked.Add(request.RequestUri!);
+            return _answers.TryGetValue(request.RequestUri!.Host, out var answer) ? answer() : new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
         _config.Configuration.Servers.Add(Server("depot", "DEPOT"));
         _config.Configuration.Servers.Add(Server("home", "HOME"));
     }
@@ -68,6 +73,22 @@ public sealed class HoldingsBookTests : IDisposable
         Assert.Empty(book.Holders("OTHER", "item1", 100));
         Assert.Empty(book.Holders("SRC", "item1", 0));
         Assert.Equal(new[] { "DEPOT" }, book.All().Keys);
+    }
+
+    /// <summary>
+    /// Each holder is asked with the server IDs of every connection that is on, so it can answer titles from those sources.
+    /// True: a holder tells this server what it holds from the sources this server links from.
+    /// False: a holder would answer nothing of what this server links, or every title it holds from anyone.
+    /// </summary>
+    [Fact]
+    public async Task RefreshAsync_NamesThisServersSources()
+    {
+        _config.Configuration.Servers.Add(new SourceServer { Key = "off", Url = "http://off", IsEnabled = false, Identity = new ConnectionIdentity { ServerId = "OFF", Accepted = true } });
+
+        await Book().RefreshAsync(CancellationToken.None);
+
+        Assert.Equal(new[] { "depot", "home" }, _asked.Select(u => u.Host).Order(StringComparer.Ordinal));
+        Assert.All(_asked, u => Assert.Equal("?sources=DEPOT,HOME", u.Query));
     }
 
     /// <summary>

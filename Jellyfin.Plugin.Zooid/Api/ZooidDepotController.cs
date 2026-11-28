@@ -20,6 +20,7 @@ namespace Jellyfin.Plugin.Zooid.Api;
 /// <summary>
 /// The depot routes a connection reads this server's pool cache through: what it holds, and a pool file by its File ID.
 /// Only an accepted connection that is on is answered, and every pool file it reads counts against Monthly data and its stream limits here.
+/// The holdings name only titles from sources the caller is connected to.
 /// </summary>
 [ApiController]
 [AllowAnonymous]
@@ -28,6 +29,9 @@ namespace Jellyfin.Plugin.Zooid.Api;
 [Produces(MediaTypeNames.Application.Json)]
 public class ZooidDepotController : ControllerBase
 {
+    /// <summary>The most sources one holdings request may name, so the request line stays under the server's 8 KB limit.</summary>
+    public const int MaxSources = 200;
+
     private readonly IPluginConfigurationManager _config;
     private readonly LinkCache _cache;
     private readonly PoolAllowance _allowance;
@@ -57,15 +61,17 @@ public class ZooidDepotController : ControllerBase
     }
 
     /// <summary>
-    /// Answers what this server's pool cache holds: how much it may hold, each title, and each file's source, item, and File ID.
+    /// Answers what this server's pool cache holds: how much it may hold, and each title, with each file's source, item, and File ID.
+    /// Titles and linkable titles are named only when their source is the caller or one of the sources the caller names.
     /// </summary>
+    /// <param name="sources">The server IDs of the caller's connections, joined by commas.</param>
     /// <returns>The holdings, 403 for a caller that is not an accepted connection, 404 with no pool cache, or 503 while its storage is offline.</returns>
     [HttpGet("Holdings")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
-    public ActionResult<PoolHoldings> Holdings()
+    public ActionResult<PoolHoldings> Holdings([FromQuery] string? sources = null)
     {
         if (Caller() is not { } caller)
         {
@@ -82,13 +88,19 @@ public class ZooidDepotController : ControllerBase
             return StatusCode(StatusCodes.Status503ServiceUnavailable, "The pool cache's storage is offline.");
         }
 
+        // The holder cannot see the caller's connections, so the caller names them, and titles from any other source stay unsaid.
+        var shared = (sources ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Take(MaxSources)
+            .Append(caller.PeerId)
+            .ToHashSet(StringComparer.Ordinal);
         return new PoolHoldings
         {
             PoolBytes = _cache.PoolLimitBytes(),
             ReaderRating = caller.ReaderRating,
             UsedBytes = pool.UsedBytes(),
-            Linkable = pool.Linkable().ToList(),
+            Linkable = pool.Linkable().Where(id => shared.Contains(PoolTitles.SourceOf(id))).ToList(),
             Titles = pool.List()
+                .Where(e => shared.Contains(e.FromServerId))
                 .GroupBy(e => e.TitleId, StringComparer.Ordinal)
                 .OrderBy(g => g.Key, StringComparer.Ordinal)
                 .Select(g => new HeldTitle

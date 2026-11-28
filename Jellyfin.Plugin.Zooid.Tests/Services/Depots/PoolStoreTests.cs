@@ -110,6 +110,48 @@ public sealed class PoolStoreTests : IDisposable
     }
 
     /// <summary>
+    /// Tidy keeps a part file kept for Monthly data and deletes one that was not kept, and a kept part whose file is gone is forgotten.
+    /// True: a fill Monthly data cut short keeps its bytes until the next month, and a crash still leaves no junk.
+    /// False: every run would delete the kept bytes and download them again, or a crashed fill's part file would stay.
+    /// </summary>
+    [Fact]
+    public void Tidy_KeepsKeptPartsOnly()
+    {
+        var store = Ready();
+        File.WriteAllBytes(store.PartPathFor("5-kept"), new byte[3]);
+        File.WriteAllBytes(store.PartPathFor("5-cut"), new byte[3]);
+        store.KeepPart(new PoolPart { FileId = "5-kept", TitleId = "t", Validator = "\"v1\"" });
+        store.KeepPart(new PoolPart { FileId = "5-gone", TitleId = "t", Validator = "\"v1\"" });
+
+        store.Tidy();
+
+        Assert.True(File.Exists(store.PartPathFor("5-kept")));
+        Assert.False(File.Exists(store.PartPathFor("5-cut")));
+        Assert.Equal(new[] { "5-kept" }, store.KeptParts().Select(k => k.FileId));
+        Assert.Equal(3, store.PartBytes());
+    }
+
+    /// <summary>
+    /// A kept part whose title this run does not fill is deleted, and a part taken whole into the pool is no longer kept.
+    /// True: kept bytes wait only for a fill that picks them up.
+    /// False: a part of a dropped title would sit on the disk for good.
+    /// </summary>
+    [Fact]
+    public void KeptParts_DropWithTheirTitleAndOnComplete()
+    {
+        var store = Ready();
+        File.WriteAllBytes(store.PartPathFor("5-a"), new byte[5]);
+        File.WriteAllBytes(store.PartPathFor("5-b"), new byte[3]);
+        store.KeepPart(new PoolPart { FileId = "5-a", TitleId = "t" });
+        store.KeepPart(new PoolPart { FileId = "5-b", TitleId = "gone" });
+
+        Assert.Equal(1, store.DropKeptPartsExcept(new HashSet<string>(StringComparer.Ordinal) { "t" }));
+        Assert.False(File.Exists(store.PartPathFor("5-b")));
+        Assert.True(store.Complete(Entry("5-a", 5)));
+        Assert.Empty(store.KeptParts());
+    }
+
+    /// <summary>
     /// Dropping a title drops every file of it and no other.
     /// True: a title leaves the pool whole.
     /// False: half a series would stay, or another title would go with it.

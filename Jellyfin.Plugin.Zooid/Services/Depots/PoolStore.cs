@@ -164,6 +164,7 @@ public sealed class PoolStore
                 i.Marker = _marker;
                 i.Entries.RemoveAll(e => e.FileId == entry.FileId);
                 i.Entries.Add(entry);
+                i.Kept.RemoveAll(k => k.FileId == entry.FileId);
             });
             return true;
         }
@@ -320,6 +321,66 @@ public sealed class PoolStore
     }
 
     /// <summary>
+    /// Keeps a part file that Monthly data cut short, so the tidy leaves it and a later fill picks up where it stopped.
+    /// </summary>
+    /// <param name="part">The part file's fill.</param>
+    public void KeepPart(PoolPart part)
+    {
+        ArgumentNullException.ThrowIfNull(part);
+        if (!IsOnline())
+        {
+            return;
+        }
+
+        _index.Update(i =>
+        {
+            i.Marker = _marker;
+            i.Kept.RemoveAll(k => k.FileId == part.FileId);
+            i.Kept.Add(part);
+        });
+    }
+
+    /// <summary>
+    /// Lists the part files kept while Monthly data is used up.
+    /// </summary>
+    /// <returns>The kept fills, or none while offline.</returns>
+    public IReadOnlyList<PoolPart> KeptParts() => IsOnline() ? _index.Load().Kept.ToList() : Array.Empty<PoolPart>();
+
+    /// <summary>
+    /// Deletes a part file and forgets it was kept.
+    /// </summary>
+    /// <param name="fileId">The File ID being filled.</param>
+    public void DropPart(string fileId)
+    {
+        ArgumentNullException.ThrowIfNull(fileId);
+        lock (_lock)
+        {
+            TryDelete(PartPathFor(fileId));
+            if (IsOnline())
+            {
+                _index.UpdateIf(i => i.Kept.RemoveAll(k => k.FileId == fileId) > 0);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Deletes every kept part file whose title is not among those still to fill, since no fill would pick it up.
+    /// </summary>
+    /// <param name="titleIds">The titles this run fills.</param>
+    /// <returns>How many part files were deleted.</returns>
+    public int DropKeptPartsExcept(IReadOnlySet<string> titleIds)
+    {
+        ArgumentNullException.ThrowIfNull(titleIds);
+        var gone = KeptParts().Where(k => !titleIds.Contains(k.TitleId)).ToList();
+        foreach (var part in gone)
+        {
+            DropPart(part.FileId);
+        }
+
+        return gone.Count;
+    }
+
+    /// <summary>
     /// Gets what fills in progress hold on the disk, which count toward the budget before they are whole.
     /// </summary>
     /// <returns>The bytes of every part file.</returns>
@@ -378,7 +439,8 @@ public sealed class PoolStore
     }
 
     /// <summary>
-    /// Clears part files cut short and pool files the index does not list. Nothing is touched while offline.
+    /// Clears part files cut short and pool files the index does not list. A part file kept while Monthly data is used up
+    /// stays, and a kept part whose file is gone is forgotten. Nothing is touched while offline.
     /// </summary>
     public void Tidy()
     {
@@ -389,7 +451,11 @@ public sealed class PoolStore
 
         lock (_lock)
         {
-            var known = _index.Load().Entries.Select(e => Safe(e.FileId) + e.Extension).ToHashSet(StringComparer.Ordinal);
+            _index.UpdateIf(i => i.Kept.RemoveAll(k => !File.Exists(PartPathFor(k.FileId))) > 0);
+            var index = _index.Load();
+            var known = index.Entries.Select(e => Safe(e.FileId) + e.Extension)
+                .Concat(index.Kept.Select(k => Safe(k.FileId) + PartExtension))
+                .ToHashSet(StringComparer.Ordinal);
             foreach (var file in Directory.EnumerateFiles(_root))
             {
                 var name = Path.GetFileName(file);

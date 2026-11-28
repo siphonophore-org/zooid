@@ -231,4 +231,66 @@ public sealed class PoolFillerTests : IDisposable
         Assert.Equal(PoolFill.DataReached, await Filler().FillAsync(Pool, _source, Row(), Title, CancellationToken.None));
         Assert.Empty(_handler.Requests);
     }
+
+    /// <summary>
+    /// Monthly data that runs out partway through a file keeps its part file, which the tidy leaves, and the next month's fill picks up from its end.
+    /// True: a metered line never pays twice for the bytes of one file.
+    /// False: every month would download the start of the same file again and throw it away.
+    /// </summary>
+    [Fact]
+    public async Task FillAsync_DataRunsOutPartway_KeepsAndResumesThePart()
+    {
+        _handler.Dispose();
+        _handler = new PoolSourceHandler(Bytes(400_000));
+        _config.Configuration.MonthlyDataGb = 1;
+        _allowance.Take((int)(_allowance.LimitBytes - 1000));
+
+        Assert.Equal(PoolFill.DataReached, await Filler().FillAsync(Pool, _source, Row(), Title, CancellationToken.None));
+        var kept = Assert.Single(Pool.KeptParts());
+        Assert.Equal((_handler.Pieces.FileId, "SRC|/films/A", "SRC", ItemId, "\"v1\""), (kept.FileId, kept.TitleId, kept.FromServerId, kept.SourceItemId, kept.Validator));
+        var stopped = Pool.PartBytes();
+        Assert.InRange(stopped, 1000, _handler.Data.Length - 1);
+
+        Pool.Tidy();
+        Assert.Equal(stopped, Pool.PartBytes());
+
+        _time.Advance(TimeSpan.FromDays(31));
+        Assert.Equal(PoolFill.Filled, await Filler().FillAsync(Pool, _source, Row(), Title, CancellationToken.None));
+        Assert.Equal("bytes=" + stopped + "-", _handler.Requests.Last(r => r.Path.StartsWith("/Zooid/Content/File/", StringComparison.Ordinal)).Range);
+        Assert.Equal(_handler.Data, File.ReadAllBytes(Pool.PathFor(_handler.Pieces.FileId)!));
+        Assert.Equal(_handler.Data.Length - stopped, _allowance.UsedBytes());
+        Assert.Empty(Pool.KeptParts());
+        Assert.Equal(0, Pool.PartBytes());
+    }
+
+    /// <summary>
+    /// The last bytes of a file finish it even when they pass Monthly data.
+    /// True: a file whose bytes all arrived goes into the pool.
+    /// False: a whole file would wait a month for nothing.
+    /// </summary>
+    [Fact]
+    public async Task FillAsync_DataRunsOutOnTheLastBytes_Fills()
+    {
+        _config.Configuration.MonthlyDataGb = 1;
+        _allowance.Take((int)(_allowance.LimitBytes - 10));
+
+        Assert.Equal(PoolFill.Filled, await Filler().FillAsync(Pool, _source, Row(), Title, CancellationToken.None));
+        Assert.Empty(Pool.KeptParts());
+    }
+
+    /// <summary>
+    /// A kept part file of an item whose file changed on the source is deleted when the item is filled again.
+    /// True: a part of a file that no longer exists does not sit on the disk.
+    /// False: every change on the source would leave a part file behind for good.
+    /// </summary>
+    [Fact]
+    public async Task FillAsync_ItemChanged_DropsTheOldKeptPart()
+    {
+        File.WriteAllBytes(Pool.PartPathFor("9-old"), new byte[9]);
+        Pool.KeepPart(new PoolPart { FileId = "9-old", TitleId = "SRC|/films/A", FromServerId = "SRC", SourceItemId = ItemId, Validator = "\"v0\"" });
+
+        Assert.Equal(PoolFill.Filled, await Filler().FillAsync(Pool, _source, Row(), Title, CancellationToken.None));
+        Assert.Empty(Pool.KeptParts());
+        Assert.False(File.Exists(Pool.PartPathFor("9-old")));
+    }
 }

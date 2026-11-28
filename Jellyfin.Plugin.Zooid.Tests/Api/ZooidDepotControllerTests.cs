@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using Jellyfin.Plugin.Zooid.Api;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
@@ -78,7 +79,7 @@ public sealed class ZooidDepotControllerTests : IDisposable
     [Fact]
     public void Holdings_AnswersThePool()
     {
-        var holdings = Controller().Holdings().Value!;
+        var holdings = Controller().Holdings(_sourceId).Value!;
 
         Assert.Equal(512L * 1024 * 1024, holdings.PoolBytes);
         Assert.Equal(ReaderRating.High, holdings.ReaderRating);
@@ -86,6 +87,38 @@ public sealed class ZooidDepotControllerTests : IDisposable
         Assert.Equal("SRC|/films/A", title.TitleId);
         var file = Assert.Single(title.Files);
         Assert.Equal((_sourceId, "item1", FileId), (file.SourceServerId, file.SourceItemId, file.FileId));
+    }
+
+    /// <summary>
+    /// A title from a source the caller does not name is left out, with its linkable entry, and the caller's own titles and
+    /// titles from a source it names are kept. The pool's size, use, and rating stay whole.
+    /// True: a connection learns only what is held from servers it is connected to.
+    /// False: every connection would see what the holder keeps from servers it has never met, or a linking server could not find its holder.
+    /// </summary>
+    [Fact]
+    public void Holdings_OnlyTitlesFromSharedSources()
+    {
+        var pool = _cache.Pool()!;
+        Fill(pool, "6-own", "PEER|/films/Own", ControllerTestHarness.PeerId, 6);
+        Fill(pool, "7-far", "FAR|/films/Far", "FARAWAY", 7);
+        pool.SetLinkable(new[] { "SRC|/films/A", "FAR|/films/Far", ControllerTestHarness.PeerId + "|/films/Own", _sourceId + "|/films/B" });
+
+        var unnamed = Controller().Holdings().Value!;
+        var named = Controller().Holdings(" " + _sourceId + ",,OTHER").Value!;
+
+        Assert.Equal(new[] { "PEER|/films/Own" }, unnamed.Titles.Select(t => t.TitleId));
+        Assert.Equal(new[] { ControllerTestHarness.PeerId + "|/films/Own" }, unnamed.Linkable);
+        Assert.Equal(new[] { "PEER|/films/Own", "SRC|/films/A" }, named.Titles.Select(t => t.TitleId));
+        Assert.Equal(new[] { ControllerTestHarness.PeerId + "|/films/Own", _sourceId + "|/films/B" }.Order(StringComparer.Ordinal), named.Linkable.Order(StringComparer.Ordinal));
+        Assert.Equal((pool.UsedBytes(), 18L), (named.UsedBytes, unnamed.UsedBytes));
+        Assert.Equal(unnamed.PoolBytes, named.PoolBytes);
+        Assert.Equal(ReaderRating.High, unnamed.ReaderRating);
+    }
+
+    private static void Fill(PoolStore pool, string fileId, string titleId, string sourceId, int size)
+    {
+        File.WriteAllBytes(pool.PartPathFor(fileId), new byte[size]);
+        Assert.True(pool.Complete(new PoolEntry { FileId = fileId, TitleId = titleId, FromServerId = sourceId, SourceItemId = fileId, Size = size, Extension = ".mkv", FilledUtc = DateTime.UtcNow }));
     }
 
     /// <summary>
