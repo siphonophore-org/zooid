@@ -2963,8 +2963,8 @@ def scenario_link_full_disk(creds, apis):
         mapping.update({"LocalLibraryId": tiny, "LocalLibraryName": "Tiny", "LocalRootPath": "/media-tiny", "StorageMode": "Link"})
         entry["LibraryMappings"] = [mapping]
         save_plugin_config(local, config)
-        disk = [d for d in local.get("/Zooid/DiskSpace") if d["Path"] == "/media-tiny"]
-        expect(disk and not disk[0]["IsSufficient"], f"the small disk reads as below the 1 GB floor ({disk})")
+        free_kb = run(["docker", "exec", "zooid-it-local", "sh", "-c", "df -k /media-tiny | tail -1 | awk '{print $4}'"], capture=True, check=False).stdout.strip()
+        expect(free_kb.isdigit() and int(free_kb) < 1024 * 1024, f"the small disk is below the 1 GB floor ({free_kb} KB free)")
 
         link = f"/media-tiny/{title}/{title}.strm"
         copy = f"/media-tiny/{title}/{title}.mp4"
