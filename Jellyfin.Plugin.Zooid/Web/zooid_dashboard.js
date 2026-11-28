@@ -53,15 +53,13 @@ export function syncTypeCard(t, type, on, status, runs) {
     return card;
 }
 
-// CONNECTION_HEALTH
-// Each connection's health in the order the health bar draws them, with its color and the string that names its part:
-// green runs Zooid, orange answers without it, red cannot be reached, gray is off or still being checked.
-var CONNECTION_HEALTH = [
-    { state: 'ok', color: 'green', key: 'DashboardHealthOk' },
-    { state: 'noPlugin', color: 'orange', key: 'DashboardHealthNoPlugin' },
-    { state: 'down', color: 'red', key: 'DashboardHealthDown' },
-    { state: 'disabled', color: 'gray', key: 'DashboardHealthOff' },
-    { state: 'pending', color: 'gray', key: 'DashboardHealthChecking' }
+// CONNECTION_KINDS
+// Each part of the connections bar, with its color and the string that names it: blue for servers, teal for depots as
+// the Depot badge on the Connections page, and gray for connections that are off.
+var CONNECTION_KINDS = [
+    { kind: 'server', color: 'blue', key: 'LabelServers' },
+    { kind: 'depot', color: 'teal', key: 'LabelDepots' },
+    { kind: 'off', color: 'gray', key: 'Off' }
 ];
 
 // connectionState
@@ -72,7 +70,7 @@ var CONNECTION_HEALTH = [
 // check [object]: What Hints/CheckPeer answered, null when the ask failed, or undefined before it is asked.
 //
 // Output
-// [string]: A state of CONNECTION_HEALTH.
+// [string]: 'ok', 'noPlugin', 'down', 'disabled', or 'pending'.
 export function connectionState(server, check) {
     if (server.IsEnabled === false) return 'disabled';
     if (!server.Url) return 'down';
@@ -82,8 +80,8 @@ export function connectionState(server, check) {
 }
 
 // connectionsCard
-// Sums up the connections: how many are on, out of how many there are, with one bar split by health, the depots among
-// them, and the introductions waiting to be answered.
+// Sums up the connections: how many are on, out of how many there are, with one bar split into servers, depots, and
+// connections that are off. The status says when a connection waits to be answered, cannot be reached, or runs no Zooid.
 //
 // Inputs
 // t [object]: The strings.
@@ -99,13 +97,17 @@ export function connectionsCard(t, config, overview, checks) {
     var card = { icon: 'hub', title: t.tr('TabConnections'), value: on, tool: 'connections' };
     var waiting = ((overview && overview.Pending) || []).filter(function (p) { return !p.Ignored; }).length;
     if (!conns.length && !waiting) return Object.assign(card, EMPTY_CHART, { status: t.tr('Off'), statusColor: 'gray', detail: t.tr('DashboardNoConnections') });
-    var depots = conns.filter(function (s) { return s.Identity.Role === 'Depot' || s.Identity.Role === 1; }).length;
-    var states = conns.map(function (server) { return connectionState(server, (checks || {})[server.Key]); });
-    card.segments = CONNECTION_HEALTH.map(function (health) {
-        return { label: t.tr(health.key), value: states.filter(function (s) { return s === health.state; }).length, color: health.color };
+    function isDepot(s) { return s.Identity.Role === 'Depot' || s.Identity.Role === 1; }
+    var depots = conns.filter(isDepot).length;
+    var kinds = conns.map(function (s) { return s.IsEnabled === false ? 'off' : isDepot(s) ? 'depot' : 'server'; });
+    card.segments = CONNECTION_KINDS.map(function (part) {
+        return { label: t.tr(part.key), value: kinds.filter(function (k) { return k === part.kind; }).length, color: part.color };
     });
     card.detail = t.plural(depots, 'DashboardConnectionsLineOne', 'DashboardConnectionsLineMany', on, conns.length);
     if (waiting > 0) return Object.assign(card, { status: t.plural(waiting, 'DashboardWaitingOne', 'DashboardWaitingMany'), statusColor: 'orange' });
+    var states = conns.map(function (server) { return connectionState(server, (checks || {})[server.Key]); });
+    if (states.indexOf('down') >= 0) return Object.assign(card, { status: t.tr('DashboardHealthDown'), statusColor: 'red' });
+    if (states.indexOf('noPlugin') >= 0) return Object.assign(card, { status: t.tr('DashboardHealthNoPlugin'), statusColor: 'orange' });
     return Object.assign(card, { status: on ? t.tr('OptionEnabled') : t.tr('Off'), statusColor: on ? 'green' : 'gray' });
 }
 

@@ -126,11 +126,8 @@
   "DashboardCountsLine": "{0} waiting, {1} failed",
   "DashboardEmptyActivity": "No activity yet.",
   "DashboardHeaderActivity": "Recent activity",
-  "DashboardHealthChecking": "Being checked",
   "DashboardHealthDown": "Cannot be reached",
   "DashboardHealthNoPlugin": "Answers without Zooid",
-  "DashboardHealthOff": "Turned off",
-  "DashboardHealthOk": "Runs Zooid",
   "DashboardLoadFailed": "Could not read this.",
   "DashboardNoConnections": "No connections yet.",
   "DashboardQueueLine": "{0} received, {1} failing",
@@ -807,5 +804,7 @@
   "VersionsAsTheyCame": "As they came",
   "WarnNoServerUrl": "Add this server's address under Settings, This server, before you make a join code.",
   "HeaderEndConnection": "End the connection",
-  "HelpEndConnection": "Disconnect stops syncing with this server. Either server can connect again with a new join code. Block also refuses this server until you unblock it."
+  "HelpEndConnection": "Disconnect stops syncing with this server. Either server can connect again with a new join code. Block also refuses this server until you unblock it.",
+  "LabelDepots": "Depots",
+  "LabelServers": "Servers"
 }

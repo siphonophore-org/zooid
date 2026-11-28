@@ -62,7 +62,7 @@ test('the last scans draw a sparkline of what each found, once there are two', a
 test('the connections card counts the connections turned on and the depots, and says when there are none', async function () {
     var mod = await dashboard();
     var config = { Servers: [
-        { Key: 'a', IsEnabled: true, Identity: { Accepted: true, Role: 'Depot' } },
+        { Key: 'a', IsEnabled: true, Url: 'http://a', Identity: { Accepted: true, Role: 'Depot' } },
         { Key: 'b', IsEnabled: false, Identity: { Accepted: true, Role: 'Server' } },
         { Key: 'c', IsEnabled: true, Identity: { Accepted: false } }
     ] };
@@ -76,7 +76,7 @@ test('the connections card counts the connections turned on and the depots, and 
 
 test('the connections card turns orange for joins and introductions waiting, leaving out ignored ones', async function () {
     var mod = await dashboard();
-    var config = { Servers: [{ Key: 'a', IsEnabled: true, Identity: { Accepted: true } }] };
+    var config = { Servers: [{ Key: 'a', IsEnabled: true, Url: 'http://a', Identity: { Accepted: true } }] };
     var pending = [{ Kind: 'Introduction' }, { Kind: 'IntroduceAsk' }, { Kind: 'Introduction', Ignored: true }, { Kind: 'Join' }];
     var card = mod.connectionsCard(strings, config, { Pending: pending }, {});
     assert.equal(card.status, 'DashboardWaitingMany:3');
@@ -113,23 +113,33 @@ test('every card keeps a chart, a flat gray one when there is nothing to draw, s
     assert.deepEqual(mod.connectionsCard(strings, { Servers: [] }, null, {}).sparkline, [0, 0]);
 });
 
-test('the connections card draws one bar split by health, leaving out servers not accepted', async function () {
+test('the connections card draws one bar split into servers, depots, and connections that are off, leaving out servers not accepted', async function () {
+    var mod = await dashboard();
+    var servers = [
+        { Key: 'a', IsEnabled: true, Url: 'http://a', Identity: { Accepted: true } },
+        { Key: 'b', IsEnabled: true, Url: 'http://b', Identity: { Accepted: true, Role: 'Server' } },
+        { Key: 'd', IsEnabled: true, Url: 'http://c', Identity: { Accepted: true, Role: 'Depot' } },
+        { Key: 'off', IsEnabled: false, Url: 'http://d', Identity: { Accepted: true, Role: 'Depot' } },
+        { Key: 'nokey', IsEnabled: true, Url: 'http://f', Identity: { Accepted: false } }
+    ];
+    var card = mod.connectionsCard(strings, { Servers: servers }, null, {});
+    assert.deepEqual(card.segments.map(function (p) { return [p.label, p.value, p.color]; }), [
+        ['LabelServers', 2, 'blue'], ['LabelDepots', 1, 'teal'], ['Off', 1, 'gray']
+    ]);
+});
+
+test('the connections card status turns red when a connection cannot be reached and orange when one runs no Zooid', async function () {
     var mod = await dashboard();
     var servers = [
         { Key: 'ok', IsEnabled: true, Url: 'http://a', Identity: { Accepted: true } },
-        { Key: 'bare', IsEnabled: true, Url: 'http://b', Identity: { Accepted: true } },
-        { Key: 'down', IsEnabled: true, Url: 'http://c', Identity: { Accepted: true } },
-        { Key: 'off', IsEnabled: false, Url: 'http://d', Identity: { Accepted: true } },
-        { Key: 'wait', IsEnabled: true, Url: 'http://e', Identity: { Accepted: true } },
-        { Key: 'nokey', IsEnabled: true, Url: 'http://f', Identity: { Accepted: false } }
+        { Key: 'bare', IsEnabled: true, Url: 'http://b', Identity: { Accepted: true } }
     ];
-    var checks = { ok: { Reachable: true, HasPlugin: true }, bare: { Reachable: true, HasPlugin: false }, down: null };
-    var card = mod.connectionsCard(strings, { Servers: servers }, null, checks);
-    assert.equal(card.dots, undefined);
-    assert.deepEqual(card.segments.map(function (p) { return [p.label, p.value, p.color]; }), [
-        ['DashboardHealthOk', 1, 'green'], ['DashboardHealthNoPlugin', 1, 'orange'], ['DashboardHealthDown', 1, 'red'], ['DashboardHealthOff', 1, 'gray'], ['DashboardHealthChecking', 1, 'gray']
-    ]);
-    assert.equal(mod.connectionsCard(strings, { Servers: servers.slice(0, 1) }, null, checks).segments[0].value, 1);
+    var ok = { Reachable: true, HasPlugin: true };
+    assert.equal(mod.connectionsCard(strings, { Servers: servers }, null, { ok: ok, bare: ok }).statusColor, 'green');
+    var bare = mod.connectionsCard(strings, { Servers: servers }, null, { ok: ok, bare: { Reachable: true, HasPlugin: false } });
+    assert.deepEqual([bare.status, bare.statusColor], ['DashboardHealthNoPlugin', 'orange']);
+    var down = mod.connectionsCard(strings, { Servers: servers }, null, { ok: ok, bare: null });
+    assert.deepEqual([down.status, down.statusColor], ['DashboardHealthDown', 'red']);
 });
 
 // relative
