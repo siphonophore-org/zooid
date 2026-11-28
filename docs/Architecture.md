@@ -146,7 +146,7 @@ Two connected servers share a key that neither sends. `PairKeyCache` works it ou
 * `ZooidSignedAttribute` puts `ZooidSignedFilter` on a controller or route. The filter reads the body, up to 16 MiB, and asks `RequestVerifier.Check`.
 * The check passes when the request is addressed to this server, comes from an accepted and enabled connection that is not blocked, comes from inside the connection's address lock, carries a good signature, has a time inside the window, and uses a nonce not seen before.
 * Every refusal answers `403` with no reason. The reason goes to the server log.
-* A route reads the sending connection with `ZooidSignedFilter.ConnectionOf`, or its entry and Plays as user with `ZooidCaller`. A request names a sender only as data, and the signature decides who sent it.
+* A route reads the sending connection with `ZooidSignedFilter.ConnectionOf`, or its entry and Plays as user with `ZooidCaller`. The signature says who sent a request.
 * The filter holds the answer until it is whole and signs it with `RequestSignature.CanonicalAnswer`, which covers the status, the body hash, both IDs, the request's nonce, and the time. `RequestSigner.VerifyAnswer` checks it before anything reads it.
 * A route marked `ZooidStreamAttribute` streams file bytes. Its answer is neither held nor signed, and its bytes are checked against the piece list instead.
 
@@ -169,7 +169,7 @@ Two connected servers share a key that neither sends. `PairKeyCache` works it ou
 
 ### Protocol
 
-`Services/Queue/HintProtocol` sets `ProtocolVersion` and `MinProtocolVersion`, which are both `1`. Every signed request carries them in its headers, and a hint request also carries the plugin version in `X-Sync-Version`. `RequireCompatibleProtocolAttribute` answers `426` when the two servers do not overlap. It is on every peer route but `GET /Zooid/Peer/Capabilities`, which reports the server ID, the protocol, the sync types this server accepts, and `Link` when it offers links. `OutboundHintWorker` reads it every `HintProtocol.CapabilityRefresh` and pauses a server whose protocol does not overlap.
+`Services/Queue/HintProtocol` sets `ProtocolVersion` and `MinProtocolVersion`, which are both `1`. Every signed request carries them in its headers, and a Peer request also carries the plugin version in `X-Zooid-Version`. `RequireCompatibleProtocolAttribute` answers `426` when the two servers do not overlap or the caller sends no protocol. It is on every peer route but `GET /Zooid/Peer/Capabilities`, which reports the server ID, the protocol, the sync types this server accepts, and `Link` when it offers links. `OutboundHintWorker` reads it every `HintProtocol.CapabilityRefresh` and pauses a server whose protocol does not overlap.
 
 ### Api
 

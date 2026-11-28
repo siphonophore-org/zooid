@@ -167,7 +167,7 @@ These limits apply whether or not **Allow linking** is on. The page shows them o
 * **A holder serves a file only with a permit its source signed.** The source gives a permit with the piece list, only to a connection it offers the file to and whose **Plays as** user may see and download it. The permit names the source, the connection, and the File ID, and lasts one hour.
 * **The holder checks the permit with the source's key.** A permit for another connection, another file, or one that ran out is refused with `403`. A holder must be connected to the source to check its permits, which it is since it filled the file from there.
 * **The holder's own offered libraries do not matter.** A connection reads a pool file with the source's permit, whatever the holder offers it.
-* **The source's play checks do not apply.** A holder is scored whatever the source answered for that play. **Allow linking**, **Honor remote bitrate limits**, and the source's **Link streams at once** do not apply to a play from a holder. The permit, and the source's rules for downloads, decide.
+* **The source decides every play.** A holder stands in only when the link's own server allows that play for that viewer. So **Allow linking**, **Honor remote bitrate limits**, and the source's per-user rules hold for a play from a holder too. The source is asked even when this server already takes all the streams it can from it.
 * **Holdings go to every connection.** `GET /Zooid/Depot/Holdings` answers any accepted connection that is on. It names each title by its source's server ID and title folder path.
 
 ## The Storage Page

@@ -354,7 +354,9 @@ public sealed class LinkAccess : ILinkAccess
         }
 
         tries = tries.Where(t => skip?.Contains(t.Server.Key, StringComparer.OrdinalIgnoreCase) != true).ToList();
-        var answers = await Task.WhenAll(tries.Select(t => Full(t.Server)
+        // The link's own server is asked even when this server takes all it can from it, since its answer decides whether a holder may stand in.
+        var holdersWait = holders.Count > 0 && primary is not null;
+        var answers = await Task.WhenAll(tries.Select(t => Full(t.Server) && !(holdersWait && t.Path is null && ReferenceEquals(t.Server, primary))
             ? Task.FromResult(new LinkStreamCheckResponse { Reason = $"this server is already streaming {Taking(t.Server)} link(s) from {t.Server.DisplayName}, the most it takes from it" })
             : _health.IsDown(t.Server.Key)
                 ? Task.FromResult(new LinkStreamCheckResponse { Reason = $"{t.Server.DisplayName} could not be reached" })
@@ -366,7 +368,7 @@ public sealed class LinkAccess : ILinkAccess
         for (var i = 0; i < tries.Count; i++)
         {
             var (server, path) = tries[i];
-            if (!answers[i].Allowed)
+            if (!answers[i].Allowed || Full(server))
             {
                 continue;
             }
@@ -375,8 +377,10 @@ public sealed class LinkAccess : ILinkAccess
             routes[candidate] = path is null ? LinkFallback.PrimaryOf(link) : new LinkRoute(server.Key, answers[i].ItemId!);
         }
 
-        // A holder serves its pool file without being asked, within the streams this server takes from it.
-        foreach (var holder in holders.Where(h => !Full(h.Server)))
+        // A holder stands in only for a play the link's own server allows, so every rule the source sets for this viewer holds.
+        // It serves its pool file without being asked, within the streams this server takes from it.
+        var sourceAllows = primary is not null && tries.Count > 0 && tries[0].Path is null && ReferenceEquals(tries[0].Server, primary) && answers[0].Allowed;
+        foreach (var holder in holders.Where(h => sourceAllows && !Full(h.Server)))
         {
             var taking = Taking(holder.Server);
             var room = holder.Server.LinkTakeMaxStreams > 0 ? holder.Server.LinkTakeMaxStreams - (long)taking : long.MaxValue;

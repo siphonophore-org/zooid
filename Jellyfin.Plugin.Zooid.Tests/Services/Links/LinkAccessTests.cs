@@ -230,6 +230,21 @@ public sealed class LinkAccessTests
     }
 
     /// <summary>
+    /// When the link's own server refuses the play, no holder stands in.
+    /// True: every rule the source sets for a viewer holds for a play from a holder too.
+    /// False: a viewer the source refuses could still play the file from a holder.
+    /// </summary>
+    [Fact]
+    public async Task ChooseAsync_SourceRefuses_NoHolder()
+    {
+        var (access, _) = await WithHolderAsync(ReaderRating.High, sourceAllows: false);
+
+        var choice = await access.ChooseAsync(Link, LocalUser, null, CancellationToken.None);
+
+        Assert.IsNotType<HolderRoute>(choice.Route);
+    }
+
+    /// <summary>
     /// A download and this server's own probe never use a holder.
     /// True: only the source checks download permission, and the probe reads the source as before.
     /// False: a holder would hand out a download its source would refuse.
@@ -246,11 +261,11 @@ public sealed class LinkAccessTests
     private const string HeldFileId = "1000-abc";
 
     // A source "a" that allows the play, and a holder "d" that keeps the link's file and rates this server as given.
-    private static async Task<(LinkAccess Access, StubHandler Handler)> WithHolderAsync(ReaderRating rating)
+    private static async Task<(LinkAccess Access, StubHandler Handler)> WithHolderAsync(ReaderRating rating, bool sourceAllows = true)
     {
         var handler = new StubHandler(request => request.RequestUri!.Host == "d"
             ? Json(new Jellyfin.Plugin.Zooid.Models.Depots.PoolHoldings { PoolBytes = 1, ReaderRating = rating, Titles = { new Jellyfin.Plugin.Zooid.Models.Depots.HeldTitle { TitleId = "t", Files = { new Jellyfin.Plugin.Zooid.Models.Depots.HeldFile { SourceServerId = "SRC", SourceItemId = "aaaa", FileId = HeldFileId } } } } })
-            : Json(new LinkStreamCheckResponse { Allowed = true, ItemId = "aaaa", Size = 1000, DownloadAllowed = true }));
+            : Json(new LinkStreamCheckResponse { Allowed = sourceAllows, Reason = sourceAllows ? null : "the user may not play media", ItemId = "aaaa", Size = 1000, DownloadAllowed = true }));
         var source = Server("a");
         source.Identity!.ServerId = "SRC";
         var holder = Server("d");

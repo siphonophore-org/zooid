@@ -49,7 +49,7 @@ A signed request carries these headers.
 | `X-Zooid-Protocol` | The protocol the sender speaks |
 | `X-Zooid-Min-Protocol` | The oldest protocol the sender still speaks |
 
-Calls to the Peer routes also carry `X-Sync-Version`, the sender's plugin version.
+Calls to the Peer routes also carry `X-Zooid-Version`, the sender's plugin version.
 
 ### What a Signature Covers
 
@@ -73,7 +73,7 @@ ZOOID-REQ-1
 * The query drops its leading question mark, splits on `&`, sorts the pairs in ordinal order, and joins them with `&`. Values stay encoded as sent.
 * The Range header is empty when the request has none.
 * The body hash is the SHA-256 of the body bytes as lowercase hex. An empty body has the hash of zero bytes.
-* The protocol headers and `X-Sync-Version` are not part of the signature.
+* The protocol headers and `X-Zooid-Version` are not part of the signature.
 
 ### How a Request Is Checked
 
@@ -116,7 +116,7 @@ Routes that stream files answer unsigned, with ranges. These are `GET /Zooid/Pee
 
 ### Protocol
 
-The Peer routes other than `Capabilities` also check the caller's protocol after the signature. Two servers can talk when each side's protocol is at least the other's minimum. A missing `X-Zooid-Min-Protocol` counts as the caller's own protocol. A caller that sends no `X-Zooid-Protocol` is let through only when its `X-Sync-Version` names exactly this server's plugin version. Any other caller gets `426` with the reason. `Capabilities` reports `ProtocolVersion` and `MinProtocolVersion`, so a caller can tell before it sends work.
+The Peer routes other than `Capabilities` also check the caller's protocol after the signature. Two servers can talk when each side's protocol is at least the other's minimum. A missing `X-Zooid-Min-Protocol` counts as the caller's own protocol. A caller that sends no `X-Zooid-Protocol` gets `426`. A caller whose protocol does not overlap also gets `426`, with the reason. `Capabilities` reports `ProtocolVersion` and `MinProtocolVersion`, so a caller can tell before it sends work.
 
 ### Refusals
 
@@ -124,7 +124,7 @@ Every signed route can answer these, beside the codes its own table lists.
 
 | Status | Meaning |
 | :--- | :--- |
-| `403` | The request failed a check, or the sender is blocked, turned off, or not a connection |
+| `403` | The request failed a check, or the sender is blocked, turned off, or not a connection. A turned off connection fails the signature check |
 | `412` | The sender's clock is more than 300 seconds from this server's. The answer carries this server's signed time |
 | `413` | The body is larger than 16 MiB |
 | `426` | The two servers' protocols do not overlap. Peer routes other than `Capabilities` only |
@@ -280,7 +280,7 @@ Takes an introduction a connection carried to this server. The introducer calls 
 
 A connected server's Zooid calls these routes on this one. Every route is signed and reads only what the calling connection is offered. A peer route reads a body of at most 4 MiB.
 
-The signature says who sent a request. A `serverId` query value or a `ServerId` or `SenderServerId` field in the body is not trusted for that, and most routes ignore it. A route that reads files for the caller uses the connection's **Plays as** user, or the plugin's own when the connection has none.
+The signature says who sent a request. Requests carry no sender ID. A route that reads files for the caller uses the connection's **Plays as** user, or the plugin's own when the connection has none.
 
 ### GET /Zooid/Peer/Capabilities
 
@@ -310,7 +310,6 @@ Takes a batch of hints from a connection this server lists as Pull or Sync, and 
 
 ```json
 {
-  "SenderServerId": "k7q2m4xwz5r3b6n2c4d5e6f7g2h3j4k5",
   "Items": [
     {
       "HintId": "k7q2m4xwz5r3b6n2c4d5e6f7g2h3j4k5:42",
@@ -329,7 +328,6 @@ Takes a batch of hints from a connection this server lists as Pull or Sync, and 
 }
 ```
 
-* `SenderServerId` must be the server ID of the connection that signed the request.
 * A batch holds at most 500 hints. Each `HintId` holds at most 256 characters and starts with the sender's server ID and a colon.
 * `OriginServerId` and `VersionServerId` must both be the sender, since a hint is never passed on.
 * `Kind` is `Metadata`, `People`, or `Content`. `Key` is the sender's key for the object, which is the item ID for metadata and content and the person's name for people.
@@ -365,8 +363,7 @@ A content hint is never parked. Only `Queued` and `NoLocalItem` are stored, and 
 | Status | Meaning |
 | :--- | :--- |
 | `200` | One result per hint |
-| `400` | The body has no `SenderServerId` or `Items`, holds more than 500 hints, or holds a hint with no `HintId` or one longer than 256 characters |
-| `403` | `SenderServerId` names a server other than the one that signed the request |
+| `400` | The body has no `Items`, holds more than 500 hints, or holds a hint with no `HintId` or one longer than 256 characters |
 | `409` | This server does not list the sender as Pull or Sync |
 | `503` | This server already holds 10000 hints from the sender. The sender waits and sends again |
 
@@ -376,7 +373,6 @@ Takes a report of hints this server sent the caller that the caller finished. Th
 
 ```json
 {
-  "SenderServerId": "p3s5t7u2v4w6x2y3z4a5b6c7d2e3f4g5",
   "Items": [
     { "HintId": "k7q2m4xwz5r3b6n2c4d5e6f7g2h3j4k5:42", "VersionTimestamp": "2026-10-03T19:30:47.0000000Z", "Code": "Applied", "Reason": null }
   ]
@@ -406,9 +402,9 @@ Takes a report of hints this server sent the caller that the caller finished. Th
 | `200` | How many outbound rows were deleted |
 | `400` | The body has no `Items`, holds more than 500, or holds a null entry |
 
-### GET /Zooid/Peer/Status?serverId={id}
+### GET /Zooid/Peer/Status
 
-Lists the hints the caller sent this server that this server still holds, and those it finished in the last day. The sender's change queue calls it for rows it sent that are not complete after ten minutes. A held hint means the receiver is working on it, and a finished one means the sender removes its row. A hint that is neither was lost, and the sender sends it again. `serverId` is ignored.
+Lists the hints the caller sent this server that this server still holds, and those it finished in the last day. The sender's change queue calls it for rows it sent that are not complete after ten minutes. A held hint means the receiver is working on it, and a finished one means the sender removes its row. A hint that is neither was lost, and the sender sends it again.
 
 ```json
 {
@@ -443,9 +439,9 @@ The finished hints live in memory, so a restart forgets them. The sender then se
 | :--- | :--- |
 | `200` | The held and finished hints |
 
-### GET /Zooid/Peer/Interest?serverId={id}
+### GET /Zooid/Peer/Interest
 
-Says what this server wants from the caller, so the caller announces nothing else. The sender's change queue reads it about every minute. `serverId` is ignored.
+Says what this server wants from the caller, so the caller announces nothing else. The sender's change queue reads it about every minute.
 
 ```json
 {
@@ -549,7 +545,7 @@ Returns the stamps this server holds for a batch of its own keys. The caller rea
 | `200` | The stamps |
 | `400` | The body has no `Keys`, holds more than 500, or holds a null key |
 
-### GET /Zooid/Peer/Stream/{itemId}?serverId={id}&viewerId={id}&probe={bool}&fill={bool}&download={bool}
+### GET /Zooid/Peer/Stream/{itemId}?viewerId={id}&probe={bool}&fill={bool}&download={bool}
 
 Streams one of this server's files to a linking server, with ranges. The linking server's link file route calls it, and `HEAD` answers the same way without the body. The answer is not signed.
 
@@ -573,7 +569,6 @@ Answers whether a viewer on the linking server may stream one of this server's f
 
 ```json
 {
-  "ServerId": "p3s5t7u2v4w6x2y3z4a5b6c7d2e3f4g5",
   "ItemId": "9c1e0f4a2b7d4e8f9a3b5c6d7e8f9a0b",
   "Path": null,
   "Probe": false,
@@ -610,7 +605,6 @@ Takes a playback report for a link from the linking server, and shows it here as
 
 ```json
 {
-  "ServerId": "p3s5t7u2v4w6x2y3z4a5b6c7d2e3f4g5",
   "Event": "Progress",
   "ItemId": "9c1e0f4a2b7d4e8f9a3b5c6d7e8f9a0b",
   "ViewerId": "…",
@@ -637,7 +631,6 @@ Passes a remote control command from the source's dashboard to a session here th
 
 ```json
 {
-  "ServerId": "k7q2m4xwz5r3b6n2c4d5e6f7g2h3j4k5",
   "SessionKey": "…",
   "Command": "Pause",
   "SeekPositionTicks": null,
@@ -660,7 +653,7 @@ Passes a remote control command from the source's dashboard to a session here th
 Answers for files the linking server holds links to, with whether each is still here, its size, and its media info when asked. The linking server calls it on every Content run.
 
 ```json
-{ "ServerId": "p3s5t7u2v4w6x2y3z4a5b6c7d2e3f4g5", "ItemIds": ["9c1e0f4a2b7d4e8f9a3b5c6d7e8f9a0b"], "Details": true }
+{ "ItemIds": ["9c1e0f4a2b7d4e8f9a3b5c6d7e8f9a0b"], "Details": true }
 ```
 
 ```json
@@ -693,7 +686,7 @@ Answers for files the linking server holds links to, with whether each is still 
 | `400` | The body has no `ItemIds` or holds more than 200 |
 | `403` | Linking is not allowed for the caller here |
 
-### GET /Zooid/Peer/Links/{itemId}/Images/{kind}/{index}?serverId={id}&width={width}
+### GET /Zooid/Peer/Links/{itemId}/Images/{kind}/{index}?width={width}
 
 Sends a chapter image or a trickplay tile this server made for a file the caller links to, since Jellyfin makes neither for a link. The linking server calls it. `kind` is `Chapter` or `Trickplay`, and `width` names the trickplay set. The answer is a JPEG and is not signed.
 
