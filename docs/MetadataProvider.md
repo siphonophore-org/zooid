@@ -12,7 +12,7 @@ The provider asks the connections this server pulls from, in Rank order:
 * Only one that answers as Zooid, with a protocol that overlaps this server's, and that is not this server itself. The answer is remembered for five minutes, or for 30 seconds after a connection could not be reached or did not qualify.
 * Each connection has ten seconds to answer, and one that cannot be asked never hides the others.
 
-A connection looks up the item by its path through that connection's library mappings, then by provider ids, then by show ids with season and episode numbers, and by name for people, artists, and collections. When the connection has a **Plays as** user, it answers only for items that user can see.
+A connection looks up the item by its path through that connection's library mappings, under each of **Their folders** when a mapping takes several, then by provider ids, then by show ids with season and episode numbers, and by name for people, artists, and collections. When the connection has a **Plays as** user, it answers only for items that user can see.
 
 ## Refresh, Identify, and Images
 

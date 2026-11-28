@@ -486,6 +486,23 @@ public sealed class HintPipelineTests : IDisposable
         Assert.Null(movie.Name);
     }
 
+    /// <summary>
+    /// A mapping that takes two folders on the source asks for the item under each, the first folder first.
+    /// True: an item that came from the second folder is still found by its path.
+    /// False: the provider would ask only under the first folder and miss items from the others.
+    /// </summary>
+    [Fact]
+    public void Provider_TwoSourceFolders_AsksUnderEach()
+    {
+        var parent = Origin();
+        parent.LibraryMappings[0].SourceRootPaths = new List<string> { "/media/movies", "/media/movies-4k" };
+
+        var requests = PeerMetadataSource.LookupsFor(parent, Keys(nameof(Movie), "/local/movies/Film/film.mkv", "Film"));
+
+        Assert.Equal(new[] { "/media/movies/Film/film.mkv", "/media/movies-4k/Film/film.mkv" }, requests.Select(r => r.Path));
+        Assert.Equal("/media/movies/Film/film.mkv", PeerMetadataSource.LookupFor(parent, Keys(nameof(Movie), "/local/movies/Film/film.mkv", "Film"))!.Path);
+    }
+
     [Fact]
     public void Provider_FallsBackToIds_WhenThePathIsNotMapped()
     {

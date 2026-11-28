@@ -107,53 +107,82 @@ public sealed class PeerMetadataSource
             : config.EnableMetadataSync && config.MetadataSyncProvider;
     }
 
-    /// <summary>Translates a local path to the path the item has on a source.</summary>
+    /// <summary>Translates a local path to the path the item has on a source, under the mapping's first folder there.</summary>
     /// <param name="parent">The source whose library mappings translate the path.</param>
     /// <param name="localPath">The local path, or null.</param>
     /// <returns>The path there, or null when no library mapping holds the path.</returns>
     public static string? ToParentPath(SourceServer parent, string? localPath)
     {
+        var paths = ToParentPaths(parent, localPath);
+        return paths.Count > 0 ? paths[0] : null;
+    }
+
+    /// <summary>
+    /// Translates a local path to every path the item could have on a source: one under each folder there that its
+    /// library mapping takes, the first folder first, since a file here does not say which folder it came from.
+    /// </summary>
+    /// <param name="parent">The source whose library mappings translate the path.</param>
+    /// <param name="localPath">The local path, or null.</param>
+    /// <returns>The paths there, none when no library mapping holds the path.</returns>
+    public static IReadOnlyList<string> ToParentPaths(SourceServer parent, string? localPath)
+    {
         ArgumentNullException.ThrowIfNull(parent);
         if (string.IsNullOrEmpty(localPath) || HintMapping.FindByLocalPath(parent, localPath) is not { } mapping)
         {
-            return null;
+            return Array.Empty<string>();
         }
 
         var localRoot = mapping.LocalRootPath.TrimEnd('/', '\\');
-        var sourceRoot = mapping.SourceRootPath.TrimEnd('/', '\\');
-        var separator = sourceRoot.Contains('\\', StringComparison.Ordinal) && !sourceRoot.Contains('/', StringComparison.Ordinal) ? '\\' : '/';
         var relative = localPath.Length > localRoot.Length ? localPath[localRoot.Length..].TrimStart('/', '\\') : string.Empty;
-        return relative.Length == 0 ? sourceRoot : sourceRoot + separator + relative.Replace('/', separator).Replace('\\', separator);
+        return mapping.SourceRoots().DefaultIfEmpty(mapping.SourceRootPath).Select(root =>
+        {
+            var sourceRoot = root.TrimEnd('/', '\\');
+            var separator = sourceRoot.Contains('\\', StringComparison.Ordinal) && !sourceRoot.Contains('/', StringComparison.Ordinal) ? '\\' : '/';
+            return relative.Length == 0 ? sourceRoot : sourceRoot + separator + relative.Replace('/', separator).Replace('\\', separator);
+        }).ToList();
     }
 
-    /// <summary>Builds the request that asks a source for an item.</summary>
+    /// <summary>Builds the request that asks a source for an item, by its path under the mapping's first folder there.</summary>
     /// <param name="parent">The source that will be asked.</param>
     /// <param name="keys">What identifies the item.</param>
     /// <returns>The request, or null when nothing in the keys can be matched there.</returns>
     public static PeerLookupRequest? LookupFor(SourceServer parent, PeerItemKeys keys)
     {
+        var requests = LookupsFor(parent, keys);
+        return requests.Count > 0 ? requests[0] : null;
+    }
+
+    /// <summary>
+    /// Builds the requests that ask a source for an item: one for each path it could have there, or one with no path when
+    /// it has none but ids or a name to match by.
+    /// </summary>
+    /// <param name="parent">The source that will be asked.</param>
+    /// <param name="keys">What identifies the item.</param>
+    /// <returns>The requests, none when nothing in the keys can be matched there.</returns>
+    public static IReadOnlyList<PeerLookupRequest> LookupsFor(SourceServer parent, PeerItemKeys keys)
+    {
         ArgumentNullException.ThrowIfNull(parent);
         ArgumentNullException.ThrowIfNull(keys);
 
-        var parentPath = ToParentPath(parent, keys.LocalPath);
+        var parentPaths = ToParentPaths(parent, keys.LocalPath);
         var byName = ByName.Contains(keys.ItemType) && !string.IsNullOrWhiteSpace(keys.Name);
         var ids = Peer.PeerItemLookup.CleanIds(keys.ProviderIds);
         var seriesIds = keys.IndexNumber.HasValue ? Peer.PeerItemLookup.CleanIds(keys.SeriesProviderIds) : null;
-        if (parentPath is null && !byName && ids is null && seriesIds is null)
+        if (parentPaths.Count == 0 && !byName && ids is null && seriesIds is null)
         {
-            return null;
+            return Array.Empty<PeerLookupRequest>();
         }
 
-        return new PeerLookupRequest
+        return (parentPaths.Count == 0 ? new string?[] { null } : parentPaths.Select(p => (string?)p)).Select(path => new PeerLookupRequest
         {
-            Path = parentPath,
+            Path = path,
             ItemType = keys.ItemType,
             Name = byName ? keys.Name : null,
             ProviderIds = ids,
             SeriesProviderIds = seriesIds,
             IndexNumber = keys.IndexNumber,
             ParentIndexNumber = keys.ParentIndexNumber
-        };
+        }).ToList();
     }
 
     /// <summary>Finds an item on one source, trying the source it was pinned to first.</summary>
@@ -205,12 +234,14 @@ public sealed class PeerMetadataSource
         var misses = new List<string>();
         foreach (var parent in parents)
         {
-            if (LookupFor(parent, keys) is not { } request)
+            var requests = LookupsFor(parent, keys);
+            if (requests.Count == 0)
             {
                 misses.Add($"'{parent.DisplayName}' maps no library holding it and it has no ids to match by");
                 continue;
             }
 
+            var request = requests[0];
             SourceServerClient? client = null;
             try
             {
@@ -218,6 +249,18 @@ public sealed class PeerMetadataSource
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 deadline.CancelAfter(LookupTimeout);
                 var found = await client.LookupPeerItemAsync(request, deadline.Token).ConfigureAwait(false);
+
+                // A mapping that takes several folders there asks under each until one holds the item.
+                foreach (var next in requests.Skip(1))
+                {
+                    if (found is { Found: true })
+                    {
+                        break;
+                    }
+
+                    request = next;
+                    found = await client.LookupPeerItemAsync(request, deadline.Token).ConfigureAwait(false);
+                }
                 if (found is { Found: true } && Guid.TryParse(found.ItemId, out var itemId))
                 {
                     matches.Add(new PeerMatch(parent, client, itemId));
