@@ -160,10 +160,11 @@ public sealed class ContentHintHandler
             return HintApplyResult.Dropped(HintCode.Filtered, "the item is a .strm on the origin, which points at a file it does not hold");
         }
 
-        var watchedByAll = IsWatchedByAll(PathUtilities.TranslatePath(dto.Path, mapping.SourceRootPath, mapping.LocalRootPath), config);
+        var localPath = LocalPathOf(origin, mapping, dto);
+        var watchedByAll = IsWatchedByAll(localPath, config);
         var scanServers = config.GetPullServers();
         var originIndex = scanServers.FindIndex(s => string.Equals(s.Key, origin.Key, StringComparison.OrdinalIgnoreCase));
-        if (HigherPriorityServer(scanServers, originIndex, origin, mapping, dto.Path) is { } owner)
+        if (HigherPriorityServer(scanServers, originIndex, origin, localPath) is { } owner)
         {
             return HintApplyResult.Dropped(HintCode.Priority, $"'{owner}' has priority for this file");
         }
@@ -173,7 +174,7 @@ public sealed class ContentHintHandler
 
         // A file the announcing server was itself given is left to its origin.
         if (Links.AlwaysKeep.StorageFor(mapping, dto.Path) != StorageMode.Link
-            && UpdateSyncTablesTask.DecidedElsewhere(config, localServerId, origin.Key, firstFrom, PathUtilities.TranslatePath(dto.Path, mapping.SourceRootPath, mapping.LocalRootPath)) is { } decider)
+            && UpdateSyncTablesTask.DecidedElsewhere(config, localServerId, origin.Key, firstFrom, localPath) is { } decider)
         {
             return HintApplyResult.Dropped(HintCode.Priority, $"the file first came from {decider}, which decides about it");
         }
@@ -223,7 +224,7 @@ public sealed class ContentHintHandler
         foreach (var item in others)
         {
             // A version a higher ranked server provides is left to it.
-            if (HigherPriorityServer(scanServers, originIndex, origin, mapping, item.SourceItem.Path!) is null)
+            if (HigherPriorityServer(scanServers, originIndex, origin, LocalPathOf(origin, mapping, item.SourceItem)) is null)
             {
                 records.Add(await refresh.RefreshOneAsync(item, cancellationToken).ConfigureAwait(false));
             }
@@ -361,9 +362,8 @@ public sealed class ContentHintHandler
     }
 
     /// <summary>Names the first server ranked above the origin that already provides the file at this path, or null when none does.</summary>
-    private string? HigherPriorityServer(List<SourceServer> scanServers, int originIndex, SourceServer origin, LibraryMapping mapping, string sourcePath)
+    private string? HigherPriorityServer(List<SourceServer> scanServers, int originIndex, SourceServer origin, string localPath)
     {
-        var localPath = PathUtilities.TranslatePath(sourcePath, mapping.SourceRootPath, mapping.LocalRootPath);
         var tracked = _table.GetByLocalPath(localPath)
             ?? (Links.LinkPaths.LinkPathFor(localPath) is { } linkPath && _table.GetByLocalPath(linkPath) is { } link && StorageModes.IsLink(link.StorageMode) ? link : null);
         if (tracked is null || string.Equals(tracked.ServerKey, origin.Key, StringComparison.OrdinalIgnoreCase))
@@ -374,6 +374,13 @@ public sealed class ContentHintHandler
         var trackedIndex = scanServers.FindIndex(s => string.Equals(s.Key, tracked.ServerKey, StringComparison.OrdinalIgnoreCase));
         return trackedIndex >= 0 && trackedIndex < originIndex ? scanServers[trackedIndex].DisplayName : null;
     }
+
+    /// <summary>
+    /// Where a file would land here: the split path that holds or would take its title folder, or the one local root.
+    /// </summary>
+    private string LocalPathOf(SourceServer origin, LibraryMapping mapping, Jellyfin.Sdk.Generated.Models.BaseItemDto dto)
+        => _services.GetService<ContentSync.MappingPaths>()?.LocalPathFor(origin, mapping, dto.Path!, MediaItemUtilities.GetItemSize(dto))
+            ?? PathUtilities.TranslatePath(dto.Path!, mapping.SourceRootPath, mapping.LocalRootPath);
 
     /// <summary>
     /// Whether every local user the content filter names has played this server's copy or link of the file, which the scan records as Ignored.
