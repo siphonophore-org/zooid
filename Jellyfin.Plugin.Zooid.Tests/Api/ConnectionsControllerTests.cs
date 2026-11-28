@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Jellyfin.Plugin.Zooid.Api;
 using Jellyfin.Plugin.Zooid.Models.Connections;
 using Jellyfin.Plugin.Zooid.Services.Connections;
@@ -64,6 +65,38 @@ public sealed class ConnectionsControllerTests : IDisposable
         _network.Clock.Advance(TimeSpan.FromDays(30));
         Assert.Empty(Assert.IsType<ConnectionsOverview>(Assert.IsType<OkObjectResult>(controller.Get().Result).Value).Codes);
     }
+
+    /// <summary>
+    /// The rows hold the connections in rank order, then what waits here, the joins this server started, and the blocked servers, and filter and search narrow them.
+    /// True: the page lists every server it knows of in one table, and its filters find each kind.
+    /// False: a waiting join or a blocked server would be missing from the page, or a filter would show the wrong rows.
+    /// </summary>
+    [Fact]
+    public async System.Threading.Tasks.Task Rows_EveryKind_InOrderAndFiltered()
+    {
+        var a = _network.Add("a");
+        var b = _network.Add("b");
+        var c = _network.Add("c");
+        var d = _network.Add("d");
+        await b.Joins.JoinAsync(a.Joins.MakeCode(null, acceptOnUse: true).Encode(), false, System.Threading.CancellationToken.None);
+        await c.Joins.JoinAsync(a.Joins.MakeCode(null, acceptOnUse: false).Encode(), false, System.Threading.CancellationToken.None);
+        await a.Joins.JoinAsync(d.Joins.MakeCode(null, acceptOnUse: false).Encode(), false, System.Threading.CancellationToken.None);
+        a.Config.Configuration.BlockedServerIds.Add(new string('z', 32));
+        var controller = Controller(a);
+
+        var all = Page(controller.Rows());
+        var waiting = Page(controller.Rows(filter: "Waiting"));
+        var found = Page(controller.Rows(search: "b"));
+
+        Assert.Equal(new[] { "Connected", "Waiting", "Joining", "Blocked" }, all.Items.Select(r => r.State).ToArray());
+        Assert.Equal(1, all.Items[0].Rank);
+        Assert.Equal("Join", Assert.Single(waiting.Items).PendingKind);
+        Assert.Equal(b.ServerId, Assert.Single(found.Items, r => r.State == "Connected").ServerId);
+        Assert.Equal(2, Page(controller.Rows(skip: 1, take: 2)).Items.Count);
+    }
+
+    private static Siphonophore.Stolon.PagedResult<ConnectionListRow> Page(ActionResult<Siphonophore.Stolon.PagedResult<ConnectionListRow>> result)
+        => Assert.IsType<Siphonophore.Stolon.PagedResult<ConnectionListRow>>(Assert.IsType<OkObjectResult>(result.Result).Value);
 
     /// <summary>
     /// Builds the controller over one simulated server, on the network's clock.

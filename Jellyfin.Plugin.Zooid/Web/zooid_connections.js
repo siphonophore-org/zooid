@@ -1,11 +1,10 @@
 // zooid_connections.js
-// The Connections tool: this server's identity and addresses, join codes, what waits, the connections with their
-// editor, and the block list.
+// The Connections tool: count cards, the buttons that make and use join codes, and one table of the connections, what
+// waits here, the joins this server started, and the blocked servers. Each row opens in a sidecar.
 
 import * as zooidModule from './configurationpage?name=zooid_shared.js';
 
 // The names of the enums the page reads and writes, in their numeric order.
-export var ROLES = ['Server', 'Depot'];
 export var DIRECTIONS = ['Pull', 'Push', 'Sync'];
 export var READER_RATINGS = ['None', 'Low', 'Medium', 'High'];
 export var SPLIT_RULES = ['Balanced', 'FillInOrder'];
@@ -48,21 +47,6 @@ export function idKey(id) {
 // [object[]]: The connections.
 export function connectionsOf(config) {
     return ((config && config.Servers) || []).filter(function (s) { return !!(s && s.Identity && s.Identity.Accepted); });
-}
-
-// pendingRows
-// Lists the joins and introductions to show, leaving out ignored ones unless asked.
-//
-// Inputs
-// pending [object[]]: The overview's Pending rows.
-// showIgnored [boolean]: Whether ignored rows show.
-//
-// Output
-// [object[]]: The rows, each with a Key that names it.
-export function pendingRows(pending, showIgnored) {
-    return (pending || []).filter(function (p) { return showIgnored || !p.Ignored; }).map(function (p) {
-        return Object.assign({ Key: p.Kind + ':' + p.ServerId + ':' + (p.IntroducerId || '') }, p);
-    });
 }
 
 // pendingRoute
@@ -181,7 +165,6 @@ export default function (view) {
     var make = zooidModule.make;
     var made = zooidModule.createZooidPage(view, { page: 'zooid_connections', bind: function () { bindPage(); }, load: function () { load(); }, onHide: function () { closeEditor(); } });
     var shared = made.shared;
-    var saveBars = zooidModule.createSaveBars(made.page);
 
     var config = null;
     var overview = null;
@@ -279,43 +262,10 @@ export default function (view) {
         return button;
     }
 
-    // cell
-    // Wraps nodes in one table cell.
-    function cell(nodes) {
-        var box = make('div');
-        nodes.forEach(function (node) { box.appendChild(node); });
-        return box;
-    }
-
-    // badge
-    // Builds a badge node from shared.badge.
-    function badge(color, label) {
-        var box = make('span');
-        box.innerHTML = shared.badge(color, label);
-        return box.firstChild || box;
-    }
-
     // mono
     // Builds text in the mono font, for IDs and fingerprints.
     function mono(text) {
         return make('span', 'stolon-mono', null, text || '');
-    }
-
-    // section
-    // Adds one section to the page.
-    //
-    // Inputs
-    // title [string]: Its title.
-    // icon [string]: Its Material icon.
-    // fixed [boolean]: Whether it is always open.
-    //
-    // Output
-    // [object]: handle is the section, content its body.
-    function section(title, icon, fixed) {
-        var content = make('div', 'zooid-settings-group');
-        var handle = zooidModule.createCollapsibleSection({ title: title, icon: icon, content: content, collapsed: !fixed, collapsible: !fixed });
-        view.querySelector('#connectionsSections').appendChild(handle.element);
-        return { handle: handle, content: content };
     }
 
     // reportResult
@@ -336,194 +286,25 @@ export default function (view) {
         return code === 200;
     }
 
-    // buildThisServer
-    // Builds This server: the fingerprint, the role, its addresses, the Plays as user, and the manager, with a Save Bar.
-    function buildThisServer() {
-        var s = section(tr('HeaderThisServer'), 'dns', false);
-        ui.thisServer = s.handle;
-        ui.fingerprint = zooidModule.createCopyField({ label: tr('LabelFingerprint') });
-        s.content.appendChild(labeled(tr('LabelFingerprint'), ui.fingerprint.element, tr('HelpFingerprint')));
-        ui.role = zooidModule.createSelectField({
-            label: tr('LabelRole'),
-            help: tr('HelpRole'),
-            options: [{ value: 'Server', text: tr('TabServer') }, { value: 'Depot', text: tr('RoleDepot') }]
-        });
-        s.content.appendChild(ui.role.element);
-        ui.ownUrls = zooidModule.createStringList({
-            reorder: true,
-            placeholder: 'https://jellyfin.example.com',
-            inputLabel: tr('LabelServerUrls'),
-            emptyText: tr('EmptyServerUrls'),
-            onChange: function () { if (ui.serverBar) saveBars.markDirty(ui.serverBar); }
-        });
-        s.content.appendChild(labeled(tr('LabelServerUrls'), ui.ownUrls.element, tr('HelpServerUrls')));
-        ui.playsAs = zooidModule.createUserSelector({
-            includeEmptyOption: true,
-            emptyLabel: tr('None'),
-            fetchUsers: fetchUsers,
-            onChange: function () { if (ui.serverBar) saveBars.markDirty(ui.serverBar); }
-        });
-        s.content.appendChild(labeled(tr('LabelPlaysAs'), ui.playsAs.element, tr('HelpPlaysAs')));
-        ui.manager = zooidModule.createSelectField({ label: tr('LabelManager'), help: tr('HelpManager'), options: [] });
-        s.content.appendChild(ui.manager.element);
-        ui.serverBar = saveBars.add(s.content, {
-            savedText: tr('ToastThisServerSaved'),
-            failedText: tr('ErrorThisServerSave'),
-            onSave: saveThisServer
-        });
-    }
+    // STATES
+    // The color and label of each row state in the table.
+    var STATES = {
+        Connected: { color: 'green', key: 'StatusConnected' },
+        Off: { color: 'gray', key: 'Disabled' },
+        Waiting: { color: 'orange', key: 'HeaderWaiting' },
+        Ignored: { color: 'gray', key: 'StatusIgnored' },
+        Joining: { color: 'blue', key: 'StatusJoining' },
+        Blocked: { color: 'red', key: 'StatusBlocked' }
+    };
 
-    // saveThisServer
-    // Saves This server's fields.
-    //
-    // Output
-    // [Promise]: Resolves once saved.
-    function saveThisServer() {
-        var values = {
-            Role: ui.role.getValue() || 'Server',
-            OwnUrls: ui.ownUrls.getValue(),
-            PlaysAsUserId: ui.playsAs.getValue() || '',
-            ManagerServerId: ui.manager.getValue() || ''
-        };
-        return shared.saveConfigWith(function (fresh) {
-            Object.keys(values).forEach(function (field) { fresh[field] = values[field]; });
-        }).then(function (saved) {
-            config = saved;
-            renderThisServer();
-        });
-    }
+    // DIRECTION_COLORS
+    // The badge color of each direction, as the release's server list drew them.
+    var DIRECTION_COLORS = { Pull: 'green', Push: 'blue', Sync: 'purple' };
+    var DIRECTION_KEYS = { Pull: 'ModePull', Push: 'ModePush', Sync: 'TabSync' };
 
-    // buildCodes
-    // Builds Join codes: the form that makes a code, the code once made, and the table of open codes.
-    function buildCodes() {
-        var s = section(tr('HeaderJoinCodes'), 'key', false);
-        s.content.appendChild(help(tr('HelpJoinCodes')));
-        ui.codeUrl = zooidModule.createInputField({ label: tr('LabelServerUrl'), help: tr('HelpCodeServerUrl'), placeholder: 'https://jellyfin.example.com' });
-        s.content.appendChild(ui.codeUrl.element);
-        ui.acceptOnUse = zooidModule.createCheckboxField({ label: tr('LabelAcceptOnUse'), help: tr('HelpAcceptOnUse'), checked: true });
-        s.content.appendChild(ui.acceptOnUse.element);
-        s.content.appendChild(actionButton(tr('ButtonMakeJoinCode'), makeCode).element);
-        ui.madeCode = zooidModule.createCopyField({ label: tr('LabelJoinCode'), wrap: true });
-        ui.madeCodeField = labeled(tr('LabelJoinCode'), ui.madeCode.element, tr('HelpMadeCode'));
-        ui.madeCodeField.classList.add('stolon-hidden');
-        s.content.appendChild(ui.madeCodeField);
-        s.content.appendChild(make('h3', 'stolon-subsection-title', null, tr('HeaderOpenCodes')));
-        ui.codes = zooidModule.createDataTable({
-            label: tr('HeaderOpenCodes'),
-            rowKey: 'CodeId',
-            rows: [],
-            emptyText: tr('EmptyJoinCodes'),
-            columns: [
-                { key: 'CodeId', label: tr('LabelCode'), render: function (row) { return mono(row.CodeId); } },
-                { key: 'ExpiresUnix', label: tr('LabelExpires'), render: function (row) { return shared.formatDate(new Date(row.ExpiresUnix * 1000)); } },
-                { key: 'AcceptOnUse', label: tr('LabelAcceptOnUse'), render: function (row) { return row.AcceptOnUse ? tr('Yes') : tr('No'); } },
-                { key: 'Used', label: tr('LabelUsed'), render: function (row) { return row.Used ? tr('Yes') : tr('No'); } },
-                { key: 'actions', label: '', sortable: false, align: 'end', render: function (row) { return rowButton('delete', tr('ButtonWithdraw'), function () { withdrawCode(row); }); } }
-            ]
-        });
-        s.content.appendChild(ui.codes.element);
-    }
-
-    // makeCode
-    // Makes a join code and shows it to copy.
-    function makeCode(button, line) {
-        button.disabled = true;
-        apiRequest('Connections/Codes', 'POST', { Url: ui.codeUrl.getValue().trim() || null, AcceptOnUse: ui.acceptOnUse.getValue() }).then(function (result) {
-            if (!result || result.Status !== 200) {
-                shared.setStatus(line, (result && result.Message) || tr('ErrorMakeJoinCode'), true, { timeout: 0 });
-                return;
-            }
-            ui.madeCode.setValue(result.Message);
-            ui.madeCodeField.classList.remove('stolon-hidden');
-            shared.setStatus(line, tr('ToastJoinCodeMade'), false);
-            return reloadOverview();
-        }, function () {
-            shared.setStatus(line, tr('ErrorMakeJoinCode'), true, { timeout: 0 });
-        }).then(function () { button.disabled = false; });
-    }
-
-    // withdrawCode
-    // Withdraws an open join code, so it can no longer be used.
-    function withdrawCode(row) {
-        apiRequest('Connections/Codes/' + encodeURIComponent(row.CodeId), 'DELETE').then(function () {
-            shared.setStatus('connectionsStatus', tr('ToastJoinCodeWithdrawn'), false);
-            return reloadOverview();
-        }, function () {
-            shared.setStatus('connectionsStatus', tr('ErrorWithdrawJoinCode'), true, { timeout: 10000 });
-        });
-    }
-
-    // buildUseCode
-    // Builds Use a code: the pasted code, whether its address may be private, and Join.
-    function buildUseCode() {
-        var s = section(tr('HeaderUseCode'), 'login', false);
-        s.content.appendChild(help(tr('HelpUseCode')));
-        ui.useCode = zooidModule.createInputField({ label: tr('LabelJoinCode') });
-        s.content.appendChild(ui.useCode.element);
-        ui.useCodePrivate = zooidModule.createCheckboxField({ label: tr('LabelAllowPrivateNetwork'), help: tr('HelpCodePrivateNetwork') });
-        s.content.appendChild(ui.useCodePrivate.element);
-        s.content.appendChild(actionButton(tr('ButtonJoin'), useCode).element);
-        s.content.appendChild(make('h3', 'stolon-subsection-title', null, tr('HeaderStartedJoins')));
-        s.content.appendChild(help(tr('HelpStartedJoins')));
-        ui.outgoing = zooidModule.createDataTable({
-            label: tr('HeaderStartedJoins'),
-            rowKey: 'ServerId',
-            rows: [],
-            emptyText: tr('EmptyStartedJoins'),
-            columns: [
-                { key: 'Url', label: tr('LabelServerUrl') },
-                { key: 'Fingerprint', label: tr('LabelFingerprint'), render: function (row) { return mono(row.Fingerprint); } },
-                { key: 'LastAnswer', label: tr('LabelLastAnswer') },
-                { key: 'ExpiresUnix', label: tr('LabelExpires'), render: function (row) { return shared.formatDate(new Date(row.ExpiresUnix * 1000)); } },
-                { key: 'actions', label: '', sortable: false, align: 'end', render: function (row) {
-                    return cell([
-                        rowButton('refresh', tr('ButtonTryAgain'), function () { retryJoin(row); }),
-                        rowButton('delete', tr('ButtonWithdraw'), function () { withdrawJoin(row); })
-                    ]);
-                } }
-            ]
-        });
-        s.content.appendChild(ui.outgoing.element);
-    }
-
-    // retryJoin
-    // Tries again a join this server started.
-    function retryJoin(row) {
-        apiRequest('Connections/Outgoing/' + encodeURIComponent(row.ServerId) + '/Retry', 'POST').then(function (result) {
-            reportResult('connectionsStatus', result, tr('ErrorJoin'));
-            return load();
-        }, function () {
-            shared.setStatus('connectionsStatus', tr('ErrorJoin'), true, { timeout: 10000 });
-        });
-    }
-
-    // withdrawJoin
-    // Stops a join this server started.
-    function withdrawJoin(row) {
-        apiRequest('Connections/Outgoing/' + encodeURIComponent(row.ServerId), 'DELETE').then(function () {
-            shared.setStatus('connectionsStatus', tr('ToastJoinWithdrawn'), false);
-            return reloadOverview();
-        }, function () {
-            shared.setStatus('connectionsStatus', tr('ErrorWithdrawJoin'), true, { timeout: 10000 });
-        });
-    }
-
-    // useCode
-    // Joins the server whose code was pasted.
-    function useCode(button, line) {
-        var code = ui.useCode.getValue().trim();
-        if (!code) {
-            shared.setStatus(line, tr('ErrorEnterJoinCode'), true);
-            return;
-        }
-        button.disabled = true;
-        apiRequest('Connections/Join', 'POST', { Code: code, AllowPrivateNetwork: ui.useCodePrivate.getValue() }).then(function (result) {
-            if (reportResult(line, result, tr('ErrorJoin'))) ui.useCode.setValue('');
-            return load();
-        }, function () {
-            shared.setStatus(line, tr('ErrorJoin'), true, { timeout: 0 });
-        }).then(function () { button.disabled = false; });
-    }
+    // KINDS
+    // The label of each kind of row that waits here.
+    var KINDS = { Join: 'ButtonJoin', IntroduceAsk: 'KindIntroductionAsk', Introduction: 'KindIntroduction' };
 
     // isHolder
     // Says whether this server keeps a pool cache, which takes a pool share and a link cache.
@@ -540,133 +321,290 @@ export default function (view) {
         return sizing !== 'Off' && sizing !== 0;
     }
 
-    // KINDS
-    // The label and color of each kind of waiting row.
-    var KINDS = {
-        Join: { key: 'ButtonJoin', color: 'blue' },
-        IntroduceAsk: { key: 'KindIntroductionAsk', color: 'purple' },
-        Introduction: { key: 'KindIntroduction', color: 'purple' }
-    };
-
-    // buildWaiting
-    // Builds Waiting: the joins and introductions this server has not answered, with Accept, Reject, and Ignore.
-    function buildWaiting() {
-        var s = section(tr('HeaderWaiting'), 'pending_actions', true);
-        ui.waiting = s.handle;
-        s.content.appendChild(help(tr('HelpWaiting')));
-        ui.showIgnored = zooidModule.createCheckboxField({ label: tr('LabelShowIgnored') });
-        ui.showIgnored.input.addEventListener('change', renderWaiting);
-        s.content.appendChild(ui.showIgnored.element);
-        ui.pending = zooidModule.createDataTable({
-            label: tr('HeaderWaiting'),
-            rowKey: 'Key',
-            rows: [],
-            emptyText: tr('EmptyWaiting'),
-            columns: [
-                { key: 'Name', label: tr('TabServer') },
-                { key: 'Fingerprint', label: tr('LabelFingerprint'), render: function (row) { return mono(row.Fingerprint); } },
-                { key: 'Kind', label: tr('LabelType'), render: function (row) {
-                    var kind = KINDS[row.Kind] || KINDS.Join;
-                    var parts = [badge(kind.color, tr(kind.key))];
-                    if (row.Ignored) parts.push(badge('gray', tr('StatusIgnored')));
-                    return cell(parts);
-                } },
-                { key: 'IntroducerName', label: tr('LabelIntroducedBy') },
-                { key: 'ArrivedUnix', label: tr('LabelArrived'), render: function (row) { return shared.formatRelativeTime(new Date(row.ArrivedUnix * 1000)); } },
-                { key: 'actions', label: '', sortable: false, align: 'end', render: function (row) {
-                    return cell([
-                        rowButton('check', tr('ButtonAccept'), function () { answer(row, 'Accept'); }),
-                        rowButton('close', tr('ButtonReject'), function () { answer(row, 'Reject'); }),
-                        row.Ignored
-                            ? rowButton('visibility', tr('ButtonShowAgain'), function () { answer(row, 'Ignore', false); })
-                            : rowButton('visibility_off', tr('ButtonIgnore'), function () { answer(row, 'Ignore', true); })
-                    ]);
-                } }
-            ]
-        });
-        s.content.appendChild(ui.pending.element);
+    // renderCards
+    // Fills the count cards from the overview: connections, what waits, started joins, open join codes, and blocked servers.
+    function renderCards() {
+        var o = overview || {};
+        var waiting = (o.Pending || []).filter(function (p) { return !p.Ignored; }).length;
+        shared.renderCards(view.querySelector('#connectionsCards'), [
+            { label: tr('TabConnections'), count: (o.Connections || []).length, color: 'green' },
+            { label: tr('HeaderWaiting'), count: waiting, color: waiting ? 'orange' : 'gray' },
+            { label: tr('HeaderStartedJoins'), count: (o.Outgoing || []).length, color: 'blue' },
+            { label: tr('HeaderOpenCodes'), count: (o.Codes || []).length, color: 'purple' },
+            { label: tr('HeaderBlocked'), count: (o.Blocked || []).length, color: (o.Blocked || []).length ? 'red' : 'gray' }
+        ]);
     }
 
-    // renderWaiting
-    // Fills Waiting, and hides it while nothing waits.
-    function renderWaiting() {
-        var all = (overview && overview.Pending) || [];
-        ui.waiting.element.classList.toggle('stolon-hidden', all.length === 0);
-        ui.showIgnored.element.classList.toggle('stolon-hidden', !all.some(function (p) { return p.Ignored; }));
-        ui.pending.setRows(pendingRows(all, ui.showIgnored.getValue()));
+    // ensureTable
+    // Builds the table of every row, once.
+    function ensureTable() {
+        if (ui.table) return ui.table;
+        ui.table = zooidModule.createPaginatedTable(view, shared, {
+            containerId: 'connectionsTable',
+            endpoint: 'Connections/Rows',
+            pagination: { pageSize: 50 },
+            search: { enabled: true, placeholder: tr('PlaceholderSearchConnections') },
+            filters: {
+                label: tr('LabelState'),
+                options: ['Connected', 'Off', 'Waiting', 'Joining', 'Blocked'].map(function (state) { return { value: state, label: tr(STATES[state].key) }; })
+            },
+            emptyState: { message: tr('EmptyConnections'), filteredMessage: tr('EmptyConnectionsMatch') },
+            columns: [
+                {
+                    key: 'Name',
+                    type: 'custom',
+                    render: function (row) {
+                        var sub = [row.Fingerprint, row.Url].filter(Boolean);
+                        if (row.State === 'Waiting' || row.State === 'Ignored') {
+                            sub = [tr(KINDS[row.PendingKind] || 'ButtonJoin')].concat(row.IntroducerName ? [format('LabelIntroducedByName', row.IntroducerName)] : []).concat(sub);
+                        }
+                        if (row.State === 'Joining' && row.LastAnswer) sub.push(row.LastAnswer);
+                        return '<div class="stolon-table-item-info"><div class="stolon-table-item-title">' +
+                            (row.Rank ? '<span class="zooid-rank">' + row.Rank + '</span> ' : '') + shared.escapeHtml(row.Name || row.Fingerprint) + '</div>' +
+                            '<div class="stolon-table-item-sub">' + shared.escapeHtml(sub.join(' · ')) + '</div></div>';
+                    }
+                },
+                {
+                    key: 'Badges',
+                    type: 'custom',
+                    render: function (row) {
+                        var badges = [];
+                        if (row.Direction) badges.push(shared.badge(DIRECTION_COLORS[row.Direction] || 'gray', tr(DIRECTION_KEYS[row.Direction] || 'ModePull')));
+                        if (row.Role === 'Depot' && row.Rank) badges.push(shared.badge('teal', tr('RoleDepot')));
+                        if (row.IsManager) badges.push(shared.badge('yellow', tr('LabelManager')));
+                        return badges.join(' ');
+                    }
+                },
+                { key: 'State', type: 'status' }
+            ],
+            getDisplayStatus: function (row) { return tr((STATES[row.State] || STATES.Off).key); },
+            getStatusClass: function (row) { return (STATES[row.State] || STATES.Off).color; },
+            actions: { onRowClick: openRow }
+        });
+        return ui.table;
+    }
+
+    // openRow
+    // Opens a row in the sidecar its state calls for.
+    function openRow(row) {
+        if (row.State === 'Connected' || row.State === 'Off') openEditor(row.ServerId);
+        else if (row.State === 'Waiting' || row.State === 'Ignored') openWaiting(row);
+        else if (row.State === 'Joining') openJoining(row);
+        else if (row.State === 'Blocked') unblock(row);
+    }
+
+    // sidecar
+    // Opens a sidecar for an action, with no fields to keep unsaved.
+    //
+    // Inputs
+    // options [object]: title, subtitle, body, saveText, onSave, and actions, as openEditorSidecar takes them.
+    //
+    // Output
+    // [object]: The sidecar.
+    function sidecar(options) {
+        closeEditor();
+        var handle = zooidModule.openEditorSidecar(Object.assign({
+            page: made.page,
+            isNew: true,
+            serialize: function () { return ''; },
+            onClose: function () { if (editor === handle) editor = null; }
+        }, options));
+        editor = handle;
+        return handle;
+    }
+
+    // details
+    // Builds a definition list of a row's details.
+    function details(pairs) {
+        return zooidModule.createDefinitionList({ items: pairs.filter(function (p) { return p[1]; }).map(function (p) { return { label: p[0], value: p[1] }; }) }).element;
+    }
+
+    // openMakeCode
+    // Opens the sidecar that makes a join code, shows the code to copy, and lists the open codes to withdraw.
+    function openMakeCode() {
+        var body = make('div', 'stolon-stack');
+        var line = status();
+        body.appendChild(help(tr('HelpJoinCodes')));
+        var url = zooidModule.createInputField({ label: tr('LabelServerUrl'), help: tr('HelpCodeServerUrl'), placeholder: (config.OwnUrls || [])[0] || 'https://jellyfin.example.com' });
+        var acceptOnUse = zooidModule.createCheckboxField({ label: tr('LabelAcceptOnUse'), help: tr('HelpAcceptOnUse'), checked: true });
+        var made = zooidModule.createCopyField({ label: tr('LabelJoinCode'), wrap: true });
+        var madeField = labeled(tr('LabelJoinCode'), made.element, tr('HelpMadeCode'));
+        madeField.classList.add('stolon-hidden');
+        var codes = zooidModule.createDataTable({
+            label: tr('HeaderOpenCodes'),
+            rowKey: 'CodeId',
+            rows: (overview && overview.Codes) || [],
+            emptyText: tr('EmptyJoinCodes'),
+            columns: [
+                { key: 'CodeId', label: tr('LabelCode'), render: function (row) { return mono(row.CodeId); } },
+                { key: 'ExpiresUnix', label: tr('LabelExpires'), render: function (row) { return shared.formatDate(new Date(row.ExpiresUnix * 1000)); } },
+                { key: 'AcceptOnUse', label: tr('LabelAcceptOnUse'), render: function (row) { return row.AcceptOnUse ? tr('Yes') : tr('No'); } },
+                { key: 'Used', label: tr('LabelUsed'), render: function (row) { return row.Used ? tr('Yes') : tr('No'); } },
+                { key: 'actions', label: '', sortable: false, align: 'end', render: function (row) { return rowButton('delete', tr('ButtonWithdraw'), function () { withdrawCode(row, codes); }); } }
+            ]
+        });
+        [line, url.element, acceptOnUse.element, madeField, make('h3', 'stolon-subsection-title', null, tr('HeaderOpenCodes')), codes.element].forEach(function (n) { body.appendChild(n); });
+        sidecar({
+            title: tr('ButtonMakeJoinCode'),
+            body: body,
+            saveText: tr('ButtonMakeJoinCode'),
+            onSave: function () {
+                return apiRequest('Connections/Codes', 'POST', { Url: url.getValue().trim() || null, AcceptOnUse: acceptOnUse.getValue() }).then(function (result) {
+                    if (!result || result.Status !== 200) {
+                        shared.setStatus(line, (result && result.Message) || tr('ErrorMakeJoinCode'), true, { timeout: 0 });
+                        return false;
+                    }
+                    made.setValue(result.Message);
+                    madeField.classList.remove('stolon-hidden');
+                    shared.setStatus(line, tr('ToastJoinCodeMade'), false);
+                    return reload().then(function () { codes.setRows(overview.Codes || []); return false; });
+                }, function () {
+                    shared.setStatus(line, tr('ErrorMakeJoinCode'), true, { timeout: 0 });
+                    return false;
+                });
+            }
+        });
+    }
+
+    // withdrawCode
+    // Withdraws an open join code, so it can no longer be used.
+    function withdrawCode(row, codes) {
+        apiRequest('Connections/Codes/' + encodeURIComponent(row.CodeId), 'DELETE').then(function () {
+            shared.setStatus('connectionsStatus', tr('ToastJoinCodeWithdrawn'), false);
+            return reload().then(function () { codes.setRows(overview.Codes || []); });
+        }, function () {
+            shared.setStatus('connectionsStatus', tr('ErrorWithdrawJoinCode'), true, { timeout: 10000 });
+        });
+    }
+
+    // openUseCode
+    // Opens the sidecar that joins the server whose code was pasted.
+    function openUseCode() {
+        var body = make('div', 'stolon-stack');
+        var line = status();
+        var code = zooidModule.createInputField({ label: tr('LabelJoinCode') });
+        var privateNetwork = zooidModule.createCheckboxField({ label: tr('LabelAllowPrivateNetwork'), help: tr('HelpCodePrivateNetwork') });
+        [line, help(tr('HelpUseCode')), code.element, privateNetwork.element].forEach(function (n) { body.appendChild(n); });
+        sidecar({
+            title: tr('HeaderUseCode'),
+            body: body,
+            saveText: tr('ButtonJoin'),
+            onSave: function () {
+                var text = code.getValue().trim();
+                if (!text) {
+                    shared.setStatus(line, tr('ErrorEnterJoinCode'), true);
+                    return false;
+                }
+                return apiRequest('Connections/Join', 'POST', { Code: text, AllowPrivateNetwork: privateNetwork.getValue() }).then(function (result) {
+                    var ok = reportResult(line, result, tr('ErrorJoin'));
+                    if (ok) shared.setStatus('connectionsStatus', result.Message, false);
+                    return load().then(function () { return ok; });
+                }, function () {
+                    shared.setStatus(line, tr('ErrorJoin'), true, { timeout: 0 });
+                    return false;
+                });
+            }
+        });
+    }
+
+    // openWaiting
+    // Opens a join or introduction that waits here, to accept, reject, or hide it.
+    function openWaiting(row) {
+        var body = make('div', 'stolon-stack');
+        var line = status();
+        body.appendChild(line);
+        body.appendChild(help(tr('HelpWaiting')));
+        body.appendChild(details([
+            [tr('LabelType'), tr(KINDS[row.PendingKind] || 'ButtonJoin')],
+            [tr('LabelFingerprint'), row.Fingerprint],
+            [tr('LabelServerUrl'), row.Url],
+            [tr('LabelIntroducedBy'), row.IntroducerName],
+            [tr('LabelArrived'), row.AtUnix ? shared.formatRelativeTime(new Date(row.AtUnix * 1000)) : '']
+        ]));
+        var ignored = row.State === 'Ignored';
+        var handle = sidecar({
+            title: row.Name || row.Fingerprint,
+            subtitle: row.Fingerprint,
+            body: body,
+            saveText: tr('ButtonAccept'),
+            actions: [
+                { text: tr('ButtonReject'), icon: 'close', variant: 'destructive', onClick: function () { answer(row, 'Reject', false, line, handle); } },
+                { text: tr(ignored ? 'ButtonShowAgain' : 'ButtonIgnore'), icon: ignored ? 'visibility' : 'visibility_off', onClick: function () { answer(row, 'Ignore', !ignored, line, handle); } }
+            ],
+            onSave: function () { return answer(row, 'Accept', false, line, null); }
+        });
     }
 
     // answer
     // Accepts, rejects, or ignores one waiting join or introduction.
     //
     // Inputs
-    // row [object]: The Pending row.
+    // row [object]: The table row.
     // verb [string]: Accept, Reject, or Ignore.
     // ignored [boolean]: For Ignore, whether to hide or show it again.
-    function answer(row, verb, ignored) {
+    // line [HTMLElement]: The sidecar's status line.
+    // handle [object]: The sidecar to close once done, or null when Save closes it.
+    //
+    // Output
+    // [Promise]: Resolves with whether it was done.
+    function answer(row, verb, ignored, line, handle) {
         var done = { Accept: 'ToastAccepted', Reject: 'ToastRejected', Ignore: ignored ? 'ToastIgnored' : 'ToastShownAgain' }[verb];
-        apiRequest(pendingRoute(row, verb, ignored), 'POST').then(function (result) {
-            if (verb === 'Accept') reportResult('connectionsStatus', result, tr('ErrorAnswer'));
-            else shared.setStatus('connectionsStatus', tr(done), false);
-            return load();
+        return apiRequest(pendingRoute({ Kind: row.PendingKind, ServerId: row.ServerId, IntroducerId: row.IntroducerId }, verb, ignored), 'POST').then(function (result) {
+            if (verb === 'Accept' && !reportResult(line, result, tr('ErrorAnswer'))) return false;
+            shared.setStatus('connectionsStatus', verb === 'Accept' ? (result && result.Message) || tr(done) : tr(done), false);
+            if (handle) handle.close();
+            return load().then(function () { return true; });
         }, function () {
-            shared.setStatus('connectionsStatus', tr('ErrorAnswer'), true, { timeout: 10000 });
+            shared.setStatus(line, tr('ErrorAnswer'), true, { timeout: 0 });
+            return false;
         });
     }
 
-    // buildConnections
-    // Builds Connections: the table of connections, each opening in its editor.
-    function buildConnections() {
-        var s = section(tr('TabConnections'), 'hub', true);
-        ui.connections = zooidModule.createDataTable({
-            label: tr('TabConnections'),
-            rowKey: 'ServerId',
-            rows: [],
-            emptyText: tr('EmptyConnections'),
-            onOpen: function (row) { openEditor(row.ServerId); },
-            columns: [
-                { key: 'Name', label: tr('LabelName') },
-                { key: 'Fingerprint', label: tr('LabelFingerprint'), render: function (row) { return mono(row.Fingerprint); } },
-                { key: 'Role', label: tr('LabelRole'), render: function (row) {
-                    var parts = [make('span', null, null, row.Role === 'Depot' ? tr('RoleDepot') : tr('TabServer'))];
-                    if (row.IsManager) parts.push(badge('blue', tr('LabelManager')));
-                    return cell(parts);
-                } },
-                { key: 'Url', label: tr('LabelServerUrl'), render: function (row) { return mono(row.Url); } },
-                { key: 'Direction', label: tr('HeaderDirection'), render: function (row) { return directionName(row.Direction); } },
-                { key: 'Enabled', label: tr('HeaderStatus'), render: function (row) {
-                    return row.Enabled ? badge('green', tr('OptionEnabled')) : badge('gray', tr('Disabled'));
-                } }
-            ]
+    // openJoining
+    // Opens a join this server started, to try it again or withdraw it.
+    function openJoining(row) {
+        var body = make('div', 'stolon-stack');
+        var line = status();
+        body.appendChild(line);
+        body.appendChild(help(tr('HelpStartedJoins')));
+        body.appendChild(details([
+            [tr('LabelServerUrl'), row.Url],
+            [tr('LabelFingerprint'), row.Fingerprint],
+            [tr('LabelLastAnswer'), row.LastAnswer],
+            [tr('LabelExpires'), row.ExpiresUnix ? shared.formatDate(new Date(row.ExpiresUnix * 1000)) : '']
+        ]));
+        var handle = sidecar({
+            title: row.Url,
+            subtitle: row.Fingerprint,
+            body: body,
+            saveText: tr('ButtonTryAgain'),
+            actions: [{ text: tr('ButtonWithdraw'), icon: 'delete', variant: 'destructive', onClick: function () {
+                apiRequest('Connections/Outgoing/' + encodeURIComponent(row.ServerId), 'DELETE').then(function () {
+                    handle.close();
+                    shared.setStatus('connectionsStatus', tr('ToastJoinWithdrawn'), false);
+                    return load();
+                }, function () {
+                    shared.setStatus(line, tr('ErrorWithdrawJoin'), true, { timeout: 0 });
+                });
+            } }],
+            onSave: function () {
+                return apiRequest('Connections/Outgoing/' + encodeURIComponent(row.ServerId) + '/Retry', 'POST').then(function (result) {
+                    var ok = reportResult(line, result, tr('ErrorJoin'));
+                    return load().then(function () { return ok; });
+                }, function () {
+                    shared.setStatus(line, tr('ErrorJoin'), true, { timeout: 0 });
+                    return false;
+                });
+            }
         });
-        s.content.appendChild(ui.connections.element);
     }
 
-    // directionName
-    // Names a Direction in the viewer's language.
-    function directionName(mode) {
-        var name = enumName(mode, DIRECTIONS, 'Pull');
-        return tr(name === 'Push' ? 'ModePush' : name === 'Sync' ? 'TabSync' : 'ModePull');
-    }
-
-    // buildBlocked
-    // Builds Blocked servers: the server IDs this server refuses, each with Unblock.
-    function buildBlocked() {
-        var s = section(tr('HeaderBlocked'), 'block', false);
-        ui.blockedSection = s.handle;
-        s.content.appendChild(help(tr('HelpBlocked')));
-        ui.blocked = zooidModule.createDataTable({
-            label: tr('HeaderBlocked'),
-            rowKey: 'ServerId',
-            rows: [],
-            columns: [
-                { key: 'ServerId', label: tr('LabelServerId'), render: function (row) { return mono(row.ServerId); } },
-                { key: 'actions', label: '', sortable: false, align: 'end', render: function (row) {
-                    return rowButton('lock_open', tr('ButtonUnblock'), function () { setBlocked(row.ServerId, false); });
-                } }
-            ]
+    // unblock
+    // Asks first, then unblocks a server ID.
+    function unblock(row) {
+        zooidModule.confirmDialog(tr('ConfirmUnblockDetail'), { title: format('TitleUnblock', row.Fingerprint || row.ServerId), confirmText: tr('ButtonUnblock') }).then(function (confirmed) {
+            if (confirmed) return setBlocked(row.ServerId, false);
         });
-        s.content.appendChild(ui.blocked.element);
     }
 
     // setBlocked
@@ -687,38 +625,31 @@ export default function (view) {
         });
     }
 
-    // renderThisServer
-    // Fills This server's fields from the config.
-    function renderThisServer() {
-        var conns = connectionsOf(config);
-        ui.role.setValue(enumName(config.Role, ROLES, 'Server'));
-        ui.ownUrls.setValue(config.OwnUrls || []);
-        ui.playsAs.ready.then(function () { ui.playsAs.setValue(config.PlaysAsUserId || ''); saveBars.clean(); });
-        ui.manager.setOptions([{ value: '', text: tr('None') }].concat(conns.map(function (c) {
-            return { value: c.Identity.ServerId, text: shared.serverDisplayName(c) };
-        })), config.ManagerServerId || '');
-        ui.codeUrl.input.placeholder = (config.OwnUrls || [])[0] || 'https://jellyfin.example.com';
-    }
-
-    // renderOverview
-    // Fills what the overview holds: the fingerprint, the open codes, what waits, the connections, and the block list.
-    function renderOverview() {
-        ui.fingerprint.setValue(overview.Fingerprint || '');
-        ui.codes.setRows(overview.Codes || []);
-        ui.outgoing.setRows(overview.Outgoing || []);
-        renderWaiting();
-        ui.connections.setRows(overview.Connections || []);
-        var blocked = (overview.Blocked || []).map(function (id) { return { ServerId: id }; });
-        ui.blockedSection.element.classList.toggle('stolon-hidden', blocked.length === 0);
-        ui.blocked.setRows(blocked);
-    }
-
-    // reloadOverview
-    // Reads the overview again and redraws what it fills, leaving This server's fields as they are.
-    function reloadOverview() {
+    // reload
+    // Reads the overview again and redraws the cards and the table, leaving the config as it is.
+    //
+    // Output
+    // [Promise]: Resolves once drawn.
+    function reload() {
         return apiRequest('Connections', 'GET').then(function (answer) {
             overview = answer || {};
-            renderOverview();
+            renderCards();
+            return fillTable();
+        });
+    }
+
+    // fillTable
+    // Loads the table the first time and refreshes it after, keeping what is open.
+    //
+    // Output
+    // [Promise]: Resolves once the rows are drawn.
+    function fillTable() {
+        var table = ensureTable();
+        var first = !ui.tableLoaded;
+        ui.tableLoaded = true;
+        return (first ? table.load() : table.refresh()).catch(function () {
+            shared.setStatus('connectionsStatus', tr('ErrorConnectionsLoad'), true, { timeout: 0 });
+            return null;
         });
     }
 
@@ -740,11 +671,9 @@ export default function (view) {
             config = answers[0] || {};
             overview = answers[1] || {};
             localLibraries = (answers[2] || []).map(function (f) { return { Id: f.ItemId, Name: f.Name, Locations: f.Locations || [] }; });
-            renderThisServer();
-            renderOverview();
-            // This server opens on its own until it has a Server URL, since a join code needs one.
-            if (!(config.OwnUrls || []).length) ui.thisServer.setValue(true);
-            saveBars.clean();
+            renderCards();
+            view.querySelector('#connectionsNoUrl').classList.toggle('stolon-hidden', (config.OwnUrls || []).length > 0);
+            return fillTable();
         }, function () {
             if (current === loads) shared.setStatus('connectionsStatus', tr('ErrorConnectionsLoad'), true, { timeout: 0 });
         });
@@ -805,7 +734,7 @@ export default function (view) {
                     if (!found) throw new Error(tr('ErrorConnectionGone'));
                     config = saved;
                     shared.setStatus('connectionsStatus', tr('ToastConnectionSaved'), false);
-                    reloadOverview();
+                    reload();
                     return true;
                 }).catch(function (err) {
                     shared.setStatus(built.line, (err && err.message) || tr('ErrorConnectionSave'), true, { timeout: 0 });
@@ -1072,13 +1001,9 @@ export default function (view) {
     }
 
     // bindPage
-    // Builds the sections. Stolon calls it once, the first time the page shows.
+    // Wires the page's two buttons. Stolon calls it once, the first time the page shows.
     function bindPage() {
-        buildThisServer();
-        buildCodes();
-        buildUseCode();
-        buildWaiting();
-        buildConnections();
-        buildBlocked();
+        view.querySelector('#btnMakeJoinCode').addEventListener('click', openMakeCode);
+        view.querySelector('#btnUseCode').addEventListener('click', openUseCode);
     }
 }

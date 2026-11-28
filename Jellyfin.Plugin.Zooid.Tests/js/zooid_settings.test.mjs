@@ -53,6 +53,34 @@ function posts(opened) {
     return opened.page.requests.filter(function (r) { return r.type === 'POST' || r.type === 'DELETE'; });
 }
 
+test('This server fills from the config and the fingerprint, and saves its role, addresses, and manager', async function () {
+    var den = { Key: 'den', Name: 'Den', Identity: { ServerId: 'aaaabbbbccccddddeeeeffffgggghhhh', Accepted: true } };
+    var opened = await openPage({
+        config: { Servers: [den], Role: 'Server', OwnUrls: ['https://home.example.com'], ManagerServerId: '' },
+        ids: ['thisServerContent', 'thisServerFields'],
+        answer: function (options) {
+            if (options.url === 'Zooid/Connections') return Promise.resolve({ Fingerprint: 'ZZZZ-YYYY-XXXX' });
+            if (options.url.indexOf('Users') >= 0) return Promise.resolve([{ Id: 'u1', Name: 'Ana' }]);
+            return Promise.resolve({});
+        }
+    });
+    var fields = opened.view.querySelector('#thisServerFields');
+    assert.ok(Array.from(fields.querySelectorAll('input')).some(function (i) { return i.value === 'ZZZZ-YYYY-XXXX'; }));
+    var selects = fields.querySelectorAll('select');
+    selects[0].value = 'Depot';
+    selects[0].dispatchEvent(new Event('change', { bubbles: true }));
+    var manager = selects[selects.length - 1];
+    manager.value = den.Identity.ServerId;
+    manager.dispatchEvent(new Event('change', { bubbles: true }));
+    var saved = null;
+    globalThis.ApiClient.updatePluginConfiguration = function (id, config) { saved = config; return Promise.resolve(); };
+    saveButton(opened.view, 'thisServerContent').click();
+    await settle(30);
+    assert.equal(saved.Role, 'Depot');
+    assert.equal(saved.ManagerServerId, den.Identity.ServerId);
+    assert.deepEqual(saved.OwnUrls, ['https://home.example.com']);
+});
+
 test('a config that cannot be loaded shows an error on the page status and never opens an alert', async function () {
     var opened = await openPage({ fail: true });
     var status = opened.view.querySelector('#settingsStatus');

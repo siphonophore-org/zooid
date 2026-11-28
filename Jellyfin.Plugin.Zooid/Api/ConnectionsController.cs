@@ -11,6 +11,7 @@ using Jellyfin.Plugin.Zooid.Services.Connections;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Api;
 
@@ -89,6 +90,40 @@ public class ConnectionsController : ControllerBase
         overview.Outgoing.AddRange(state.Outgoing.Select(o => (o, JoinCode.Decode(o.Code))).Where(t => t.Item2 is not null).Select(t => new OutgoingRow(
             t.Item2!.ServerId, ServerIds.Fingerprint(t.Item2.ServerId), t.Item2.Url, t.o.LastAnswer, t.o.LastAskedUnix, t.Item2.ExpiresUnix)));
         return Ok(overview);
+    }
+
+    /// <summary>
+    /// Lists every row of the Connections table: the connections in rank order, then what waits here, the joins this server
+    /// started, and the blocked servers, one page at a time.
+    /// </summary>
+    /// <param name="skip">How many rows to pass over.</param>
+    /// <param name="take">The most rows to answer, clamped to 200.</param>
+    /// <param name="search">Narrows the rows to those whose name, address, or fingerprint holds it, when given.</param>
+    /// <param name="filter">Narrows the rows to Connected, Off, Waiting, Joining, or Blocked, when given.</param>
+    /// <returns>A page of rows with the total count.</returns>
+    [HttpGet("Rows")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public ActionResult<PagedResult<ConnectionListRow>> Rows([FromQuery] int skip = 0, [FromQuery] int take = 50, [FromQuery] string? search = null, [FromQuery] string? filter = null)
+    {
+        take = Math.Clamp(take, 1, 200);
+        skip = Math.Max(0, skip);
+        var rows = AllRows();
+        if (!string.IsNullOrWhiteSpace(filter) && !string.Equals(filter, "all", StringComparison.OrdinalIgnoreCase))
+        {
+            // Waiting also holds what the admin hid, which reads Ignored.
+            rows = rows.Where(r => string.Equals(r.State, filter, StringComparison.OrdinalIgnoreCase)
+                || (string.Equals(filter, "Waiting", StringComparison.OrdinalIgnoreCase) && r.State == "Ignored")).ToList();
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var text = search.Trim();
+            rows = rows.Where(r => r.Name.Contains(text, StringComparison.OrdinalIgnoreCase)
+                || r.Url.Contains(text, StringComparison.OrdinalIgnoreCase)
+                || r.Fingerprint.Contains(text, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+
+        return Ok(new PagedResult<ConnectionListRow>(rows.Skip(skip).Take(take).ToList(), rows.Count, skip, take));
     }
 
     /// <summary>
@@ -345,5 +380,78 @@ public class ConnectionsController : ControllerBase
 
         _rows.Forget(gone.Key, serverId);
         return true;
+    }
+
+    private List<ConnectionListRow> AllRows()
+    {
+        var config = _config.Configuration;
+        var state = _store.Load();
+        var names = config.Servers.Where(s => s.PeerId.Length > 0).ToDictionary(s => s.PeerId, s => s.DisplayName, StringComparer.Ordinal);
+        static string Print(string id) => ServerIds.WellFormed(id) ? ServerIds.Fingerprint(id) : string.Empty;
+        var rows = new List<ConnectionListRow>();
+        var rank = 0;
+        foreach (var s in config.Servers.Where(s => s.Identity?.Accepted == true))
+        {
+            rank++;
+            rows.Add(new ConnectionListRow
+            {
+                Id = "connection:" + s.PeerId,
+                State = s.IsEnabled ? "Connected" : "Off",
+                ServerId = s.PeerId,
+                Fingerprint = Print(s.PeerId),
+                Name = s.DisplayName,
+                Role = s.Identity!.Role.ToString(),
+                Url = s.Url,
+                Direction = s.Mode.ToString(),
+                Rank = rank,
+                IsManager = _book.IsManager(s.PeerId),
+            });
+        }
+
+        rows.AddRange(state.Pending.OrderByDescending(p => p.ArrivedUnix).Select(p => new ConnectionListRow
+        {
+            Id = "waiting:" + p.Kind + ":" + p.ServerId + ":" + p.IntroducerId,
+            State = p.Ignored ? "Ignored" : "Waiting",
+            ServerId = p.ServerId,
+            Fingerprint = Print(p.ServerId),
+            Name = p.Name,
+            Role = p.Role.ToString(),
+            Url = p.Urls.FirstOrDefault() ?? string.Empty,
+            PendingKind = p.Kind.ToString(),
+            IntroducerName = names.GetValueOrDefault(p.IntroducerId, string.Empty),
+            IntroducerId = p.IntroducerId,
+            AtUnix = p.ArrivedUnix,
+        }));
+
+        foreach (var (join, code) in state.Outgoing.Select(o => (o, JoinCode.Decode(o.Code))))
+        {
+            if (code is null)
+            {
+                continue;
+            }
+
+            rows.Add(new ConnectionListRow
+            {
+                Id = "joining:" + code.ServerId,
+                State = "Joining",
+                ServerId = code.ServerId,
+                Fingerprint = Print(code.ServerId),
+                Name = code.Url,
+                Url = code.Url,
+                LastAnswer = join.LastAnswer,
+                AtUnix = join.LastAskedUnix,
+                ExpiresUnix = code.ExpiresUnix,
+            });
+        }
+
+        rows.AddRange(config.BlockedServerIds.Select(id => new ConnectionListRow
+        {
+            Id = "blocked:" + id,
+            State = "Blocked",
+            ServerId = id,
+            Fingerprint = Print(id),
+            Name = Print(id),
+        }));
+        return rows;
     }
 }

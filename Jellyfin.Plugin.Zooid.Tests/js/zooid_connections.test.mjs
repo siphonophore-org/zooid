@@ -1,6 +1,7 @@
 // zooid_connections.test.mjs
-// Tests for zooid_connections.js: making and using a join code, answering what waits, editing and saving a
-// connection's settings and library mappings, cutting and blocking, and the helpers behind them.
+// Tests for zooid_connections.js: the count cards and the table of every server, making and using a join code, answering
+// what waits, trying a started join again, editing and saving a connection, cutting, blocking and unblocking, and the
+// helpers behind them.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -54,6 +55,23 @@ function overview(pending, blocked) {
     };
 }
 
+// rowsOf
+// What the Rows route answers for an overview: connections in rank order, then what waits, started joins, and blocked servers.
+function rowsOf(o) {
+    var rows = [];
+    o.Connections.forEach(function (c, i) {
+        rows.push({ Id: 'connection:' + c.ServerId, State: c.Enabled ? 'Connected' : 'Off', ServerId: c.ServerId, Fingerprint: c.Fingerprint, Name: c.Name, Role: c.Role, Url: c.Url, Direction: c.Direction, Rank: i + 1, IsManager: c.IsManager });
+    });
+    o.Pending.forEach(function (p) {
+        rows.push({ Id: 'waiting:' + p.Kind + ':' + p.ServerId, State: p.Ignored ? 'Ignored' : 'Waiting', ServerId: p.ServerId, Fingerprint: p.Fingerprint, Name: p.Name, PendingKind: p.Kind, IntroducerName: p.IntroducerName, IntroducerId: p.IntroducerId, AtUnix: p.ArrivedUnix });
+    });
+    o.Outgoing.forEach(function (j) {
+        rows.push({ Id: 'joining:' + j.ServerId, State: 'Joining', ServerId: j.ServerId, Fingerprint: j.Fingerprint, Name: j.Url, Url: j.Url, LastAnswer: j.LastAnswer, ExpiresUnix: j.ExpiresUnix });
+    });
+    o.Blocked.forEach(function (id) { rows.push({ Id: 'blocked:' + id, State: 'Blocked', ServerId: id, Fingerprint: id.slice(0, 4).toUpperCase(), Name: id.slice(0, 4).toUpperCase() }); });
+    return { Items: rows, TotalCount: rows.length };
+}
+
 // openPage
 // Loads the Connections controller over a view that holds its sections, answers its requests from routes, and shows it.
 //
@@ -67,9 +85,17 @@ async function openPage(opts) {
     var stored = config();
     if (opts.edit) opts.edit(stored);
     var page = installPage({});
-    var view = page.dom.el('div', {}, [page.dom.el('div', { id: 'connectionsStatus' }), page.dom.el('div', { id: 'connectionsSections' })]);
+    var view = page.dom.el('div', {}, [
+        page.dom.el('div', { id: 'connectionsStatus' }),
+        page.dom.el('div', { id: 'connectionsNoUrl', class: 'stolon-hidden' }),
+        page.dom.el('div', { id: 'connectionsCards' }),
+        page.dom.el('button', { id: 'btnUseCode' }),
+        page.dom.el('button', { id: 'btnMakeJoinCode' }),
+        page.dom.el('div', { id: 'connectionsTable' })
+    ]);
     page.dom.document.documentElement.appendChild(view);
     var saves = [];
+    var answered = { Items: [] };
     globalThis.ApiClient.getPluginConfiguration = function () { return Promise.resolve(JSON.parse(JSON.stringify(stored))); };
     globalThis.ApiClient.updatePluginConfiguration = function (id, next) { stored = JSON.parse(JSON.stringify(next)); saves.push(stored); return Promise.resolve(); };
     globalThis.ApiClient.fetch = function (options) {
@@ -77,6 +103,10 @@ async function openPage(opts) {
         var own = (opts.routes || {})[options.type + ' ' + options.url];
         if (own !== undefined) return Promise.resolve(typeof own === 'function' ? own(options) : own);
         if (options.url === 'Zooid/Connections') return Promise.resolve(overview(opts.pending, opts.blocked));
+        if (options.url.indexOf('Zooid/Connections/Rows') === 0) {
+            answered = rowsOf(overview(opts.pending, opts.blocked));
+            return Promise.resolve(answered);
+        }
         if (options.url === 'Library/VirtualFolders') return Promise.resolve([{ ItemId: 'lib1', Name: 'Films', Locations: ['/media/films'] }, { ItemId: 'lib2', Name: 'Shows', Locations: ['/media/shows', '/media/shows2'] }]);
         if (options.url === 'Users') return Promise.resolve([{ Id: 'u1', Name: 'Ana' }]);
         if (options.url === 'Zooid/GetSourceLibraries') return Promise.resolve([{ Id: 'their1', Name: 'Movies', Locations: ['/srv/movies'] }, { Id: 'their2', Name: 'Series', Locations: ['/srv/series'] }]);
@@ -86,14 +116,30 @@ async function openPage(opts) {
     mod.default(view);
     view.dispatch('viewshow');
     await settle();
-    return { page: page, view: view, saves: saves, stored: function () { return stored; } };
+    return { page: page, view: view, saves: saves, stored: function () { return stored; }, rows: function () { return answered.Items; } };
 }
 
-// section
-// Finds a section of the page by its title.
-function section(view, title) {
-    var heading = Array.from(view.querySelectorAll('.stolon-collapsible-title')).find(function (el) { return el.textContent === title; });
-    return heading ? heading.closest('.stolon-collapsible-section') : null;
+// row
+// Finds a row of the table by text in the row the Rows route answered for it, since the test page draws no cell text.
+function row(opened, text) {
+    var items = opened.rows();
+    var index = items.findIndex(function (item) { return JSON.stringify(item).indexOf(text) >= 0; });
+    return opened.view.querySelectorAll('#connectionsTable .stolon-table-row')[index];
+}
+
+// openRow
+// Clicks a row of the table and returns the sidecar it opens.
+async function openRow(opened, text) {
+    row(opened, text).click();
+    await settle(30);
+    return lastSidecar(opened);
+}
+
+// lastSidecar
+// Finds the sidecar opened last.
+function lastSidecar(opened) {
+    var all = opened.page.dom.document.querySelectorAll('.stolon-sidecar');
+    return all[all.length - 1] || null;
 }
 
 // button
@@ -140,120 +186,127 @@ function confirmLast(dom, text) {
 }
 
 // openEditor
-// Opens a connection's editor from its row in the Connections table.
+// Opens a connection's editor from its row in the table.
 async function openEditor(opened, name) {
-    var table = section(opened.view, 'Connections');
-    var row = Array.from(table.querySelectorAll('.stolon-data-row')).find(function (r) { return r.textContent.indexOf(name) >= 0; });
-    row.click();
-    await settle(30);
-    return opened.page.dom.document.querySelector('.stolon-sidecar');
+    return openRow(opened, name);
 }
 
-test('making a join code posts its address and accept on use, then shows the code to copy', async function () {
+test('the cards count every kind, and the table lists connections in rank order, then what waits, started joins, and blocked servers', async function () {
+    var opened = await openPage({ pending: [{ Kind: 'Join', ServerId: ATTIC_ID, Fingerprint: 'QQQQ-RRRR-SSSS', Name: 'Attic', IntroducerName: '', IntroducerId: '', ArrivedUnix: 1800000000, Ignored: false }], blocked: ['zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz'] });
+    var cards = Array.from(opened.view.querySelectorAll('#connectionsCards .stolon-card')).map(function (c) { return c.textContent; });
+    assert.deepEqual(cards, ['2Connections', '1Waiting', '1Started joins', '1Open codes', '1Blocked servers']);
+    assert.equal(opened.view.querySelectorAll('#connectionsTable .stolon-table-row').length, 5);
+    assert.deepEqual(opened.rows().map(function (r) { return r.State; }), ['Connected', 'Connected', 'Waiting', 'Joining', 'Blocked']);
+    assert.match(opened.view.querySelector('#connectionsTable').textContent, /5 items/);
+    assert.equal(opened.view.querySelector('#connectionsNoUrl').classList.contains('stolon-hidden'), true);
+});
+
+test('a server with no address of its own shows the warning to add one under Settings', async function () {
+    var opened = await openPage({ edit: function (c) { c.OwnUrls = []; } });
+    assert.equal(opened.view.querySelector('#connectionsNoUrl').classList.contains('stolon-hidden'), false);
+});
+
+test('making a join code posts its address and accept on use, shows the code to copy, and withdraws an open code', async function () {
     var opened = await openPage({ routes: { 'POST Zooid/Connections/Codes': { Status: 200, Message: 'CODE-123' } } });
-    var codes = section(opened.view, 'Join codes');
-    type(field(codes, 'Server URL'), 'https://other.example.com');
-    type(field(codes, 'Accept on use'), false);
-    button(codes, 'Make join code').click();
+    opened.view.querySelector('#btnMakeJoinCode').click();
+    await settle(30);
+    var side = lastSidecar(opened);
+    type(field(side, 'Server URL'), 'https://other.example.com');
+    type(field(side, 'Accept on use'), false);
+    button(side, 'Make join code').click();
     await settle(30);
     var posted = sent(opened, 'POST', 'Zooid/Connections/Codes');
     assert.equal(posted.length, 1);
     assert.deepEqual(JSON.parse(posted[0].data), { Url: 'https://other.example.com', AcceptOnUse: false });
-    assert.match(codes.textContent, /Join code made\./);
-    var shown = Array.from(codes.querySelectorAll('input')).find(function (i) { return i.value === 'CODE-123'; });
-    assert.ok(shown, 'the code shows to copy');
-    assert.match(codes.textContent, /c1/);
-});
-
-test('a join code this server cannot make shows the reason and no code', async function () {
-    var opened = await openPage({ routes: { 'POST Zooid/Connections/Codes': { Status: 400, Message: 'Set this server\'s address first.' } } });
-    var codes = section(opened.view, 'Join codes');
-    button(codes, 'Make join code').click();
-    await settle(30);
-    assert.match(codes.textContent, /Set this server's address first\./);
-    assert.equal(Array.from(codes.querySelectorAll('input')).some(function (i) { return i.value === 'CODE-123'; }), false);
-});
-
-test('withdrawing an open code deletes it', async function () {
-    var opened = await openPage();
-    button(section(opened.view, 'Join codes'), 'Withdraw').click();
+    assert.ok(Array.from(side.querySelectorAll('input, textarea')).some(function (i) { return i.value === 'CODE-123'; }));
+    assert.ok(lastSidecar(opened), 'the sidecar stays open to copy the code');
+    button(side, 'Withdraw').click();
     await settle(30);
     assert.equal(sent(opened, 'DELETE', 'Zooid/Connections/Codes/c1').length, 1);
     assert.equal(statusText(opened.view.querySelector('#connectionsStatus')), 'Join code withdrawn.');
 });
 
-test('a started join shows with its last answer, and can be tried again or withdrawn', async function () {
+test('a join code this server cannot make shows the reason in the sidecar', async function () {
+    var opened = await openPage({ routes: { 'POST Zooid/Connections/Codes': { Status: 400, Message: 'Set this server\'s address under Connections first.' } } });
+    opened.view.querySelector('#btnMakeJoinCode').click();
+    await settle(30);
+    var side = lastSidecar(opened);
+    button(side, 'Make join code').click();
+    await settle(30);
+    assert.match(side.textContent, /Set this server's address/);
+    assert.ok(!Array.from(side.querySelectorAll('input, textarea')).some(function (i) { return i.value === 'CODE-123'; }));
+});
+
+test('using a code asks for one first, then posts it with the private network choice and reports the answer', async function () {
+    var opened = await openPage({ routes: { 'POST Zooid/Connections/Join': { Status: 200, Message: 'Connected to Attic.' } } });
+    opened.view.querySelector('#btnUseCode').click();
+    await settle(30);
+    var side = lastSidecar(opened);
+    button(side, 'Join').click();
+    await settle(30);
+    assert.equal(sent(opened, 'POST', 'Zooid/Connections/Join').length, 0);
+    assert.match(side.textContent, /Enter the join code\./);
+    type(field(side, 'Join code'), '  PASTED  ');
+    type(field(side, 'Allow private network address'), true);
+    button(side, 'Join').click();
+    await settle(30);
+    var posted = sent(opened, 'POST', 'Zooid/Connections/Join');
+    assert.deepEqual(JSON.parse(posted[0].data), { Code: 'PASTED', AllowPrivateNetwork: true });
+    assert.equal(statusText(opened.view.querySelector('#connectionsStatus')), 'Connected to Attic.');
+});
+
+test('a waiting join opens to accept, reject, or ignore it, and an introduction ask is accepted with its introducer', async function () {
+    var opened = await openPage({ pending: [
+        { Kind: 'Join', ServerId: ATTIC_ID, Fingerprint: 'QQQQ-RRRR-SSSS', Name: 'Attic', IntroducerName: '', IntroducerId: '', ArrivedUnix: 1800000000, Ignored: false },
+        { Kind: 'IntroduceAsk', ServerId: 'qqqq', Fingerprint: '', Name: 'Shed', IntroducerName: 'Den', IntroducerId: DEN_ID, ArrivedUnix: 1800000000, Ignored: true }
+    ], routes: { ['POST Zooid/Connections/Pending/Join/' + ATTIC_ID + '/Accept']: { Status: 200, Message: 'Accepted.' } } });
+    var side = await openRow(opened, 'Attic');
+    assert.match(side.textContent, /QQQQ-RRRR-SSSS/);
+    button(side, 'Accept').click();
+    await settle(30);
+    assert.equal(sent(opened, 'POST', 'Zooid/Connections/Pending/Join/' + ATTIC_ID + '/Accept').length, 1);
+
+    side = await openRow(opened, 'Shed');
+    assert.match(side.textContent, /Den/);
+    button(side, 'Show again').click();
+    await settle(30);
+    assert.equal(sent(opened, 'POST', 'Zooid/Connections/Pending/IntroduceAsk/qqqq/Ignore?ignored=false').length, 1);
+    side = await openRow(opened, 'Shed');
+    button(side, 'Accept').click();
+    await settle(30);
+    assert.equal(sent(opened, 'POST', 'Zooid/Connections/Pending/IntroduceAsk/qqqq/Accept?introducerId=' + DEN_ID).length, 1);
+    side = await openRow(opened, 'Attic');
+    button(side, 'Reject').click();
+    await settle(30);
+    assert.equal(sent(opened, 'POST', 'Zooid/Connections/Pending/Join/' + ATTIC_ID + '/Reject').length, 1);
+});
+
+test('a started join opens with its last answer, and can be tried again or withdrawn', async function () {
     var opened = await openPage({ routes: { ['POST Zooid/Connections/Outgoing/' + ATTIC_ID + '/Retry']: { Status: 202, Message: 'Waiting for the other server\'s admin to accept.' } } });
-    var use = section(opened.view, 'Use a code');
-    assert.match(use.textContent, /attic\.example\.com/);
-    assert.match(use.textContent, /Waiting for the other server's admin to accept\./);
-    button(use, 'Try again').click();
+    var side = await openRow(opened, 'attic.example.com');
+    assert.match(side.textContent, /Waiting for the other server's admin to accept\./);
+    button(side, 'Try again').click();
     await settle(30);
     assert.equal(sent(opened, 'POST', 'Zooid/Connections/Outgoing/' + ATTIC_ID + '/Retry').length, 1);
-    button(use, 'Withdraw').click();
+    button(side, 'Withdraw').click();
     await settle(30);
     assert.equal(sent(opened, 'DELETE', 'Zooid/Connections/Outgoing/' + ATTIC_ID).length, 1);
     assert.equal(statusText(opened.view.querySelector('#connectionsStatus')), 'Join withdrawn.');
 });
 
-test('using a code posts the pasted code and the private network choice, and reports the answer', async function () {
-    var opened = await openPage({ routes: { 'POST Zooid/Connections/Join': { Status: 200, Message: 'Connected to Attic.' } } });
-    var use = section(opened.view, 'Use a code');
-    button(use, 'Join').click();
+test('blocking a connection asks first and blocks its server, and a blocked row unblocks after asking', async function () {
+    var opened = await openPage({ blocked: [ATTIC_ID] });
+    var editor = await openEditor(opened, 'Loft');
+    button(editor, 'Block').click();
     await settle(30);
-    assert.equal(sent(opened, 'POST', 'Zooid/Connections/Join').length, 0);
-    assert.match(use.textContent, /Enter the join code\./);
-    type(field(use, 'Join code'), '  PASTED  ');
-    type(field(use, 'Allow private network address'), true);
-    button(use, 'Join').click();
+    assert.equal(confirmLast(opened.page.dom, 'Block'), true);
     await settle(30);
-    assert.deepEqual(JSON.parse(sent(opened, 'POST', 'Zooid/Connections/Join')[0].data), { Code: 'PASTED', AllowPrivateNetwork: true });
-    assert.match(use.textContent, /Connected to Attic\./);
-});
-
-test('Waiting hides while nothing waits, and accepting a join posts to its Accept route', async function () {
-    var empty = await openPage();
-    assert.ok(section(empty.view, 'Waiting').classList.contains('stolon-hidden'));
-
-    var join = { Kind: 'Join', ServerId: 'qqqq', Fingerprint: 'QQQQ-RRRR-SSSS', Name: 'Attic', IntroducerName: '', IntroducerId: '', ArrivedUnix: 1800000000, Ignored: false };
-    var opened = await openPage({ pending: [join] });
-    var waiting = section(opened.view, 'Waiting');
-    assert.equal(waiting.classList.contains('stolon-hidden'), false);
-    assert.match(waiting.textContent, /Attic/);
-    button(waiting, 'Accept').click();
+    assert.equal(sent(opened, 'POST', 'Zooid/Connections/' + LOFT_ID + '/Block?blocked=true').length, 1);
+    row(opened, 'blocked:').click();
     await settle(30);
-    assert.equal(sent(opened, 'POST', 'Zooid/Connections/Pending/Join/qqqq/Accept').length, 1);
-    assert.equal(statusText(opened.view.querySelector('#connectionsStatus')), 'Done.');
-});
-
-test('an introduction request is accepted with its introducer, and ignored rows show only when asked', async function () {
-    var ask = { Kind: 'IntroduceAsk', ServerId: 'qqqq', Fingerprint: 'QQQQ', Name: 'Attic', IntroducerName: 'Den', IntroducerId: DEN_ID, ArrivedUnix: 1800000000, Ignored: false };
-    var hidden = { Kind: 'Introduction', ServerId: 'rrrr', Fingerprint: 'RRRR', Name: 'Shed', IntroducerName: 'Den', IntroducerId: DEN_ID, ArrivedUnix: 1800000000, Ignored: true };
-    var opened = await openPage({ pending: [ask, hidden] });
-    var waiting = section(opened.view, 'Waiting');
-    assert.doesNotMatch(waiting.textContent, /Shed/);
-    type(field(waiting, 'Show ignored'), true);
-    assert.match(waiting.textContent, /Shed/);
-    button(waiting, 'Ignore').click();
+    assert.equal(confirmLast(opened.page.dom, 'Unblock'), true);
     await settle(30);
-    assert.equal(sent(opened, 'POST', 'Zooid/Connections/Pending/IntroduceAsk/qqqq/Ignore?ignored=true').length, 1);
-    button(section(opened.view, 'Waiting'), 'Accept').click();
-    await settle(30);
-    assert.equal(sent(opened, 'POST', 'Zooid/Connections/Pending/IntroduceAsk/qqqq/Accept?introducerId=' + DEN_ID).length, 1);
-});
-
-test('saving This server writes its role, Server URLs, Plays as, and manager', async function () {
-    var opened = await openPage();
-    var server = section(opened.view, 'This server');
-    assert.ok(Array.from(server.querySelectorAll('input')).some(function (i) { return i.value === 'ZZZZ-YYYY-XXXX'; }));
-    type(field(server, 'Role'), 'Depot');
-    type(field(server, 'Manager'), LOFT_ID);
-    server.querySelector('.stolon-save-button').click();
-    await settle(30);
-    var saved = opened.saves[opened.saves.length - 1];
-    assert.equal(saved.Role, 'Depot');
-    assert.equal(saved.ManagerServerId, LOFT_ID);
-    assert.deepEqual(saved.OwnUrls, ['https://home.example.com']);
+    assert.equal(sent(opened, 'POST', 'Zooid/Connections/' + ATTIC_ID + '/Block?blocked=false').length, 1);
 });
 
 test('a Pull connection hides linking, and on a holder shows the stream limits with a per viewer limit that saves', async function () {
@@ -319,21 +372,6 @@ test('cutting a connection asks first, then cuts it', async function () {
     await settle(30);
     assert.equal(sent(opened, 'POST', 'Zooid/Connections/' + DEN_ID + '/Cut').length, 1);
     assert.equal(statusText(opened.view.querySelector('#connectionsStatus')), 'Cut Den.');
-});
-
-test('blocking a connection asks first and blocks its server, and the block list unblocks it', async function () {
-    var opened = await openPage({ blocked: [DEN_ID] });
-    var editor = await openEditor(opened, 'Loft');
-    button(editor, 'Block').click();
-    await settle(30);
-    assert.equal(confirmLast(opened.page.dom, 'Block'), true);
-    await settle(30);
-    assert.equal(sent(opened, 'POST', 'Zooid/Connections/' + LOFT_ID + '/Block?blocked=true').length, 1);
-    var blocked = section(opened.view, 'Blocked servers');
-    assert.equal(blocked.classList.contains('stolon-hidden'), false);
-    button(blocked, 'Unblock').click();
-    await settle(30);
-    assert.equal(sent(opened, 'POST', 'Zooid/Connections/' + DEN_ID + '/Block?blocked=false').length, 1);
 });
 
 test('mappingsToSave fills names and paths from the libraries, and a moved row drops its picks', async function () {

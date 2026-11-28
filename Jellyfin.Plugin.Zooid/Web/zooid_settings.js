@@ -489,10 +489,87 @@ export default function (view) {
         });
     }
 
+    // The This server fields, built once on the first load.
+    var thisServer = null;
+
+    // Each section's Save Bar, by the id of the content it ends.
+    var barsBySection = {};
+
+    // buildThisServer
+    // Builds This server's fields: the fingerprint, the role, its addresses, the Plays as user, and the manager.
+    //
+    // Output
+    // [object]: The fields.
+    function buildThisServer() {
+        var tr = function (key) { return ZooidShared.t.tr(key); };
+        var host = getEl('thisServerFields');
+        var bar = function () { if (barsBySection.thisServerContent) saveBars.markDirty(barsBySection.thisServerContent); };
+        var fields = {
+            fingerprint: zooidModule.createCopyField({ label: tr('LabelFingerprint') }),
+            role: zooidModule.createSelectField({ label: tr('LabelRole'), help: tr('HelpRole'), options: [{ value: 'Server', text: tr('TabServer') }, { value: 'Depot', text: tr('RoleDepot') }] }),
+            ownUrls: zooidModule.createStringList({ reorder: true, placeholder: 'https://jellyfin.example.com', inputLabel: tr('LabelServerUrls'), emptyText: tr('EmptyServerUrls'), onChange: bar }),
+            playsAs: zooidModule.createUserSelector({ includeEmptyOption: true, emptyLabel: tr('None'), fetchUsers: function () { return ApiClient.fetch({ url: ApiClient.getUrl('Users'), type: 'GET', dataType: 'json' }); }, onChange: bar }),
+            manager: zooidModule.createSelectField({ label: tr('LabelManager'), help: tr('HelpManager'), options: [] })
+        };
+        function labeled(label, control, text) {
+            var wrap = document.createElement('div');
+            wrap.className = 'inputContainer';
+            var head = document.createElement('label');
+            head.className = 'inputLabel';
+            head.textContent = label;
+            var note = document.createElement('div');
+            note.className = 'fieldDescription';
+            note.textContent = text;
+            wrap.appendChild(head);
+            wrap.appendChild(control);
+            wrap.appendChild(note);
+            return wrap;
+        }
+        host.appendChild(labeled(tr('LabelFingerprint'), fields.fingerprint.element, tr('HelpFingerprint')));
+        host.appendChild(fields.role.element);
+        host.appendChild(labeled(tr('LabelServerUrls'), fields.ownUrls.element, tr('HelpServerUrls')));
+        host.appendChild(labeled(tr('LabelPlaysAs'), fields.playsAs.element, tr('HelpPlaysAs')));
+        host.appendChild(fields.manager.element);
+        return fields;
+    }
+
+    // loadThisServer
+    // Fills This server's fields from the config, and its fingerprint from the Connections route.
+    function loadThisServer(config) {
+        if (!getEl('thisServerFields')) return;
+        if (!thisServer) thisServer = buildThisServer();
+        var tr = function (key) { return ZooidShared.t.tr(key); };
+        var role = config.Role === 1 || config.Role === 'Depot' ? 'Depot' : 'Server';
+        thisServer.role.setValue(role);
+        thisServer.ownUrls.setValue(config.OwnUrls || []);
+        thisServer.playsAs.ready.then(function () { thisServer.playsAs.setValue(config.PlaysAsUserId || ''); saveBars.clean(); });
+        var connected = (config.Servers || []).filter(function (s) { return s && s.Identity && s.Identity.Accepted; });
+        thisServer.manager.setOptions([{ value: '', text: tr('None') }].concat(connected.map(function (s) {
+            return { value: s.Identity.ServerId, text: ZooidShared.serverDisplayName(s) };
+        })), config.ManagerServerId || '');
+        apiRequest('Connections', 'GET').then(function (overview) {
+            thisServer.fingerprint.setValue((overview && overview.Fingerprint) || '');
+        }).catch(function () { return null; });
+    }
+
+    function saveThisServer() {
+        if (!thisServer) return Promise.resolve();
+        var values = {
+            Role: thisServer.role.getValue() || 'Server',
+            OwnUrls: thisServer.ownUrls.getValue(),
+            PlaysAsUserId: thisServer.playsAs.getValue() || '',
+            ManagerServerId: thisServer.manager.getValue() || ''
+        };
+        return saveSection(function (config) {
+            Object.keys(values).forEach(function (field) { config[field] = values[field]; });
+        });
+    }
+
     function loadConfig() {
         ZooidShared.getConfig().then(function(config) {
             currentConfig = config;
 
+            loadThisServer(config);
             loadContentSettings(config);
             loadBandwidthSettings(config);
             loadMetadataSettings(config);
@@ -541,13 +618,14 @@ export default function (view) {
 
         // Each section ends in its own Save Bar.
         [
+            ['thisServerContent', saveThisServer, 'ToastThisServerSaved', 'ErrorThisServerSave'],
             ['bandwidthConfigContent', saveBandwidthSettings, 'ToastBandwidthSaved', 'ErrorSaveBandwidth'],
             ['processingConfigContent', saveProcessingSettings, 'ToastProcessingSettingsSaved', 'ErrorSaveProcessingSettings'],
             ['contentSyncSettingsContent', saveContentSettings, 'ToastContentSettingsSaved', 'ErrorSaveContentSettings'],
             ['metadataSyncSettingsContent', saveMetadataSettings, 'ToastMetadataSettingsSaved', 'ErrorSaveMetadataSettings'],
             ['peopleSyncSettingsContent', savePeopleSettings, 'ToastPeopleSettingsSaved', 'ErrorSavePeopleSettings']
         ].forEach(function (section) {
-            saveBars.add(getEl(section[0]), {
+            barsBySection[section[0]] = saveBars.add(getEl(section[0]), {
                 savedText: ZooidShared.t.tr(section[2]),
                 failedText: ZooidShared.t.tr(section[3]),
                 onSave: section[1],
