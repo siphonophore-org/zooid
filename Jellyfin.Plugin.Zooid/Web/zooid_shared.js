@@ -63,7 +63,7 @@ var PLUGIN_ID = 'd25d4326-c40f-450a-95d1-377254a318ac';
 
 // TRANSLATIONS_URL
 // The route that gives the pages their strings in the viewer's language.
-export var TRANSLATIONS_URL = 'Sync/Translations';
+export var TRANSLATIONS_URL = 'Zooid/Translations';
 
 // The strings once a page has loaded them, so the sidebar names follow the viewer's language.
 var tabStrings = null;
@@ -174,7 +174,7 @@ export function createZooidPage(view, opts) {
     var bound = null;
     var page = createConfigPage(view, {
         pluginId: PLUGIN_ID,
-        apiPrefix: 'Sync',
+        apiPrefix: 'Zooid',
         bind: function () {
             bound = bag.translations.then(function (t) {
                 t.apply(view);
@@ -204,7 +204,7 @@ export function createZooidPage(view, opts) {
 // Output
 // [object]: The helper bag, with every Stolon helper and the Zooid helpers below.
 export function createZooidShared(view, bag) {
-    var shared = bag || baseCreateShared(view, PLUGIN_ID, 'Sync');
+    var shared = bag || baseCreateShared(view, PLUGIN_ID, 'Zooid');
 
     shared.SECRET_KEPT = SECRET_KEPT;
 
@@ -280,7 +280,7 @@ export function createZooidShared(view, bag) {
                 maxHeight: maxHeight || 80
             };
             if (serverKey) params.serverKey = serverKey;
-            var url = ApiClient.getUrl('Sync/ImageProxy', params);
+            var url = ApiClient.getUrl('Zooid/ImageProxy', params);
             ApiClient.fetch({ url: url, type: 'GET' }).then(function (response) {
                 if (!response || !response.ok) throw new Error('image fetch failed');
                 return response.blob();
@@ -311,7 +311,7 @@ export function createZooidShared(view, bag) {
         return function () {
             var params = { itemId: id, user: isUser ? 'true' : 'false', maxHeight: 80 };
             if (serverKey) params.serverKey = serverKey;
-            return ApiClient.fetch({ url: ApiClient.getUrl('Sync/ImageProxy', params), type: 'GET' }).then(function (response) {
+            return ApiClient.fetch({ url: ApiClient.getUrl('Zooid/ImageProxy', params), type: 'GET' }).then(function (response) {
                 if (!response || !response.ok) throw new Error('image fetch failed');
                 return response.blob();
             });
@@ -330,7 +330,7 @@ export function createZooidShared(view, bag) {
     // [object[]]: The servers that scan.
     shared.scanServers = function (config) {
         return ((config && config.Servers) || []).filter(function (s) {
-            if (!s || s.IsEnabled === false || !s.Url || !s.ApiKey) return false;
+            if (!s || s.IsEnabled === false || !shared.isConnected(s)) return false;
             var mode = s.Mode === undefined || s.Mode === null || s.Mode === '' ? 'Pull' : s.Mode;
             return mode === 'Pull' || mode === 'Sync' || mode === 0 || mode === 2;
         });
@@ -409,24 +409,28 @@ export function createZooidShared(view, bag) {
         return shared.serverDisplayName(shared.serverFor(config, serverKey));
     };
 
-    // requestFor
-    // Builds the body of a request that names one configured server, for the endpoints that talk to it.
-    // The server resolves a kept key sentinel against the stored entry with the same key.
+    // isConnected
+    // Says whether a configured server is a connection this server accepted, which is what every call to it needs.
     //
     // Inputs
     // server [object]: The configured server.
-    // apiKeyOverride [string]: An API Key to send in place of the server's own.
+    //
+    // Output
+    // [boolean]: Whether it has a Server URL and an accepted identity.
+    shared.isConnected = function (server) {
+        return !!(server && server.Url && server.Identity && server.Identity.Accepted);
+    };
+
+    // requestFor
+    // Builds the body of a request that names one configured server, for the endpoints that talk to it.
+    //
+    // Inputs
+    // server [object]: The configured server.
     //
     // Output
     // [object]: The request body.
-    shared.requestFor = function (server, apiKeyOverride) {
-        return {
-            ServerUrl: server.Url,
-            ApiKey: apiKeyOverride || (server.ApiKey ? server.ApiKey : ''),
-            ServerKey: server.Key,
-            AllowPrivateNetwork: server.AllowPrivateNetwork !== false,
-            AuthenticatedUserId: server.AuthenticatedUserId || null
-        };
+    shared.requestFor = function (server) {
+        return { ServerKey: server.Key };
     };
 
     // pageHelpers

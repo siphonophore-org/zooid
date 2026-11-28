@@ -40,7 +40,7 @@ public sealed class PeerMatchTests
     [Fact]
     public async Task Dispose_Match_DisposesItsClient()
     {
-        var server = new ClientStubServer().OnJson("/Items", ClientJson.Page(1, ClientJson.Item(ItemId)));
+        var server = new ClientStubServer().OnJson("/Zooid/Catalog/Items", ClientJson.Page(1, ClientJson.Item(ItemId)));
         var client = server.Client();
         var match = new PeerMatch(new SourceServer { Key = "a" }, client, ItemId);
         var before = await client.FindItemDetailsAsync(ItemId);

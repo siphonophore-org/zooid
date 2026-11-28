@@ -26,4 +26,11 @@ internal sealed record ClientSeenRequest(
     /// <param name="name">The header's name.</param>
     /// <returns>The value, or null when the request did not carry it.</returns>
     public string? Header(string name) => Headers.TryGetValue(name, out var value) ? value : null;
+
+    /// <summary>Reads the catalog question a request to the catalog's items route posted.</summary>
+    /// <returns>The question, or an empty one when the body held none.</returns>
+    public Jellyfin.Plugin.Zooid.Models.Catalog.CatalogQuery Catalog()
+        => string.IsNullOrEmpty(Body)
+            ? new Jellyfin.Plugin.Zooid.Models.Catalog.CatalogQuery()
+            : System.Text.Json.JsonSerializer.Deserialize<Jellyfin.Plugin.Zooid.Models.Catalog.CatalogQuery>(Body, new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
 }

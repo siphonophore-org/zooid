@@ -50,7 +50,7 @@ public sealed class TaskClientFactory : ISourceServerClientFactory
     /// <param name="server">The server entry the client is bound to.</param>
     /// <returns>The client.</returns>
     public SourceServerClient ClientFor(SourceServer server)
-        => new(NullLogger<SourceServerClient>.Instance, new HttpClient(HandlerFor(server.Key)), server.Url, server.ApiKey, "test", "0.0.0-test");
+        => new(NullLogger<SourceServerClient>.Instance, new HttpClient(HandlerFor(server.Key)), server.Url, "0.0.0-test");
 
     /// <inheritdoc/>
     public SourceServerClient Create(SourceServer server)

@@ -14,7 +14,7 @@ namespace Jellyfin.Plugin.Zooid.Tests.Models.Configuration;
 public class SourceServerConfigurationTests
 {
     private static SourceServer Server(string name, ServerMode mode = ServerMode.Pull, bool enabled = true, string url = "http://peer:8096", string key = "k")
-        => new() { Name = name, Url = url, ApiKey = key, Mode = mode, IsEnabled = enabled };
+        => new() { Name = name, Url = url, Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = !string.IsNullOrWhiteSpace(key) }, Mode = mode, IsEnabled = enabled };
 
     /// <summary>
     /// Scan servers come back in list order and only when enabled, configured, and in a scanning mode.

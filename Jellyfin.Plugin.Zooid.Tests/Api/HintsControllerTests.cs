@@ -22,28 +22,23 @@ using Xunit;
 namespace Jellyfin.Plugin.Zooid.Tests.Api;
 
 /// <summary>
-/// The Change queue routes show both queues as stored, act only on the rows named, and judge a server entry by how the other server lists this one.
+/// The Change queue routes show both queues as stored, act only on the rows named, and judge a connected server entry by what its Zooid answers.
 /// </summary>
 public sealed class HintsControllerTests : IDisposable
 {
-    private const string Url = "http://127.0.0.1:8096";
     private static readonly Guid ItemId = Guid.Parse("11111111111111111111111111111111");
 
     private readonly ControllerTestHarness _harness = new();
     private PeerCapabilities? _capabilities = new() { PluginVersion = "0.0.0-test", ProtocolVersion = HintProtocol.ProtocolVersion, MinProtocolVersion = HintProtocol.MinProtocolVersion, Accepts = Enum.GetNames<HintKind>().ToList() };
-    private PeerLinkResponse? _link;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="HintsControllerTests"/> class, with a peer that answers as a Jellyfin server whose Zooid a test shapes.
+    /// Initializes a new instance of the <see cref="HintsControllerTests"/> class, with a connected peer whose Zooid a test shapes.
     /// </summary>
     public HintsControllerTests()
     {
         _harness.Peer = request => request.RequestUri!.AbsolutePath switch
         {
-            "/System/Info" => ControllerTestHarness.Json("{\"ServerName\":\"Peer\",\"Id\":\"" + ControllerTestHarness.PeerId + "\"}"),
-            "/Users/Me" => new HttpResponseMessage(HttpStatusCode.BadRequest),
-            "/Sync/Peer/Capabilities" => _capabilities is null ? new HttpResponseMessage(HttpStatusCode.NotFound) : ControllerTestHarness.Json(JsonSerializer.Serialize(_capabilities)),
-            "/Sync/Peer/Link" => _link is null ? new HttpResponseMessage(HttpStatusCode.NotFound) : ControllerTestHarness.Json(JsonSerializer.Serialize(_link)),
+            "/Zooid/Peer/Capabilities" => _capabilities is null ? new HttpResponseMessage(HttpStatusCode.NotFound) : ControllerTestHarness.Json(JsonSerializer.Serialize(_capabilities)),
             _ => new HttpResponseMessage(HttpStatusCode.NotFound)
         };
     }
@@ -52,65 +47,70 @@ public sealed class HintsControllerTests : IDisposable
     public void Dispose() => _harness.Dispose();
 
     /// <summary>
-    /// A check with no Server URL or no API Key asks for them and calls nothing.
-    /// True: the page hears what to fill in.
-    /// False: a blank entry would be checked against an empty address.
+    /// A check of an entry that is unknown or not connected says so and calls nothing.
+    /// True: the page hears that the server must be connected first.
+    /// False: an entry this server never connected to would be called unsigned.
     /// </summary>
     [Theory]
-    [InlineData("", "key")]
-    [InlineData("  ", "key")]
-    [InlineData(Url, "")]
-    [InlineData(Url, " ")]
-    public async Task CheckPeer_BlankUrlOrKey_AsksForThemWithoutCalling(string url, string apiKey)
+    [InlineData(null, false)]
+    [InlineData("unknown", false)]
+    [InlineData("peer", true)]
+    public async Task CheckPeer_EntryNotConnected_SaysSoWithoutCalling(string? serverKey, bool addUnconnected)
     {
-        var result = await Check(new TestConnectionRequest { ServerUrl = url, ApiKey = apiKey });
+        if (addUnconnected)
+        {
+            _harness.AddPeer().Identity!.Accepted = false;
+        }
 
-        Assert.Equal("Enter the Server URL and API Key.", result.Message);
-        Assert.False(result.Reachable);
+        var result = await Check(new TestConnectionRequest { ServerKey = serverKey });
+
+        Assert.Equal((false, "The server is not configured."), (result.Reachable, result.Message));
         Assert.Empty(_harness.Clients.Created);
     }
 
     /// <summary>
-    /// The client is built for the trimmed URL under the entry's key, and a refusal from the factory is the message.
-    /// True: the check reaches the address the entry will use, and the page shows why an address is refused.
-    /// False: stray spaces would break the check, or a refusal would surface as an unhandled error.
+    /// The client is built for the saved entry, and a refusal from the factory is reported with its reason.
+    /// True: the check always calls the entry as saved, and the page shows why it could not.
+    /// False: the check could call an address the entry does not hold.
     /// </summary>
     [Theory]
     [InlineData(null)]
     [InlineData("that address is not allowed")]
     public async Task CheckPeer_Client_IsBuiltForTheEntryOrRefusedWithTheReason(string? refusal)
     {
+        var entry = _harness.AddPeer();
         _harness.Clients.Refusal = refusal;
 
-        var result = await Check(new TestConnectionRequest { ServerUrl = "  " + Url + "  ", ApiKey = "key", ServerKey = "entry-1", AllowPrivateNetwork = false });
+        var result = await Check(Request("Pull"));
 
-        var built = Assert.Single(_harness.Clients.Created);
-        Assert.Equal((Url, "key", "entry-1", false), (built.Url, built.ApiKey, built.Key, built.AllowPrivateNetwork));
+        Assert.Same(entry, Assert.Single(_harness.Clients.Created));
         Assert.Equal(refusal is null, result.Reachable);
-        Assert.Equal(refusal is null, result.Message != refusal);
+        if (refusal is not null)
+        {
+            Assert.Equal(refusal, result.Message);
+        }
     }
 
     /// <summary>
-    /// A server that answers with an error is reported as not reachable, and its Zooid is not asked anything.
-    /// True: the page shows the connection failure.
-    /// False: a broken server would be judged as if it had answered.
+    /// A server that cannot be reached is reported as not reachable.
+    /// True: the page shows the server is down.
+    /// False: a dead server would look like one without Zooid.
     /// </summary>
     [Fact]
-    public async Task CheckPeer_ServerAnswersWithAnError_IsNotReachable()
+    public async Task CheckPeer_ServerCannotBeReached_IsNotReachable()
     {
-        _harness.Peer = _ => new HttpResponseMessage(HttpStatusCode.InternalServerError);
+        _harness.AddPeer();
+        _harness.Peer = _ => throw new HttpRequestException("connection refused");
 
-        var result = await Check(Request("Sync"));
+        var result = await Check(Request("Pull"));
 
         Assert.False(result.Reachable);
-        Assert.False(string.IsNullOrEmpty(result.Message));
-        Assert.Equal("error", result.Severity);
-        Assert.DoesNotContain("/Sync/Peer/Capabilities", _harness.PeerPaths);
+        Assert.Contains("connection refused", result.Message, StringComparison.Ordinal);
     }
 
     /// <summary>
-    /// A server without Zooid is a warning for Pull and an error for Push and Sync, and any other Direction is read as Pull.
-    /// True: Pull still works on a schedule against a plain Jellyfin server, and Push and Sync are refused at setup.
+    /// A server without Zooid's routes is a warning for Pull and an error for Push and Sync, and any other Direction is read as Pull.
+    /// True: the operator learns the other server cannot take changes before relying on it.
     /// False: a Push entry would be saved against a server that can never take its changes.
     /// </summary>
     [Theory]
@@ -122,47 +122,44 @@ public sealed class HintsControllerTests : IDisposable
     [InlineData("SYNC", "error")]
     public async Task CheckPeer_NoZooidThere_WarnsForPullAndRefusesTheRest(string? mode, string severity)
     {
+        _harness.AddPeer();
         _capabilities = null;
 
         var result = await Check(Request(mode));
 
         Assert.Equal((true, false, severity), (result.Reachable, result.HasPlugin, result.Severity));
-        Assert.Equal(("Peer", ControllerTestHarness.PeerId), (result.ServerName, result.ServerId));
         Assert.Contains("not installed", result.Message, StringComparison.Ordinal);
     }
 
     /// <summary>
-    /// A Zooid that refuses this key is reported with its reason and a pointer to its Whitelist.
-    /// True: the operator learns the other server must allow this one.
-    /// False: a refused key would look like a missing plugin.
+    /// A Zooid that refuses the signed call is reported as reachable with its status.
+    /// True: the operator learns the other server does not accept this connection.
+    /// False: a refused connection would look like a missing plugin or a dead server.
     /// </summary>
     [Theory]
     [InlineData(HttpStatusCode.Forbidden)]
     [InlineData(HttpStatusCode.Unauthorized)]
-    public async Task CheckPeer_ZooidRefusesTheKey_PointsToTheWhitelist(HttpStatusCode status)
+    public async Task CheckPeer_ZooidRefusesTheConnection_SaysSo(HttpStatusCode status)
     {
-        var answer = _harness.Peer;
-        _harness.Peer = request => request.RequestUri!.AbsolutePath == "/Sync/Peer/Capabilities"
-            ? ControllerTestHarness.Json("{\"Code\":\"IpNotWhitelisted\",\"Message\":\"that address is not listed\"}", status)
-            : answer(request);
+        _harness.AddPeer();
+        _harness.Peer = _ => new HttpResponseMessage(status);
 
         var result = await Check(Request("Pull"));
 
-        Assert.True(result.Reachable);
-        Assert.False(result.HasPlugin);
+        Assert.Equal((true, false), (result.Reachable, result.HasPlugin));
         Assert.Contains("refused this call", result.Message, StringComparison.Ordinal);
-        Assert.Contains("Whitelist", result.Message, StringComparison.Ordinal);
-        Assert.Equal(status == HttpStatusCode.Forbidden, result.Message.Contains("that address is not listed", StringComparison.Ordinal));
+        Assert.Contains(((int)status).ToString(System.Globalization.CultureInfo.InvariantCulture), result.Message, StringComparison.Ordinal);
     }
 
     /// <summary>
-    /// A Zooid whose protocol does not overlap this one's is an error marked incompatible, and its listing is not asked for.
+    /// A Zooid whose protocol does not overlap this one's is an error marked incompatible.
     /// True: the page tells the operator to update before the entry is saved.
     /// False: an entry would be saved against a server whose hints are all refused.
     /// </summary>
     [Fact]
     public async Task CheckPeer_ProtocolDoesNotOverlap_IsIncompatible()
     {
+        _harness.AddPeer();
         _capabilities!.ProtocolVersion = HintProtocol.ProtocolVersion + 5;
         _capabilities.MinProtocolVersion = HintProtocol.ProtocolVersion + 5;
 
@@ -170,56 +167,24 @@ public sealed class HintsControllerTests : IDisposable
 
         Assert.Equal((true, true, "error"), (result.HasPlugin, result.Incompatible, result.Severity));
         Assert.StartsWith("Connected, but ", result.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("/Sync/Peer/Link", _harness.PeerPaths);
     }
 
     /// <summary>
-    /// The verdict follows the Direction and how the other server lists this one.
-    /// True: Pull is ready on a schedule and live when the peer sends, Push needs the peer to pull, and Sync needs the peer to be Sync.
-    /// False: a pairing that can only fail in the queue would be shown as ready.
-    /// </summary>
-    [Theory]
-    [InlineData("Pull", false, null, false, false, false, "warn", false, false)]
-    [InlineData("Pull", true, "Push", true, false, true, "ok", false, true)]
-    [InlineData("Pull", true, "Pull", true, true, false, "warn", true, false)]
-    [InlineData("Push", true, "Pull", true, true, false, "ok", true, false)]
-    [InlineData("Push", false, null, false, false, false, "error", false, false)]
-    [InlineData("Push", true, "Pull", false, true, false, "error", false, false)]
-    [InlineData("Push", true, "Push", true, false, true, "error", false, true)]
-    [InlineData("Sync", true, "Sync", true, true, true, "ok", true, true)]
-    [InlineData("Sync", true, "sync", true, true, true, "ok", true, true)]
-    [InlineData("Sync", true, "Pull", true, true, false, "error", true, false)]
-    [InlineData("Sync", true, "Sync", false, true, true, "error", false, false)]
-    [InlineData("Sync", false, null, false, false, false, "error", false, false)]
-    public async Task CheckPeer_DirectionAndListing_DecideTheVerdict(string mode, bool listed, string? peerMode, bool enabled, bool pulls, bool sends, string severity, bool listsThisServer, bool sendsToThisServer)
-    {
-        _link = new PeerLinkResponse { Listed = listed, Mode = peerMode, Enabled = enabled, PullsFromYou = pulls, SendsToYou = sends, Paired = true };
-
-        var result = await Check(Request(mode));
-
-        Assert.Equal(severity, result.Severity);
-        Assert.Equal((listsThisServer, sendsToThisServer, peerMode), (result.ListsThisServer, result.SendsToThisServer, result.PeerMode));
-        Assert.Equal(severity == "ok", result.Headline.StartsWith("Ready.", StringComparison.Ordinal));
-        Assert.Equal(severity == "error", result.Headline.StartsWith("Not ready.", StringComparison.Ordinal));
-        Assert.Equal(!listed ? "Not listed" : enabled ? System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(peerMode!) : "Disabled", result.Details[0].Badge);
-    }
-
-    /// <summary>
-    /// A server that lists this one but could not pair turns a ready verdict into a warning that names why.
-    /// True: the operator sees that hints will be refused until the two pair.
-    /// False: a link that cannot prove itself would be shown as ready.
+    /// A compatible Zooid is ready, named by its entry, with its ID and version.
+    /// True: the page shows the server is connected and what it runs.
+    /// False: a working connection would show as failed.
     /// </summary>
     [Fact]
-    public async Task CheckPeer_ListedButNotPaired_WarnsWithTheReason()
+    public async Task CheckPeer_Compatible_IsReady()
     {
-        _link = new PeerLinkResponse { Listed = true, Mode = "Sync", Enabled = true, PullsFromYou = true, SendsToYou = true, Paired = false, PairingError = "it refused the key" };
+        var entry = _harness.AddPeer();
+        _capabilities!.ServerId = ControllerTestHarness.PeerId;
 
-        var result = await Check(Request("Sync"));
+        var result = await Check(Request("Pull"));
 
-        var pairing = Assert.Single(result.Details, d => d.Title == "Pairing");
-        Assert.Equal(("warn", false, "it refused the key"), (result.Severity, result.Paired, result.PairingError));
-        Assert.Contains("It could not pair with this server: it refused the key", result.Message, StringComparison.Ordinal);
-        Assert.Equal(("Not paired", "no"), (pairing.Badge, pairing.State));
+        Assert.Equal((true, true, false, "ok"), (result.Reachable, result.HasPlugin, result.Incompatible, result.Severity));
+        Assert.Equal((entry.DisplayName, ControllerTestHarness.PeerId, "0.0.0-test"), (result.ServerName, result.ServerId, result.PluginVersion));
+        Assert.Equal(new[] { "/Zooid/Peer/Capabilities" }, _harness.PeerPaths);
     }
 
     /// <summary>
@@ -233,8 +198,8 @@ public sealed class HintsControllerTests : IDisposable
     [InlineData(600, "warn", true)]
     public async Task CheckPeer_ClockSkew_WarnsOnlyPastTheLimit(int peerClockOffsetSeconds, string severity, bool clockRow)
     {
+        _harness.AddPeer();
         _capabilities!.ServerTime = DateTime.UtcNow.AddSeconds(peerClockOffsetSeconds);
-        _link = new PeerLinkResponse { Listed = true, Mode = "Sync", Enabled = true, PullsFromYou = true, SendsToYou = true, Paired = true };
 
         var result = await Check(Request("Sync"));
 
@@ -245,7 +210,7 @@ public sealed class HintsControllerTests : IDisposable
     }
 
     /// <summary>
-    /// What the other server applies is listed in words, with a badge for all, some, or none.
+    /// What the other server applies is listed in words for Push and Sync, with a badge for all, some, or none.
     /// True: the operator sees which kinds of change the other server takes from this one.
     /// False: a server with every module off would look like it applies everything.
     /// </summary>
@@ -255,8 +220,8 @@ public sealed class HintsControllerTests : IDisposable
     [InlineData("", "Every module is off there, so it applies no changes from this server.", "no")]
     public async Task CheckPeer_Accepts_AreListedInWords(string accepts, string expected, string state)
     {
+        _harness.AddPeer();
         _capabilities!.Accepts = accepts.Split(',', StringSplitOptions.RemoveEmptyEntries).ToList();
-        _link = new PeerLinkResponse { Listed = true, Mode = "Sync", Enabled = true, PullsFromYou = true, SendsToYou = true, Paired = true };
 
         var result = await Check(Request("Sync"));
 
@@ -267,87 +232,24 @@ public sealed class HintsControllerTests : IDisposable
     }
 
     /// <summary>
-    /// A Pull entry the other server does not send to says nothing of what that server applies.
+    /// A Pull entry says nothing of what the other server applies.
     /// True: the verdict stays about what this server pulls.
     /// False: a Pull entry would carry a line about changes it never sends.
     /// </summary>
     [Fact]
-    public async Task CheckPeer_PullWithoutLiveChanges_LeavesOutWhatThePeerApplies()
+    public async Task CheckPeer_Pull_LeavesOutWhatThePeerApplies()
     {
-        _link = new PeerLinkResponse { Listed = false };
+        _harness.AddPeer();
 
         var result = await Check(Request("Pull"));
 
-        Assert.DoesNotContain("It applies", result.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(result.Details, d => d.Title == "What it applies from this server");
-        Assert.Equal(new[] { "Its entry for this server", "Changes made there" }, result.Details.Select(d => d.Title).ToArray());
     }
 
     /// <summary>
-    /// The other server's access here is reported, with a blocked line when its account may not download.
-    /// True: the operator sees that a standard user's key reads only that user's libraries and copies no files.
-    /// False: a limited key would look like full access.
-    /// </summary>
-    [Theory]
-    [InlineData("User", "bob", false, "Standard user", "limited", true)]
-    [InlineData("Administrator", null, true, "Administrator", "ok", false)]
-    [InlineData(null, null, null, "Unknown", "none", false)]
-    public async Task CheckPeer_PeerAccess_IsReported(string? level, string? user, bool? canDownload, string badge, string state, bool blocked)
-    {
-        _link = new PeerLinkResponse { Listed = true, Mode = "Sync", Enabled = true, PullsFromYou = true, SendsToYou = true, Paired = true, AccessLevel = level, AccessUser = user, CanDownload = canDownload };
-
-        var result = await Check(Request("Sync"));
-
-        var reads = Assert.Single(result.Details, d => d.Title == "What it reads here");
-        Assert.Equal((badge, state), (reads.Badge, reads.State));
-        Assert.Equal(blocked, result.Details.Any(d => d.Title == "File downloads from here"));
-        Assert.Equal((level, user, canDownload), (result.PeerAccessLevel, result.PeerAccessUser, result.PeerCanDownload));
-        Assert.Equal(user is not null, result.Message.Contains("the standard user bob", StringComparison.Ordinal));
-    }
-
-    /// <summary>
-    /// A Zooid that cannot be asked how it lists this server is reported with the failure.
-    /// True: the page says the listing is unknown.
-    /// False: an unreachable listing would be read as not listed, and a working link shown as broken.
-    /// </summary>
-    [Fact]
-    public async Task CheckPeer_ListingCannotBeRead_SaysSo()
-    {
-        var answer = _harness.Peer;
-        _harness.Peer = request => request.RequestUri!.AbsolutePath == "/Sync/Peer/Link" ? throw new HttpRequestException("connection reset") : answer(request);
-
-        var result = await Check(Request("Sync"));
-
-        Assert.True(result.HasPlugin);
-        Assert.Contains("did not say whether it lists this server", result.Message, StringComparison.Ordinal);
-        Assert.Contains("connection reset", result.Message, StringComparison.Ordinal);
-    }
-
-    /// <summary>
-    /// The check asks the other server about this server by this server's own ID.
-    /// True: the other server looks up the right entry.
-    /// False: the other server would answer for some other server, or for none.
-    /// </summary>
-    [Fact]
-    public async Task CheckPeer_Listing_IsAskedForThisServersId()
-    {
-        string? query = null;
-        var answer = _harness.Peer;
-        _harness.Peer = request =>
-        {
-            query = request.RequestUri!.AbsolutePath == "/Sync/Peer/Link" ? request.RequestUri.Query : query;
-            return answer(request);
-        };
-
-        await Check(Request("Sync"));
-
-        Assert.Equal("?serverId=" + ControllerTestHarness.ThisServerId, query);
-    }
-
-    /// <summary>
-    /// A check without a request body is refused.
-    /// True: the mistake is named at once.
-    /// False: a missing body would surface as an unrelated null reference.
+    /// A check without a body throws.
+    /// True: a missing body is a programming fault, not a server to check.
+    /// False: a missing body would be read as an entry with no key.
     /// </summary>
     [Fact]
     public async Task CheckPeer_NullRequest_Throws()
@@ -689,7 +591,7 @@ public sealed class HintsControllerTests : IDisposable
     }
 
     /// <summary>
-    /// Each Change queue route requires elevation and answers one verb at its own path under Sync/Hints.
+    /// Each Change queue route requires elevation and answers one verb at its own path under Zooid/Hints.
     /// True: only an administrator can read the queues, discard a row, or check a server.
     /// False: any signed in user could empty the queue or probe another server through this one.
     /// </summary>
@@ -706,10 +608,10 @@ public sealed class HintsControllerTests : IDisposable
     public void Route_RequiresElevation(string action, string verb, string? template)
     {
         ControllerRouteAssert.Elevated(typeof(HintsController), action, verb, template);
-        Assert.Equal("Sync/Hints", Assert.Single(typeof(HintsController).GetCustomAttributes(typeof(RouteAttribute), true).Cast<RouteAttribute>()).Template);
+        Assert.Equal("Zooid/Hints", Assert.Single(typeof(HintsController).GetCustomAttributes(typeof(RouteAttribute), true).Cast<RouteAttribute>()).Template);
     }
 
-    private static TestConnectionRequest Request(string? mode) => new() { ServerUrl = Url, ApiKey = "key", Mode = mode };
+    private static TestConnectionRequest Request(string? mode) => new() { ServerKey = "peer", Mode = mode };
 
     private static int Read(ActionResult result, string property)
     {

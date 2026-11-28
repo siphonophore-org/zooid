@@ -59,23 +59,18 @@ public sealed class ConfigurationControllerImageProxyTests : IDisposable
     }
 
     /// <summary>
-    /// The request goes to the item's or the user's primary image, with the height held between 1 and 600.
-    /// True: a user's avatar and an item's poster each come from their own path, at a thumbnail's size.
-    /// False: avatars would load posters, or a caller could ask the source for a full size image.
+    /// The request goes to the item's primary image on the connected server's signed metadata route.
+    /// True: an item's poster comes from its own route, signed for the connection.
+    /// False: the proxy would call Jellyfin's own image API, which a connection cannot use.
     /// </summary>
-    [Theory]
-    [InlineData(false, 80, "/Items/11111111-1111-1111-1111-111111111111/Images/Primary?maxHeight=80")]
-    [InlineData(true, 80, "/Users/11111111-1111-1111-1111-111111111111/Images/Primary?maxHeight=80")]
-    [InlineData(false, 5000, "/Items/11111111-1111-1111-1111-111111111111/Images/Primary?maxHeight=600")]
-    [InlineData(false, 0, "/Items/11111111-1111-1111-1111-111111111111/Images/Primary?maxHeight=1")]
-    [InlineData(false, int.MinValue, "/Items/11111111-1111-1111-1111-111111111111/Images/Primary?maxHeight=1")]
-    public async Task GetSourceImage_UserFlagAndHeight_ShapeTheRequest(bool user, int maxHeight, string expected)
+    [Fact]
+    public async Task GetSourceImage_Request_AsksTheMetadataRoute()
     {
         _harness.AddPeer();
 
-        await _harness.Configuration().GetSourceImage(ItemId, user, maxHeight);
+        await _harness.Configuration().GetSourceImage(ItemId);
 
-        Assert.Equal(new[] { expected }, _requests);
+        Assert.Equal(new[] { "/Zooid/Metadata/Images/11111111111111111111111111111111/Primary" }, _requests);
     }
 
     /// <summary>
@@ -105,7 +100,7 @@ public sealed class ConfigurationControllerImageProxyTests : IDisposable
     /// </summary>
     [Theory]
     [InlineData("none")]
-    [InlineData("no-key")]
+    [InlineData("not-connected")]
     [InlineData("link-local")]
     [InlineData("plain-http-public")]
     [InlineData("push-only")]
@@ -114,7 +109,7 @@ public sealed class ConfigurationControllerImageProxyTests : IDisposable
         if (scenario != "none")
         {
             var entry = _harness.AddPeer(scenario == "push-only" ? ServerMode.Push : ServerMode.Pull);
-            entry.ApiKey = scenario == "no-key" ? string.Empty : "key";
+            entry.Identity!.Accepted = scenario != "not-connected";
             entry.Url = scenario switch { "link-local" => "http://169.254.169.254", "plain-http-public" => "http://203.0.113.10:8096", _ => entry.Url };
         }
 

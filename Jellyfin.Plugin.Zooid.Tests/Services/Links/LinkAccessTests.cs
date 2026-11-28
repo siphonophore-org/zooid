@@ -94,7 +94,7 @@ public sealed class LinkAccessTests
     {
         var server = Server(key);
         server.IsEnabled = enabled;
-        server.ApiKey = apiKey;
+        server.Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = !string.IsNullOrWhiteSpace(apiKey) };
         var access = Access(new FakeClientFactory(), new LinkHealth(), server);
 
         var result = access.ServerFor(Link);
@@ -229,7 +229,7 @@ public sealed class LinkAccessTests
         => new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json") };
 
     private static SourceServer Server(string key)
-        => new() { Key = key, Name = "Server " + key, Url = "http://" + key + ":8096", ApiKey = "k", Mode = ServerMode.Pull };
+        => new() { Key = key, Name = "Server " + key, Url = "http://" + key + ":8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true }, Mode = ServerMode.Pull };
 
     private static LinkAccess Access(ISourceServerClientFactory factory, LinkHealth health, params SourceServer[] servers)
     {

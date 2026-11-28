@@ -31,7 +31,7 @@ internal sealed class ProviderClientFactory : ISourceServerClientFactory
             throw new ArgumentException("Invalid source server URL: no handler for " + server.Key, nameof(server));
         }
 
-        var client = new SourceServerClient(NullLogger<SourceServerClient>.Instance, new HttpClient(handler, disposeHandler: false), server.Url, server.ApiKey, "test", "0.0.0-test");
+        var client = new SourceServerClient(NullLogger<SourceServerClient>.Instance, new HttpClient(handler, disposeHandler: false), server.Url, "0.0.0-test");
         Clients.Add(client);
         return client;
     }

@@ -24,7 +24,7 @@ public sealed class ScanSourcesTests
 
     private SourceServer AddServer(string key, ServerMode mode = ServerMode.Pull)
     {
-        var server = new SourceServer { Key = key, Name = key, Url = "http://" + key + ":8096", ApiKey = "k", Mode = mode };
+        var server = new SourceServer { Key = key, Name = key, Url = "http://" + key + ":8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true }, Mode = mode };
         _config.Configuration.Servers.Add(server);
         return server;
     }
@@ -115,7 +115,7 @@ public sealed class ScanSourcesTests
     {
         AddServer("push", ServerMode.Push);
         AddServer("off").IsEnabled = false;
-        AddServer("nokey").ApiKey = string.Empty;
+        AddServer("nokey").Identity = null;
 
         var sources = await ConnectAsync(_ => { });
 

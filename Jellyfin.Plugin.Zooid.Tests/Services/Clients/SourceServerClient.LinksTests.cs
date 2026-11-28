@@ -14,8 +14,8 @@ namespace Jellyfin.Plugin.Zooid.Tests.Services.Clients;
 /// </summary>
 public sealed class SourceServerClientLinksTests
 {
-    private const string LinksPath = "/Sync/Peer/Links";
-    private const string CopiesPath = "/Sync/Peer/Copies";
+    private const string LinksPath = "/Zooid/Peer/Links";
+    private const string CopiesPath = "/Zooid/Peer/Copies";
     private static readonly Guid Library = Guid.Parse("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
     private static readonly BaseItemKind[] Movies = { BaseItemKind.Movie };
 
@@ -44,7 +44,7 @@ public sealed class SourceServerClientLinksTests
     {
         var id = Guid.NewGuid();
         var server = new ClientStubServer()
-            .OnJson("/Items", ClientJson.Page(1, ClientJson.Item(id, "Movie", "/P/Film.STRM")))
+            .OnJson("/Zooid/Catalog/Items", ClientJson.Page(1, ClientJson.Item(id, "Movie", "/P/Film.STRM")))
             .OnJson(LinksPath, "{\"Links\":[{\"LinkPath\":\"/p/film.strm\",\"CopiedPath\":\"/p/Film.mkv\"},{\"LinkPath\":\"\",\"CopiedPath\":\"/x\"}]}");
         using var client = server.Client();
 
@@ -64,7 +64,7 @@ public sealed class SourceServerClientLinksTests
     public async Task ApplyPeerLinks_PeerWithoutTheRoute_LeavesPathsAndKnowsThereAreNone()
     {
         var id = Guid.NewGuid();
-        var server = new ClientStubServer().OnJson("/Items", ClientJson.Page(1, ClientJson.Item(id, "Movie", "/p/own.strm")));
+        var server = new ClientStubServer().OnJson("/Zooid/Catalog/Items", ClientJson.Page(1, ClientJson.Item(id, "Movie", "/p/own.strm")));
         using var client = server.Client();
 
         var page = await client.GetLibraryItemPathsAsync(Library, Movies);
@@ -88,7 +88,7 @@ public sealed class SourceServerClientLinksTests
     {
         var id = Guid.NewGuid();
         var server = new ClientStubServer()
-            .OnJson("/Items", ClientJson.Page(1, ClientJson.Item(id, "Movie", "/p/film.strm")))
+            .OnJson("/Zooid/Catalog/Items", ClientJson.Page(1, ClientJson.Item(id, "Movie", "/p/film.strm")))
             .OnStatus(LinksPath, status);
         using var client = server.Client();
 

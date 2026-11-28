@@ -240,7 +240,7 @@ public class LinkStreamerTests
     {
         var (host, hostStub) = InterfaceStub.Create<IServerApplicationHost>();
         hostStub.Answer("get_SystemId", _ => "local");
-        var config = new PluginConfiguration { Servers = new[] { "a", "b" }.Select(key => new SourceServer { Key = key, Name = key, Url = $"http://{key}", ApiKey = "k", IsEnabled = true }).ToList() };
+        var config = new PluginConfiguration { Servers = new[] { "a", "b" }.Select(key => new SourceServer { Key = key, Name = key, Url = $"http://{key}", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true }, IsEnabled = true }).ToList() };
         return new LinkStreamer(new FakeConfig(config), new Factory(peers), host, access, grants ?? new LinkGrants(), health ?? new LinkHealth(), NullLogger<LinkStreamer>.Instance, stall ?? LinkStreamer.StallTimeout);
     }
 
@@ -290,7 +290,7 @@ public class LinkStreamerTests
         public Factory(Streams peers) => _peers = peers;
 
         public SourceServerClient Create(SourceServer server)
-            => new(NullLogger<SourceServerClient>.Instance, new HttpClient(new Handler(_peers, server.Key)), server.Url, "k", "test", "0");
+            => new(NullLogger<SourceServerClient>.Instance, new HttpClient(new Handler(_peers, server.Key)), server.Url, "0");
     }
 
     private sealed class Handler : HttpMessageHandler
@@ -401,8 +401,6 @@ public class LinkStreamerTests
         public string PluginVersion => "0.0.0-test";
 
         public string DecryptApiKey(string protectedKey) => protectedKey;
-
-        public string ResolveRequestApiKey(string? requestApiKey, string? serverKey, string? requestUrl) => requestApiKey ?? string.Empty;
 
         public void SaveConfiguration()
         {

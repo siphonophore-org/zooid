@@ -212,7 +212,7 @@ public sealed class LinkControllerTests : IDisposable
     }
 
     /// <summary>
-    /// The link route is anonymous, lives under Sync/Link, and its one action answers GET and HEAD only.
+    /// The link route is anonymous, lives under Zooid/Link, and its one action answers GET and HEAD only.
     /// True: Jellyfin's own callers, which send no token, can read a link and nothing can be written through it.
     /// False: links would not play, or the one anonymous route would accept writes.
     /// </summary>

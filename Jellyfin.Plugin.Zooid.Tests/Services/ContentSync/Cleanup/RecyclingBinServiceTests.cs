@@ -17,7 +17,7 @@ public class RecyclingBinServiceTests
     private static PluginConfiguration ConfigWithRoot(string root, bool enabled = true)
     {
         var config = new PluginConfiguration();
-        var server = new SourceServer { Url = "http://source:8096", ApiKey = "k" };
+        var server = new SourceServer { Url = "http://source:8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true } };
         server.LibraryMappings.Add(new LibraryMapping
         {
             IsEnabled = enabled,
@@ -136,7 +136,7 @@ public class RecyclingBinServiceTests
 
     private static PluginConfiguration ConfigWithRoots(params string[] roots)
     {
-        var server = new SourceServer { Key = "a", Url = "http://a", ApiKey = "k", IsEnabled = true };
+        var server = new SourceServer { Key = "a", Url = "http://a", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true }, IsEnabled = true };
         foreach (var root in roots)
         {
             server.LibraryMappings.Add(new LibraryMapping { SourceLibraryId = "s", LocalLibraryId = "l", SourceRootPath = "/src", LocalRootPath = root, IsEnabled = true });

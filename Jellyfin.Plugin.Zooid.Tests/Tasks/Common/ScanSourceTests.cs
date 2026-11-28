@@ -17,7 +17,7 @@ public sealed class ScanSourceTests
         Key = "server-a",
         Name = "Living Room",
         Url = "http://server-a:8096",
-        ApiKey = "k"
+        Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true }
     };
 
     /// <summary>

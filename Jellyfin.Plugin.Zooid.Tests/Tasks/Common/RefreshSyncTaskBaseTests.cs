@@ -161,8 +161,8 @@ public class RefreshSyncTaskBaseTests
             {
                 var server = configured.Count > 0
                     ? configured[i]
-                    : new Jellyfin.Plugin.Zooid.Models.Configuration.SourceServer { Name = "server-" + i, Url = "http://localhost:1", ApiKey = "k" };
-                var client = new SourceServerClient(NullLogger<SourceServerClient>.Instance, new System.Net.Http.HttpClient(), server.Url, server.ApiKey, "test", "0");
+                    : new Jellyfin.Plugin.Zooid.Models.Configuration.SourceServer { Name = "server-" + i, Url = "http://localhost:1", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true } };
+                var client = new SourceServerClient(NullLogger<SourceServerClient>.Instance, new System.Net.Http.HttpClient(), server.Url, "0");
                 sources.Add(new ScanSource(server, client, i));
             }
 
@@ -773,7 +773,7 @@ public class RefreshSyncTaskBaseTests
     {
         Name = name,
         Url = "http://localhost:1",
-        ApiKey = "k"
+        Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true }
     };
 
     /// <summary>

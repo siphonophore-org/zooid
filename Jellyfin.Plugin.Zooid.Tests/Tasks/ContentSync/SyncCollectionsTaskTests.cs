@@ -94,21 +94,21 @@ public sealed class SyncCollectionsTaskTests
             mapping.FilteredItems.Add(new FilteredItem { ItemId = id.ToString("N"), Type = "BoxSet", Name = "Favorites" });
         }
 
-        var server = new SourceServer { Key = key, Name = key, Url = "http://" + key + ":8096", ApiKey = "k" };
+        var server = new SourceServer { Key = key, Name = key, Url = "http://" + key + ":8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true } };
         server.LibraryMappings.Add(mapping);
         _config.Configuration.Servers.Add(server);
         return server;
     }
 
     /// <summary>
-    /// Serves the source's item route: a collection by id, and its one member, a film under the mapped root.
+    /// Serves the source's catalog: a collection by id, and its one member, a film under the mapped root.
     /// </summary>
     private void ServeCollection(string serverKey, bool collectionExists = true, string name = "Favorites")
     {
-        _factory.HandlerFor(serverKey).On("/Items", request =>
+        _factory.HandlerFor(serverKey).On("/Zooid/Catalog/Items", request =>
         {
-            var query = request.RequestUri!.Query;
-            if (query.Contains("parentId", StringComparison.OrdinalIgnoreCase))
+            var query = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult() ?? string.Empty;
+            if (query.Contains("\"ParentId\":\"", StringComparison.OrdinalIgnoreCase))
             {
                 return TaskSourceHandler.Json("{\"Items\":[{\"Id\":\"dddddddd-0000-0000-0000-000000000001\",\"Name\":\"A\",\"Type\":\"Movie\",\"Path\":\"/src/movies/A.mkv\"}],\"TotalRecordCount\":1}");
             }
@@ -243,7 +243,7 @@ public sealed class SyncCollectionsTaskTests
 
         Assert.Empty(_created);
         Assert.Empty(_added);
-        Assert.Equal(0, _factory.HandlerFor("a").CountOf("/Items"));
+        Assert.Equal(0, _factory.HandlerFor("a").CountOf("/Zooid/Catalog/Items"));
         Assert.Equal(new[] { 100.0, 100.0 }, progress.Values);
     }
 

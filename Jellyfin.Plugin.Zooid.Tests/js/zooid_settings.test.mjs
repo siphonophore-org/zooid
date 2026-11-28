@@ -10,7 +10,7 @@ globalThis.setTimeout = function () { return 1; };
 globalThis.clearTimeout = function () {};
 globalThis.setInterval = function () { return 1; };
 
-var IDS = ['settingsStatus', 'bandwidthConfigContent', 'streamSpeedRows', 'linkTakeRows', 'linkCacheStatus', 'bandwidthTable', 'watchedFilterUsersList', 'contentSyncSettingsContent', 'callerGrants', 'callerAccessContent'];
+var IDS = ['settingsStatus', 'bandwidthConfigContent', 'streamSpeedRows', 'linkTakeRows', 'linkCacheStatus', 'bandwidthTable', 'watchedFilterUsersList', 'contentSyncSettingsContent'];
 var BUTTONS = ['btnClearLinkCache'];
 
 // openPage
@@ -73,14 +73,14 @@ test('deleting the cached files asks a destructive question and posts only when 
     await settle(20);
     clickDialogButton(opened.page.dom, 'Delete');
     await settle(20);
-    assert.equal(posts(opened)[0].url, 'Sync/LinkCache/Clear');
+    assert.equal(posts(opened)[0].url, 'Zooid/LinkCache/Clear');
 });
 
 test('the bandwidth rows list each server that may link, with its name and speeds escaped', async function () {
     var opened = await openPage({ config: { Servers: [
-        { Key: 'k"1', Name: '<b>Alpha</b>', Url: 'u', ApiKey: 'k', Mode: 'Push', AllowLinking: true, LinkStreamSpeedMbps: 25, LinkScheduledStreamSpeedMbps: 10 },
-        { Key: 'k2', Name: 'Pull only', Url: 'u', ApiKey: 'k', Mode: 'Pull', AllowLinking: true },
-        { Key: 'k3', Name: 'No linking', Url: 'u', ApiKey: 'k', Mode: 'Sync', AllowLinking: false }
+        { Key: 'k"1', Name: '<b>Alpha</b>', Url: 'u', Identity: { Accepted: true }, Mode: 'Push', AllowLinking: true, LinkStreamSpeedMbps: 25, LinkScheduledStreamSpeedMbps: 10 },
+        { Key: 'k2', Name: 'Pull only', Url: 'u', Identity: { Accepted: true }, Mode: 'Pull', AllowLinking: true },
+        { Key: 'k3', Name: 'No linking', Url: 'u', Identity: { Accepted: true }, Mode: 'Sync', AllowLinking: false }
     ] } });
     var html = opened.view.querySelector('#streamSpeedRows').innerHTML;
     assert.match(html, /Streams to &lt;b&gt;Alpha&lt;\/b&gt;/);
@@ -164,26 +164,25 @@ test('a bandwidth save that fails says so and does not claim success', async fun
 });
 
 // usersAnswer
-// Answers the user list of each scan server with two users.
+// Answers the list of this server's users with two users.
 function usersAnswer(options) {
-    if (String(options.url).indexOf('GetSourceUsers') < 0) return Promise.resolve({});
+    if (String(options.url) !== 'Users') return Promise.resolve({});
     return Promise.resolve([{ Id: 'u1', Name: '<i>Ann</i>' }, { Id: 'u2', Name: 'Ben' }]);
 }
 
-var SCAN = { Key: 'a', Name: 'source-a', Url: 'http://source-a:8096', ApiKey: 'k', Mode: 'Pull', IsEnabled: true };
+var SCAN = { Key: 'a', Name: 'source-a', Url: 'http://source-a:8096', Identity: { Accepted: true }, Mode: 'Pull', IsEnabled: true };
 
-test('Skip items watched by lists each scan server user in a Checkbox List, with the saved users picked', async function () {
+test('Skip items watched by lists each of this server\'s users in a Checkbox List, with the saved users picked', async function () {
     var opened = await openPage({ config: { Servers: [SCAN], WatchedFilterUserIds: ['u2'] }, answer: usersAnswer });
     await settle(20);
     var list = opened.view.querySelector('#watchedFilterUsersList');
     assert.equal(list.querySelectorAll('.stolon-check-row').length, 2);
     assert.match(list.textContent, /<i>Ann<\/i>/);
     assert.match(list.textContent, /Ben/);
-    assert.match(list.textContent, /source-a/);
     assert.equal(list.querySelector('i'), null);
 });
 
-test('saving Content keeps the picked users, keeps a saved user whose server did not answer, and turns skipping on', async function () {
+test('saving Content keeps the picked users, keeps a saved user the list does not show, and turns skipping on', async function () {
     var opened = await openPage({ config: { Servers: [SCAN], WatchedFilterUserIds: ['u2', 'gone'] }, answer: usersAnswer });
     await settle(20);
     var saved = null;
@@ -192,34 +191,6 @@ test('saving Content keeps the picked users, keeps a saved user whose server did
     await settle(20);
     assert.deepEqual(saved.WatchedFilterUserIds, ['u2', 'gone']);
     assert.equal(saved.SkipWatchedByAllUsers, true);
-});
-
-// grantUsersAnswer
-// Answers the list of this server's users with one user.
-function grantUsersAnswer(options) {
-    if (String(options.url) !== 'Users') return Promise.resolve({});
-    return Promise.resolve([{ Id: 'AAAA-1111', Name: 'viewer' }]);
-}
-
-test('the whitelist is a Repeater that saves each row with a user, its name, and its locations split at commas', async function () {
-    var grants = [
-        { UserId: 'apikey', UserName: 'API Keys', Locations: ['10.0.0.0/8', 'source-a'] },
-        { UserId: 'AAAA-1111', UserName: 'viewer', Locations: [] },
-        { UserId: 'gone', UserName: 'Left', Locations: [] }
-    ];
-    var opened = await openPage({ config: { Servers: [], PeerCallerGrants: grants }, answer: grantUsersAnswer });
-    await settle(20);
-    assert.ok(opened.view.querySelector('#callerGrants').children.length > 0);
-    var saved = null;
-    globalThis.ApiClient.updatePluginConfiguration = function (id, config) { saved = config; return Promise.resolve(); };
-    saveButton(opened.view, 'callerAccessContent').click();
-    await settle(20);
-    assert.deepEqual(saved.PeerCallerGrants, [
-        { UserId: 'apikey', UserName: 'API Keys', Locations: ['10.0.0.0/8', 'source-a'] },
-        { UserId: 'aaaa1111', UserName: 'viewer', Locations: [] },
-        { UserId: 'gone', UserName: 'Left', Locations: [] }
-    ]);
-    assert.equal(statusText(barStatus(opened.view, 'callerAccessContent')), 'Whitelist saved.');
 });
 
 test('the two media segment switches show off when never saved, and the Metadata save keeps what they show', async function () {

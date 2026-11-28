@@ -63,7 +63,7 @@ public sealed class SyncMissingContentTaskTests : IDisposable
         {
             Key = "server-a",
             Url = "http://peer-" + Guid.NewGuid().ToString("N") + ":8096",
-            ApiKey = "k",
+            Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true },
             Mode = ServerMode.Pull,
             LibraryMappings = { new LibraryMapping { SourceLibraryId = "lib-1", SourceRootPath = "/src", LocalRootPath = _localRoot } }
         };
@@ -137,7 +137,7 @@ public sealed class SyncMissingContentTaskTests : IDisposable
         }
     }
 
-    private ScanSource Source() => new(_server, new SourceServerClient(NullLogger<SourceServerClient>.Instance, new HttpClient(), _server.Url, "k", "test", "0.0.0-test"), 0);
+    private ScanSource Source() => new(_server, new SourceServerClient(NullLogger<SourceServerClient>.Instance, new HttpClient(), _server.Url, "0.0.0-test"), 0);
 
     private SyncItem Track(string id, SyncStatus status = SyncStatus.Queued, int retryCount = 0, string? localPath = "", long size = 4)
     {

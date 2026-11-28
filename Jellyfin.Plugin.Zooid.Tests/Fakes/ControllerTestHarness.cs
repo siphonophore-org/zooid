@@ -9,6 +9,7 @@ using Jellyfin.Plugin.Zooid.Api;
 using Jellyfin.Plugin.Zooid.Models.Common;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.ContentSync;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Tables;
 using Jellyfin.Plugin.Zooid.Services.Database;
 using Jellyfin.Plugin.Zooid.Services.MetadataSync;
@@ -57,7 +58,9 @@ public sealed class ControllerTestHarness : IDisposable
         Inbound = new InboundHintStore(Provider, NullLogger<InboundHintStore>.Instance);
         Versions = new VersionStore(Provider, NullLogger<VersionStore>.Instance);
         Removed = new RemovedItemsStore(Provider, NullLogger<RemovedItemsStore>.Instance);
-        Pairings = new PeerPairingStore(Provider, new SecretProtector("tests", NullLogger.Instance), NullLogger<PeerPairingStore>.Instance);
+        var secrets = new SecretProtector("tests", NullLogger.Instance);
+        Identity = new IdentityStore(Path.Combine(TempDir, IdentityStore.FileName), secrets, TimeProvider.System, NullLogger<IdentityStore>.Instance);
+        Book = new ConnectionBook(Config, new PairKeyCache(Identity), NullLogger<ConnectionBook>.Instance);
 
         (Library, LibraryStub) = InterfaceStub.Create<ILibraryManager>();
         LibraryStub.Answer(nameof(ILibraryManager.GetVirtualFolders), _ => new List<MediaBrowser.Model.Entities.VirtualFolderInfo>());
@@ -109,8 +112,11 @@ public sealed class ControllerTestHarness : IDisposable
     /// <summary>Gets the record of removed items.</summary>
     public RemovedItemsStore Removed { get; }
 
-    /// <summary>Gets the pairing secrets.</summary>
-    public PeerPairingStore Pairings { get; }
+    /// <summary>Gets this server's identity.</summary>
+    public IdentityStore Identity { get; }
+
+    /// <summary>Gets the connections, which a signed route finds its caller in.</summary>
+    public ConnectionBook Book { get; }
 
     /// <summary>Gets the stubbed library manager.</summary>
     public ILibraryManager Library { get; }
@@ -188,7 +194,7 @@ public sealed class ControllerTestHarness : IDisposable
     /// <returns>The entry, already in the configuration.</returns>
     public SourceServer AddPeer(ServerMode mode = ServerMode.Pull, string key = "peer")
     {
-        var server = new SourceServer { Key = key, Name = "Peer", Url = "http://127.0.0.1:8096", ApiKey = "key", ServerId = PeerId, Mode = mode };
+        var server = new SourceServer { Key = key, Name = "Peer", Url = "http://127.0.0.1:8096", ServerId = PeerId, Mode = mode, Identity = new ConnectionIdentity { ServerId = PeerId, Accepted = true } };
         Config.Configuration.Servers.Add(server);
         return server;
     }
@@ -242,7 +248,7 @@ public sealed class ControllerTestHarness : IDisposable
     /// <param name="services">The services a route resolves from the request, or null for the table managers and stores.</param>
     /// <returns>The controller.</returns>
     public ConfigurationController Configuration(IServiceProvider? services = null)
-        => WithContext(new ConfigurationController(Library, TaskManager, HttpClients, Config, Provider, Clients, NullLogger<ConfigurationController>.Instance), services ?? Services());
+        => WithContext(new ConfigurationController(Library, TaskManager, Config, Provider, Clients, NullLogger<ConfigurationController>.Instance), services ?? Services());
 
     /// <summary>
     /// Builds the Change queue controller over the harness.
@@ -258,25 +264,32 @@ public sealed class ControllerTestHarness : IDisposable
     }
 
     /// <summary>
-    /// Builds the peer controller over the harness, as called by a peer that presents a pairing secret.
+    /// Builds the peer controller over the harness, as called by the connection whose ID is given, as the signature check would mark it.
     /// </summary>
-    /// <param name="presentedSecret">The secret in the pairing header, or null to send none.</param>
-    /// <param name="scopedUser">The user the caller's key is scoped to, as the guard would attach it, or null for a full caller.</param>
+    /// <param name="signedBy">The ID of the connection that signed the request, or null for a request that was not checked.</param>
     /// <param name="services">The services the request resolves, or null for the table managers.</param>
     /// <returns>The controller.</returns>
-    public PeerController PeerRoutes(string? presentedSecret = null, Guid? scopedUser = null, IServiceProvider? services = null)
-    {
-        var controller = WithContext(
-            new PeerController(Config, Host, Inbound, Outbound, Versions, InboundWorker, OutboundWorker, Pairings, Clients, Triage, new PeerItemLookup(Library, LocalItems), NullLogger<PeerController>.Instance),
-            services ?? Services());
-        if (presentedSecret is not null)
-        {
-            controller.Request.Headers[HintProtocol.PairingHeader] = presentedSecret;
-        }
+    public PeerController PeerRoutes(string? signedBy = PeerId, IServiceProvider? services = null)
+        => Signed(
+            new PeerController(Config, Host, Inbound, Outbound, Versions, InboundWorker, OutboundWorker, Clients, Triage, new PeerItemLookup(Library, LocalItems), NullLogger<PeerController>.Instance),
+            signedBy,
+            services);
 
-        if (scopedUser is { } user)
+    /// <summary>
+    /// Gives a signed route's controller a request context marked as signed by a connection.
+    /// </summary>
+    /// <typeparam name="T">The controller's type.</typeparam>
+    /// <param name="controller">The controller.</param>
+    /// <param name="signedBy">The ID of the connection that signed the request, or null for a request that was not checked.</param>
+    /// <param name="services">The services the request resolves, or null for the table managers.</param>
+    /// <returns>The same controller.</returns>
+    public T Signed<T>(T controller, string? signedBy = PeerId, IServiceProvider? services = null)
+        where T : ControllerBase
+    {
+        WithContext(controller, services ?? Services());
+        if (signedBy is not null)
         {
-            controller.HttpContext.Items[PeerCallerGuard.ScopedUserKey] = user;
+            controller.HttpContext.Items[ZooidSignedFilter.ConnectionItem] = new ConnectionKeys(signedBy, string.Empty, string.Empty, string.Empty, 0, null, true, true, Array.Empty<string>());
         }
 
         return controller;
@@ -290,6 +303,8 @@ public sealed class ControllerTestHarness : IDisposable
     public ServiceProvider Services(Action<IServiceCollection>? more = null)
     {
         var services = new ServiceCollection()
+            .AddSingleton<Jellyfin.Plugin.Zooid.Services.Configuration.IPluginConfigurationManager>(Config)
+            .AddSingleton(Book)
             .AddSingleton(Content)
             .AddSingleton(Metadata)
             .AddSingleton(People)

@@ -100,12 +100,12 @@ test('every card keeps a chart, a flat gray one when there is nothing to draw, s
 test('the servers card draws one bar split by health, whatever the number of servers', async function () {
     var mod = await dashboard();
     var servers = [
-        { Key: 'ok', IsEnabled: true, Url: 'http://a', ApiKey: 'k' },
-        { Key: 'bare', IsEnabled: true, Url: 'http://b', ApiKey: 'k' },
-        { Key: 'down', IsEnabled: true, Url: 'http://c', ApiKey: 'k' },
-        { Key: 'off', IsEnabled: false, Url: 'http://d', ApiKey: 'k' },
-        { Key: 'wait', IsEnabled: true, Url: 'http://e', ApiKey: 'k' },
-        { Key: 'nokey', IsEnabled: true, Url: 'http://f', ApiKey: '' }
+        { Key: 'ok', IsEnabled: true, Url: 'http://a', Identity: { Accepted: true } },
+        { Key: 'bare', IsEnabled: true, Url: 'http://b', Identity: { Accepted: true } },
+        { Key: 'down', IsEnabled: true, Url: 'http://c', Identity: { Accepted: true } },
+        { Key: 'off', IsEnabled: false, Url: 'http://d', Identity: { Accepted: true } },
+        { Key: 'wait', IsEnabled: true, Url: 'http://e', Identity: { Accepted: true } },
+        { Key: 'nokey', IsEnabled: true, Url: 'http://f', Identity: { Accepted: false } }
     ];
     var checks = { ok: { Reachable: true, HasPlugin: true }, bare: { Reachable: true, HasPlugin: false }, down: null };
     var card = mod.serversCard(strings, { Servers: servers }, checks);

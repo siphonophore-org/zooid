@@ -45,7 +45,7 @@ public sealed class LinkCacheFillerTests : IDisposable
             Key = "a",
             Name = "Server A",
             Url = "http://a:8096",
-            ApiKey = "k",
+            Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true },
             LibraryMappings =
             {
                 new LibraryMapping { SourceLibraryId = "Films", StorageMode = StorageMode.Link },

@@ -115,25 +115,6 @@ public sealed class ServersControllerTests : IDisposable
     }
 
     /// <summary>
-    /// Forgetting an entry forgets the secrets shared with it, and no other entry's.
-    /// True: a server added again under that key must pair again, and other pairings hold.
-    /// False: a removed server's secret would still prove a sender, or every pairing would be lost.
-    /// </summary>
-    [Fact]
-    public void ForgetRows_Pairings_OnlyTheForgottenEntrysAreRemoved()
-    {
-        _harness.Pairings.SetInbound(Gone, "issued-to-gone");
-        _harness.Pairings.SetOutbound(Gone, "issued-by-gone");
-        _harness.Pairings.SetInbound(Kept, "issued-to-kept");
-
-        Controller().ForgetRows(Gone, serverId: null);
-
-        Assert.Null(_harness.Pairings.GetInbound(Gone));
-        Assert.Null(_harness.Pairings.GetOutbound(Gone));
-        Assert.Equal("issued-to-kept", _harness.Pairings.GetInbound(Kept));
-    }
-
-    /// <summary>
     /// A key with no rows anywhere answers 200 with zeroes.
     /// True: forgetting an entry twice, or one never synced, is harmless.
     /// False: the dashboard would show an error after removing a server that had no rows.
@@ -227,17 +208,16 @@ public sealed class ServersControllerTests : IDisposable
         var h = _harness;
         var logger = NullLogger<ServersController>.Instance;
 
-        Assert.Throws<ArgumentNullException>(() => new ServersController(null!, h.Metadata, h.People, h.Outbound, h.Inbound, h.Pairings, logger));
-        Assert.Throws<ArgumentNullException>(() => new ServersController(h.Content, null!, h.People, h.Outbound, h.Inbound, h.Pairings, logger));
-        Assert.Throws<ArgumentNullException>(() => new ServersController(h.Content, h.Metadata, null!, h.Outbound, h.Inbound, h.Pairings, logger));
-        Assert.Throws<ArgumentNullException>(() => new ServersController(h.Content, h.Metadata, h.People, null!, h.Inbound, h.Pairings, logger));
-        Assert.Throws<ArgumentNullException>(() => new ServersController(h.Content, h.Metadata, h.People, h.Outbound, null!, h.Pairings, logger));
-        Assert.Throws<ArgumentNullException>(() => new ServersController(h.Content, h.Metadata, h.People, h.Outbound, h.Inbound, null!, logger));
-        Assert.Throws<ArgumentNullException>(() => new ServersController(h.Content, h.Metadata, h.People, h.Outbound, h.Inbound, h.Pairings, null!));
+        Assert.Throws<ArgumentNullException>(() => new ServersController(null!, h.Metadata, h.People, h.Outbound, h.Inbound, logger));
+        Assert.Throws<ArgumentNullException>(() => new ServersController(h.Content, null!, h.People, h.Outbound, h.Inbound, logger));
+        Assert.Throws<ArgumentNullException>(() => new ServersController(h.Content, h.Metadata, null!, h.Outbound, h.Inbound, logger));
+        Assert.Throws<ArgumentNullException>(() => new ServersController(h.Content, h.Metadata, h.People, null!, h.Inbound, logger));
+        Assert.Throws<ArgumentNullException>(() => new ServersController(h.Content, h.Metadata, h.People, h.Outbound, null!, logger));
+        Assert.Throws<ArgumentNullException>(() => new ServersController(h.Content, h.Metadata, h.People, h.Outbound, h.Inbound, null!));
     }
 
     /// <summary>
-    /// The route is an elevated DELETE under Sync/Servers.
+    /// The route is an elevated DELETE under Zooid/Servers.
     /// True: only an administrator can forget a server, and only with a DELETE.
     /// False: any signed in user, or a stray GET, could wipe a server's sync state.
     /// </summary>
@@ -248,7 +228,7 @@ public sealed class ServersControllerTests : IDisposable
         var action = controller.GetMethod(nameof(ServersController.ForgetRows))!;
 
         Assert.Equal("RequiresElevation", controller.GetCustomAttribute<AuthorizeAttribute>()!.Policy);
-        Assert.Equal("Sync/Servers", controller.GetCustomAttribute<RouteAttribute>()!.Template);
+        Assert.Equal("Zooid/Servers", controller.GetCustomAttribute<RouteAttribute>()!.Template);
         Assert.Null(action.GetCustomAttribute<AllowAnonymousAttribute>());
         Assert.Equal(new[] { "DELETE" }, action.GetCustomAttributes<HttpMethodAttribute>().SelectMany(a => a.HttpMethods).ToArray());
         Assert.Equal("{key}/Rows", action.GetCustomAttribute<HttpDeleteAttribute>()!.Template);
@@ -272,7 +252,7 @@ public sealed class ServersControllerTests : IDisposable
     private static string WriteLink(string path)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, "http://127.0.0.1:8096/Sync/Link/link-1?k=secret");
+        File.WriteAllText(path, "http://127.0.0.1:8096/Zooid/Link/link-1?k=secret");
         return path;
     }
 
@@ -285,7 +265,7 @@ public sealed class ServersControllerTests : IDisposable
     }
 
     private ServersController Controller()
-        => new(_harness.Content, _harness.Metadata, _harness.People, _harness.Outbound, _harness.Inbound, _harness.Pairings, NullLogger<ServersController>.Instance)
+        => new(_harness.Content, _harness.Metadata, _harness.People, _harness.Outbound, _harness.Inbound, NullLogger<ServersController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };

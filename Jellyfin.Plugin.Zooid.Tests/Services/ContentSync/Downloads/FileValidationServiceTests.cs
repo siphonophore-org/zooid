@@ -38,7 +38,7 @@ public sealed class FileValidationServiceTests : IDisposable
     private PluginConfiguration ConfigWithRoots(params string[] roots)
     {
         var config = new PluginConfiguration();
-        var server = new SourceServer { Url = "http://source:8096", ApiKey = "k" };
+        var server = new SourceServer { Url = "http://source:8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true } };
         foreach (var root in roots)
         {
             server.LibraryMappings.Add(new LibraryMapping

@@ -8,7 +8,6 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
-using Microsoft.Kiota.Abstractions;
 using Xunit;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Clients;
@@ -19,6 +18,7 @@ namespace Jellyfin.Plugin.Zooid.Tests.Services.Clients;
 public sealed class SourceServerClientImagesTests
 {
     private static readonly Guid Id = Guid.Parse("cccccccccccccccccccccccccccccccc");
+    private static readonly string Images = "/Zooid/Metadata/Images/" + Id.ToString("N");
 
     /// <summary>
     /// An item's images are listed, and any failure returns null.
@@ -28,7 +28,7 @@ public sealed class SourceServerClientImagesTests
     [Fact]
     public async Task GetItemImageInfoAsync_ListOrFailure_ReturnsImagesOrNull()
     {
-        var path = "/Items/" + Id + "/Images";
+        var path = Images;
         using var answering = new ClientStubServer().OnJson(path, "[{\"ImageType\":\"Primary\",\"Width\":10,\"Height\":20,\"Size\":99},{\"ImageType\":\"Backdrop\",\"ImageIndex\":1}]").Client();
         using var refusing = new ClientStubServer().OnStatus(path, HttpStatusCode.InternalServerError).Client();
 
@@ -47,12 +47,12 @@ public sealed class SourceServerClientImagesTests
     /// False: the wrong image of a type would be measured, or the whole image downloaded to measure it.
     /// </summary>
     [Theory]
-    [InlineData(null, "/Images/Backdrop")]
-    [InlineData(0, "/Images/Backdrop/0")]
-    [InlineData(3, "/Images/Backdrop/3")]
+    [InlineData(null, "/Backdrop")]
+    [InlineData(0, "/Backdrop/0")]
+    [InlineData(3, "/Backdrop/3")]
     public async Task GetItemImageContentLengthAsync_Image_SendsHeadAndReturnsTheLength(int? index, string expectedSuffix)
     {
-        var server = new ClientStubServer().On("/Items/" + Id + expectedSuffix, _ => Bytes(new byte[1234]));
+        var server = new ClientStubServer().On(Images + expectedSuffix, _ => Bytes(new byte[1234]));
         using var client = server.Client();
 
         var length = await client.GetItemImageContentLengthAsync(Id, "Backdrop", index);
@@ -70,7 +70,7 @@ public sealed class SourceServerClientImagesTests
     public async Task GetItemImageContentLengthAsync_Failures_ReturnNull()
     {
         using var none = new ClientStubServer().Client();
-        using var broken = new ClientStubServer().OnThrow("/Items/" + Id + "/Images/Primary", new HttpRequestException("down")).Client();
+        using var broken = new ClientStubServer().OnThrow(Images + "/Primary", new HttpRequestException("down")).Client();
 
         Assert.Null(await none.GetItemImageContentLengthAsync(Id, "Primary", null));
         Assert.Null(await broken.GetItemImageContentLengthAsync(Id, "Primary", null));
@@ -87,7 +87,7 @@ public sealed class SourceServerClientImagesTests
     [InlineData(null, "image/jpeg")]
     public async Task DownloadItemImageAsync_Found_ReturnsStreamAndContentType(string? sentType, string expectedType)
     {
-        var server = new ClientStubServer().On("/Items/" + Id + "/Images/Primary/2", _ => Bytes(new byte[] { 9, 8 }, sentType));
+        var server = new ClientStubServer().On(Images + "/Primary/2", _ => Bytes(new byte[] { 9, 8 }, sentType));
         using var client = server.Client();
 
         var (stream, contentType) = await client.DownloadItemImageAsync(Id, "Primary", 2);
@@ -111,7 +111,7 @@ public sealed class SourceServerClientImagesTests
     public async Task DownloadItemImageAsync_Failures_ReturnNullsAndCancellationThrows()
     {
         using var none = new ClientStubServer().Client();
-        using var broken = new ClientStubServer().OnThrow("/Items/" + Id + "/Images/Logo", new HttpRequestException("down")).Client();
+        using var broken = new ClientStubServer().OnThrow(Images + "/Logo", new HttpRequestException("down")).Client();
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
 
@@ -122,23 +122,20 @@ public sealed class SourceServerClientImagesTests
     }
 
     /// <summary>
-    /// The primary image is asked from the user route or the item route, scaled to the height.
-    /// True: the dashboard shows a user's picture for a user and a poster for an item.
-    /// False: a user id would be sent to the item route and answer 404.
+    /// The primary image is asked from the metadata route for the item.
+    /// True: the dashboard shows an item's poster through the signed route.
+    /// False: the proxy would ask Jellyfin's own image API, which a connection cannot use.
     /// </summary>
-    [Theory]
-    [InlineData(true, "/Users/")]
-    [InlineData(false, "/Items/")]
-    public async Task OpenPrimaryImageAsync_UserOrItem_AsksTheMatchingRoute(bool user, string route)
+    [Fact]
+    public async Task OpenPrimaryImageAsync_Item_AsksTheMetadataRoute()
     {
         var server = new ClientStubServer();
         using var client = server.Client();
 
-        using var response = await client.OpenPrimaryImageAsync(Id, user, 120);
+        using var response = await client.OpenPrimaryImageAsync(Id);
 
         var sent = Assert.Single(server.Seen);
-        Assert.Equal(route + Id + "/Images/Primary", sent.Path);
-        Assert.Equal("?maxHeight=120", sent.Query);
+        Assert.Equal(Images + "/Primary", sent.Path);
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 

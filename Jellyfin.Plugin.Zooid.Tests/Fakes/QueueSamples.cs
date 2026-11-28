@@ -43,7 +43,7 @@ public static class QueueSamples
         Key = key,
         Name = "Server " + key,
         Url = "http://" + key + ":8096",
-        ApiKey = "key",
+        Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true },
         ServerId = serverId,
         Mode = mode,
         LibraryMappings =

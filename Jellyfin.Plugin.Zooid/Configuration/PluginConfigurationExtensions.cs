@@ -11,7 +11,7 @@ namespace Jellyfin.Plugin.Zooid.Configuration;
 public static class PluginConfigurationExtensions
 {
     /// <summary>
-    /// Returns the sources in Rank order, the enabled entries with a Server URL and API Key in the Pull or Sync direction.
+    /// Returns the sources in Rank order, the enabled connected entries in the Pull or Sync direction.
     /// </summary>
     /// <param name="config">The plugin settings to read.</param>
     /// <returns>The sources, highest ranked first, never null.</returns>
@@ -22,7 +22,7 @@ public static class PluginConfigurationExtensions
     }
 
     /// <summary>
-    /// Returns the servers this one sends hints to, the enabled entries with a Server URL and API Key in the Push or Sync direction.
+    /// Returns the servers this one sends hints to, the enabled connected entries in the Push or Sync direction.
     /// </summary>
     /// <param name="config">The plugin settings to read.</param>
     /// <returns>The servers hints go to, in list order, never null.</returns>

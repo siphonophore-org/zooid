@@ -47,7 +47,7 @@ public sealed class UpdateSyncTablesTaskTests : IDisposable
         _manager = new ContentSyncTableManager(new FixedProvider(_database), NullLogger<ContentSyncTableManager>.Instance);
 
         _mapping = new LibraryMapping { SourceLibraryId = Library, LocalLibraryId = "local-1", SourceRootPath = "/src", LocalRootPath = _localRoot };
-        _config.Configuration.Servers.Add(new SourceServer { Key = "server-a", Url = "http://server-a:8096", ApiKey = "k", Mode = ServerMode.Pull, LibraryMappings = { _mapping } });
+        _config.Configuration.Servers.Add(new SourceServer { Key = "server-a", Url = "http://server-a:8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true }, Mode = ServerMode.Pull, LibraryMappings = { _mapping } });
         _task = new Probe(_config, _manager);
     }
 
@@ -121,7 +121,7 @@ public sealed class UpdateSyncTablesTaskTests : IDisposable
     }
 
     /// <summary>Writes a tracked link row with its .strm, this plugin's own unless <paramref name="url"/> says otherwise.</summary>
-    private SyncItem TrackLink(string id, string title = "Title", string? folder = null, SyncStatus status = SyncStatus.Synced, PendingType? pendingType = null, string url = "http://localhost:8096/Sync/Link/id?s=secret", StorageMode storage = StorageMode.Link)
+    private SyncItem TrackLink(string id, string title = "Title", string? folder = null, SyncStatus status = SyncStatus.Synced, PendingType? pendingType = null, string url = "http://localhost:8096/Zooid/Link/id?s=secret", StorageMode storage = StorageMode.Link)
     {
         var localPath = Path.Combine(folder ?? Path.Combine(_localRoot, title), id + ".strm");
         Directory.CreateDirectory(Path.GetDirectoryName(localPath)!);
@@ -344,7 +344,7 @@ public sealed class UpdateSyncTablesTaskTests : IDisposable
         Mode(MissingContentAction.Delete);
         foreach (var key in new[] { "main", "partner" })
         {
-            _config.Configuration.Servers.Add(new SourceServer { Key = key, Url = $"http://{key}:8096", ApiKey = "k", Mode = ServerMode.Pull, LibraryMappings = { _mapping } });
+            _config.Configuration.Servers.Add(new SourceServer { Key = key, Url = $"http://{key}:8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true }, Mode = ServerMode.Pull, LibraryMappings = { _mapping } });
         }
 
         _task.StartRun();
@@ -421,12 +421,12 @@ public sealed class UpdateSyncTablesTaskTests : IDisposable
         var config = new PluginConfiguration();
         config.Servers.Add(new SourceServer
         {
-            Key = "main", Name = "Main", ServerId = "aaaa1111", Url = "http://main:8096", ApiKey = "k", Mode = ServerMode.Pull,
+            Key = "main", Name = "Main", ServerId = "aaaa1111", Url = "http://main:8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true }, Mode = ServerMode.Pull,
             LibraryMappings = { new LibraryMapping { SourceLibraryId = "m", LocalLibraryId = "l", SourceRootPath = "/media/Movies", LocalRootPath = "/media/Movies" } }
         });
         config.Servers.Add(new SourceServer
         {
-            Key = "sibling", Name = "Sibling", ServerId = "bbbb2222", Url = "http://sibling:8096", ApiKey = "k", Mode = ServerMode.Sync,
+            Key = "sibling", Name = "Sibling", ServerId = "bbbb2222", Url = "http://sibling:8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true }, Mode = ServerMode.Sync,
             LibraryMappings =
             {
                 new LibraryMapping { SourceLibraryId = "m", LocalLibraryId = "l", SourceRootPath = "/media/Movies", LocalRootPath = "/media/Movies" },

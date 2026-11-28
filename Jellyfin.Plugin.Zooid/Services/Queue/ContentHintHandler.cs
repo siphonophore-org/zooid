@@ -160,7 +160,7 @@ public sealed class ContentHintHandler
             return HintApplyResult.Dropped(HintCode.Filtered, "the item is a .strm on the origin, which points at a file it does not hold");
         }
 
-        var watchedByAll = await IsWatchedByAllAsync(client, originItemId, config, cancellationToken).ConfigureAwait(false);
+        var watchedByAll = IsWatchedByAll(PathUtilities.TranslatePath(dto.Path, mapping.SourceRootPath, mapping.LocalRootPath), config);
         var scanServers = config.GetPullServers();
         var originIndex = scanServers.FindIndex(s => string.Equals(s.Key, origin.Key, StringComparison.OrdinalIgnoreCase));
         if (HigherPriorityServer(scanServers, originIndex, origin, mapping, dto.Path) is { } owner)
@@ -376,57 +376,12 @@ public sealed class ContentHintHandler
     }
 
     /// <summary>
-    /// Whether every user the content filter names has played the item on the origin, which the scan records as Ignored.
-    /// A user that cannot be read counts as not having played it, so a filter that cannot be checked never hides a file.
+    /// Whether every local user the content filter names has played this server's copy or link of the file, which the scan records as Ignored.
     /// </summary>
-    private async Task<bool> IsWatchedByAllAsync(SourceServerClient client, Guid itemId, PluginConfiguration config, CancellationToken cancellationToken)
+    private bool IsWatchedByAll(string localPath, PluginConfiguration config)
     {
-        if (!config.SkipWatchedByAllUsers || config.WatchedFilterUserIds is not { Count: > 0 })
-        {
-            return false;
-        }
-
-        HashSet<Guid> originUsers;
-        try
-        {
-            originUsers = (await client.GetUsersAsync(null, cancellationToken).ConfigureAwait(false))
-                .Where(u => u.Id.HasValue)
-                .Select(u => u.Id!.Value)
-                .ToHashSet();
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-        {
-            _logger.LogDebug(ex, "Could not read the users of the origin for the watched by all filter");
-            return false;
-        }
-
-        var filterUsers = config.WatchedFilterUserIds
-            .Select(id => Guid.TryParse(id, out var parsed) ? parsed : Guid.Empty)
-            .Where(originUsers.Contains)
-            .ToList();
-        // An origin with none of the filter's users has no filter to apply.
-        if (filterUsers.Count == 0)
-        {
-            return false;
-        }
-
-        foreach (var userId in filterUsers)
-        {
-            try
-            {
-                var page = await client.GetItemsWithUserDataByIdsAsync(userId, new Guid?[] { itemId }, cancellationToken).ConfigureAwait(false);
-                if (page?.Items?.FirstOrDefault()?.UserData?.Played != true)
-                {
-                    return false;
-                }
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-            {
-                _logger.LogDebug(ex, "Could not read whether user {User} played item {Item}", userId, itemId);
-                return false;
-            }
-        }
-
-        return true;
+        var users = _services.GetService<IUserManager>();
+        var picked = ContentSync.LocalWatched.FilterUsers(config.SkipWatchedByAllUsers, config.WatchedFilterUserIds, users);
+        return ContentSync.LocalWatched.ByAll(localPath, picked, _libraryManager, users, _services.GetService<IUserDataManager>());
     }
 }

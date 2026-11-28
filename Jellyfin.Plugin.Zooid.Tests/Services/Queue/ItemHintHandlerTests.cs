@@ -145,11 +145,11 @@ public sealed class ItemHintHandlerTests : IDisposable
         _local.AddItem(QueueSamples.LocalPath("a.mkv"));
         if (reachable)
         {
-            _peer.OnStatus("/Items", HttpStatusCode.InternalServerError);
+            _peer.OnStatus("/Zooid/Catalog/Items", HttpStatusCode.InternalServerError);
         }
         else
         {
-            _peer.OnUnreachable("/Items");
+            _peer.OnUnreachable("/Zooid/Catalog/Items");
         }
 
         var result = await ApplyMetadataAsync(Metadata());
@@ -168,7 +168,7 @@ public sealed class ItemHintHandlerTests : IDisposable
     public async Task ApplyMetadataAsync_ItemGoneOnTheOrigin_DropsAsSourceGone()
     {
         _local.AddItem(QueueSamples.LocalPath("a.mkv"));
-        _peer.On("/Items", _ => QueuePeerHandler.JsonText(QueueSamples.NoItemsJson));
+        _peer.On("/Zooid/Catalog/Items", _ => QueuePeerHandler.JsonText(QueueSamples.NoItemsJson));
 
         var result = await ApplyMetadataAsync(Metadata());
 
@@ -286,7 +286,7 @@ public sealed class ItemHintHandlerTests : IDisposable
     public async Task ApplyPeopleAsync_OriginAnswersWithAnError_RetriesLater()
     {
         _local.AddPerson("Jane Doe");
-        _peer.OnStatus("/Persons/", HttpStatusCode.InternalServerError);
+        _peer.OnStatus("/Zooid/Catalog/Items", HttpStatusCode.InternalServerError);
 
         var result = await ApplyPeopleAsync(People("Jane Doe"));
 
@@ -300,12 +300,12 @@ public sealed class ItemHintHandlerTests : IDisposable
     /// False: the hint retries for a day against nothing.
     /// </summary>
     [Theory]
-    [InlineData(HttpStatusCode.NotFound, "")]
-    [InlineData(HttpStatusCode.OK, "{}")]
+    [InlineData(HttpStatusCode.OK, "{\"Items\":[]}")]
+    [InlineData(HttpStatusCode.OK, "{\"Items\":[{}]}")]
     public async Task ApplyPeopleAsync_PersonGoneOnTheOrigin_DropsAsSourceGone(HttpStatusCode status, string body)
     {
         _local.AddPerson("Jane Doe");
-        _peer.On("/Persons/", _ => new HttpResponseMessage(status) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") });
+        _peer.On("/Zooid/Catalog/Items", _ => new HttpResponseMessage(status) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") });
 
         var result = await ApplyPeopleAsync(People("Jane Doe"));
 

@@ -179,7 +179,7 @@ public sealed class LinkSessionControllerTests
 
         Assert.Equal(new[] { "peer" }, factory.Created);
         Assert.Equal(HttpMethod.Post, sent!.Method);
-        Assert.Equal("/Sync/Peer/Control", sent.RequestUri!.AbsolutePath);
+        Assert.Equal("/Zooid/Peer/Control", sent.RequestUri!.AbsolutePath);
         using var body = JsonDocument.Parse(Assert.Single(handler.Bodies));
         Assert.Equal("this-server", body.RootElement.GetProperty("ServerId").GetString());
         Assert.Equal("viewer-session", body.RootElement.GetProperty("SessionKey").GetString());
@@ -249,7 +249,7 @@ public sealed class LinkSessionControllerTests
     }
 
     private static SourceServer Peer(bool enabled = true, string apiKey = "k")
-        => new() { Key = "peer", Name = "Peer", Url = "http://peer:8096", ApiKey = apiKey, IsEnabled = enabled, Mode = ServerMode.Push };
+        => new() { Key = "peer", Name = "Peer", Url = "http://peer:8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = !string.IsNullOrWhiteSpace(apiKey) }, IsEnabled = enabled, Mode = ServerMode.Push };
 
     private static PluginConfiguration Config(SourceServer server)
     {

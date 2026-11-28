@@ -31,12 +31,7 @@ export function urlWasCleared(storedUrl, editedUrl) {
 // Output
 // [string[]]: The string key of each row's title, in the order the check answers them.
 export function peerCheckKeys(mode) {
-    var keys = ['DetailEntryTitle'];
-    if (mode !== 'Pull') keys.push('DetailChangesHere');
-    if (mode !== 'Push') keys.push('DetailChangesThere');
-    if (mode !== 'Pull') keys.push('DetailApplies');
-    keys.push('DetailReads', 'DetailPairing');
-    return keys;
+    return mode !== 'Pull' ? ['DetailApplies'] : [];
 }
 
 export default function (view) {
@@ -157,7 +152,7 @@ export default function (view) {
     }
 
     function cardSpec(server) {
-        var health = serverHealth[server.Key] || (server.Url && server.ApiKey ? 'unknown' : 'none');
+        var health = serverHealth[server.Key] || (ZooidShared.isConnected(server) ? 'unknown' : 'none');
         var badges = [{ label: modeName(server.Mode || 'Pull'), cls: modeBadgeClass(server.Mode || 'Pull') }];
         if (server.IsEnabled === false) badges.push({ label: ZooidShared.t.tr('Disabled'), cls: 'gray' });
         var dotTitles = {
@@ -223,26 +218,13 @@ export default function (view) {
         });
     }
 
-    // Tests every configured entry in the background so the dots mean something. Entries with the
-    // kept sentinel resolve to their stored key on the server.
+    // Checks every connected entry in the background so the dots mean something.
     function refreshServerHealth() {
         servers.forEach(function (server) {
-            if (!server.Url || !server.ApiKey) return;
+            if (!ZooidShared.isConnected(server)) return;
             serverHealth[server.Key] = 'checking';
-            apiRequest('TestConnection', 'POST', requestFor(server)).then(function (response) {
-                serverHealth[server.Key] = response && response.Success ? 'ok' : 'bad';
-                if (response && response.Success) {
-                    if (response.IsAdministrator === true) server.AccessLevel = 'Administrator';
-                    else if (response.IsAdministrator === false) server.AccessLevel = 'User';
-                    if (response.UserId) {
-                        server.AuthenticatedUserId = response.UserId;
-                        server.AuthenticatedUser = response.UserName || server.AuthenticatedUser || '';
-                    }
-                    if (response.CanDownload === true || response.CanDownload === false) server.CanDownload = response.CanDownload;
-                    server.SyncAccess = response.SyncAccess || '';
-                    server.SyncAccessMessage = response.SyncAccessMessage || '';
-                    if (stillSelected(server.Key)) reflectAccess(server);
-                }
+            apiRequest('Hints/CheckPeer', 'POST', requestFor(server)).then(function (response) {
+                serverHealth[server.Key] = response && response.Reachable && response.HasPlugin ? 'ok' : 'bad';
             }).catch(function () {
                 serverHealth[server.Key] = 'bad';
             }).then(function () {
@@ -543,8 +525,8 @@ export default function (view) {
     function checkPeer() {
         var server = collectServerEditor();
         if (!server) return;
-        if (!server.Url || !server.ApiKey) {
-            ZooidShared.setStatus('peerCheckStatus', ZooidShared.t.tr('ErrorEnterUrlAndKey'), true);
+        if (!ZooidShared.isConnected(server)) {
+            ZooidShared.setStatus('peerCheckStatus', ZooidShared.t.tr('ErrorServerNotConfigured'), true);
             return;
         }
         ZooidShared.setStatus('peerCheckStatus', ZooidShared.t.tr('StatusCheckingWork'), false, { timeout: 0 });
@@ -617,7 +599,7 @@ export default function (view) {
 
         sourceLibraries = [];
         sourceUsers = [];
-        var configured = !!(server.Url && server.ApiKey);
+        var configured = ZooidShared.isConnected(server);
         setMappingSectionsVisible(configured);
         if (configured) {
             loadMappings(server.Key);
@@ -887,7 +869,7 @@ export default function (view) {
             return Promise.reject(new Error(ZooidShared.t.tr('ErrorEnterUrlNotSaved')));
         }
         var links = (server.LibraryMappings || []).some(function (m) { return m.IsEnabled !== false && (m.StorageMode === 'Link' || m.StorageMode === 1); });
-        if ((modeOf(server) === 'Pull' && !links) || !server.Url || !server.ApiKey) {
+        if ((modeOf(server) === 'Pull' && !links) || !ZooidShared.isConnected(server)) {
             return persistServers();
         }
 
@@ -914,38 +896,30 @@ export default function (view) {
         var server = collectServerEditor();
         if (!server) return;
 
-        if (!server.Url || !server.ApiKey) {
-            ZooidShared.setStatus('connectionStatus', ZooidShared.t.tr('ErrorEnterUrlAndKey'), true);
+        if (!ZooidShared.isConnected(server)) {
+            ZooidShared.setStatus('connectionStatus', ZooidShared.t.tr('ErrorServerNotConfigured'), true);
             return;
         }
 
         ZooidShared.setStatus('connectionStatus', ZooidShared.t.tr('StatusTesting'), false, { timeout: 0 });
 
         var key = server.Key;
-        apiRequest('TestConnection', 'POST', requestFor(server)).then(function(response) {
+        var request = requestFor(server);
+        request.Mode = getMode();
+        apiRequest('Hints/CheckPeer', 'POST', request).then(function(response) {
+            var ok = !!(response && response.Reachable && response.HasPlugin);
             if (!stillSelected(key)) {
-                serverHealth[key] = response && response.Success ? 'ok' : 'bad';
+                serverHealth[key] = ok ? 'ok' : 'bad';
                 updateHealthDots();
                 return;
             }
 
-            if (response && response.Success) {
+            if (ok) {
                 // The editor is read back into the entry that holds this key now. A save while the test
                 // ran replaced the entry it started with, and the operator may have edited fields since.
                 var current = collectServerEditor();
                 ZooidShared.setStatus('connectionStatus', ZooidShared.t.format('ToastConnectedTo', response.ServerName || ZooidShared.t.tr('ServerTheServer')), false);
-                current.ServerName = response.ServerName || '';
-                current.ServerId = response.ServerId || '';
-                if (response.IsAdministrator === true) current.AccessLevel = 'Administrator';
-                else if (response.IsAdministrator === false) current.AccessLevel = 'User';
-                if (response.UserId) {
-                    current.AuthenticatedUserId = response.UserId;
-                    current.AuthenticatedUser = response.UserName || current.AuthenticatedUser || '';
-                }
-                current.CanDownload = response.CanDownload === true || response.CanDownload === false ? response.CanDownload : null;
-                current.SyncAccess = response.SyncAccess || '';
-                current.SyncAccessMessage = response.SyncAccessMessage || '';
-                reflectAccess(current);
+                current.ServerId = response.ServerId || current.ServerId || '';
                 var nameEl = getEl('txtSourceServerName');
                 var idEl = getEl('txtSourceServerId');
                 if (nameEl) nameEl.textContent = current.ServerName || ZooidShared.t.tr('Unknown');
@@ -969,101 +943,6 @@ export default function (view) {
             }
             ZooidShared.setStatus('connectionStatus', ZooidShared.t.tr('ErrorConnect'), true);
             renderServerList();
-        });
-    }
-
-    function generateToken() {
-        var server = collectServerEditor();
-        var usernameEl = getEl('txtAuthUsername');
-        var passwordEl = getEl('txtAuthPassword');
-        if (!server) return;
-
-        var username = usernameEl ? usernameEl.value : '';
-        var password = passwordEl ? passwordEl.value : '';
-
-        if (!server.Url) {
-            ZooidShared.setStatus('tokenGeneratorStatus', ZooidShared.t.tr('ErrorEnterUrl'), true);
-            return;
-        }
-
-        if (!username || !password) {
-            ZooidShared.setStatus('tokenGeneratorStatus', ZooidShared.t.tr('ErrorEnterCredentials'), true);
-            return;
-        }
-
-        ZooidShared.setStatus('tokenGeneratorStatus', ZooidShared.t.tr('StatusAuthenticating'), false, { timeout: 0 });
-
-        var key = server.Key;
-        apiRequest('Authenticate', 'POST', {
-            ServerUrl: server.Url,
-            Username: username,
-            Password: password,
-            AllowPrivateNetwork: server.AllowPrivateNetwork !== false
-        }).then(function(response) {
-            if (!response || !response.Success) {
-                // The status line belongs to whichever server is open, so a failure for one the operator
-                // has left is not written over the other server's editor.
-                if (stillSelected(key)) ZooidShared.setStatus('tokenGeneratorStatus', (response && response.Message) || ZooidShared.t.tr('ErrorSignIn'), true, { timeout: 10000 });
-                return;
-            }
-
-            var selected = stillSelected(key);
-            // A save while the sign in ran replaced every entry with a fresh copy, so the token goes into
-            // the entry that holds this key now, which is the one the next save sends. When the server is
-            // still open, the editor is read back first so edits made meanwhile are saved with the token.
-            var current = selected ? collectServerEditor() : serverByKey(key);
-            if (!current) {
-                ZooidShared.setStatus('serverListStatus', ZooidShared.t.tr('ErrorSignedInServerRemoved'), true, { timeout: 10000 });
-                return;
-            }
-
-            current.ApiKey = response.AccessToken;
-            current.AuthenticatedUser = response.Username || username;
-            current.AuthenticatedUserId = response.UserId || '';
-            current.ServerName = response.ServerName || current.ServerName || '';
-            current.ServerId = response.ServerId || current.ServerId || '';
-            if (response.IsAdministrator === true) current.AccessLevel = 'Administrator';
-            else if (response.IsAdministrator === false) current.AccessLevel = 'User';
-            current.CanDownload = response.CanDownload === true || response.CanDownload === false ? response.CanDownload : null;
-            current.SyncAccess = response.SyncAccess || '';
-            current.SyncAccessMessage = response.SyncAccessMessage || '';
-
-            if (!selected) {
-                // The operator moved to another server meanwhile. The key still belongs to this one, so it
-                // is stored on it and saved, without touching the editor that now shows the other.
-                saveServers(ZooidShared.t.tr('ToastTokenSaved'), ZooidShared.t.tr('ErrorTokenSave'), null, 'serverListStatus');
-                return;
-            }
-
-            // Clear the password field for security
-            if (passwordEl) passwordEl.value = '';
-
-            reflectAccess(current);
-            setValue('txtSourceServerApiKey', response.AccessToken);
-
-            var authUserEl = getEl('txtAuthenticatedUser');
-            if (authUserEl) authUserEl.textContent = current.AuthenticatedUser;
-            setVisible('authenticatedUserRow', true);
-            reflectSignedIn(current);
-
-            var nameEl = getEl('txtSourceServerName');
-            var idEl = getEl('txtSourceServerId');
-            if (nameEl) nameEl.textContent = current.ServerName || ZooidShared.t.tr('Unknown');
-            if (idEl) idEl.textContent = current.ServerId || ZooidShared.t.tr('Unknown');
-            setVisible('serverInfoContainer', true);
-
-            // The success line shows only once the save landed, since a token the server never stored
-            // would be lost on the next page load.
-            saveServers(ZooidShared.t.tr('ToastTokenSaved'), ZooidShared.t.tr('ErrorTokenSave'), null, 'tokenGeneratorStatus').then(function(ok) {
-                if (!stillSelected(key) || !ok) return;
-                serverHealth[key] = 'ok';
-                renderServerList();
-                setMappingSectionsVisible(true);
-                loadMappings(key);
-            });
-        }).catch(function(error) {
-            console.error('Token generation error:', error);
-            if (stillSelected(key)) ZooidShared.setStatus('tokenGeneratorStatus', ZooidShared.t.tr('ErrorSignIn'), true);
         });
     }
 
@@ -1287,14 +1166,20 @@ export default function (view) {
         return mappings;
     }
 
+    // fetchSourceUsers
+    // Clears the other server's user list, since users are not read across servers.
+    //
+    // Inputs
+    // server [object]: The configured server.
+    //
+    // Output
+    // [Promise]: Resolves at once.
     function fetchSourceUsers(server) {
-        return apiRequest('GetSourceUsers', 'POST', requestFor(server)).then(function(users) {
-            if (!stillSelected(server.Key)) return;
-            sourceUsers = users || [];
+        if (stillSelected(server.Key)) {
+            sourceUsers = [];
             updateUserSelects();
-        }).catch(function() {
-            if (stillSelected(server.Key)) sourceUsers = [];
-        });
+        }
+        return Promise.resolve();
     }
 
     function fetchLocalUsers() {
@@ -1343,7 +1228,7 @@ export default function (view) {
         if (!server || !note) return;
         var on = linkingAllowed();
         var state = peerPlugin[server.Key];
-        if (on && state === undefined && server.Url && server.ApiKey) {
+        if (on && state === undefined && ZooidShared.isConnected(server)) {
             var key = server.Key;
             var request = requestFor(server);
             request.Mode = getMode();
@@ -1546,7 +1431,6 @@ export default function (view) {
         ZooidShared.initCollapsibles();
 
         bindClick('btnTestConnection', testConnection);
-        bindClick('btnGenerateToken', generateToken);
         bindClick('btnAddServer', addServer);
         bindClick('btnDeleteServer', deleteServer);
         bindClick('btnCheckPeer', checkPeer);

@@ -46,7 +46,7 @@ public sealed class PeopleSyncTableServiceTests
     private static Person LocalPerson() => new() { Id = PersonId, Name = "Jane Doe", Overview = "Local bio" };
 
     private static SourceServerClient Client(StubHandler handler)
-        => new(NullLogger<SourceServerClient>.Instance, new HttpClient(handler), "https://source.example", "key", "test", "0.0.0-test");
+        => new(NullLogger<SourceServerClient>.Instance, new HttpClient(handler), "https://source.example", "0.0.0-test");
 
     /// <summary>
     /// Each dependency is required.

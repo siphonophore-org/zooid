@@ -12,7 +12,7 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Zooid.Services.Clients;
 
 /// <summary>
-/// Calls to a peer that runs Zooid: capabilities, pairing, hints, and versions.
+/// Calls to a connected server's Zooid peer routes: capabilities, hints, versions, and links.
 /// </summary>
 public partial class SourceServerClient
 {
@@ -26,14 +26,14 @@ public partial class SourceServerClient
     };
 
     /// <summary>
-    /// Asks the source whether it runs Zooid and what it can negotiate.
-    /// Any failure but a 404 is raised with its status, so a caller can tell a refused key from a peer that is down.
+    /// Asks the connected server what it can negotiate.
+    /// Any failure but a 404 is raised with its status, so a caller can tell a refused connection from a peer that is down.
     /// </summary>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The peer's capabilities, or null when the source answers 404 because Zooid is not installed there.</returns>
     public async Task<PeerCapabilities?> GetPeerCapabilitiesAsync(CancellationToken cancellationToken = default)
     {
-        var (status, parsed, body) = await PeerRequestAsync<PeerCapabilities>(HttpMethod.Get, "/Sync/Peer/Capabilities", null, cancellationToken).ConfigureAwait(false);
+        var (status, parsed, body) = await PeerRequestAsync<PeerCapabilities>(HttpMethod.Get, "/Zooid/Peer/Capabilities", null, cancellationToken).ConfigureAwait(false);
         if (status == 404)
         {
             return null;
@@ -48,71 +48,6 @@ public partial class SourceServerClient
     }
 
     /// <summary>
-    /// Asks the peer whether its Zooid lets this server's key use the sync routes.
-    /// </summary>
-    /// <param name="cancellationToken">Cancels the request.</param>
-    /// <returns>A result code, such as Allowed or NotInstalled, and a message that says it in US English.</returns>
-    public Task<(string Code, string Message)> CheckSyncAccessAsync(CancellationToken cancellationToken = default)
-        => CheckSyncAccessAsync(null, cancellationToken);
-
-    /// <summary>
-    /// Asks the peer whether its Zooid lets this server's key use the sync routes, with the message in a language.
-    /// </summary>
-    /// <param name="language">The language of the message, or <c>null</c> for US English.</param>
-    /// <param name="cancellationToken">Cancels the request.</param>
-    /// <returns>A result code, such as Allowed or NotInstalled, and a message that says it.</returns>
-    public async Task<(string Code, string Message)> CheckSyncAccessAsync(string? language, CancellationToken cancellationToken)
-    {
-        int status;
-        string? body;
-        try
-        {
-            (status, _, body) = await PeerRequestAsync<PeerCapabilities>(HttpMethod.Get, "/Sync/Peer/Capabilities", null, cancellationToken, pairOnRefusal: false).ConfigureAwait(false);
-        }
-        // Any failure to reach the peer is a result to show, not an error.
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-        {
-            return ("Unknown", StolonTranslations.Format(TranslationKeys.AccessUnknown, language, ex.Message));
-        }
-
-        if (status is >= 200 and < 300)
-        {
-            return ("Allowed", StolonTranslations.Get(TranslationKeys.AccessKeyAllowed, language));
-        }
-
-        if (status == 404)
-        {
-            return ("NotInstalled", StolonTranslations.Get(TranslationKeys.AccessNotInstalled, language));
-        }
-
-        if (status == 426)
-        {
-            return ("VersionMismatch", body ?? StolonTranslations.Get(TranslationKeys.AccessVersionMismatch, language));
-        }
-
-        if (status == 403 && !string.IsNullOrWhiteSpace(body))
-        {
-            try
-            {
-                using var doc = System.Text.Json.JsonDocument.Parse(body);
-                var root = doc.RootElement;
-                if (root.ValueKind == System.Text.Json.JsonValueKind.Object
-                    && root.TryGetProperty("Code", out var code)
-                    && root.TryGetProperty("Message", out var message))
-                {
-                    return (code.GetString() ?? "Refused", message.GetString() ?? StolonTranslations.Get(TranslationKeys.ColumnRefused, language));
-                }
-            }
-            // A body that is not JSON falls through to the plain refusal.
-            catch (System.Text.Json.JsonException)
-            {
-            }
-        }
-
-        return ("Refused", StolonTranslations.Format(TranslationKeys.AccessRefusedStatus, language, status));
-    }
-
-    /// <summary>
     /// Offers a batch of hints to the peer's Zooid. Never throws on an HTTP answer: the status
     /// code is returned so the caller can decide between done, paused, and retry.
     /// </summary>
@@ -122,34 +57,8 @@ public partial class SourceServerClient
     public async Task<(int StatusCode, Models.Queue.QueueResponse? Response, string? Body)> SendHintsAsync(Models.Queue.QueueRequest queueRequest, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(queueRequest);
-        var (status, parsed, body) = await PeerRequestAsync<Models.Queue.QueueResponse>(HttpMethod.Post, "/Sync/Peer/Queue", queueRequest, cancellationToken).ConfigureAwait(false);
+        var (status, parsed, body) = await PeerRequestAsync<Models.Queue.QueueResponse>(HttpMethod.Post, "/Zooid/Peer/Queue", queueRequest, cancellationToken).ConfigureAwait(false);
         return status == 200 ? (status, parsed ?? new Models.Queue.QueueResponse(), null) : (status, null, body);
-    }
-
-    /// <summary>
-    /// Asks the peer whether it lists this server, and accepts the secret the peer hands over only while the call is open.
-    /// </summary>
-    /// <param name="thisServerId">This server's id.</param>
-    /// <param name="cancellationToken">Cancels the request.</param>
-    /// <returns>The listing, or null when the peer has no Zooid that can answer.</returns>
-    public async Task<Models.Peer.PeerLinkResponse?> GetPeerLinkAsync(string thisServerId, CancellationToken cancellationToken = default)
-    {
-        using var expecting = Pairing?.Expect();
-        var (_, parsed, _) = await PeerRequestAsync<Models.Peer.PeerLinkResponse>(HttpMethod.Get, "/Sync/Peer/Link?serverId=" + Uri.EscapeDataString(thisServerId ?? string.Empty), null, cancellationToken, pairOnRefusal: false).ConfigureAwait(false);
-        return parsed;
-    }
-
-    /// <summary>
-    /// Hands the peer the secret it must present on requests that name it as the sender to this server.
-    /// </summary>
-    /// <param name="pairRequest">This server's id and the secret.</param>
-    /// <param name="cancellationToken">Cancels the request.</param>
-    /// <returns>The status the peer answered and its body when it refused.</returns>
-    public async Task<(int StatusCode, string? Body)> PairAsync(Models.Peer.PairRequest pairRequest, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(pairRequest);
-        var (status, _, body) = await PeerRequestAsync<object>(HttpMethod.Post, "/Sync/Peer/Pair", pairRequest, cancellationToken, pairOnRefusal: false).ConfigureAwait(false);
-        return (status, body);
     }
 
     /// <summary>
@@ -161,19 +70,10 @@ public partial class SourceServerClient
     public async Task<BaseItemDto?> GetPersonByNameAsync(string name, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        try
-        {
-            var client = GetApiClient();
-            return await client.Persons[name].GetAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Microsoft.Kiota.Abstractions.ApiException ex) when (ex.ResponseStatusCode == 404)
-        {
-            return null;
-        }
+        var query = Query(fields: PersonFields);
+        query.PersonName = name;
+        var page = await CatalogItemsAsync(query, cancellationToken).ConfigureAwait(false);
+        return page.Items?.FirstOrDefault();
     }
 
     /// <summary>
@@ -185,7 +85,7 @@ public partial class SourceServerClient
     public async Task<Dictionary<string, Models.Queue.ObjectVersion>?> GetPeerVersionsAsync(Models.Queue.VersionsRequest versionsRequest, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(versionsRequest);
-        var (status, parsed, _) = await PeerRequestAsync<Models.Queue.VersionsResponse>(HttpMethod.Post, "/Sync/Peer/Versions", versionsRequest, cancellationToken).ConfigureAwait(false);
+        var (status, parsed, _) = await PeerRequestAsync<Models.Queue.VersionsResponse>(HttpMethod.Post, "/Zooid/Peer/Versions", versionsRequest, cancellationToken).ConfigureAwait(false);
         if (status is < 200 or >= 300)
         {
             return null;
@@ -209,7 +109,7 @@ public partial class SourceServerClient
     public async Task<bool> CompleteHintsAsync(Models.Queue.CompleteRequest completeRequest, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(completeRequest);
-        var (status, _, _) = await PeerRequestAsync<object>(HttpMethod.Post, "/Sync/Peer/Complete", completeRequest, cancellationToken).ConfigureAwait(false);
+        var (status, _, _) = await PeerRequestAsync<object>(HttpMethod.Post, "/Zooid/Peer/Complete", completeRequest, cancellationToken).ConfigureAwait(false);
         return status is >= 200 and < 300;
     }
 
@@ -222,7 +122,7 @@ public partial class SourceServerClient
     public async Task<PeerInterest?> GetPeerInterestAsync(string thisServerId, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(thisServerId);
-        var (status, parsed, body) = await PeerRequestAsync<PeerInterest>(HttpMethod.Get, "/Sync/Peer/Interest?serverId=" + Uri.EscapeDataString(thisServerId), null, cancellationToken).ConfigureAwait(false);
+        var (status, parsed, body) = await PeerRequestAsync<PeerInterest>(HttpMethod.Get, "/Zooid/Peer/Interest?serverId=" + Uri.EscapeDataString(thisServerId), null, cancellationToken).ConfigureAwait(false);
         if (status is < 200 or >= 300)
         {
             throw new HttpRequestException($"The peer answered {status} to the interest request: {body}", null, (System.Net.HttpStatusCode)status);
@@ -240,7 +140,7 @@ public partial class SourceServerClient
     public async Task<PeerLookupResponse?> LookupPeerItemAsync(PeerLookupRequest lookupRequest, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(lookupRequest);
-        var (status, parsed, body) = await PeerRequestAsync<PeerLookupResponse>(HttpMethod.Post, "/Sync/Peer/Lookup", lookupRequest, cancellationToken, pairOnRefusal: false).ConfigureAwait(false);
+        var (status, parsed, body) = await PeerRequestAsync<PeerLookupResponse>(HttpMethod.Post, "/Zooid/Peer/Lookup", lookupRequest, cancellationToken).ConfigureAwait(false);
         if (status is < 200 or >= 300)
         {
             throw new HttpRequestException($"The peer answered {status} to the lookup: {body}", null, (System.Net.HttpStatusCode)status);
@@ -259,7 +159,7 @@ public partial class SourceServerClient
     {
         ArgumentNullException.ThrowIfNull(itemIds);
         var request = new PeerSegmentsRequest { ItemIds = itemIds.ToList() };
-        var (status, parsed, body) = await PeerRequestAsync<PeerSegmentsResponse>(HttpMethod.Post, "/Sync/Peer/Segments", request, cancellationToken, pairOnRefusal: false).ConfigureAwait(false);
+        var (status, parsed, body) = await PeerRequestAsync<PeerSegmentsResponse>(HttpMethod.Post, "/Zooid/Peer/Segments", request, cancellationToken).ConfigureAwait(false);
         if (status is < 200 or >= 300 || parsed is null)
         {
             throw new HttpRequestException($"The peer answered {status} to the media segment read: {body}", null, (System.Net.HttpStatusCode)status);
@@ -269,28 +169,22 @@ public partial class SourceServerClient
     }
 
     /// <summary>
-    /// Sends an authorized GET to an address on this server entry's server.
+    /// Sends a signed GET to a Zooid route on this server entry's server.
     /// </summary>
-    /// <param name="url">The address, which must start with the server URL.</param>
+    /// <param name="url">The address, which must start with the server URL and name a Zooid route.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The response, which the caller disposes.</returns>
-    public async Task<HttpResponseMessage> GetAuthorizedAsync(string url, CancellationToken cancellationToken = default)
+    public async Task<HttpResponseMessage> GetSignedAsync(string url, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(url);
-        if (!url.StartsWith(_serverUrl + "/", StringComparison.OrdinalIgnoreCase))
+        if (!url.StartsWith(_serverUrl + "/Zooid/", StringComparison.OrdinalIgnoreCase))
         {
-            throw new ArgumentException("The address is not on this server", nameof(url));
+            throw new ArgumentException("The address is not a Zooid route on this server", nameof(url));
         }
 
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        AddAuthorizationHeader(request);
         return await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
     }
-
-    /// <summary>
-    /// Gets the base address this client calls.
-    /// </summary>
-    public string ServerUrl => _serverUrl;
 
     /// <summary>
     /// Reads the hints this server sent the peer that it still holds, and those it finished.
@@ -301,13 +195,12 @@ public partial class SourceServerClient
     public async Task<Models.Queue.QueueStatusResponse?> GetPeerQueueStatusAsync(string fromServerId, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fromServerId);
-        var (_, parsed, _) = await PeerRequestAsync<Models.Queue.QueueStatusResponse>(HttpMethod.Get, "/Sync/Peer/Status?serverId=" + Uri.EscapeDataString(fromServerId), null, cancellationToken).ConfigureAwait(false);
+        var (_, parsed, _) = await PeerRequestAsync<Models.Queue.QueueStatusResponse>(HttpMethod.Get, "/Zooid/Peer/Status?serverId=" + Uri.EscapeDataString(fromServerId), null, cancellationToken).ConfigureAwait(false);
         return parsed;
     }
 
     /// <summary>
     /// Opens a stream of one of the peer's files for a link here, which the caller owns and disposes.
-    /// A peer that does not hold this server's pairing is paired once and asked again.
     /// </summary>
     /// <param name="sourceItemId">The peer's id of the item.</param>
     /// <param name="callerServerId">This server's Jellyfin id.</param>
@@ -322,22 +215,13 @@ public partial class SourceServerClient
     {
         ArgumentNullException.ThrowIfNull(sourceItemId);
         ArgumentNullException.ThrowIfNull(grant);
-        var path = "/Sync/Peer/Stream/" + Uri.EscapeDataString(sourceItemId)
+        var path = "/Zooid/Peer/Stream/" + Uri.EscapeDataString(sourceItemId)
             + "?serverId=" + Uri.EscapeDataString(callerServerId ?? string.Empty)
             + (grant.UserId is { } user ? "&userId=" + user.ToString("N", System.Globalization.CultureInfo.InvariantCulture) : string.Empty)
             + (string.IsNullOrEmpty(sourceUserId) ? string.Empty : "&sourceUserId=" + Uri.EscapeDataString(sourceUserId))
             + (grant.Probe ? "&probe=true" : string.Empty)
             + (grant.Download ? "&download=true" : string.Empty)
             + (fill ? "&fill=true" : string.Empty);
-        var response = await SendPeerStreamAsync(path, range, head, cancellationToken).ConfigureAwait(false);
-        if ((int)response.StatusCode != Services.Queue.HintProtocol.UnpairedStatus || Pairing is null)
-        {
-            return response;
-        }
-
-        response.Dispose();
-        _logger.LogInformation("The peer at {Url} does not hold a pairing for this server, pairing now", FormatUtilities.SanitizeForLog(_serverUrl));
-        await GetPeerLinkAsync(Pairing.ThisServerId, cancellationToken).ConfigureAwait(false);
         return await SendPeerStreamAsync(path, range, head, cancellationToken).ConfigureAwait(false);
     }
 
@@ -351,7 +235,7 @@ public partial class SourceServerClient
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var (status, parsed, body) = await PeerRequestAsync<LinkStreamCheckResponse>(HttpMethod.Post, "/Sync/Peer/Stream/Check", request, cancellationToken).ConfigureAwait(false);
+        var (status, parsed, body) = await PeerRequestAsync<LinkStreamCheckResponse>(HttpMethod.Post, "/Zooid/Peer/Stream/Check", request, cancellationToken).ConfigureAwait(false);
         if (status is < 200 or >= 300 || parsed is null)
         {
             return new LinkStreamCheckResponse { Allowed = false, Reason = $"the source answered {status}: {body}" };
@@ -370,7 +254,7 @@ public partial class SourceServerClient
     {
         ArgumentNullException.ThrowIfNull(report);
 
-        var (status, _, body) = await PeerRequestAsync<object>(HttpMethod.Post, "/Sync/Peer/Playback", report, cancellationToken).ConfigureAwait(false);
+        var (status, _, body) = await PeerRequestAsync<object>(HttpMethod.Post, "/Zooid/Peer/Playback", report, cancellationToken).ConfigureAwait(false);
         if (status is < 200 or >= 300)
         {
             throw new HttpRequestException($"The peer answered {status} to a playback report: {body}", null, (System.Net.HttpStatusCode)status);
@@ -387,7 +271,7 @@ public partial class SourceServerClient
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var (status, _, body) = await PeerRequestAsync<object>(HttpMethod.Post, "/Sync/Peer/Control", request, cancellationToken).ConfigureAwait(false);
+        var (status, _, body) = await PeerRequestAsync<object>(HttpMethod.Post, "/Zooid/Peer/Control", request, cancellationToken).ConfigureAwait(false);
         if (status is < 200 or >= 300)
         {
             throw new HttpRequestException($"The peer answered {status} to a remote control command: {body}", null, (System.Net.HttpStatusCode)status);
@@ -405,7 +289,7 @@ public partial class SourceServerClient
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var (status, parsed, body) = await PeerRequestAsync<PeerLinkDescribeResponse>(HttpMethod.Post, "/Sync/Peer/Links/Describe", request, cancellationToken).ConfigureAwait(false);
+        var (status, parsed, body) = await PeerRequestAsync<PeerLinkDescribeResponse>(HttpMethod.Post, "/Zooid/Peer/Links/Describe", request, cancellationToken).ConfigureAwait(false);
         if (status is 404 or 405)
         {
             return null;
@@ -435,7 +319,7 @@ public partial class SourceServerClient
         ArgumentNullException.ThrowIfNull(kind);
 
         return SendPeerStreamAsync(
-            "/Sync/Peer/Links/" + Uri.EscapeDataString(sourceItemId) + "/Images/" + Uri.EscapeDataString(kind) + "/" + index.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            "/Zooid/Peer/Links/" + Uri.EscapeDataString(sourceItemId) + "/Images/" + Uri.EscapeDataString(kind) + "/" + index.ToString(System.Globalization.CultureInfo.InvariantCulture)
                 + "?serverId=" + Uri.EscapeDataString(callerServerId ?? string.Empty) + "&width=" + width.ToString(System.Globalization.CultureInfo.InvariantCulture),
             null,
             false,
@@ -449,16 +333,7 @@ public partial class SourceServerClient
     {
         using var request = new HttpRequestMessage(head ? HttpMethod.Head : HttpMethod.Get, _serverUrl + path);
         request.Options.Set(StolonRetryHandler.NoRetry, true);
-        AddAuthorizationHeader(request);
         request.Headers.TryAddWithoutValidation(Services.Queue.HintProtocol.VersionHeader, _pluginVersion);
-        request.Headers.TryAddWithoutValidation(Services.Queue.HintProtocol.ProtocolHeader, Services.Queue.HintProtocol.ProtocolVersion.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        request.Headers.TryAddWithoutValidation(Services.Queue.HintProtocol.MinProtocolHeader, Services.Queue.HintProtocol.MinProtocolVersion.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        var secret = Pairing?.CurrentSecret();
-        if (!string.IsNullOrEmpty(secret))
-        {
-            request.Headers.TryAddWithoutValidation(Services.Queue.HintProtocol.PairingHeader, secret);
-        }
-
         if (!string.IsNullOrEmpty(range))
         {
             request.Headers.TryAddWithoutValidation("Range", range);
@@ -475,7 +350,7 @@ public partial class SourceServerClient
     /// <returns>The peer's links, or null when the peer has no links route.</returns>
     public async Task<PeerLinksResponse?> GetPeerLinksAsync(CancellationToken cancellationToken = default)
     {
-        var (status, parsed, body) = await PeerRequestAsync<PeerLinksResponse>(HttpMethod.Get, "/Sync/Peer/Links", null, cancellationToken, pairOnRefusal: false).ConfigureAwait(false);
+        var (status, parsed, body) = await PeerRequestAsync<PeerLinksResponse>(HttpMethod.Get, "/Zooid/Peer/Links", null, cancellationToken).ConfigureAwait(false);
 
         // Only a missing route says the peer has no links.
         if (status == 404)
@@ -500,8 +375,8 @@ public partial class SourceServerClient
     /// <returns>The peer's removals, or null when the peer has no such route or refuses, so a full listing finds them.</returns>
     public async Task<PeerChangesResponse?> GetPeerChangesAsync(DateTime since, CancellationToken cancellationToken = default)
     {
-        var path = "/Sync/Peer/Changes?since=" + Uri.EscapeDataString(since.ToUniversalTime().ToString("o", System.Globalization.CultureInfo.InvariantCulture));
-        var (status, parsed, body) = await PeerRequestAsync<PeerChangesResponse>(HttpMethod.Get, path, null, cancellationToken, pairOnRefusal: false).ConfigureAwait(false);
+        var path = "/Zooid/Peer/Changes?since=" + Uri.EscapeDataString(since.ToUniversalTime().ToString("o", System.Globalization.CultureInfo.InvariantCulture));
+        var (status, parsed, body) = await PeerRequestAsync<PeerChangesResponse>(HttpMethod.Get, path, null, cancellationToken).ConfigureAwait(false);
         if (status is >= 400 and < 500)
         {
             _logger.LogDebug("The peer does not say what it removed ({Status}): {Body}", status, FormatUtilities.SanitizeForLog(body));
@@ -523,7 +398,7 @@ public partial class SourceServerClient
     /// <returns>The peer's copies, or null when the peer has no such route or refuses, so every file is taken as its own.</returns>
     public async Task<PeerCopiesResponse?> GetPeerCopiesAsync(CancellationToken cancellationToken = default)
     {
-        var (status, parsed, body) = await PeerRequestAsync<PeerCopiesResponse>(HttpMethod.Get, "/Sync/Peer/Copies", null, cancellationToken, pairOnRefusal: false).ConfigureAwait(false);
+        var (status, parsed, body) = await PeerRequestAsync<PeerCopiesResponse>(HttpMethod.Get, "/Zooid/Peer/Copies", null, cancellationToken).ConfigureAwait(false);
         if (status is >= 400 and < 500)
         {
             _logger.LogDebug("The peer does not say where its copies came from ({Status}): {Body}", status, FormatUtilities.SanitizeForLog(body));
@@ -540,33 +415,16 @@ public partial class SourceServerClient
 
     /// <summary>
     /// Makes one signed call to the peer's Zooid routes, parsing a success and reading a failure's body as text.
-    /// A peer that answers "not paired" is asked to pair and the request goes once more.
     /// </summary>
     /// <typeparam name="TResponse">The shape of a successful answer.</typeparam>
     /// <param name="method">GET or POST.</param>
     /// <param name="pathAndQuery">The path under the server URL.</param>
     /// <param name="body">The request body to send as JSON, or null for none.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
-    /// <param name="pairOnRefusal">Whether a "not paired" answer leads to pairing and one more try.</param>
     /// <returns>The status, the parsed answer on success, and the body text on failure.</returns>
-    private async Task<(int Status, TResponse? Parsed, string? Body)> PeerRequestAsync<TResponse>(HttpMethod method, string pathAndQuery, object? body, CancellationToken cancellationToken, bool pairOnRefusal = true)
+    private Task<(int Status, TResponse? Parsed, string? Body)> PeerRequestAsync<TResponse>(HttpMethod method, string pathAndQuery, object? body, CancellationToken cancellationToken)
         where TResponse : class
-    {
-        var answer = await PeerRequestOnceAsync<TResponse>(method, pathAndQuery, body, cancellationToken).ConfigureAwait(false);
-        if (answer.Status != Services.Queue.HintProtocol.UnpairedStatus || !pairOnRefusal || Pairing is null)
-        {
-            return answer;
-        }
-
-        _logger.LogInformation("The peer at {Url} does not hold a pairing for this server, pairing now", FormatUtilities.SanitizeForLog(_serverUrl));
-        var link = await GetPeerLinkAsync(Pairing.ThisServerId, cancellationToken).ConfigureAwait(false);
-        if (link is null)
-        {
-            return answer;
-        }
-
-        return await PeerRequestOnceAsync<TResponse>(method, pathAndQuery, body, cancellationToken).ConfigureAwait(false);
-    }
+        => PeerRequestOnceAsync<TResponse>(method, pathAndQuery, body, cancellationToken);
 
     /// <summary>
     /// Makes one call under its own deadline, reporting a passed deadline as a failed request.
@@ -588,22 +446,13 @@ public partial class SourceServerClient
     }
 
     /// <summary>
-    /// Builds, signs, and sends one peer request, reading no more of the answer than the plugin is prepared to hold.
+    /// Builds and sends one peer request, which the HTTP client signs, reading no more of the answer than the plugin is prepared to hold.
     /// </summary>
     private async Task<(int Status, TResponse? Parsed, string? Body)> PeerRequestCoreAsync<TResponse>(HttpMethod method, string pathAndQuery, object? body, CancellationToken cancellationToken)
         where TResponse : class
     {
         using var request = new HttpRequestMessage(method, _serverUrl + pathAndQuery);
-        AddAuthorizationHeader(request);
         request.Headers.TryAddWithoutValidation(Services.Queue.HintProtocol.VersionHeader, _pluginVersion);
-        request.Headers.TryAddWithoutValidation(Services.Queue.HintProtocol.ProtocolHeader, Services.Queue.HintProtocol.ProtocolVersion.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        request.Headers.TryAddWithoutValidation(Services.Queue.HintProtocol.MinProtocolHeader, Services.Queue.HintProtocol.MinProtocolVersion.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        var secret = Pairing?.CurrentSecret();
-        if (!string.IsNullOrEmpty(secret))
-        {
-            request.Headers.TryAddWithoutValidation(Services.Queue.HintProtocol.PairingHeader, secret);
-        }
-
         if (body is not null)
         {
             request.Content = new StringContent(

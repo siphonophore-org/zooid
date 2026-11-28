@@ -133,12 +133,12 @@ public sealed class RequireCompatibleProtocolAttributeTests
 
         if (protocol is not null)
         {
-            http.Request.Headers[HintProtocol.ProtocolHeader] = protocol;
+            http.Request.Headers[Jellyfin.Plugin.Zooid.Services.Connections.RequestSignature.ProtocolHeader] = protocol;
         }
 
         if (minProtocol is not null)
         {
-            http.Request.Headers[HintProtocol.MinProtocolHeader] = minProtocol;
+            http.Request.Headers[Jellyfin.Plugin.Zooid.Services.Connections.RequestSignature.MinProtocolHeader] = minProtocol;
         }
 
         var action = new ActionContext(http, new RouteData(), new ActionDescriptor());

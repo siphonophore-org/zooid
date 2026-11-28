@@ -427,7 +427,7 @@ export function createSyncTableKit(ctx) {
         });
     }
 
-    // Which server last edited an object and when, from Sync/Hints/Version. An object no one
+    // Which server last edited an object and when, from Zooid/Hints/Version. An object no one
     // has edited since versions began shows as not recorded.
 
     // Requests per version element. Opening a second row before the first row's version arrives must

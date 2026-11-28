@@ -21,7 +21,7 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Zooid.Api;
 
 /// <summary>
-/// The routes another server's Zooid calls. Every route needs a signed in caller the Whitelist allows, and a standard user is held to its own data.
+/// The routes another server's Zooid calls. Every request is signed by an accepted connection, and reads only what that connection is offered.
 /// </summary>
 [ApiController]
 [AllowAnonymous]
@@ -46,11 +46,6 @@ public partial class PeerController : ControllerBase
     /// The largest body a peer route reads, which fits the fullest batch of hints with room to spare.
     /// </summary>
     public const long MaxRequestBytes = 4 * 1024 * 1024;
-
-    /// <summary>
-    /// How long a pairing call may take before the peer counts as unreachable.
-    /// </summary>
-    private static readonly TimeSpan PairTimeout = TimeSpan.FromSeconds(15);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PeerController"/> class.
@@ -163,9 +158,11 @@ public partial class PeerController : ControllerBase
             return refusal!;
         }
 
+        // The signature says who sent the batch, so the ID it names is not used.
+        var senderId = origin.PeerId;
         if (!origin.Pulls)
         {
-            return Conflict($"server {request.SenderServerId} is not configured on this server as a Pull or Sync server, so its changes cannot be pulled");
+            return Conflict($"server {origin.DisplayName} is not configured on this server as a Pull or Sync server, so its changes cannot be pulled");
         }
 
         // The sender matches answers by ID, so a hint without one fails the request.
@@ -175,7 +172,7 @@ public partial class PeerController : ControllerBase
         }
 
         // A full queue answers busy, so the sender waits and no row is dropped.
-        if (_inbound.CountForOrigin(request.SenderServerId) >= HintProtocol.MaxPendingPerPeer)
+        if (_inbound.CountForOrigin(senderId) >= HintProtocol.MaxPendingPerPeer)
         {
             return StatusCode(StatusCodes.Status503ServiceUnavailable, $"this server already holds {HintProtocol.MaxPendingPerPeer} hints from {origin.DisplayName}. Send again later");
         }
@@ -185,7 +182,7 @@ public partial class PeerController : ControllerBase
         var parkedAny = false;
         foreach (var hint in request.Items)
         {
-            var assessment = _triage.Assess(origin, hint, request.SenderServerId, now);
+            var assessment = _triage.Assess(origin, hint, senderId, now);
             response.Items.Add(new QueueResult { HintId = hint.HintId, Code = assessment.Code, Reason = assessment.Reason });
             if (!assessment.Keep)
             {
@@ -214,7 +211,7 @@ public partial class PeerController : ControllerBase
 
         if (parkedAny)
         {
-            _inbound.TrimParked(request.SenderServerId, HintProtocol.MaxPendingPerPeer);
+            _inbound.TrimParked(senderId, HintProtocol.MaxPendingPerPeer);
         }
 
         if (response.Items.Any(r => r.Code == HintCode.Queued))
@@ -254,7 +251,7 @@ public partial class PeerController : ControllerBase
         return Ok(new { Removed = removed });
     }
 
-    /// <summary>Lists the hints a paired peer sent that this server still holds, and those it finished.</summary>
+    /// <summary>Lists the hints the calling connection sent that this server still holds, and those it finished.</summary>
     /// <param name="serverId">The Jellyfin ID of the server that asks.</param>
     /// <returns>The rows still held and the hints finished recently.</returns>
     [HttpGet("Status")]
@@ -269,14 +266,15 @@ public partial class PeerController : ControllerBase
             return refusal!;
         }
 
-        var prefix = serverId + ":";
+        // The signature says who asks, so only that connection's hints are read.
+        var prefix = peer.PeerId + ":";
         var completed = _inboundWorker.RecentlyCompleted
             .Where(c => c.HintId.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             .ToList();
         return Ok(new QueueStatusResponse
         {
             ServerId = _applicationHost.SystemId,
-            Inbound = _inbound.GetForOrigin(serverId!).Select(InboundHintDto.From).ToList(),
+            Inbound = _inbound.GetForOrigin(peer.PeerId).Select(InboundHintDto.From).ToList(),
             CompletedHints = completed
         });
     }
@@ -289,7 +287,6 @@ public partial class PeerController : ControllerBase
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    [ProducesResponseType(HintProtocol.UnpairedStatus)]
     public ActionResult<PeerInterest> Interest([FromQuery] string? serverId)
     {
         var (peer, refusal) = Sender(serverId);

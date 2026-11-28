@@ -25,7 +25,7 @@ public static class ConfigurationUtilities
     /// Whether at least one server entry is one this server pulls from.
     /// </summary>
     /// <param name="config">The plugin settings holding the server entries.</param>
-    /// <returns><c>true</c> when a source is set up with a Server URL and API Key.</returns>
+    /// <returns><c>true</c> when a connected source is set up.</returns>
     public static bool HasValidAuthConfiguration(PluginConfiguration config)
     {
         ArgumentNullException.ThrowIfNull(config);

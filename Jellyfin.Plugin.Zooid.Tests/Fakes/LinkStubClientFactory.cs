@@ -29,6 +29,6 @@ internal sealed class LinkStubClientFactory : ISourceServerClientFactory
     public SourceServerClient Create(SourceServer server)
     {
         Created.Add(server.Key);
-        return new SourceServerClient(NullLogger<SourceServerClient>.Instance, new HttpClient(_handler, disposeHandler: false), server.Url, server.ApiKey, "test", "0.0.0-test");
+        return new SourceServerClient(NullLogger<SourceServerClient>.Instance, new HttpClient(_handler, disposeHandler: false), server.Url, "0.0.0-test");
     }
 }

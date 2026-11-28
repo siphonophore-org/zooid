@@ -133,7 +133,7 @@ public sealed class EmptyRecyclingBinTaskTests : IDisposable
     public async Task ExecuteAsync_BinOverlapsLibraryRoot_DeletesNothing()
     {
         var expired = Recycled("old.mkv", daysAgo: 30);
-        var server = new SourceServer { Key = "a", Url = "http://a", ApiKey = "k" };
+        var server = new SourceServer { Key = "a", Url = "http://a", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true } };
         server.LibraryMappings.Add(new LibraryMapping { SourceLibraryId = "lib", LocalRootPath = _root });
         _config.Configuration.Servers.Add(server);
 

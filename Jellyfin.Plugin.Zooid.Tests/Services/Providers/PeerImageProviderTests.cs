@@ -116,8 +116,8 @@ public sealed class PeerImageProviderTests
     public async Task GetImages_SourceHoldsTheItem_ListsItsImages()
     {
         _harness.AddSource("a")
-            .OnJson("/Sync/Peer/Lookup", ProviderTestHarness.FoundItem(ItemOnSource))
-            .OnJson("/Items/" + ItemOnSource + "/Images", "[{\"ImageType\":\"Logo\",\"ImageIndex\":0}]");
+            .OnJson("/Zooid/Peer/Lookup", ProviderTestHarness.FoundItem(ItemOnSource))
+            .OnJson("/Zooid/Metadata/Images/" + ItemOnSource.ToString("N"), "[{\"ImageType\":\"Logo\",\"ImageIndex\":0}]");
         var provider = new PeerImageProvider(_harness.Source);
 
         var held = (await provider.GetImages(new Movie { Path = ProviderTestHarness.LocalRoot + "/film.mkv" }, CancellationToken.None)).ToList();
@@ -135,12 +135,12 @@ public sealed class PeerImageProviderTests
     [Fact]
     public async Task GetImageResponse_OwnAndForeignAddress_FetchesOrRefuses()
     {
-        _harness.AddSource("a").OnStatus("/Items/1/Images/Logo/0", HttpStatusCode.OK, "img");
+        _harness.AddSource("a").OnStatus("/Zooid/Metadata/Images/1/Logo/0", HttpStatusCode.OK, "img");
         var provider = new PeerImageProvider(_harness.Source);
 
-        using var response = await provider.GetImageResponse("https://a.example/Items/1/Images/Logo/0", CancellationToken.None);
+        using var response = await provider.GetImageResponse("https://a.example/Zooid/Metadata/Images/1/Logo/0", CancellationToken.None);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        await Assert.ThrowsAsync<HttpRequestException>(() => provider.GetImageResponse("https://elsewhere.example/Items/1/Images/Logo/0", CancellationToken.None));
+        await Assert.ThrowsAsync<HttpRequestException>(() => provider.GetImageResponse("https://elsewhere.example/Zooid/Metadata/Images/1/Logo/0", CancellationToken.None));
     }
 }

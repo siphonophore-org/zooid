@@ -48,7 +48,7 @@ public sealed class PluginConfigurationExtensionsTests
         var server = Server("a", ServerMode.Sync);
         server.IsEnabled = enabled;
         server.Url = url;
-        server.ApiKey = apiKey;
+        server.Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = !string.IsNullOrWhiteSpace(apiKey) };
         var config = With(server);
 
         var active = config.GetActiveServers();
@@ -240,7 +240,7 @@ public sealed class PluginConfigurationExtensionsTests
         Key = key,
         Name = key,
         Url = "http://" + key + ":8096",
-        ApiKey = "key",
+        Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true },
         ServerId = PeerId,
         Mode = mode
     };

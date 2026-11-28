@@ -130,7 +130,7 @@ public sealed class LocalHintPublisherTests : IDisposable
     {
         var peer = AddPeer(mode: mode);
         peer.IsEnabled = enabled;
-        peer.ApiKey = apiKey;
+        peer.Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = !string.IsNullOrWhiteSpace(apiKey) };
 
         var queued = _publisher.PublishMetadata(_item, Path, Version(), excludePeerKey: null);
 

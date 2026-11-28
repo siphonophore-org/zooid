@@ -190,7 +190,7 @@ public sealed class DownloadServiceTests : IDisposable
     {
         var item = Item();
         var handler = new RangeHandler("0123456789", dropAfter: 6);
-        using var client = new SourceServerClient(NullLogger<SourceServerClient>.Instance, new HttpClient(handler), "http://source.test", "key", "test", "0");
+        using var client = new SourceServerClient(NullLogger<SourceServerClient>.Instance, new HttpClient(handler), "http://source.test", "0");
         var service = new DownloadService(NullLogger<DownloadService>.Instance) { StallTimeout = TimeSpan.FromMilliseconds(200) };
 
         var result = await service.DownloadItemAsync(client, item, _downloadDir, 0, false, Config(retries: 2));
@@ -210,7 +210,7 @@ public sealed class DownloadServiceTests : IDisposable
     {
         var item = Item();
         var handler = new RangeHandler("0123456789", dropAfter: 6);
-        using var client = new SourceServerClient(NullLogger<SourceServerClient>.Instance, new HttpClient(new ChangeAfterFirst(handler)), "http://source.test", "key", "test", "0");
+        using var client = new SourceServerClient(NullLogger<SourceServerClient>.Instance, new HttpClient(new ChangeAfterFirst(handler)), "http://source.test", "0");
         var service = new DownloadService(NullLogger<DownloadService>.Instance) { StallTimeout = TimeSpan.FromMilliseconds(200) };
 
         var result = await service.DownloadItemAsync(client, item, _downloadDir, 0, false, Config(retries: 2));
@@ -244,7 +244,7 @@ public sealed class DownloadServiceTests : IDisposable
     }
 
     private static SourceServerClient Client(StubHandler handler)
-        => new(NullLogger<SourceServerClient>.Instance, new HttpClient(handler), "http://source.test", "key", "test", "0");
+        => new(NullLogger<SourceServerClient>.Instance, new HttpClient(handler), "http://source.test", "0");
 
     private static PluginConfiguration Config(int retries = 1) => new() { MaxRetryCount = retries, EnableRecyclingBin = false };
 

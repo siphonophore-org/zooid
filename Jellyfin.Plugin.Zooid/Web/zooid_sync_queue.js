@@ -44,7 +44,7 @@ export function createQueueModule(ctx) {
     }
 
     // Both hint queues and every peer's delivery state, read from
-    // Sync/Hints. Rows are few and short lived, so a plain table that
+    // Zooid/Hints. Rows are few and short lived, so a plain table that
     // reloads itself every few seconds fits better than the paginated table.
 
     var QueueModule = {
@@ -144,7 +144,7 @@ export function createQueueModule(ctx) {
         // Fetches a poster through the image proxy once per page and remembers it.
         _loadProxy: function(imgId, cacheKey, itemId, peerKey) {
             var self = this;
-            var url = ApiClient.getUrl('Sync/ImageProxy', { itemId: itemId, user: 'false', maxHeight: 128, serverKey: peerKey });
+            var url = ApiClient.getUrl('Zooid/ImageProxy', { itemId: itemId, user: 'false', maxHeight: 128, serverKey: peerKey });
             ApiClient.fetch({ url: url, type: 'GET' }).then(function(response) {
                 if (!response || !response.ok) throw new Error('image fetch failed');
                 return response.blob();

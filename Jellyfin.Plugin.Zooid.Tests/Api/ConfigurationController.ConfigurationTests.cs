@@ -10,26 +10,24 @@ using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.ContentSync.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
-using Jellyfin.Plugin.Zooid.Utilities;
 using Microsoft.AspNetCore.Mvc;
 using Xunit;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Api;
 
 /// <summary>
-/// The setup routes call another server only at a URL the SSRF guard passes, and report every failure in words the page can show.
+/// The setup routes call only a connected server, through its signed catalog routes, and report every failure in words the page can show.
 /// </summary>
 public sealed class ConfigurationControllerConfigurationTests : IDisposable
 {
     private const string Url = "http://127.0.0.1:8096";
-    private const string UserId = "22222222-2222-2222-2222-222222222222";
     private const string ItemId = "33333333-3333-3333-3333-333333333333";
 
     private readonly ControllerTestHarness _harness = new();
     private readonly List<string> _queries = new();
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="ConfigurationControllerConfigurationTests"/> class, with a peer that answers as a Jellyfin server with Zooid.
+    /// Initializes a new instance of the <see cref="ConfigurationControllerConfigurationTests"/> class, with a peer that answers as a server with Zooid.
     /// </summary>
     public ConfigurationControllerConfigurationTests()
     {
@@ -38,13 +36,8 @@ public sealed class ConfigurationControllerConfigurationTests : IDisposable
             _queries.Add(request.RequestUri!.PathAndQuery);
             return request.RequestUri.AbsolutePath switch
             {
-                "/System/Info" => ControllerTestHarness.Json("{\"ServerName\":\"Peer\",\"Id\":\"" + ControllerTestHarness.PeerId + "\"}"),
-                "/Users/Me" => new HttpResponseMessage(HttpStatusCode.BadRequest),
-                "/Sync/Peer/Capabilities" => ControllerTestHarness.Json("{\"PluginVersion\":\"0.0.0-test\"}"),
-                "/Library/VirtualFolders" => ControllerTestHarness.Json("[{\"Name\":\"Movies\",\"ItemId\":\"lib-1\",\"Locations\":[\"/media/movies\"]},{\"Name\":null,\"ItemId\":null,\"Locations\":null}]"),
-                "/Users" => ControllerTestHarness.Json("[{\"Id\":\"" + UserId + "\",\"Name\":\"alice\"}]"),
-                "/Items" => ControllerTestHarness.Json("{\"Items\":[{\"Id\":\"" + ItemId + "\",\"Name\":\"Film\",\"ProductionYear\":2020,\"Overview\":\"About\",\"Path\":\"/media/movies/Film\",\"Type\":\"Movie\"}],\"TotalRecordCount\":7,\"StartIndex\":0}"),
-                "/Users/AuthenticateByName" => ControllerTestHarness.Json("{\"AccessToken\":\"token-1\",\"ServerId\":\"" + ControllerTestHarness.PeerId + "\",\"User\":{\"Name\":\"alice\",\"Id\":\"" + UserId + "\",\"Policy\":{\"IsAdministrator\":true,\"EnableContentDownloading\":false}}}"),
+                "/Zooid/Catalog/Libraries" => ControllerTestHarness.Json("[{\"Name\":\"Movies\",\"ItemId\":\"lib-1\",\"Locations\":[\"/media/movies\"]},{\"Name\":null,\"ItemId\":null,\"Locations\":null}]"),
+                "/Zooid/Catalog/Items" => ControllerTestHarness.Json("{\"Items\":[{\"Id\":\"" + ItemId + "\",\"Name\":\"Film\",\"ProductionYear\":2020,\"Overview\":\"About\",\"Path\":\"/media/movies/Film\",\"Type\":\"Movie\"}],\"TotalRecordCount\":7,\"StartIndex\":0}"),
                 _ => new HttpResponseMessage(HttpStatusCode.NotFound)
             };
         };
@@ -54,298 +47,38 @@ public sealed class ConfigurationControllerConfigurationTests : IDisposable
     public void Dispose() => _harness.Dispose();
 
     /// <summary>
-    /// A Server URL the SSRF guard refuses is reported as a failed test, and the server is never called.
-    /// True: an empty, malformed, non HTTP, link local, or plain HTTP public address reaches no client.
-    /// False: the test button could be used to make this server call an address it must not.
+    /// The libraries route needs a saved entry that is connected, and asks nothing of a server that is not.
+    /// True: the picker is refused before any call for an unknown or unconnected entry.
+    /// False: the route could be used to call a server this one never connected to.
     /// </summary>
     [Theory]
-    [InlineData("", true)]
-    [InlineData("not a url", true)]
-    [InlineData("ftp://127.0.0.1/", true)]
-    [InlineData("http://127.0.0.1:8096/../admin", true)]
-    [InlineData("http://169.254.169.254/latest", true)]
-    [InlineData("http://203.0.113.10:8096", true)]
-    [InlineData("http://10.0.0.5:8096", false)]
-    public async Task TestConnection_UrlTheGuardRefuses_FailsWithoutCalling(string url, bool allowPrivateNetwork)
+    [InlineData(null, false)]
+    [InlineData("unknown", false)]
+    [InlineData("peer", true)]
+    public async Task GetSourceLibraries_EntryNotConnected_Answers400(string? serverKey, bool addUnconnected)
     {
-        var request = new TestConnectionRequest { ServerUrl = url, ApiKey = "key", AllowPrivateNetwork = allowPrivateNetwork };
+        if (addUnconnected)
+        {
+            _harness.AddPeer().Identity = null;
+        }
 
-        var result = await _harness.Configuration().TestConnection(request, CancellationToken.None);
+        var result = await _harness.Configuration().GetSourceLibraries(new TestConnectionRequest { ServerKey = serverKey }, CancellationToken.None);
 
-        var body = Assert.IsType<ConnectionTestResult>(Assert.IsType<OkObjectResult>(result.Result).Value);
-        Assert.False(body.Success);
-        Assert.Equal(ConfigurationUtilities.ValidateServerUrlForSsrf(url, allowPrivateNetwork), body.Message);
-        Assert.Empty(_harness.Clients.Created);
-        Assert.Empty(_harness.PeerPaths);
-    }
-
-    /// <summary>
-    /// A blank API Key is reported as a failed test, and the server is never called.
-    /// True: the page asks for the key.
-    /// False: an unauthenticated call would be made and its error shown instead.
-    /// </summary>
-    [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    public async Task TestConnection_BlankApiKey_AsksForTheKey(string apiKey)
-    {
-        var request = new TestConnectionRequest { ServerUrl = Url, ApiKey = apiKey };
-
-        var result = await _harness.Configuration().TestConnection(request, CancellationToken.None);
-
-        var body = Assert.IsType<ConnectionTestResult>(Assert.IsType<OkObjectResult>(result.Result).Value);
-        Assert.False(body.Success);
-        Assert.Equal("Enter the API Key.", body.Message);
+        Assert.Equal("The server is not configured.", Assert.IsType<BadRequestObjectResult>(result.Result).Value);
         Assert.Empty(_harness.Clients.Created);
     }
 
     /// <summary>
-    /// A server that answers is reported with its name, its ID, and whether its Zooid allows this key.
-    /// True: the page fills the entry from the answer and shows the sync access.
-    /// False: a working server would be shown as failed, or without what the entry needs.
-    /// </summary>
-    [Fact]
-    public async Task TestConnection_ServerAnswers_ReportsTheServerAndItsSyncAccess()
-    {
-        var request = new TestConnectionRequest { ServerUrl = Url, ApiKey = "key" };
-
-        var result = await _harness.Configuration().TestConnection(request, CancellationToken.None);
-
-        var body = Assert.IsType<ConnectionTestResult>(Assert.IsType<OkObjectResult>(result.Result).Value);
-        Assert.True(body.Success);
-        Assert.Equal("Peer", body.ServerName);
-        Assert.Equal(ControllerTestHarness.PeerId, body.ServerId);
-        Assert.Equal("Allowed", body.SyncAccess);
-        Assert.False(string.IsNullOrEmpty(body.SyncAccessMessage));
-    }
-
-    /// <summary>
-    /// The client is built for the normalized URL, which keeps a sub path and a port and drops a trailing slash.
-    /// True: a server behind a reverse proxy sub path is called at that path.
-    /// False: the sub path would be lost, and every call would miss the server.
-    /// </summary>
-    [Theory]
-    [InlineData("http://127.0.0.1:8096/", "http://127.0.0.1:8096")]
-    [InlineData("http://127.0.0.1:8096/jellyfin/", "http://127.0.0.1:8096/jellyfin")]
-    [InlineData("HTTP://127.0.0.1", "http://127.0.0.1")]
-    [InlineData("https://203.0.113.10/", "https://203.0.113.10")]
-    [InlineData("http://[::1]:8096", "http://[::1]:8096")]
-    public async Task TestConnection_Url_IsNormalizedBeforeTheClientIsBuilt(string url, string normalized)
-    {
-        var request = new TestConnectionRequest { ServerUrl = url, ApiKey = "key", AllowPrivateNetwork = false == url.StartsWith("https", StringComparison.Ordinal) };
-
-        await _harness.Configuration().TestConnection(request, CancellationToken.None);
-
-        var built = Assert.Single(_harness.Clients.Created);
-        Assert.Equal(normalized, built.Url);
-        Assert.Equal("key", built.ApiKey);
-        Assert.Equal(request.AllowPrivateNetwork, built.AllowPrivateNetwork);
-    }
-
-    /// <summary>
-    /// A refusal from the client factory's own guard is reported as a failed test with the factory's reason.
-    /// True: the page shows why the address was refused.
-    /// False: the refusal would surface as an unhandled error.
-    /// </summary>
-    [Fact]
-    public async Task TestConnection_FactoryRefuses_ReportsItsReason()
-    {
-        _harness.Clients.Refusal = "that address is not allowed";
-        var request = new TestConnectionRequest { ServerUrl = Url, ApiKey = "key" };
-
-        var result = await _harness.Configuration().TestConnection(request, CancellationToken.None);
-
-        var body = Assert.IsType<ConnectionTestResult>(Assert.IsType<OkObjectResult>(result.Result).Value);
-        Assert.False(body.Success);
-        Assert.Equal("that address is not allowed", body.Message);
-        Assert.Equal("that address is not allowed", body.ErrorMessage);
-    }
-
-    /// <summary>
-    /// A server that answers with an error is reported as a failed test, and its sync access is not asked for.
-    /// True: the page shows the failure and no second call is made to a server that did not answer.
-    /// False: a broken server would be shown as connected.
-    /// </summary>
-    [Fact]
-    public async Task TestConnection_ServerAnswersWithAnError_FailsAndSkipsTheSyncCheck()
-    {
-        _harness.Peer = _ => new HttpResponseMessage(HttpStatusCode.InternalServerError);
-        var request = new TestConnectionRequest { ServerUrl = Url, ApiKey = "key" };
-
-        var result = await _harness.Configuration().TestConnection(request, CancellationToken.None);
-
-        var body = Assert.IsType<ConnectionTestResult>(Assert.IsType<OkObjectResult>(result.Result).Value);
-        Assert.False(body.Success);
-        Assert.False(string.IsNullOrEmpty(body.Message));
-        Assert.Null(body.SyncAccess);
-        Assert.DoesNotContain("/Sync/Peer/Capabilities", _harness.PeerPaths);
-    }
-
-    /// <summary>
-    /// A server that never answers is reported as timed out.
-    /// True: the page says the server may be unreachable.
-    /// False: a timeout would surface as an unhandled error, or blame the API Key.
-    /// </summary>
-    [Fact]
-    public async Task TestConnection_ServerNeverAnswers_ReportsATimeout()
-    {
-        _harness.Peer = _ => throw new TaskCanceledException("timed out", new TimeoutException());
-        var request = new TestConnectionRequest { ServerUrl = Url, ApiKey = "key" };
-
-        var result = await _harness.Configuration().TestConnection(request, CancellationToken.None);
-
-        var body = Assert.IsType<ConnectionTestResult>(Assert.IsType<OkObjectResult>(result.Result).Value);
-        Assert.False(body.Success);
-        Assert.Contains("timed out", body.Message, StringComparison.Ordinal);
-    }
-
-    /// <summary>
-    /// A cancelled test is not reported as a result.
-    /// True: the cancellation reaches the caller.
-    /// False: a request the browser gave up on would be reported as a bad API Key.
-    /// </summary>
-    [Fact]
-    public async Task TestConnection_Cancelled_Throws()
-    {
-        _harness.Peer = _ => throw new OperationCanceledException();
-        var request = new TestConnectionRequest { ServerUrl = Url, ApiKey = "key" };
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _harness.Configuration().TestConnection(request, new CancellationToken(canceled: true)));
-    }
-
-    /// <summary>
-    /// A sign in is refused before any call when the URL, the username, or the password is missing.
-    /// True: the page hears which field to fill, and no credentials leave this server.
-    /// False: a blank form would post empty credentials to the other server.
-    /// </summary>
-    [Theory]
-    [InlineData("", "alice", "pw", "The URL is empty")]
-    [InlineData(Url, " ", "pw", "Enter the username.")]
-    [InlineData(Url, "alice", "", "Enter the password.")]
-    public async Task Authenticate_MissingField_FailsWithoutCalling(string url, string username, string password, string message)
-    {
-        var request = new AuthenticateRequest { ServerUrl = url, Username = username, Password = password };
-
-        var result = await _harness.Configuration().Authenticate(request, CancellationToken.None);
-
-        var body = Assert.IsType<AuthenticateResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
-        Assert.False(body.Success);
-        Assert.Equal(message, body.Message);
-        Assert.Empty(_harness.HttpClients.Names);
-        Assert.Empty(_harness.PeerPaths);
-    }
-
-    /// <summary>
-    /// A sign in the server accepts answers with the token, the server's name and ID, and its sync access.
-    /// True: the page stores the token as the entry's key and fills the entry.
-    /// False: a correct password would not set up the entry.
-    /// </summary>
-    [Fact]
-    public async Task Authenticate_ServerAccepts_AnswersWithTheTokenAndTheServer()
-    {
-        var request = new AuthenticateRequest { ServerUrl = Url + "/", Username = "alice", Password = "pw" };
-
-        var result = await _harness.Configuration().Authenticate(request, CancellationToken.None);
-
-        var body = Assert.IsType<AuthenticateResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
-        Assert.True(body.Success);
-        Assert.Equal("token-1", body.AccessToken);
-        Assert.Equal("alice", body.Username);
-        Assert.Equal("Peer", body.ServerName);
-        Assert.Equal(ControllerTestHarness.PeerId, body.ServerId);
-        Assert.Equal("Signed in.", body.Message);
-        Assert.Equal("Allowed", body.SyncAccess);
-        Assert.Equal(false, body.CanDownload);
-        Assert.Equal("token-1", Assert.Single(_harness.Clients.Created).ApiKey);
-    }
-
-    /// <summary>
-    /// The sign in goes through the client that allows private networks only when the entry does.
-    /// True: an entry that forbids private networks signs in through the public only client.
-    /// False: the sign in would skip the address check the entry asked for.
-    /// </summary>
-    [Theory]
-    [InlineData("http://127.0.0.1:8096", true, SourceServerClient.HttpClientName)]
-    [InlineData("https://203.0.113.10", false, SourceServerClient.PublicHttpClientName)]
-    public async Task Authenticate_AllowPrivateNetwork_PicksTheNamedClient(string url, bool allowPrivateNetwork, string clientName)
-    {
-        var request = new AuthenticateRequest { ServerUrl = url, Username = "alice", Password = "pw", AllowPrivateNetwork = allowPrivateNetwork };
-
-        await _harness.Configuration().Authenticate(request, CancellationToken.None);
-
-        Assert.Equal(new[] { clientName }, _harness.HttpClients.Names);
-    }
-
-    /// <summary>
-    /// Wrong credentials are reported as a failed sign in, and no client is built with a token.
-    /// True: the page says the username or password is wrong.
-    /// False: a refused sign in would go on to test a connection with no token.
-    /// </summary>
-    [Fact]
-    public async Task Authenticate_ServerRefusesTheCredentials_FailsWithTheReason()
-    {
-        _harness.Peer = _ => new HttpResponseMessage(HttpStatusCode.Unauthorized);
-        var request = new AuthenticateRequest { ServerUrl = Url, Username = "alice", Password = "wrong" };
-
-        var result = await _harness.Configuration().Authenticate(request, CancellationToken.None);
-
-        var body = Assert.IsType<AuthenticateResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
-        Assert.False(body.Success);
-        Assert.Equal("Invalid username or password", body.Message);
-        Assert.Null(body.AccessToken);
-        Assert.Empty(_harness.Clients.Created);
-    }
-
-    /// <summary>
-    /// A sign in that worked but whose client the factory refuses is reported as failed with the factory's reason.
-    /// True: the page shows why the address was refused.
-    /// False: the page would show a signed in entry that no run can reach.
-    /// </summary>
-    [Fact]
-    public async Task Authenticate_FactoryRefusesAfterSignIn_FailsWithItsReason()
-    {
-        _harness.Clients.Refusal = "that address is not allowed";
-        var request = new AuthenticateRequest { ServerUrl = Url, Username = "alice", Password = "pw" };
-
-        var result = await _harness.Configuration().Authenticate(request, CancellationToken.None);
-
-        var body = Assert.IsType<AuthenticateResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
-        Assert.False(body.Success);
-        Assert.Equal("that address is not allowed", body.Message);
-    }
-
-    /// <summary>
-    /// The libraries and users routes answer 400 with the reason when the URL is refused or the API Key is blank.
-    /// True: the page shows the reason, and the server is never called.
-    /// False: the pickers could be used to call an address the guard refuses.
-    /// </summary>
-    [Theory]
-    [InlineData("http://169.254.169.254/", "key", null)]
-    [InlineData(Url, " ", "Enter the API Key.")]
-    public async Task GetSourceLibrariesAndUsers_RefusedUrlOrBlankKey_Answer400(string url, string apiKey, string? message)
-    {
-        var request = new TestConnectionRequest { ServerUrl = url, ApiKey = apiKey };
-        var expected = message ?? ConfigurationUtilities.ValidateServerUrlForSsrf(url, true);
-
-        var libraries = await _harness.Configuration().GetSourceLibraries(request, CancellationToken.None);
-        var users = await _harness.Configuration().GetSourceUsers(request, CancellationToken.None);
-
-        Assert.Equal(expected, Assert.IsType<BadRequestObjectResult>(libraries.Result).Value);
-        Assert.Equal(expected, Assert.IsType<BadRequestObjectResult>(users.Result).Value);
-        Assert.Empty(_harness.Clients.Created);
-    }
-
-    /// <summary>
-    /// The libraries route maps each library's ID, name, and folders, with empty values where the server sent none.
-    /// True: the library picker lists what the server has, and a library with missing fields does not break it.
+    /// The libraries route reads the connected server's catalog and maps each library's ID, name, and folders, with empty values where the server sent none.
+    /// True: the library picker lists what the server offers, and a library with missing fields does not break it.
     /// False: the picker would be empty, or fail on a library without folders.
     /// </summary>
     [Fact]
     public async Task GetSourceLibraries_ServerAnswers_MapsEachLibrary()
     {
-        var request = new TestConnectionRequest { ServerUrl = Url, ApiKey = "key" };
+        var entry = _harness.AddPeer();
 
-        var result = await _harness.Configuration().GetSourceLibraries(request, CancellationToken.None);
+        var result = await _harness.Configuration().GetSourceLibraries(new TestConnectionRequest { ServerKey = entry.Key }, CancellationToken.None);
 
         var libraries = Assert.IsType<List<LibraryDto>>(Assert.IsType<OkObjectResult>(result.Result).Value);
         Assert.Equal(2, libraries.Count);
@@ -353,81 +86,39 @@ public sealed class ConfigurationControllerConfigurationTests : IDisposable
         Assert.Equal(new[] { "/media/movies" }, libraries[0].Locations);
         Assert.Equal((string.Empty, string.Empty), (libraries[1].Id, libraries[1].Name));
         Assert.Empty(libraries[1].Locations);
+        Assert.Equal(new[] { "/Zooid/Catalog/Libraries" }, _harness.PeerPaths);
     }
 
     /// <summary>
-    /// A standard user's key falls back to that user's views, using the user stored on the entry when the request names none.
-    /// True: an entry signed in as a standard user still lists the libraries that user can see.
-    /// False: the picker would be empty for every standard user entry.
-    /// </summary>
-    [Fact]
-    public async Task GetSourceLibraries_AdminListRefused_FallsBackToTheStoredUsersViews()
-    {
-        var entry = _harness.AddPeer();
-        entry.AuthenticatedUserId = "stored-user";
-        _harness.Peer = request => request.RequestUri!.AbsolutePath switch
-        {
-            "/Users/stored-user/Views" => ControllerTestHarness.Json("{\"Items\":[{\"Id\":\"view-1\",\"Name\":\"Shows\",\"CollectionType\":\"tvshows\"},{\"Id\":\"view-2\",\"Name\":\"Playlists\",\"CollectionType\":\"playlists\"}]}"),
-            _ => new HttpResponseMessage(HttpStatusCode.Forbidden)
-        };
-        var request = new TestConnectionRequest { ServerUrl = Url, ApiKey = "key", ServerKey = entry.Key };
-
-        var result = await _harness.Configuration().GetSourceLibraries(request, CancellationToken.None);
-
-        var library = Assert.Single(Assert.IsType<List<LibraryDto>>(Assert.IsType<OkObjectResult>(result.Result).Value));
-        Assert.Equal(("view-1", "Shows"), (library.Id, library.Name));
-    }
-
-    /// <summary>
-    /// The users route maps each user's ID and name.
-    /// True: the user mapping picker lists the server's users.
-    /// False: no user could be mapped.
-    /// </summary>
-    [Fact]
-    public async Task GetSourceUsers_ServerAnswers_MapsEachUser()
-    {
-        var request = new TestConnectionRequest { ServerUrl = Url, ApiKey = "key" };
-
-        var result = await _harness.Configuration().GetSourceUsers(request, CancellationToken.None);
-
-        var user = Assert.Single(Assert.IsType<List<UserInfoDto>>(Assert.IsType<OkObjectResult>(result.Result).Value));
-        Assert.Equal((UserId, "alice"), (user.Id, user.Name));
-    }
-
-    /// <summary>
-    /// A server that fails to list its libraries or users answers with an empty list.
-    /// True: the pickers show nothing to choose.
+    /// A server that fails to list its libraries answers with an empty list.
+    /// True: the picker shows nothing to choose.
     /// False: a failing server would break the settings page.
     /// </summary>
     [Fact]
-    public async Task GetSourceLibrariesAndUsers_ServerAnswersWithAnError_AnswerEmptyLists()
+    public async Task GetSourceLibraries_ServerAnswersWithAnError_AnswersAnEmptyList()
     {
+        var entry = _harness.AddPeer();
         _harness.Peer = _ => new HttpResponseMessage(HttpStatusCode.InternalServerError);
-        var request = new TestConnectionRequest { ServerUrl = Url, ApiKey = "key" };
 
-        var libraries = await _harness.Configuration().GetSourceLibraries(request, CancellationToken.None);
-        var users = await _harness.Configuration().GetSourceUsers(request, CancellationToken.None);
+        var result = await _harness.Configuration().GetSourceLibraries(new TestConnectionRequest { ServerKey = entry.Key }, CancellationToken.None);
 
-        Assert.Empty(Assert.IsType<List<LibraryDto>>(Assert.IsType<OkObjectResult>(libraries.Result).Value));
-        Assert.Empty(Assert.IsType<List<UserInfoDto>>(Assert.IsType<OkObjectResult>(users.Result).Value));
+        Assert.Empty(Assert.IsType<List<LibraryDto>>(Assert.IsType<OkObjectResult>(result.Result).Value));
     }
 
     /// <summary>
-    /// A refusal from the client factory answers 400 with the factory's reason on both picker routes.
-    /// True: the page shows why the address was refused.
+    /// A refusal from the client factory answers 400 with the factory's reason.
+    /// True: the page shows why the entry was refused.
     /// False: the refusal would surface as an unhandled error.
     /// </summary>
     [Fact]
-    public async Task GetSourceLibrariesAndUsers_FactoryRefuses_Answer400WithItsReason()
+    public async Task GetSourceLibraries_FactoryRefuses_Answers400WithItsReason()
     {
+        var entry = _harness.AddPeer();
         _harness.Clients.Refusal = "that address is not allowed";
-        var request = new TestConnectionRequest { ServerUrl = Url, ApiKey = "key" };
 
-        var libraries = await _harness.Configuration().GetSourceLibraries(request, CancellationToken.None);
-        var users = await _harness.Configuration().GetSourceUsers(request, CancellationToken.None);
+        var result = await _harness.Configuration().GetSourceLibraries(new TestConnectionRequest { ServerKey = entry.Key }, CancellationToken.None);
 
-        Assert.Equal("that address is not allowed", Assert.IsType<BadRequestObjectResult>(libraries.Result).Value);
-        Assert.Equal("that address is not allowed", Assert.IsType<BadRequestObjectResult>(users.Result).Value);
+        Assert.Equal("that address is not allowed", Assert.IsType<BadRequestObjectResult>(result.Result).Value);
     }
 
     /// <summary>
@@ -455,14 +146,14 @@ public sealed class ConfigurationControllerConfigurationTests : IDisposable
     }
 
     /// <summary>
-    /// An entry with no API Key counts as not set up.
+    /// An entry whose connection was never accepted counts as not set up.
     /// True: the picker is refused before any call.
-    /// False: an entry without a key would be browsed with no credentials.
+    /// False: an entry that is not connected would be browsed unsigned.
     /// </summary>
     [Fact]
-    public async Task GetSourceLibraryItems_EntryWithoutAKey_Answers400()
+    public async Task GetSourceLibraryItems_EntryNotConnected_Answers400()
     {
-        _harness.AddPeer().ApiKey = string.Empty;
+        _harness.AddPeer().Identity!.Accepted = false;
 
         var result = await _harness.Configuration().GetSourceLibraryItems(ItemId);
 
@@ -494,21 +185,22 @@ public sealed class ConfigurationControllerConfigurationTests : IDisposable
     /// False: one request could ask the source for its whole library.
     /// </summary>
     [Theory]
-    [InlineData(0, 50, null, null, "startIndex=0", "limit=50")]
-    [InlineData(-5, 100000, null, null, "startIndex=0", "limit=200")]
-    [InlineData(10, 0, null, null, "startIndex=10", "limit=1")]
-    [InlineData(10, 20, 30, 40, "startIndex=30", "limit=40")]
-    [InlineData(10, 20, -1, int.MaxValue, "startIndex=0", "limit=200")]
-    [InlineData(10, 20, 5, int.MinValue, "startIndex=5", "limit=1")]
+    [InlineData(0, 50, null, null, "\"StartIndex\":0", "\"Limit\":50")]
+    [InlineData(-5, 100000, null, null, "\"StartIndex\":0", "\"Limit\":200")]
+    [InlineData(10, 0, null, null, "\"StartIndex\":10", "\"Limit\":1")]
+    [InlineData(10, 20, 30, 40, "\"StartIndex\":30", "\"Limit\":40")]
+    [InlineData(10, 20, -1, int.MaxValue, "\"StartIndex\":0", "\"Limit\":200")]
+    [InlineData(10, 20, 5, int.MinValue, "\"StartIndex\":5", "\"Limit\":1")]
     public async Task GetSourceLibraryItems_Paging_IsClamped(int startIndex, int limit, int? skip, int? take, string expectedStart, string expectedLimit)
     {
         _harness.AddPeer();
 
         await _harness.Configuration().GetSourceLibraryItems(ItemId, startIndex: startIndex, limit: limit, skip: skip, take: take);
 
-        var query = Assert.Single(_queries, q => q.StartsWith("/Items", StringComparison.Ordinal));
-        Assert.Contains(expectedStart, query, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains(expectedLimit, query, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("/Zooid/Catalog/Items", Assert.Single(_queries));
+        var body = Assert.Single(_harness.PeerHandler.Bodies);
+        Assert.Contains(expectedStart, body, StringComparison.Ordinal);
+        Assert.Contains(expectedLimit, body, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -526,7 +218,7 @@ public sealed class ConfigurationControllerConfigurationTests : IDisposable
         var result = await _harness.Configuration().GetSourceLibraryItems(string.Empty, collections: collections, playlists: playlists);
 
         Assert.IsType<OkObjectResult>(result.Result);
-        Assert.Contains("includeItemTypes=" + itemType, Assert.Single(_queries, q => q.StartsWith("/Items", StringComparison.Ordinal)), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("\"IncludeItemTypes\":[\"" + itemType + "\"]", Assert.Single(_harness.PeerHandler.Bodies), StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -565,14 +257,11 @@ public sealed class ConfigurationControllerConfigurationTests : IDisposable
 
     /// <summary>
     /// Each setup route requires elevation and answers one verb at its own path.
-    /// True: only an administrator can make this server call another server or sign in to one.
-    /// False: any signed in user could probe addresses or harvest a token through these routes.
+    /// True: only an administrator can make this server call another server.
+    /// False: any signed in user could probe a connected server through these routes.
     /// </summary>
     [Theory]
-    [InlineData(nameof(ConfigurationController.TestConnection), "POST", "TestConnection")]
-    [InlineData(nameof(ConfigurationController.Authenticate), "POST", "Authenticate")]
     [InlineData(nameof(ConfigurationController.GetSourceLibraries), "POST", "GetSourceLibraries")]
-    [InlineData(nameof(ConfigurationController.GetSourceUsers), "POST", "GetSourceUsers")]
     [InlineData(nameof(ConfigurationController.GetSourceLibraryItems), "GET", "SourceLibraryItems")]
     public void Route_RequiresElevation(string action, string verb, string template)
     {

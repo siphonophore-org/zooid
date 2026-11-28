@@ -524,11 +524,11 @@ public class SyncQueueTaskBaseTests
     {
         Name = name,
         Url = "http://localhost:1",
-        ApiKey = "k"
+        Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true }
     };
 
     private static ScanSource Connected(Jellyfin.Plugin.Zooid.Models.Configuration.SourceServer server, int priority)
-        => new(server, new SourceServerClient(NullLogger<SourceServerClient>.Instance, new System.Net.Http.HttpClient(), server.Url, server.ApiKey, "test", "0"), priority);
+        => new(server, new SourceServerClient(NullLogger<SourceServerClient>.Instance, new System.Net.Http.HttpClient(), server.Url, "0"), priority);
 
     /// <summary>
     /// An apply that times out (a cancellation while the run's token is not cancelled) errors that row

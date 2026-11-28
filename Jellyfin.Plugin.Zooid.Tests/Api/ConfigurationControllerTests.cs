@@ -177,17 +177,16 @@ public sealed class ConfigurationControllerTests : IDisposable
         var h = _harness;
         var logger = NullLogger<ConfigurationController>.Instance;
 
-        Assert.Throws<ArgumentNullException>(() => new ConfigurationController(null!, h.TaskManager, h.HttpClients, h.Config, h.Provider, h.Clients, logger));
-        Assert.Throws<ArgumentNullException>(() => new ConfigurationController(h.Library, null!, h.HttpClients, h.Config, h.Provider, h.Clients, logger));
-        Assert.Throws<ArgumentNullException>(() => new ConfigurationController(h.Library, h.TaskManager, null!, h.Config, h.Provider, h.Clients, logger));
-        Assert.Throws<ArgumentNullException>(() => new ConfigurationController(h.Library, h.TaskManager, h.HttpClients, null!, h.Provider, h.Clients, logger));
-        Assert.Throws<ArgumentNullException>(() => new ConfigurationController(h.Library, h.TaskManager, h.HttpClients, h.Config, null!, h.Clients, logger));
-        Assert.Throws<ArgumentNullException>(() => new ConfigurationController(h.Library, h.TaskManager, h.HttpClients, h.Config, h.Provider, null!, logger));
-        Assert.Throws<ArgumentNullException>(() => new ConfigurationController(h.Library, h.TaskManager, h.HttpClients, h.Config, h.Provider, h.Clients, null!));
+        Assert.Throws<ArgumentNullException>(() => new ConfigurationController(null!, h.TaskManager, h.Config, h.Provider, h.Clients, logger));
+        Assert.Throws<ArgumentNullException>(() => new ConfigurationController(h.Library, null!, h.Config, h.Provider, h.Clients, logger));
+        Assert.Throws<ArgumentNullException>(() => new ConfigurationController(h.Library, h.TaskManager, null!, h.Provider, h.Clients, logger));
+        Assert.Throws<ArgumentNullException>(() => new ConfigurationController(h.Library, h.TaskManager, h.Config, null!, h.Clients, logger));
+        Assert.Throws<ArgumentNullException>(() => new ConfigurationController(h.Library, h.TaskManager, h.Config, h.Provider, null!, logger));
+        Assert.Throws<ArgumentNullException>(() => new ConfigurationController(h.Library, h.TaskManager, h.Config, h.Provider, h.Clients, null!));
     }
 
     /// <summary>
-    /// Each shared route requires elevation and answers one verb at its own path under Sync.
+    /// Each shared route requires elevation and answers one verb at its own path under Zooid.
     /// True: only an administrator can start a task or reset a table.
     /// False: a signed in user without elevation could reset the sync database.
     /// </summary>
@@ -197,7 +196,7 @@ public sealed class ConfigurationControllerTests : IDisposable
     public void Route_RequiresElevation(string action, string verb, string template)
     {
         ControllerRouteAssert.Elevated(typeof(ConfigurationController), action, verb, template);
-        Assert.Equal("Sync", Assert.Single(typeof(ConfigurationController).GetCustomAttributes(typeof(RouteAttribute), true).Cast<RouteAttribute>()).Template);
+        Assert.Equal("Zooid", Assert.Single(typeof(ConfigurationController).GetCustomAttributes(typeof(RouteAttribute), true).Cast<RouteAttribute>()).Template);
     }
 
     private ServiceProvider Services() => _harness.Services();

@@ -1,20 +1,42 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Sdk.Generated.Models;
-using Siphonophore.Stolon;
 using Microsoft.Extensions.Logging;
+using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Services.Clients;
 
 /// <summary>
-/// Reads item images and primary images from the source.
+/// Reads item images from the connected server's signed metadata routes.
 /// </summary>
 public partial class SourceServerClient
 {
+    /// <summary>
+    /// Gets the route that lists an item's images.
+    /// </summary>
+    /// <param name="itemId">The source id of the item.</param>
+    /// <returns>The path under the Server URL.</returns>
+    public static string ImagesPath(Guid itemId) => "/Zooid/Metadata/Images/" + itemId.ToString("N", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Gets the route that serves one of an item's images.
+    /// </summary>
+    /// <param name="itemId">The source id of the item.</param>
+    /// <param name="imageType">The image type, such as Primary.</param>
+    /// <param name="imageIndex">The image's index, or null for the first.</param>
+    /// <returns>The path under the Server URL.</returns>
+    public static string ImagePath(Guid itemId, string imageType, int? imageIndex)
+    {
+        ArgumentNullException.ThrowIfNull(imageType);
+        return ImagesPath(itemId) + "/" + Uri.EscapeDataString(imageType)
+            + (imageIndex.HasValue ? "/" + imageIndex.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty);
+    }
+
     /// <summary>
     /// Lists a source item's images with their sizes and dimensions.
     /// </summary>
@@ -25,8 +47,10 @@ public partial class SourceServerClient
     {
         try
         {
-            var client = GetApiClient();
-            return await client.Items[itemId].Images.GetAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            using var request = new HttpRequestMessage(HttpMethod.Get, _serverUrl + ImagesPath(itemId));
+            var bytes = await SendForBytesAsync(request, cancellationToken).ConfigureAwait(false);
+            return JellyfinJson.List(bytes, ImageInfo.CreateFromDiscriminatorValue);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -51,12 +75,7 @@ public partial class SourceServerClient
     {
         ArgumentNullException.ThrowIfNull(imageType);
 
-        using var request = new HttpRequestMessage(HttpMethod.Head,
-            imageIndex.HasValue
-                ? $"{_serverUrl}/Items/{itemId}/Images/{imageType}/{imageIndex.Value}"
-                : $"{_serverUrl}/Items/{itemId}/Images/{imageType}");
-        AddAuthorizationHeader(request);
-
+        using var request = new HttpRequestMessage(HttpMethod.Head, _serverUrl + ImagePath(itemId, imageType, imageIndex));
         try
         {
             using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
@@ -95,13 +114,7 @@ public partial class SourceServerClient
         var ownershipTransferred = false;
         try
         {
-            var url = imageIndex.HasValue
-                ? $"{_serverUrl}/Items/{itemId}/Images/{imageType}/{imageIndex.Value}"
-                : $"{_serverUrl}/Items/{itemId}/Images/{imageType}";
-
-            request = new HttpRequestMessage(HttpMethod.Get, url);
-            AddAuthorizationHeader(request);
-
+            request = new HttpRequestMessage(HttpMethod.Get, _serverUrl + ImagePath(itemId, imageType, imageIndex));
             response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
 
             if (!response.IsSuccessStatusCode)
@@ -135,19 +148,14 @@ public partial class SourceServerClient
     }
 
     /// <summary>
-    /// Opens the primary image of an item or a user on the source, scaled to a height. The caller disposes the response.
+    /// Opens the primary image of an item on the source. The caller disposes the response.
     /// </summary>
-    /// <param name="id">The source's id of the item or the user.</param>
-    /// <param name="user">Whether the id names a user.</param>
-    /// <param name="maxHeight">The tallest image to ask for, in pixels.</param>
+    /// <param name="id">The source's id of the item.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The source's response, with only its headers read.</returns>
-    public async Task<HttpResponseMessage> OpenPrimaryImageAsync(Guid id, bool user, int maxHeight, CancellationToken cancellationToken = default)
+    public async Task<HttpResponseMessage> OpenPrimaryImageAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        using var request = new HttpRequestMessage(
-            HttpMethod.Get,
-            _serverUrl + (user ? "/Users/" : "/Items/") + id.ToString() + "/Images/Primary?maxHeight=" + maxHeight.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        AddAuthorizationHeader(request);
+        using var request = new HttpRequestMessage(HttpMethod.Get, _serverUrl + ImagePath(id, "Primary", null));
         return await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
     }
 }

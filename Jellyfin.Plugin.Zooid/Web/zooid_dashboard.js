@@ -76,7 +76,7 @@ var SERVER_HEALTH = [
 // [string]: A state of SERVER_HEALTH.
 export function serverState(server, check) {
     if (server.IsEnabled === false) return 'disabled';
-    if (!server.Url || !server.ApiKey) return 'down';
+    if (!(server.Url && server.Identity && server.Identity.Accepted)) return 'down';
     if (check === undefined) return 'pending';
     if (!check || !check.Reachable) return 'down';
     return check.HasPlugin ? 'ok' : 'noPlugin';
@@ -236,7 +236,7 @@ export default function (view) {
             if (next.segments) card.setSegments(next.segments);
         };
         ((config && config.Servers) || []).forEach(function (server) {
-            if (server.IsEnabled === false || !server.Url || !server.ApiKey) return;
+            if (server.IsEnabled === false || !made.shared.isConnected(server)) return;
             var request = requestFor(server);
             request.Mode = server.Mode === 1 ? 'Push' : server.Mode === 2 ? 'Sync' : (typeof server.Mode === 'string' ? server.Mode : 'Pull');
             apiRequest('Hints/CheckPeer', 'POST', request).then(function (result) {

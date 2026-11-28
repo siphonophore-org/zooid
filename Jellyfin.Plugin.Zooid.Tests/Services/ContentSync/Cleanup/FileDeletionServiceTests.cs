@@ -36,7 +36,7 @@ public sealed class FileDeletionServiceTests : IDisposable
     private PluginConfiguration Config(bool removeEmptyFolders = false)
     {
         var config = new PluginConfiguration { RemoveEmptyFoldersOnDelete = removeEmptyFolders };
-        var server = new SourceServer { Name = "Source", Url = "http://source:8096", ApiKey = "k", Mode = ServerMode.Pull, IsEnabled = true };
+        var server = new SourceServer { Name = "Source", Url = "http://source:8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true }, Mode = ServerMode.Pull, IsEnabled = true };
         server.LibraryMappings.Add(new LibraryMapping { SourceLibraryId = "lib-1", LocalLibraryId = "local-1", LocalRootPath = _root, IsEnabled = true });
         config.Servers.Add(server);
         return config;
@@ -256,7 +256,7 @@ public sealed class FileDeletionServiceTests : IDisposable
         var season = Path.Combine(show, "Season 01");
         Directory.CreateDirectory(season);
         var link = Path.Combine(season, "Show - S01E01.strm");
-        File.WriteAllText(link, "http://localhost/Sync/Link/x");
+        File.WriteAllText(link, "http://localhost/Zooid/Link/x");
         File.WriteAllText(Path.Combine(season, "Show - S01E01.nfo"), "<episodedetails/>");
         var poster = Path.Combine(show, "poster.jpg");
         File.WriteAllText(poster, "x");

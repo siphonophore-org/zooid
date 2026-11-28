@@ -223,7 +223,7 @@ public sealed class LinkMediaInfoTests
         await Info(new LinkStubClientFactory(handler), Server()).ShipAsync(new Movie(), Link, CancellationToken.None);
 
         using var body = JsonDocument.Parse(Assert.Single(handler.Bodies));
-        Assert.Equal("/Sync/Peer/Links/Describe", sent!.RequestUri!.AbsolutePath);
+        Assert.Equal("/Zooid/Peer/Links/Describe", sent!.RequestUri!.AbsolutePath);
         Assert.Equal("this-server", body.RootElement.GetProperty("ServerId").GetString());
         Assert.Equal("aaaa", body.RootElement.GetProperty("ItemIds")[0].GetString());
         Assert.True(body.RootElement.GetProperty("Details").GetBoolean());
@@ -265,7 +265,7 @@ public sealed class LinkMediaInfoTests
         => new(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
 
     private static SourceServer Server()
-        => new() { Key = "a", Name = "Server A", Url = "http://a:8096", ApiKey = "k", Mode = ServerMode.Pull };
+        => new() { Key = "a", Name = "Server A", Url = "http://a:8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true }, Mode = ServerMode.Pull };
 
     private static LinkMediaInfo Info(ISourceServerClientFactory factory, SourceServer? server)
     {

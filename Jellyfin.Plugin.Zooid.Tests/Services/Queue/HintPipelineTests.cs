@@ -18,6 +18,7 @@ using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -346,9 +347,7 @@ public sealed class HintPipelineTests : IDisposable
         origin.Mode = ServerMode.Sync;
         _config.Configuration.Servers.Add(origin);
         _local.Add(LocalPath("here.mkv"));
-        var pairings = new PeerPairingStore(new FixedProvider(_database), new SecretProtector("tests", NullLogger.Instance), NullLogger<PeerPairingStore>.Instance);
-        pairings.SetInbound(origin.Key, "issued");
-        var controller = Controller(pairings, "issued");
+        var controller = Controller();
         var request = new QueueRequest
         {
             SenderServerId = OriginId,
@@ -532,15 +531,23 @@ public sealed class HintPipelineTests : IDisposable
 
     private HintTriage Triage() => new(_config, _local, _versions);
 
-    private PeerController Controller(PeerPairingStore pairings, string presented)
+    private PeerController Controller()
     {
         var inboundWorker = new InboundHintWorker(_inbound, _config, null!, null!, null!, null!, Triage(), null!, NullLogger<InboundHintWorker>.Instance);
-        var controller = new PeerController(_config, null!, _inbound, _outbound, _versions, inboundWorker, null!, pairings, null!, Triage(), null!, NullLogger<PeerController>.Instance)
+        var identity = new Jellyfin.Plugin.Zooid.Services.Connections.IdentityStore(Path.Combine(_tempDir, "identity"), new SecretProtector("tests", NullLogger.Instance), TimeProvider.System, NullLogger<Jellyfin.Plugin.Zooid.Services.Connections.IdentityStore>.Instance);
+        var book = new Jellyfin.Plugin.Zooid.Services.Connections.ConnectionBook(_config, new Jellyfin.Plugin.Zooid.Services.Connections.PairKeyCache(identity), NullLogger<Jellyfin.Plugin.Zooid.Services.Connections.ConnectionBook>.Instance);
+        var http = new DefaultHttpContext
         {
-            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+            RequestServices = new Microsoft.Extensions.DependencyInjection.ServiceCollection()
+                .AddSingleton<Jellyfin.Plugin.Zooid.Services.Configuration.IPluginConfigurationManager>(_config)
+                .AddSingleton(book)
+                .BuildServiceProvider()
         };
-        controller.Request.Headers[HintProtocol.PairingHeader] = presented;
-        return controller;
+        http.Items[ZooidSignedFilter.ConnectionItem] = new Jellyfin.Plugin.Zooid.Services.Connections.ConnectionKeys(OriginId, string.Empty, string.Empty, string.Empty, 0, null, true, true, Array.Empty<string>());
+        return new PeerController(_config, null!, _inbound, _outbound, _versions, inboundWorker, null!, null!, Triage(), null!, NullLogger<PeerController>.Instance)
+        {
+            ControllerContext = new ControllerContext { HttpContext = http }
+        };
     }
 
     private static string LocalPath(string name) => PathUtilities.TranslatePath("/media/movies/" + name, "/media/movies", "/local/movies");
@@ -550,8 +557,8 @@ public sealed class HintPipelineTests : IDisposable
         Key = "origin",
         Name = "Origin",
         Url = "http://origin:8096",
-        ApiKey = "key",
         ServerId = OriginId,
+        Identity = new ConnectionIdentity { ServerId = OriginId, Accepted = true },
         LibraryMappings =
         {
             new LibraryMapping { SourceLibraryId = "lib", SourceRootPath = "/media/movies", LocalLibraryId = "local", LocalRootPath = "/local/movies" }

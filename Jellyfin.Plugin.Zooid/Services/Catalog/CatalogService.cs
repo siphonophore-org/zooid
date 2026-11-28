@@ -77,15 +77,22 @@ public sealed class CatalogService
             return new QueryResult<BaseItemDto>(0, found.Length, found);
         }
 
-        // People and collections belong to no library, so a connection with any library offered may list them.
-        var peopleOnly = query.IncludeItemTypes.Count > 0 && query.IncludeItemTypes.All(t => string.Equals(t, nameof(BaseItemKind.Person), StringComparison.OrdinalIgnoreCase) || string.Equals(t, nameof(BaseItemKind.BoxSet), StringComparison.OrdinalIgnoreCase));
-        var inCollection = query.ParentId is { } box && _library.GetItemById(box) is MediaBrowser.Controller.Entities.Movies.BoxSet;
+        // People, collections, and playlists belong to no library, so a connection with any library offered may list them.
+        var peopleOnly = query.IncludeItemTypes.Count > 0 && query.IncludeItemTypes.All(t => OutsideLibraries.Any(k => string.Equals(t, k, StringComparison.OrdinalIgnoreCase)));
+        var listFolder = query.ParentId is { } box ? _library.GetItemById(box) as Folder : null;
+        var inCollection = listFolder is MediaBrowser.Controller.Entities.Movies.BoxSet or MediaBrowser.Controller.Playlists.Playlist;
         if (offered.Count == 0 || (query.ParentId is { } parent && !inCollection && !Inside(parent, offered)))
         {
             return new QueryResult<BaseItemDto>(query.StartIndex, 0, Array.Empty<BaseItemDto>());
         }
 
         var user = PlaysAs(server);
+
+        // A collection or playlist links items from anywhere, so only those in offered libraries come back.
+        if (inCollection)
+        {
+            return Members(listFolder!, query, offered, user);
+        }
         var internalQuery = new InternalItemsQuery(user)
         {
             Recursive = query.Recursive || query.ParentId is null,
@@ -102,12 +109,6 @@ public sealed class CatalogService
         if (query.ParentId is { } within)
         {
             internalQuery.ParentId = within;
-
-            // A collection holds items from anywhere, so only those in offered libraries come back.
-            if (inCollection)
-            {
-                internalQuery.TopParentIds = offered.ToArray();
-            }
         }
         else if (!peopleOnly)
         {
@@ -163,6 +164,23 @@ public sealed class CatalogService
     {
         ArgumentNullException.ThrowIfNull(server);
         return Inside(itemId, Offered(server));
+    }
+
+    private static readonly string[] OutsideLibraries = { nameof(BaseItemKind.Person), nameof(BaseItemKind.BoxSet), nameof(BaseItemKind.Playlist) };
+
+    private QueryResult<BaseItemDto> Members(Folder folder, CatalogQuery query, HashSet<Guid> offered, User? user)
+    {
+        var kinds = query.IncludeItemTypes.Select(t => Enum.TryParse<BaseItemKind>(t, true, out var kind) ? (BaseItemKind?)kind : null).OfType<BaseItemKind>().ToHashSet();
+        var members = folder.GetLinkedChildren()
+            .Where(i => i is not null && (kinds.Count == 0 || kinds.Contains(i.GetBaseItemKind())))
+            .Where(i => user is null || i.IsVisible(user))
+            .Where(i => Inside(i.Id, offered))
+            .DistinctBy(i => i.Id)
+            .ToList();
+        var start = Math.Max(0, query.StartIndex);
+        var page = members.Skip(start).Take(Math.Clamp(query.Limit, 1, CatalogQuery.MaxLimit)).ToList();
+        var dtos = _dtos.GetBaseItemDtos(page, Options(query), user);
+        return new QueryResult<BaseItemDto>(start, members.Count, dtos);
     }
 
     private static HashSet<Guid> Offered(SourceServer server) =>

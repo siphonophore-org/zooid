@@ -419,7 +419,7 @@ public class LinkFallbackTests
             Key = key,
             Name = name ?? key,
             Url = $"http://{key}",
-            ApiKey = "k",
+            Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true },
             IsEnabled = enabled,
             Mode = mode,
             LibraryMappings = new List<LibraryMapping> { new() { SourceRootPath = sourceRoot, LocalRootPath = localRoot, IsEnabled = mappingOn } }
@@ -454,7 +454,7 @@ public class LinkFallbackTests
         public Factory(Peers peers) => _peers = peers;
 
         public SourceServerClient Create(SourceServer server)
-            => new(NullLogger<SourceServerClient>.Instance, new HttpClient(new Handler(_peers, server.Key)), server.Url, "k", "test", "0");
+            => new(NullLogger<SourceServerClient>.Instance, new HttpClient(new Handler(_peers, server.Key)), server.Url, "0");
     }
 
     private sealed class Handler : HttpMessageHandler
@@ -496,8 +496,6 @@ public class LinkFallbackTests
         public string PluginVersion => "0.0.0-test";
 
         public string DecryptApiKey(string protectedKey) => protectedKey;
-
-        public string ResolveRequestApiKey(string? requestApiKey, string? serverKey, string? requestUrl) => requestApiKey ?? string.Empty;
 
         public void SaveConfiguration()
         {

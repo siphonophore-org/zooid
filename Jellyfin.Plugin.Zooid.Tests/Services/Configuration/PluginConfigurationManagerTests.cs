@@ -72,22 +72,6 @@ public sealed class PluginConfigurationManagerTests : IDisposable
     }
 
     /// <summary>
-    /// A key typed into the page is used as typed, for any server and address, and a missing one is empty.
-    /// True: testing a new server or a new key uses exactly what the operator entered.
-    /// False: a typed key would be swapped for a stored one, or a missing key would throw.
-    /// </summary>
-    [Theory]
-    [InlineData("typed-key", "typed-key")]
-    [InlineData("", "")]
-    [InlineData(null, "")]
-    public void ResolveRequestApiKey_TypedKey_IsReturnedAsTyped(string? typed, string expected)
-    {
-        var resolved = _manager.ResolveRequestApiKey(typed, "any-server", "https://anywhere.example");
-
-        Assert.Equal(expected, resolved);
-    }
-
-    /// <summary>
     /// This server's name is the one set in Jellyfin, and the machine's name when none is set.
     /// True: a peer sees a name for this server either way.
     /// False: a server with no name set would send an empty device name.

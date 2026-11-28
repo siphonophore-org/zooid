@@ -46,19 +46,19 @@ test('t.plural writes the one form for one and the many form for every other cou
     assert.equal(shared.t.plural(3, 'ToastItemsIgnoredOne', 'ToastItemsIgnoredMany'), '3 items ignored.');
 });
 
-test('scanServers keeps enabled Pull and Sync servers that have a Server URL and API Key, in order', function () {
+test('scanServers keeps enabled Pull and Sync servers that are connected, in order', function () {
     var config = {
         Servers: [
-            { Key: 'a', Url: 'http://a', ApiKey: 'k', Mode: 'Pull' },
-            { Key: 'b', Url: 'http://b', ApiKey: 'k', Mode: 'Push' },
-            { Key: 'c', Url: 'http://c', ApiKey: 'k', Mode: 'Sync' },
-            { Key: 'd', Url: 'http://d', ApiKey: 'k', IsEnabled: false },
-            { Key: 'e', Url: '', ApiKey: 'k' },
-            { Key: 'f', Url: 'http://f', ApiKey: '' },
-            { Key: 'g', Url: 'http://g', ApiKey: 'k' },
-            { Key: 'h', Url: 'http://h', ApiKey: 'k', Mode: 0 },
-            { Key: 'i', Url: 'http://i', ApiKey: 'k', Mode: 1 },
-            { Key: 'j', Url: 'http://j', ApiKey: 'k', Mode: 2 },
+            { Key: 'a', Url: 'http://a', Identity: { Accepted: true }, Mode: 'Pull' },
+            { Key: 'b', Url: 'http://b', Identity: { Accepted: true }, Mode: 'Push' },
+            { Key: 'c', Url: 'http://c', Identity: { Accepted: true }, Mode: 'Sync' },
+            { Key: 'd', Url: 'http://d', Identity: { Accepted: true }, IsEnabled: false },
+            { Key: 'e', Url: '', Identity: { Accepted: true } },
+            { Key: 'f', Url: 'http://f', Identity: { Accepted: false } },
+            { Key: 'g', Url: 'http://g', Identity: { Accepted: true } },
+            { Key: 'h', Url: 'http://h', Identity: { Accepted: true }, Mode: 0 },
+            { Key: 'i', Url: 'http://i', Identity: { Accepted: true }, Mode: 1 },
+            { Key: 'j', Url: 'http://j', Identity: { Accepted: true }, Mode: 2 },
             null
         ]
     };
@@ -73,9 +73,9 @@ test('scanServers returns an empty list for a missing config', function () {
 test('allLibraryMappings and allUserMappings gather only the servers that scan', function () {
     var config = {
         Servers: [
-            { Key: 'a', Url: 'u', ApiKey: 'k', LibraryMappings: [{ Id: 1 }], UserMappings: [{ Id: 'u1' }] },
-            { Key: 'b', Url: 'u', ApiKey: 'k', Mode: 'Push', LibraryMappings: [{ Id: 2 }], UserMappings: [{ Id: 'u2' }] },
-            { Key: 'c', Url: 'u', ApiKey: 'k', Mode: 'Sync', LibraryMappings: [{ Id: 3 }] }
+            { Key: 'a', Url: 'u', Identity: { Accepted: true }, LibraryMappings: [{ Id: 1 }], UserMappings: [{ Id: 'u1' }] },
+            { Key: 'b', Url: 'u', Identity: { Accepted: true }, Mode: 'Push', LibraryMappings: [{ Id: 2 }], UserMappings: [{ Id: 'u2' }] },
+            { Key: 'c', Url: 'u', Identity: { Accepted: true }, Mode: 'Sync', LibraryMappings: [{ Id: 3 }] }
         ]
     };
     assert.deepEqual(shared.allLibraryMappings(config), [{ Id: 1 }, { Id: 3 }]);
@@ -84,9 +84,9 @@ test('allLibraryMappings and allUserMappings gather only the servers that scan',
 
 test('serverFor finds a server by key and falls back to the first scan server', function () {
     var config = { Servers: [
-        { Key: 'push', Url: 'u', ApiKey: 'k', Mode: 'Push' },
-        { Key: 'first', Url: 'u', ApiKey: 'k' },
-        { Key: 'second', Url: 'u', ApiKey: 'k' }
+        { Key: 'push', Url: 'u', Identity: { Accepted: true }, Mode: 'Push' },
+        { Key: 'first', Url: 'u', Identity: { Accepted: true } },
+        { Key: 'second', Url: 'u', Identity: { Accepted: true } }
     ] };
     assert.equal(shared.serverFor(config, 'second').Key, 'second');
     assert.equal(shared.serverFor(config, 'push').Key, 'push');
@@ -104,22 +104,21 @@ test('serverDisplayName prefers the name, then the reported name, then the Serve
 });
 
 test('serverNameFor names the server a row came from', function () {
-    var config = { Servers: [{ Key: 'a', Name: 'Alpha', Url: 'u', ApiKey: 'k' }] };
+    var config = { Servers: [{ Key: 'a', Name: 'Alpha', Url: 'u', Identity: { Accepted: true } }] };
     assert.equal(shared.serverNameFor(config, 'a'), 'Alpha');
     assert.equal(shared.serverNameFor({ Servers: [] }, 'a'), 'Source');
 });
 
-test('requestFor builds the request body and lets an override replace the API Key', function () {
-    var server = { Url: 'http://a', ApiKey: 'stored', Key: 'k1', AllowPrivateNetwork: false, AuthenticatedUserId: 'u1' };
-    assert.deepEqual(shared.requestFor(server), { ServerUrl: 'http://a', ApiKey: 'stored', ServerKey: 'k1', AllowPrivateNetwork: false, AuthenticatedUserId: 'u1' });
-    assert.equal(shared.requestFor(server, 'typed').ApiKey, 'typed');
+test('requestFor names only the configured server, which this server resolves to its connection', function () {
+    var server = { Url: 'http://a', ApiKey: 'stored', Key: 'k1', AllowPrivateNetwork: false };
+    assert.deepEqual(shared.requestFor(server), { ServerKey: 'k1' });
 });
 
-test('requestFor allows a private network address unless it is turned off, and sends no user when there is none', function () {
-    var body = shared.requestFor({ Url: 'http://a', Key: 'k1' });
-    assert.equal(body.AllowPrivateNetwork, true);
-    assert.equal(body.ApiKey, '');
-    assert.equal(body.AuthenticatedUserId, null);
+test('isConnected is true only for a server with a Server URL and an accepted identity', function () {
+    assert.equal(shared.isConnected({ Url: 'http://a', Identity: { Accepted: true } }), true);
+    assert.equal(shared.isConnected({ Url: 'http://a', Identity: { Accepted: false } }), false);
+    assert.equal(shared.isConnected({ Url: 'http://a', ApiKey: 'k' }), false);
+    assert.equal(shared.isConnected({ Identity: { Accepted: true } }), false);
 });
 
 // configEvents
@@ -251,8 +250,8 @@ test('proxyImage asks the image proxy for the item on its server, and for a user
     await shared.proxyImage('user-1', true, '')();
 
     assert.equal(item, 'picture');
-    assert.deepEqual(asked[0], { path: 'Sync/ImageProxy', params: { itemId: 'item-1', user: 'false', maxHeight: 80, serverKey: 'k' } });
-    assert.deepEqual(asked[1], { path: 'Sync/ImageProxy', params: { itemId: 'user-1', user: 'true', maxHeight: 80 } });
+    assert.deepEqual(asked[0], { path: 'Zooid/ImageProxy', params: { itemId: 'item-1', user: 'false', maxHeight: 80, serverKey: 'k' } });
+    assert.deepEqual(asked[1], { path: 'Zooid/ImageProxy', params: { itemId: 'user-1', user: 'true', maxHeight: 80 } });
 });
 
 test('proxyImage fails its loader when the proxy answers with an error, so the placeholder stays', async function () {
