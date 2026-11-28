@@ -806,5 +806,9 @@
   "HeaderEndConnection": "End the connection",
   "HelpEndConnection": "Disconnect stops syncing with this server. Either server can connect again with a new join code. Block also refuses this server until you unblock it.",
   "LabelDepots": "Depots",
-  "LabelServers": "Servers"
+  "LabelServers": "Servers",
+  "HelpDefaultOfferedLibraries": "The libraries offered to every connection that takes the default.",
+  "HelpOfferDefaultLibraries": "Offers the default libraries set under Settings, This server. Turn off to pick this connection's own.",
+  "LabelDefaultOfferedLibraries": "Default offered libraries",
+  "LabelOfferDefaultLibraries": "Offer the default libraries"
 }

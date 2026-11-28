@@ -419,6 +419,25 @@ test('the Enabled and Sync types switches are large checkboxes, and turning one 
     assert.equal(den.SyncContent, true);
 });
 
+test('a connection that takes the default libraries hides its own list and saves the default, and turning it off shows the list', async function () {
+    var opened = await openPage({ edit: function (c) { c.DefaultOfferedLibraryIds = ['lib2']; c.Servers.find(function (x) { return x.Key === 'den'; }).OfferDefaultLibraries = true; } });
+    var editor = await openEditor(opened, 'Den');
+    var tile = Array.from(editor.querySelectorAll('.stolon-checkbox.stolon-large')).find(function (t) { return /Offer the default libraries/.test(t.textContent); });
+    assert.ok(tile, 'the switch shows');
+    var list = Array.from(editor.querySelectorAll('.stolon-check-row')).find(function (r) { return /Shows/.test(r.textContent) && !r.classList.contains('stolon-large'); });
+    assert.ok(list, 'the own list has a row for each library');
+    assert.ok(list.closest('.stolon-hidden'), 'the own list is hidden');
+    button(editor, 'Save').click();
+    await settle(30);
+    var den = opened.saves[opened.saves.length - 1].Servers.find(function (s) { return s.Key === 'den'; });
+    assert.equal(den.OfferDefaultLibraries, true);
+    assert.deepEqual(den.OfferedLibraryIds, ['lib2']);
+    var input = tile.querySelector('input');
+    input.checked = false;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    assert.equal(list.closest('.stolon-hidden'), null);
+});
+
 test('disconnecting asks first, then cuts the connection, and the editor says what Disconnect and Block do', async function () {
     var opened = await openPage();
     var editor = await openEditor(opened, 'Den');

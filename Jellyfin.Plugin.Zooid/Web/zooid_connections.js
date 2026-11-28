@@ -852,6 +852,15 @@ export default function (view) {
         // Offered libraries
         var offeredSection = editorSection(body, tr('HeaderOfferedLibraries'), 'share', false);
         offeredSection.content.appendChild(help(tr('HelpOfferedLibraries')));
+        // A connection takes the default libraries set under Settings, or a list of its own.
+        var offerDefault = zooidModule.createCheckbox({
+            size: 'large',
+            label: tr('LabelOfferDefaultLibraries'),
+            description: tr('HelpOfferDefaultLibraries'),
+            checked: server.OfferDefaultLibraries === true,
+            onChange: reflectOffered
+        });
+        offeredSection.content.appendChild(offerDefault.element);
         var offered = zooidModule.createCheckboxList({
             items: localLibraries,
             idKey: 'Id',
@@ -863,6 +872,13 @@ export default function (view) {
             renderRow: function (lib) { return { label: lib.Name, sublabel: (lib.Locations || []).join(', ') }; }
         });
         offeredSection.content.appendChild(offered.element);
+
+        // reflectOffered
+        // Shows the connection's own list only while it does not take the default.
+        function reflectOffered() {
+            offered.element.classList.toggle('stolon-hidden', offerDefault.getValue());
+        }
+        reflectOffered();
 
         // Linking, for Push and Sync, since a Pull connection never links here. A holder also serves its pool cache
         // to every connection, under the same limits.
@@ -1010,7 +1026,8 @@ export default function (view) {
                     SyncPeople: syncPeople.getValue(),
                     ReaderRating: rating.getValue() || 'Medium',
                     PlaysAsUserId: playsAs.getValue() || '',
-                    OfferedLibraryIds: offered.getValue(),
+                    OfferDefaultLibraries: offerDefault.getValue(),
+                    OfferedLibraryIds: offerDefault.getValue() ? (config.DefaultOfferedLibraryIds || []) : offered.getValue(),
                     AllowLinking: allowLinking.getValue(),
                     LinkMaxStreams: count(maxStreams),
                     LinkMaxStreamsPerViewer: count(perViewer),

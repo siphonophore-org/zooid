@@ -17,6 +17,7 @@ While this server has no address of its own, the page says "Add this server's ad
 * **Server URLs** are the addresses other servers use to reach this one, the main one first. A join code carries the first one unless you name another, and a join or introduction hands all of them to the other server.
 * **Plays as** is the local user that reads, plays, and downloads from other servers show under. Each connection can name its own user instead. See [Plays As](#plays-as).
 * **Manager** is the one connection that may introduce this server without asking. Its introduction requests and introductions are accepted as they arrive. **None** leaves every one to you.
+* **Default offered libraries** are the libraries here offered to every connection that takes the default. A connection that joins takes it.
 
 ## Server IDs and Fingerprints
 
@@ -105,7 +106,7 @@ A connection's row shows its rank, name, fingerprint, and Server URL, with a bad
 
 ![A connection's editor](screenshots/settings/Connection.png)
 
-A connection that joins starts as **Sync** and **Enabled**, takes the other server's **Server URLs** as its **Server URL** and **Alternative URLs**, and offers it no libraries.
+A connection that joins starts as **Sync** and **Enabled**, takes the other server's **Server URLs** as its **Server URL** and **Alternative URLs**, and offers it the **Default offered libraries**.
 
 ### General
 
@@ -125,7 +126,9 @@ A connection that joins starts as **Sync** and **Enabled**, takes the other serv
 
 ### Offered Libraries
 
-**Offered libraries** lists the libraries here that this connection may map. A library that is not offered is never listed to that server, and no file, image, item, link, copy, or segment of it is served or named. A connection offers nothing until you pick libraries here.
+**Offered libraries** lists the libraries here that this connection may map. A library that is not offered is never listed to that server, and no file, image, item, link, copy, or segment of it is served or named.
+
+**Offer the default libraries** offers the **Default offered libraries** set under **Settings > This server**, and follows each change to them. A connection that joins starts with it on. Turn it off to pick this connection's own libraries in the list below it.
 
 ### Linking
 

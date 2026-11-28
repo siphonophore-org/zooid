@@ -432,7 +432,20 @@ export default function (view) {
             role: zooidModule.createSelectField({ label: tr('LabelRole'), help: tr('HelpRole'), options: [{ value: 'Server', text: tr('TabServer') }, { value: 'Depot', text: tr('RoleDepot') }] }),
             ownUrls: zooidModule.createStringList({ reorder: true, placeholder: 'https://jellyfin.example.com', inputLabel: tr('LabelServerUrls'), emptyText: tr('EmptyServerUrls'), onChange: bar }),
             playsAs: zooidModule.createUserSelector({ includeEmptyOption: true, emptyLabel: tr('None'), fetchUsers: function () { return ApiClient.fetch({ url: ApiClient.getUrl('Users'), type: 'GET', dataType: 'json' }); }, onChange: bar }),
-            manager: zooidModule.createSelectField({ label: tr('LabelManager'), help: tr('HelpManager'), options: [] })
+            manager: zooidModule.createSelectField({ label: tr('LabelManager'), help: tr('HelpManager'), options: [] }),
+            offered: zooidModule.createCheckboxList({
+                fetchItems: function () {
+                    return ApiClient.fetch({ url: ApiClient.getUrl('Library/VirtualFolders'), type: 'GET', dataType: 'json' }).then(function (folders) {
+                        return (folders || []).map(function (f) { return { Id: f.ItemId, Name: f.Name, Locations: f.Locations || [] }; });
+                    });
+                },
+                idKey: 'Id',
+                searchKeys: ['Name'],
+                placeholder: tr('PlaceholderSearchLibraries'),
+                emptyMessage: tr('EmptyLibraries'),
+                renderRow: function (lib) { return { label: lib.Name, sublabel: (lib.Locations || []).join(', ') }; },
+                onChange: bar
+            })
         };
         function labeled(label, control, text) {
             var wrap = document.createElement('div');
@@ -453,6 +466,7 @@ export default function (view) {
         host.appendChild(labeled(tr('LabelServerUrls'), fields.ownUrls.element, tr('HelpServerUrls')));
         host.appendChild(labeled(tr('LabelPlaysAs'), fields.playsAs.element, tr('HelpPlaysAs')));
         host.appendChild(fields.manager.element);
+        host.appendChild(labeled(tr('LabelDefaultOfferedLibraries'), fields.offered.element, tr('HelpDefaultOfferedLibraries')));
         return fields;
     }
 
@@ -473,6 +487,10 @@ export default function (view) {
         apiRequest('Connections', 'GET').then(function (overview) {
             thisServer.fingerprint.setValue((overview && overview.Fingerprint) || '');
         }).catch(function () { return null; });
+        Promise.resolve(thisServer.offered.ready).then(function () {
+            thisServer.offered.setValue(config.DefaultOfferedLibraryIds || []);
+            saveBars.clean();
+        }).catch(function () { return null; });
     }
 
     function saveThisServer() {
@@ -481,7 +499,8 @@ export default function (view) {
             Role: thisServer.role.getValue() || 'Server',
             OwnUrls: thisServer.ownUrls.getValue(),
             PlaysAsUserId: thisServer.playsAs.getValue() || '',
-            ManagerServerId: thisServer.manager.getValue() || ''
+            ManagerServerId: thisServer.manager.getValue() || '',
+            DefaultOfferedLibraryIds: thisServer.offered.getValue()
         };
         return saveSection(function (config) {
             Object.keys(values).forEach(function (field) { config[field] = values[field]; });

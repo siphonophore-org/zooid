@@ -81,6 +81,32 @@ test('This server fills from the config and the fingerprint, and saves its role,
     assert.deepEqual(saved.OwnUrls, ['https://home.example.com']);
 });
 
+test('This server lists the libraries here with the default offered ones picked, and saves a change to them', async function () {
+    var opened = await openPage({
+        config: { Servers: [], DefaultOfferedLibraryIds: ['lib1'] },
+        ids: ['thisServerContent', 'thisServerFields'],
+        answer: function (options) {
+            if (options.url === 'Zooid/Connections') return Promise.resolve({ Fingerprint: 'ZZZZ-YYYY-XXXX' });
+            if (options.url.indexOf('Library/VirtualFolders') >= 0) return Promise.resolve([{ ItemId: 'lib1', Name: 'Films', Locations: ['/m/films'] }, { ItemId: 'lib2', Name: 'Shows', Locations: ['/m/shows'] }]);
+            if (options.url.indexOf('Users') >= 0) return Promise.resolve([]);
+            return Promise.resolve({});
+        }
+    });
+    await settle(30);
+    var fields = opened.view.querySelector('#thisServerFields');
+    assert.match(fields.textContent, /Default offered libraries/);
+    var boxes = Array.from(fields.querySelectorAll('.stolon-check-row input[type="checkbox"]'));
+    assert.equal(boxes.length, 2);
+    assert.deepEqual(boxes.map(function (b) { return b.checked; }), [true, false]);
+    boxes[1].checked = true;
+    boxes[1].dispatchEvent(new Event('change', { bubbles: true }));
+    var saved = null;
+    globalThis.ApiClient.updatePluginConfiguration = function (id, config) { saved = config; return Promise.resolve(); };
+    saveButton(opened.view, 'thisServerContent').click();
+    await settle(30);
+    assert.deepEqual(saved.DefaultOfferedLibraryIds.slice().sort(), ['lib1', 'lib2']);
+});
+
 test('a config that cannot be loaded shows an error on the page status and never opens an alert', async function () {
     var opened = await openPage({ fail: true });
     var status = opened.view.querySelector('#settingsStatus');
