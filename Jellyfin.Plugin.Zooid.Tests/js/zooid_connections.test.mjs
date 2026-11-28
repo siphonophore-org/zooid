@@ -403,6 +403,22 @@ test('a failed read of their libraries offers to try again, and a retry draws th
     assert.ok(field(editor, 'Their library'), 'the mappings are drawn');
 });
 
+test('the Enabled and Sync types switches are large checkboxes, and turning one off saves', async function () {
+    var opened = await openPage();
+    var editor = await openEditor(opened, 'Den');
+    var tiles = Array.from(editor.querySelectorAll('.stolon-checkbox.stolon-large'));
+    var names = tiles.map(function (t) { return t.querySelector('.stolon-check-label').textContent; });
+    ['Enabled', 'Content', 'Metadata', 'People'].forEach(function (name) { assert.ok(names.indexOf(name) >= 0, name + ' is a large checkbox'); });
+    var people = tiles[names.indexOf('People')].querySelector('input');
+    people.checked = false;
+    people.dispatchEvent(new Event('change', { bubbles: true }));
+    button(editor, 'Save').click();
+    await settle(30);
+    var den = opened.saves[opened.saves.length - 1].Servers.find(function (s) { return s.Key === 'den'; });
+    assert.equal(den.SyncPeople, false);
+    assert.equal(den.SyncContent, true);
+});
+
 test('cutting a connection asks first, then cuts it', async function () {
     var opened = await openPage();
     var editor = await openEditor(opened, 'Den');

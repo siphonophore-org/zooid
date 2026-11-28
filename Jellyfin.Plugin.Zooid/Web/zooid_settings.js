@@ -523,6 +523,7 @@ export default function (view) {
     // the switch as it changes. A load sets the switches in code, so it paints them again. Sections with no switch
     // keep the accent.
     function paintSwitchTiles() {
+        Object.keys(bigChecks).forEach(function (id) { bigChecks[id].setValue(getEl(id).checked); });
         if (tileSwitches) {
             tileSwitches.forEach(function (handle) { handle.refresh(); });
             return;
@@ -535,7 +536,28 @@ export default function (view) {
         });
     }
 
+    // Each sync type's master switch is a large checkbox, built over the plain one in the page so its id stays.
+    var bigChecks = {};
+    function buildBigChecks() {
+        ['chkEnableContentSync', 'chkEnableMetadataSync', 'chkEnablePeopleSync'].forEach(function (id) {
+            var input = getEl(id);
+            var container = input && input.closest('.checkboxContainer');
+            if (!container) return;
+            var label = container.querySelector('.checkboxLabel');
+            var help = container.querySelector('.fieldDescription');
+            var big = zooidModule.createCheckbox({
+                size: 'large',
+                id: id,
+                label: label ? ZooidShared.t.tr(label.getAttribute('data-str')) : '',
+                description: help ? ZooidShared.t.tr(help.getAttribute('data-str')) : ''
+            });
+            container.parentNode.replaceChild(big.element, container);
+            bigChecks[id] = big;
+        });
+    }
+
     function bindPage() {
+        buildBigChecks();
         ZooidShared.initCollapsibles();
 
         // Each section ends in its own Save Bar.

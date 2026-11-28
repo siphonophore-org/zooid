@@ -809,7 +809,7 @@ export default function (view) {
         // General
         var general = editorSection(body, tr('General'), 'tune', true);
         var name = zooidModule.createInputField({ label: tr('LabelName'), help: tr('HelpServerName'), value: server.Name || '', placeholder: server.ServerName || server.Url || '' });
-        var enabled = zooidModule.createCheckboxField({ label: tr('OptionEnabled'), help: tr('HelpServerEnabled'), checked: server.IsEnabled !== false });
+        var enabled = zooidModule.createCheckbox({ size: 'large', label: tr('OptionEnabled'), description: tr('HelpServerEnabled'), checked: server.IsEnabled !== false });
         general.content.appendChild(name.element);
         general.content.appendChild(enabled.element);
         general.content.appendChild(make('h3', 'stolon-subsection-title', null, tr('HeaderDirection')));
@@ -826,10 +826,10 @@ export default function (view) {
         general.content.appendChild(direction.element);
         general.content.appendChild(make('h3', 'stolon-subsection-title', null, tr('HeaderSyncTypes')));
         general.content.appendChild(help(tr('HelpSyncTypes')));
-        var types = make('div', 'stolon-check-grid');
-        var syncContent = zooidModule.createCheckboxField({ label: tr('SyncTypeContent'), checked: server.SyncContent !== false });
-        var syncMetadata = zooidModule.createCheckboxField({ label: tr('LabelMetadata'), checked: server.SyncMetadata !== false });
-        var syncPeople = zooidModule.createCheckboxField({ label: tr('People'), checked: server.SyncPeople !== false });
+        var types = make('div', 'zooid-check-tiles');
+        var syncContent = zooidModule.createCheckbox({ size: 'large', label: tr('SyncTypeContent'), checked: server.SyncContent !== false });
+        var syncMetadata = zooidModule.createCheckbox({ size: 'large', label: tr('LabelMetadata'), checked: server.SyncMetadata !== false });
+        var syncPeople = zooidModule.createCheckbox({ size: 'large', label: tr('People'), checked: server.SyncPeople !== false });
         [syncContent, syncMetadata, syncPeople].forEach(function (f) { types.appendChild(f.element); });
         general.content.appendChild(types);
         var rank = zooidModule.createSelectField({
@@ -933,7 +933,9 @@ export default function (view) {
                         { key: 'SplitRule', label: tr('LabelSplitRule'), type: 'select', options: choices(SPLIT_RULES, ['SplitRuleBalanced', 'SplitRuleFillInOrder']), visible: function (item) { return (item.SplitRootPaths || []).length > 0; } },
                         { key: 'VersionRule', label: tr('LabelVersionRule'), type: 'select', options: choices(VERSION_RULES, ['VersionRuleHighestQuality', 'VersionRuleSmallest', 'OptionNewest', 'OptionRanked', 'VersionRuleKeepWhatIHave']) },
                         { key: 'VersionsPerTitle', label: tr('LabelVersionsPerTitle'), type: 'select', options: [{ value: '0', label: tr('VersionsAsTheyCame') }].concat([1, 2, 3, 4, 5].map(function (n) { return { value: String(n), label: String(n) }; })) },
-                        { key: 'IsEnabled', label: tr('OptionEnabled'), type: 'toggle' }
+                        { key: 'IsEnabled', label: '', type: 'custom', render: function (value, change) {
+                            return zooidModule.createCheckbox({ size: 'large', label: tr('OptionEnabled'), checked: value !== false, onChange: function () { change(); } });
+                        } }
                     ]
                 });
                 mappingsSection.content.appendChild(mappings.element);

@@ -576,3 +576,8 @@ div:not(.zooid-form-row) + .zooid-form-row {
 /* A table's record count on its reset row, at the end of the row just before its Reset button. */
 /* Example: <div class="stolon-reset-row">…<span class="stolon-badge stolon-blue zooid-table-count">12 records</span><button></button></div> */
 .stolon-reset-row > .zooid-table-count { margin-left: auto; margin-right: var(--stolon-gap-narrow); flex: none; }
+
+/* zooid-check-tiles */
+/* Large checkboxes side by side, each taking an even share of the row and wrapping when it runs out */
+/* Example: <div class="zooid-check-tiles"><label class="stolon-check-row stolon-checkbox stolon-large">...</label></div> */
+.zooid-check-tiles { display: flex; flex-wrap: wrap; gap: var(--stolon-gap-narrow); margin-bottom: var(--stolon-gap-narrow); }
