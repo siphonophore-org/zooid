@@ -7,45 +7,66 @@ The agreed name for every concept in this plugin. The UI, the docs, messages, an
 * Never use a word from the **Not** column for the concept.
 * Add a term here before it appears anywhere else. Rename it here first when it changes, then everywhere in the same commit.
 
-## Servers
+## Servers and Connections
 
 | Term | Meaning | In Code | Not |
 | :--- | :--- | :--- | :--- |
-| Server | A Jellyfin server that runs, or is set up with, Zooid | `SourceServer` for an entry | Node, instance, host |
+| Server | Role: a Jellyfin server with users that runs Zooid, plays, and syncs | `ServerRole.Server` | Node, instance, host |
+| Depot | Role: a server with no users that stores files and ships them | `ServerRole.Depot` | Seed, edge |
 | This server | The server whose dashboard is open | Local | Destination, target |
-| Source | A server this one reads files or data from | `SourceServer` | Parent, origin, upstream |
-| Peer | A server that also runs Zooid and talks to this one. Used in the API docs and code, not the UI | `Peer*` | Partner, remote |
-| Pool | Every server that syncs with each other | | Cluster, mesh, network |
-| Server entry | One server's settings on the **Servers** page | `SourceServer` | Connection, profile |
-| Server URL | The base address this server uses to reach another | `Url` | Address, host, endpoint |
-| External URL | The address a browser uses for that server, when it differs | `ExternalUrl` | Public URL |
-| Allow private network address | Lets a server entry use a loopback or LAN address | `AllowPrivateNetwork` | Allow LAN, local address |
-| API Key | A Jellyfin key for another server | `ApiKey` | Token, Api Key, API key |
-| Rank | A server's place in the **Servers** list. Higher wins ties | Order in `SourceServers` | Priority, weight |
+| Connection | Two servers that accepted each other. Every call between them is signed | `SourceServer` with `Identity` | Pairing, peer, server entry |
+| Source | A connection this one reads files or data from | `SourceServer` | Parent, origin, upstream |
+| Peer | A connected server, in the API docs and code, not the UI | `Peer*` | Partner, remote |
+| Server ID | A hash of a server's signing key, so it cannot be claimed without the key | `ServerId`, `PeerId` | Jellyfin ID |
+| Fingerprint | The short form of a server ID admins compare | `ServerIds.Fingerprint` | Code, hash |
+| Join code | A one-time code that starts a connection | `JoinCode` | Invite, token |
+| Introduction | A connection offering a friend a connection to another, which both must accept | `IntroductionTicket` | Referral |
+| Manager | The one connection a server or depot hands its decisions to | `ManagerServerId` | Owner, admin |
+| Block server | Refuses a server ID until it is unblocked | `BlockedServerIds` | Ban |
+| Server URL | The address this server uses to reach another, and the addresses others use for this one | `Url`, `OwnUrls` | Address, host, endpoint |
+| Alternative URLs | More addresses for a connection, tried in order after its Server URL | `AlternativeUrls` | Fallback, mirror |
+| Allow private network address | Lets an address be a loopback, LAN, or WireGuard address | `AllowPrivateNetwork` | Allow LAN, local address |
+| Address lock | The addresses a connection may call this server from. None means anywhere | `AddressLock` | Whitelist, IP filter |
+| Plays as | The local user a connection's plays and downloads show under | `PlaysAsUserId` | Guest, fallback user |
+| Reader rating | How this server rates a connection that reads from it: None, Low, Medium, or High | `ReaderRating` | Priority, weight |
+| Rank | A connection's place in the **Connections** list. Higher wins ties | Order in `Servers` | Priority, weight |
 
 ## Directions
 
 | Term | Meaning | In Code | Not |
 | :--- | :--- | :--- | :--- |
-| Direction | Which way changes travel between this server and another | `ServerMode` | Mode, role |
+| Direction | Which way changes travel over a connection | `ServerMode` | Mode, role |
 | Pull | This server reads from that one on a schedule | `ServerMode.Pull` | Download, mirror |
 | Push | This server sends its changes to that one as they happen | `ServerMode.Push` | Upload |
-| Sync | Both ways, for a pool of equals | `ServerMode.Sync` | Two way, bidirectional |
-| Paired | Two servers that list each other and share a secret | | Linked, trusted |
+| Sync | Both ways, for equals | `ServerMode.Sync` | Two way, bidirectional |
 | Protocol | The numbered wire format two servers must share to exchange changes | Protocol version | API version |
 
 ## Mappings and Libraries
 
 | Term | Meaning | In Code | Not |
 | :--- | :--- | :--- | :--- |
-| Library mapping | Which library on another server fills which library here | `LibraryMapping` | Library link, library pair |
-| User mapping | Which user on another server is which user here | `UserMapping` | User link |
-| Unmapped users | Users here with no mapping, and who they stream as on the source | | Guests |
-| Root folder | The folder a mapped library starts at. Files match by path under it | | Stolon path, library path |
+| Offered library | A library this server lets a connection map | `OfferedLibraryIds` | Share, export |
+| Library mapping | Which offered library of a connection fills which library and path here | `LibraryMapping` | Library link, library pair |
+| Root folder | The folder a mapped library starts at. Files match by path under it | `LocalRootPath` | Stolon path, library path |
+| Split | A library mapping that fills more than one path here | `SplitRootPaths` | Spread, stripe |
+| Split rule | How a split picks the path for a new title folder: **Balanced** or **Fill in order** | `SplitRule` | Strategy, mode |
+| Title folder | The first folder under a mapped path, which holds one show or film. It is never split | `PathPlacement.TitleFolder` | Item folder |
+| Version rule | Which version of a title a mapping keeps when connections offer different files | `VersionRule` | Precedence, quality mode |
+| Versions per title | How many versions a mapping keeps side by side, or **As it came** | `VersionsPerTitle` | Keep both |
 | Storage | How a library mapping keeps its files, as **Copy** or **Link** | | Mode, sync type |
 | Copy | A full file downloaded to this server | | Download, local file |
 | Library filter | **Allow all**, a **Whitelist**, or a **Blacklist** of files, collections, and playlists | `LibraryFilterMode` | Rule, include list |
-| Whitelist | The users and locations that may call this server's sync routes. Also a Library filter mode | `PeerCallerGrant` | Allow list |
+| Whitelist | A library filter mode that keeps only what it names | `LibraryFilterMode.Whitelist` | Allow list |
+
+## Files
+
+| Term | Meaning | In Code | Not |
+| :--- | :--- | :--- | :--- |
+| Piece list | The SHA-256 of each 1 MiB of a file | `PieceList` | Checksum |
+| File ID | A file's size and a hash of its piece list, the same on every server for the same bytes | `PieceList.FileId` | Fingerprint, hash |
+| Came from | The connection a file arrived through, and the server it was first added on | `FileOrigin` | Origin chain |
+| Deleted here by hand | A file or title a user removed, which no connection brings back until it is queued again | `HandDeletionStore` | Tombstone |
+| No room | A title that fits no path of its split, which waits until one has room | | Full, blocked |
 
 ## Syncing
 
@@ -67,7 +88,7 @@ The agreed name for every concept in this plugin. The UI, the docs, messages, an
 | Stamp | The server and time of the edit a value came from | `ObjectVersion` | Version tag, timestamp |
 | Approvals | Whether new and changed files download on their own, wait, or are left alone | | Confirmations |
 | Removed files | What happens to a local file once its item is gone from the source | | Deletions, orphans |
-| Metadata provider | Zooid as a Jellyfin metadata and image fetcher that reads from the servers this one pulls from | `PeerMetadataSource` | Fetcher, scraper |
+| Metadata provider | Zooid as a Jellyfin metadata and image fetcher that reads from the connections this one pulls from | `PeerMetadataSource` | Fetcher, scraper |
 | Media segment provider | Zooid as a Jellyfin media segment provider that copies segments from the same file on the servers this one pulls from | `PeerSegmentProvider` | Segment plugin, intro provider |
 | Media segment | A marked part of a file, such as an intro or credits, as Jellyfin names it | `MediaSegmentDto` | Chapter, marker, skip |
 | Recycling bin | The folder removed and replaced files move to when it is on | | Trash, recycle bin |
