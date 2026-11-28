@@ -144,10 +144,6 @@ public class ConnectionsController : ControllerBase
         {
             return Ok(new ConnectResult(400, ex.Message));
         }
-        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException)
-        {
-            return Ok(new ConnectResult(502, "That server could not be reached. Try again later."));
-        }
     }
 
     /// <summary>
@@ -227,8 +223,18 @@ public class ConnectionsController : ControllerBase
             switch (kind)
             {
                 case PendingKind.Join:
-                    var pending = _store.Load().Pending.FirstOrDefault(p => p.Kind == PendingKind.Join && p.ServerId == serverId)
+                    var state = _store.Load();
+                    var pending = state.Pending.FirstOrDefault(p => p.Kind == PendingKind.Join && p.ServerId == serverId)
                         ?? throw new InvalidOperationException("No join from that server is waiting.");
+
+                    // The joiner finishes with its code, so a join whose code ran out could never finish on its side.
+                    var code = state.Codes.FirstOrDefault(c => c.CodeId == pending.CodeId);
+                    if (code is null || code.ExpiresUnix <= _time.GetUtcNow().ToUnixTimeSeconds())
+                    {
+                        _store.Update(s => s.Pending.RemoveAll(p => p.Kind == PendingKind.Join && p.ServerId == serverId));
+                        throw new InvalidOperationException("That join's code has run out or was withdrawn. Make a new join code for that server.");
+                    }
+
                     _book.Accept(new PublicIdentity(pending.ServerId, pending.SigningPublicKey, pending.ExchangePublicKey, pending.InstallMarker), pending.Name, pending.Role, pending.Urls, pending.AllowPrivateNetwork);
                     _store.Update(s => s.Pending.RemoveAll(p => p.Kind == PendingKind.Join && p.ServerId == serverId));
                     return Ok(new ConnectResult(200, "Accepted. The join finishes the next time that server asks."));

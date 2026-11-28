@@ -95,6 +95,34 @@ public sealed class ConnectionsControllerTests : IDisposable
         Assert.Equal(2, Page(controller.Rows(skip: 1, take: 2)).Items.Count);
     }
 
+    /// <summary>
+    /// A waiting join accepts while its code is good and finishes on both sides, and one whose code ran out is refused and dropped.
+    /// True: accepting a join always ends with both servers connected, or says why it cannot.
+    /// False: a late accept would leave the connection on one side only, since the joiner can no longer finish.
+    /// </summary>
+    /// <param name="late">Whether the code runs out before the admin accepts.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async System.Threading.Tasks.Task Accept_Join_OnlyWhileItsCodeIsGood(bool late)
+    {
+        var a = _network.Add("a");
+        var b = _network.Add("b");
+        await b.Joins.JoinAsync(a.Joins.MakeCode(null, acceptOnUse: false).Encode(), false, System.Threading.CancellationToken.None);
+        if (late)
+        {
+            _network.Clock.Advance(TimeSpan.FromDays(2));
+        }
+
+        var outcome = Assert.IsType<ConnectResult>(Assert.IsType<OkObjectResult>((await Controller(a).Accept(PendingKind.Join, b.ServerId, null, System.Threading.CancellationToken.None)).Result).Value);
+        await b.Joins.RetryOutgoingAsync(System.Threading.CancellationToken.None);
+
+        Assert.Equal(late ? 400 : 200, outcome.Status);
+        Assert.Equal(!late, a.Book.Find(b.ServerId)?.Identity?.Accepted == true);
+        Assert.Equal(!late, b.Book.Find(a.ServerId)?.Identity?.Accepted == true);
+        Assert.Empty(a.Store.Load().Pending);
+    }
+
     private static Siphonophore.Stolon.PagedResult<ConnectionListRow> Page(ActionResult<Siphonophore.Stolon.PagedResult<ConnectionListRow>> result)
         => Assert.IsType<Siphonophore.Stolon.PagedResult<ConnectionListRow>>(Assert.IsType<OkObjectResult>(result.Result).Value);
 

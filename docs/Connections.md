@@ -83,7 +83,7 @@ What waits for an answer here shows in the table as **Waiting**.
 
 Each row shows the server's name and fingerprint and, for an introduction, who made it. Open the row to see when it arrived and to answer it.
 
-* **Accept** connects, or agrees to go on. A join shows "Accepted. The join finishes the next time that server asks." and finishes within 5 minutes. An introduction request shows "Agreed. The introduction goes on." An introduction shows "Connected." once both servers hold the connection.
+* **Accept** connects, or agrees to go on. A join shows "Accepted. The join finishes the next time that server asks." and finishes within 5 minutes. An introduction request shows "Agreed. The introduction goes on." An introduction shows "Connected." once both servers hold the connection. A join whose code ran out or was withdrawn cannot be accepted. It shows "That join's code has run out or was withdrawn. Make a new join code for that server." and is dropped.
 * **Reject** drops the row.
 * **Ignore** marks the row **Ignored**. Select **Show again** to bring it back. An ignored row can still be accepted, and the **Waiting** filter shows it.
 

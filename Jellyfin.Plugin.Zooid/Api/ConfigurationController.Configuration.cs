@@ -57,7 +57,7 @@ public partial class ConfigurationController
         {
             return BadRequest(ex.Message);
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException)
         {
             _logger.LogError(ex, "Failed to get libraries from source server");
             return BadRequest(Text(TranslationKeys.ErrorConnectSeeLog));

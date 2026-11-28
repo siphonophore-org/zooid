@@ -149,7 +149,7 @@ public class ZooidDepotController : ControllerBase
 
         if (_allowance.Reached())
         {
-            return StatusCode(StatusCodes.Status503ServiceUnavailable, "This server has moved its Monthly data.");
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, "This server has used up its Monthly data for this month.");
         }
 
         // A HEAD reads no bytes, so it opens no stream and does not count as a read.
