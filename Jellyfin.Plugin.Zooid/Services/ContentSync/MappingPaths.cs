@@ -1,0 +1,148 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Jellyfin.Plugin.Zooid.Models.Configuration;
+using Jellyfin.Plugin.Zooid.Models.ContentSync;
+using Jellyfin.Plugin.Zooid.Services.Configuration;
+using Jellyfin.Plugin.Zooid.Services.Database;
+using Jellyfin.Plugin.Zooid.Utilities;
+using Microsoft.Extensions.DependencyInjection;
+using Siphonophore.Stolon;
+
+namespace Jellyfin.Plugin.Zooid.Services.ContentSync;
+
+/// <summary>
+/// Turns a connection's file path into its path on this server, choosing and remembering the path of a split for each title folder,
+/// so every file of one show or film stays together.
+/// </summary>
+[PluginService(ServiceLifetime.Singleton)]
+public sealed class MappingPaths
+{
+    private readonly TitlePlacementStore _placements;
+    private readonly IPluginConfigurationManager _config;
+    private readonly Func<string, (long Total, long Free)?> _room;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="MappingPaths"/> class.
+    /// </summary>
+    /// <param name="placements">Where each title folder of a split is.</param>
+    /// <param name="config">Reads the minimum free space.</param>
+    public MappingPaths(TitlePlacementStore placements, IPluginConfigurationManager config)
+        : this(placements, config, DiskRoom)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="MappingPaths"/> class with a given way to read disk room.
+    /// </summary>
+    /// <param name="placements">Where each title folder of a split is.</param>
+    /// <param name="config">Reads the minimum free space.</param>
+    /// <param name="room">Reads a path's disk size and free bytes, or null when it cannot.</param>
+    public MappingPaths(TitlePlacementStore placements, IPluginConfigurationManager config, Func<string, (long Total, long Free)?> room)
+    {
+        ArgumentNullException.ThrowIfNull(placements);
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(room);
+        _placements = placements;
+        _config = config;
+        _room = room;
+    }
+
+    /// <summary>
+    /// Gets the key a mapping's placements are kept under.
+    /// </summary>
+    /// <param name="server">The connection's entry.</param>
+    /// <param name="mapping">The library mapping.</param>
+    /// <returns>The key.</returns>
+    public static string KeyOf(SourceServer server, LibraryMapping mapping)
+    {
+        ArgumentNullException.ThrowIfNull(server);
+        ArgumentNullException.ThrowIfNull(mapping);
+        return server.Key + "|" + mapping.SourceLibraryId + "|" + mapping.LocalLibraryId;
+    }
+
+    /// <summary>
+    /// Gets a connection's file's path on this server. A split places a new title folder by its rule and keeps it there.
+    /// </summary>
+    /// <param name="server">The connection's entry.</param>
+    /// <param name="mapping">The library mapping.</param>
+    /// <param name="sourcePath">The file's path on the connection.</param>
+    /// <param name="incomingBytes">The file's size, for choosing a path with room.</param>
+    /// <returns>The path here, or null when a split has no path with room, so the title waits as No room.</returns>
+    public string? LocalPathFor(SourceServer server, LibraryMapping mapping, string sourcePath, long incomingBytes = 0)
+    {
+        ArgumentNullException.ThrowIfNull(mapping);
+        ArgumentNullException.ThrowIfNull(sourcePath);
+        var roots = mapping.LocalRoots();
+        if (roots.Count <= 1)
+        {
+            return PathUtilities.TranslatePath(sourcePath, mapping.SourceRootPath, mapping.LocalRootPath);
+        }
+
+        var folder = PathPlacement.TitleFolder(mapping.SourceRootPath, sourcePath);
+        if (folder is null)
+        {
+            return PathUtilities.TranslatePath(sourcePath, mapping.SourceRootPath, mapping.LocalRootPath);
+        }
+
+        var key = KeyOf(server, mapping);
+        var placed = _placements.Get(key, folder);
+        if (placed is { } known && roots.Contains(known.Root, StringComparer.Ordinal))
+        {
+            return PathUtilities.TranslatePath(sourcePath, mapping.SourceRootPath, known.Root);
+        }
+
+        var pick = PathPlacement.PickNew(mapping.SplitRule, Rooms(roots), incomingBytes);
+        if (pick is null)
+        {
+            return null;
+        }
+
+        _placements.Set(key, folder, pick, null);
+        return PathUtilities.TranslatePath(sourcePath, mapping.SourceRootPath, pick);
+    }
+
+    /// <summary>
+    /// Checks whether a local path sits under any of a mapping's paths.
+    /// </summary>
+    /// <param name="mapping">The library mapping.</param>
+    /// <param name="localPath">The path here.</param>
+    /// <returns><c>true</c> when it is under one of them.</returns>
+    public static bool IsUnderAny(LibraryMapping mapping, string? localPath)
+    {
+        ArgumentNullException.ThrowIfNull(mapping);
+        return !string.IsNullOrEmpty(localPath) && mapping.LocalRoots().Any(root => PathContainment.IsInside(root, localPath));
+    }
+
+    /// <summary>
+    /// Gets the room on each of a split's paths, less the minimum free space.
+    /// </summary>
+    /// <param name="roots">The paths.</param>
+    /// <returns>Each path's room.</returns>
+    public IReadOnlyList<PathRoom> Rooms(IReadOnlyList<string> roots)
+    {
+        ArgumentNullException.ThrowIfNull(roots);
+        var keep = Math.Max(0, _config.Configuration.MinimumFreeDiskSpaceGb) * 1_000_000_000L;
+        return roots.Select(root => _room(root) is { } r ? new PathRoom(root, r.Total, r.Free - keep) : new PathRoom(root, 0, 0)).ToList();
+    }
+
+    private static (long Total, long Free)? DiskRoom(string path)
+    {
+        try
+        {
+            var existing = path;
+            while (!Directory.Exists(existing) && Path.GetDirectoryName(existing) is { } parent && parent != existing)
+            {
+                existing = parent;
+            }
+
+            var drive = new DriveInfo(existing);
+            return DiskSpace.TryGetFreeBytes(existing, out var free) ? (drive.TotalSize, free) : null;
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+}

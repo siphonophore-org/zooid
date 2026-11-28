@@ -72,4 +72,51 @@ public class LibraryMapping
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<FilteredItem>? PermanentItems { get; set; }
+
+    /// <summary>
+    /// Gets or sets more paths on this server the library is split across, after <see cref="LocalRootPath"/>. Empty means no split.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? SplitRootPaths { get; set; }
+
+    /// <summary>
+    /// Gets or sets how a split picks the path for a new title folder.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ContentSync.SplitRule SplitRule { get; set; } = ContentSync.SplitRule.Balanced;
+
+    /// <summary>
+    /// Gets or sets which versions of a title the mapping keeps when connections offer different files.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ContentSync.VersionRule VersionRule { get; set; } = ContentSync.VersionRule.HighestQuality;
+
+    /// <summary>
+    /// Gets or sets how many versions of a title the mapping keeps side by side. 0 keeps them as they came.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int VersionsPerTitle { get; set; }
+
+    /// <summary>
+    /// Gets every path on this server the library fills, the main one first.
+    /// </summary>
+    /// <returns>The paths.</returns>
+    public IReadOnlyList<string> LocalRoots()
+    {
+        var roots = new List<string>();
+        if (!string.IsNullOrWhiteSpace(LocalRootPath))
+        {
+            roots.Add(LocalRootPath);
+        }
+
+        foreach (var extra in SplitRootPaths ?? new List<string>())
+        {
+            if (!string.IsNullOrWhiteSpace(extra) && !roots.Contains(extra))
+            {
+                roots.Add(extra);
+            }
+        }
+
+        return roots;
+    }
 }
