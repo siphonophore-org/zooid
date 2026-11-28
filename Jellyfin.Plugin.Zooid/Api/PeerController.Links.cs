@@ -37,6 +37,7 @@ public partial class PeerController
     /// <param name="statistics">Counts a stream that starts, for the Statistics page.</param>
     /// <param name="download">Whether the user is downloading the file, which also needs download permission here.</param>
     /// <returns>The file, or 403 or 429 with the reason.</returns>
+    [ZooidStream]
     [HttpGet("Stream/{itemId}")]
     [HttpHead("Stream/{itemId}")]
     [RequireCompatibleProtocol]
@@ -247,7 +248,7 @@ public partial class PeerController
         }
 
         // A standard user's key only reports for that user.
-        if (PeerCallerGuard.ScopedUser(HttpContext) is { } scoped
+        if (ZooidCaller.PlaysAs(HttpContext) is { } scoped
             && LinkPolicy.UserFor(peer, report.UserId, report.SourceUserId) != scoped)
         {
             return StatusCode(StatusCodes.Status403Forbidden, "the source's key for this server belongs to another user");
@@ -335,7 +336,7 @@ public partial class PeerController
     /// </summary>
     private LinkVerdict HeldToScopedUser(LinkVerdict verdict, IUserManager userManager)
     {
-        if (!verdict.Allowed || PeerCallerGuard.ScopedUser(HttpContext) is not { } scoped)
+        if (!verdict.Allowed || ZooidCaller.PlaysAs(HttpContext) is not { } scoped)
         {
             return verdict;
         }
@@ -393,7 +394,7 @@ public partial class PeerController
             return StatusCode(StatusCodes.Status403Forbidden, $"linking is not allowed for {peer.DisplayName} here");
         }
 
-        var scopedId = PeerCallerGuard.ScopedUser(HttpContext);
+        var scopedId = ZooidCaller.PlaysAs(HttpContext);
         var scoped = scopedId is { } id ? userManager.GetUserById(id) : null;
         var response = new PeerLinkDescribeResponse();
         foreach (var requestedId in request.ItemIds)
@@ -481,6 +482,7 @@ public partial class PeerController
     /// <param name="chapters">Reads an item's chapters.</param>
     /// <param name="trickplay">Finds a trickplay tile.</param>
     /// <returns>The image, or 404 when there is none.</returns>
+    [ZooidStream]
     [HttpGet("Links/{itemId}/Images/{kind}/{index}")]
     [RequireCompatibleProtocol]
     [ProducesResponseType(StatusCodes.Status200OK)]
@@ -512,7 +514,7 @@ public partial class PeerController
 
         var item = libraryManager.GetItemById(itemId);
         if (item is null || index < 0
-            || (PeerCallerGuard.ScopedUser(HttpContext) is { } scoped && (userManager.GetUserById(scoped) is not { } owner || !item.IsVisible(owner))))
+            || (ZooidCaller.PlaysAs(HttpContext) is { } scoped && (userManager.GetUserById(scoped) is not { } owner || !item.IsVisible(owner))))
         {
             return NotFound();
         }
@@ -552,7 +554,7 @@ public partial class PeerController
         ArgumentNullException.ThrowIfNull(userManager);
         ArgumentNullException.ThrowIfNull(libraryManager);
 
-        var scoped = PeerCallerGuard.ScopedUser(HttpContext);
+        var scoped = ZooidCaller.PlaysAs(HttpContext);
         var owner = scoped is { } id ? userManager.GetUserById(id) : null;
         if (owner is null && scoped is not null)
         {
@@ -614,7 +616,7 @@ public partial class PeerController
         ArgumentNullException.ThrowIfNull(userManager);
         ArgumentNullException.ThrowIfNull(libraryManager);
 
-        var scoped = PeerCallerGuard.ScopedUser(HttpContext);
+        var scoped = ZooidCaller.PlaysAs(HttpContext);
         var owner = scoped is { } id ? userManager.GetUserById(id) : null;
         if (owner is null && scoped is not null)
         {

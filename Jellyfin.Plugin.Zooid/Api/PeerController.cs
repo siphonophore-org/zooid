@@ -24,9 +24,9 @@ namespace Jellyfin.Plugin.Zooid.Api;
 /// The routes another server's Zooid calls. Every route needs a signed in caller the Whitelist allows, and a standard user is held to its own data.
 /// </summary>
 [ApiController]
-[Authorize]
-[Route("Sync/Peer")]
-[PeerCallerGuard]
+[AllowAnonymous]
+[ZooidSigned]
+[Route("Zooid/Peer")]
 [RequestSizeLimit(MaxRequestBytes)]
 [Produces(MediaTypeNames.Application.Json)]
 public partial class PeerController : ControllerBase
@@ -37,7 +37,6 @@ public partial class PeerController : ControllerBase
     private readonly VersionStore _versions;
     private readonly InboundHintWorker _inboundWorker;
     private readonly OutboundHintWorker _outboundWorker;
-    private readonly PeerPairingStore _pairings;
     private readonly ISourceServerClientFactory _clientFactory;
     private readonly HintTriage _triage;
     private readonly PeerItemLookup _lookup;
@@ -63,7 +62,6 @@ public partial class PeerController : ControllerBase
     /// <param name="versions">Reads the stamp an object carries.</param>
     /// <param name="inboundWorker">Applies received hints, and is woken when one is queued.</param>
     /// <param name="outboundWorker">Removes the hints a peer reports done.</param>
-    /// <param name="pairings">Holds the secret issued to each paired server.</param>
     /// <param name="clientFactory">Builds the client for another server.</param>
     /// <param name="triage">Decides what to do with each inbound hint.</param>
     /// <param name="lookup">Finds this server's item for a peer's description of one.</param>
@@ -76,7 +74,6 @@ public partial class PeerController : ControllerBase
         VersionStore versions,
         InboundHintWorker inboundWorker,
         OutboundHintWorker outboundWorker,
-        PeerPairingStore pairings,
         ISourceServerClientFactory clientFactory,
         HintTriage triage,
         PeerItemLookup lookup,
@@ -90,7 +87,6 @@ public partial class PeerController : ControllerBase
         _versions = versions;
         _inboundWorker = inboundWorker;
         _outboundWorker = outboundWorker;
-        _pairings = pairings;
         _clientFactory = clientFactory;
         _logger = logger;
     }
@@ -116,138 +112,23 @@ public partial class PeerController : ControllerBase
     }
 
     /// <summary>
-    /// Tells a server whether and how this server lists it, and pairs with it when it is listed.
+    /// Finds the entry of the connection that signed the request. The ID a request names is not trusted, since the signature says who sent it.
     /// </summary>
-    /// <param name="serverId">The Jellyfin ID of the server that asks.</param>
-    /// <param name="cancellationToken">Cancels the pairing call.</param>
-    /// <returns>How this server lists the caller, and whether the two are paired.</returns>
-    [HttpGet("Link")]
-    [RequireCompatibleProtocol]
-    [ProducesResponseType(StatusCodes.Status200OK)]
-    public async Task<ActionResult<PeerLinkResponse>> Link([FromQuery] string? serverId, CancellationToken cancellationToken)
-    {
-        var response = new PeerLinkResponse { ServerId = _applicationHost.SystemId, ServerName = _applicationHost.FriendlyName };
-        var entry = string.IsNullOrWhiteSpace(serverId)
-            ? null
-            : _configManager.Configuration.FindServerById(serverId);
-        if (entry is null)
-        {
-            return Ok(response);
-        }
-
-        response.Listed = true;
-        response.Mode = entry.Mode.ToString();
-        response.Enabled = entry.IsEnabled && entry.IsConfigured;
-        response.PullsFromYou = entry.Pulls;
-        response.SendsToYou = entry.Pushes;
-        response.AccessLevel = string.IsNullOrEmpty(entry.AccessLevel) ? null : entry.AccessLevel;
-        response.AccessUser = string.IsNullOrEmpty(entry.AuthenticatedUser) ? null : entry.AuthenticatedUser;
-        response.CanDownload = entry.CanDownload;
-
-        // Any caller could claim this entry, so the secret goes to its own address.
-        if (response.Enabled)
-        {
-            (response.Paired, response.PairingError) = await PairAsync(entry, cancellationToken).ConfigureAwait(false);
-        }
-        else
-        {
-            response.PairingError = "the entry for this server is disabled or has no URL and key";
-        }
-
-        return Ok(response);
-    }
-
-    /// <summary>
-    /// Hands an entry its secret by calling the entry's own address, sending the issued secret again when there is one.
-    /// Pairings with one entry run one at a time, so two checks at once send the same secret.
-    /// </summary>
-    private async Task<(bool Paired, string? Error)> PairAsync(Models.Configuration.SourceServer entry, CancellationToken cancellationToken)
-    {
-        var gate = _pairings.PairingLock(entry.Key);
-        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            return await PairOnceAsync(entry, cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            gate.Release();
-        }
-    }
-
-    /// <summary>Sends the secret to the entry's address and stores it once the entry accepts it.</summary>
-    private async Task<(bool Paired, string? Error)> PairOnceAsync(Models.Configuration.SourceServer entry, CancellationToken cancellationToken)
-    {
-        string secret;
-        try
-        {
-            secret = _pairings.GetInbound(entry.Key) ?? PeerPairingStore.NewSecret();
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            deadline.CancelAfter(PairTimeout);
-            using var client = _clientFactory.Create(entry);
-            var (status, body) = await client.PairAsync(new PairRequest { ServerId = _applicationHost.SystemId, Secret = secret }, deadline.Token).ConfigureAwait(false);
-            if (status is < 200 or >= 300)
-            {
-                var why = status switch
-                {
-                    401 or 403 => "it refused the key this server holds for it, so it could not be issued a secret. Check the key on this server's entry for it, and update Zooid there if it is older than this server's",
-                    404 => "Zooid is not installed there",
-                    426 => body ?? "its Zooid is a different version",
-                    409 => "it does not list this server: " + body,
-                    _ => $"it answered {status}: {body}"
-                };
-                _logger.LogWarning("Could not pair with '{Peer}': {Why}", FormatUtilities.SanitizeForLog(entry.DisplayName), FormatUtilities.SanitizeForLog(why, 300));
-                return (false, why);
-            }
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-        {
-            _logger.LogWarning(ex, "Could not pair with '{Peer}'", FormatUtilities.SanitizeForLog(entry.DisplayName));
-            return (false, "this server could not reach it at " + entry.Url + ": " + ex.Message);
-        }
-
-        try
-        {
-            _pairings.SetInbound(entry.Key, secret);
-        }
-        // A secret that cannot be stored means not paired, whatever the cause.
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Paired with '{Peer}' but could not store its secret", FormatUtilities.SanitizeForLog(entry.DisplayName));
-            return (false, "the secret could not be stored on this server: " + ex.Message);
-        }
-
-        _logger.LogInformation("Paired with '{Peer}': it now presents a secret this server issued", FormatUtilities.SanitizeForLog(entry.DisplayName));
-        return (true, null);
-    }
-
-    /// <summary>
-    /// Finds the entry a request's sender claims to be, proven by the secret this server issued to it, or the refusal to send back.
-    /// An entry without a secret has never paired, so the sender pairs on hearing so and comes back.
-    /// </summary>
+    /// <param name="senderServerId">The ID the request names, which is ignored.</param>
+    /// <returns>The entry, or the refusal to send back.</returns>
     private (Models.Configuration.SourceServer? Entry, ActionResult? Refusal) Sender(string? senderServerId)
     {
-        if (string.IsNullOrWhiteSpace(senderServerId))
-        {
-            return (null, BadRequest("A SenderServerId is required."));
-        }
-
-        var entry = _configManager.Configuration.FindServerById(senderServerId);
+        _ = senderServerId;
+        var entry = ZooidCaller.Entry(HttpContext);
         if (entry is null)
         {
-            return (null, Conflict($"server {senderServerId} is not configured on this server"));
+            return (null, StatusCode(StatusCodes.Status403Forbidden));
         }
 
         // This server skips a disabled entry, so it takes nothing from it either.
         if (!entry.IsEnabled)
         {
-            return (null, Conflict($"server {senderServerId} is disabled on this server"));
-        }
-
-        var presented = Request.Headers[HintProtocol.PairingHeader].FirstOrDefault();
-        if (!PeerPairingStore.Matches(presented, _pairings.GetInbound(entry.Key)))
-        {
-            return (null, StatusCode(HintProtocol.UnpairedStatus, $"server {senderServerId} is not paired with this server. Its Zooid pairs by checking the link to this server"));
+            return (null, Conflict($"server {entry.DisplayName} is disabled on this server"));
         }
 
         return (entry, null);
@@ -444,7 +325,7 @@ public partial class PeerController : ControllerBase
 
         var found = _lookup.Find(request);
         if (found.Found
-            && PeerCallerGuard.ScopedUser(HttpContext) is { } scoped
+            && ZooidCaller.PlaysAs(HttpContext) is { } scoped
             && (userManager.GetUserById(scoped) is not { } user
                 || !Guid.TryParse(found.ItemId, out var itemId)
                 || libraryManager.GetItemById(itemId) is not { } item
@@ -477,7 +358,7 @@ public partial class PeerController : ControllerBase
             return BadRequest($"At most {PeerSegmentsRequest.MaxItems} ItemIds, each an item id, are allowed.");
         }
 
-        return Ok(await reader.ReadAsync(ids, PeerCallerGuard.ScopedUser(HttpContext)).ConfigureAwait(false));
+        return Ok(await reader.ReadAsync(ids, ZooidCaller.PlaysAs(HttpContext)).ConfigureAwait(false));
     }
 
     /// <summary>Returns the stamps this server holds for a batch of its own keys, leaving out keys with none.</summary>

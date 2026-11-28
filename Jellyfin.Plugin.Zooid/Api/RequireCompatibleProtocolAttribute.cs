@@ -24,8 +24,8 @@ public sealed class RequireCompatibleProtocolAttribute : ActionFilterAttribute
         var thisVersion = context.HttpContext.RequestServices.GetRequiredService<IPluginConfigurationManager>().PluginVersion;
         var headers = context.HttpContext.Request.Headers;
         var peerVersion = headers[HintProtocol.VersionHeader].FirstOrDefault();
-        var peerProtocol = ReadInt(headers, HintProtocol.ProtocolHeader);
-        var peerMin = ReadInt(headers, HintProtocol.MinProtocolHeader);
+        var peerProtocol = ReadInt(headers, Services.Connections.RequestSignature.ProtocolHeader);
+        var peerMin = ReadInt(headers, Services.Connections.RequestSignature.MinProtocolHeader);
         if (!HintProtocol.Compatible(peerProtocol, peerMin, peerVersion, thisVersion))
         {
             context.Result = new ObjectResult(HintProtocol.ProtocolMismatch(peerProtocol, peerMin, peerVersion, thisVersion)) { StatusCode = HintProtocol.VersionMismatchStatus };

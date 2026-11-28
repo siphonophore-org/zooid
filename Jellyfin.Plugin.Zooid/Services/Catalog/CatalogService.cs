@@ -70,7 +70,17 @@ public sealed class CatalogService
         ArgumentNullException.ThrowIfNull(server);
         ArgumentNullException.ThrowIfNull(query);
         var offered = Offered(server);
-        if (offered.Count == 0 || (query.ParentId is { } parent && !Inside(parent, offered)))
+        if (!string.IsNullOrWhiteSpace(query.PersonName))
+        {
+            var person = offered.Count == 0 ? null : _library.GetPerson(query.PersonName);
+            var found = person is null ? Array.Empty<BaseItemDto>() : new[] { _dtos.GetBaseItemDto(person, Options(query), PlaysAs(server)) };
+            return new QueryResult<BaseItemDto>(0, found.Length, found);
+        }
+
+        // People and collections belong to no library, so a connection with any library offered may list them.
+        var peopleOnly = query.IncludeItemTypes.Count > 0 && query.IncludeItemTypes.All(t => string.Equals(t, nameof(BaseItemKind.Person), StringComparison.OrdinalIgnoreCase) || string.Equals(t, nameof(BaseItemKind.BoxSet), StringComparison.OrdinalIgnoreCase));
+        var inCollection = query.ParentId is { } box && _library.GetItemById(box) is MediaBrowser.Controller.Entities.Movies.BoxSet;
+        if (offered.Count == 0 || (query.ParentId is { } parent && !inCollection && !Inside(parent, offered)))
         {
             return new QueryResult<BaseItemDto>(query.StartIndex, 0, Array.Empty<BaseItemDto>());
         }
@@ -92,8 +102,14 @@ public sealed class CatalogService
         if (query.ParentId is { } within)
         {
             internalQuery.ParentId = within;
+
+            // A collection holds items from anywhere, so only those in offered libraries come back.
+            if (inCollection)
+            {
+                internalQuery.TopParentIds = offered.ToArray();
+            }
         }
-        else
+        else if (!peopleOnly)
         {
             internalQuery.TopParentIds = offered.ToArray();
         }

@@ -47,6 +47,9 @@ public sealed class CatalogQuery
     /// <summary>Gets or sets the earliest last saved time, in UTC, for incremental scans.</summary>
     public DateTime? MinDateLastSaved { get; set; }
 
+    /// <summary>Gets or sets a person's exact name, to read that one person.</summary>
+    public string? PersonName { get; set; }
+
     /// <summary>Gets or sets a value indicating whether to include image tags.</summary>
     public bool EnableImages { get; set; }
 }
