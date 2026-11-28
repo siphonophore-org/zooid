@@ -52,7 +52,7 @@ public sealed class LinkStreamer
     private readonly ILogger<LinkStreamer> _logger;
     private readonly TimeSpan _stallTimeout;
     private readonly LinkCache? _cache;
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (PieceList List, DateTime At)> _pieceLists = new(StringComparer.Ordinal);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (SourcePieces Pieces, DateTime At)> _pieceLists = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="LinkStreamer"/> class.
@@ -488,8 +488,9 @@ public sealed class LinkStreamer
             return (null, StatusCodes.Status502BadGateway);
         }
 
-        var pieces = await PiecesForAsync(link, holder.FileId, aborted).ConfigureAwait(false);
-        if (pieces is null || WantedOf(range, pieces.Size) is not { } wanted)
+        var source = await PiecesForAsync(link, holder.FileId, aborted).ConfigureAwait(false);
+        var pieces = source?.List;
+        if (pieces is null || string.IsNullOrEmpty(source!.Permit) || WantedOf(range, pieces.Size) is not { } wanted)
         {
             _logger.LogDebug("Not reading {Path} from the pool cache of '{Server}': its source cannot vouch for the file, or the range is not one it can check", FormatUtilities.SanitizeForLog(sourcePath), server.DisplayName);
             refused.Add(holder.ServerKey);
@@ -503,7 +504,7 @@ public sealed class LinkStreamer
         HttpResponseMessage answer;
         try
         {
-            answer = await client.OpenPoolFileAsync(holder.FileId, LinkViewer.IdFor(server, grant.UserId), $"bytes={from}-{to}", head, aborted).ConfigureAwait(false);
+            answer = await client.OpenPoolFileAsync(holder.FileId, source.Permit, LinkViewer.IdFor(server, grant.UserId), $"bytes={from}-{to}", head, aborted).ConfigureAwait(false);
             _health.Answered(server.Key);
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException && !aborted.IsCancellationRequested)
@@ -557,10 +558,10 @@ public sealed class LinkStreamer
     }
 
     /// <summary>
-    /// The piece list of a file from the link's own server, read once and kept for <see cref="PieceListLife"/>,
+    /// The piece list of a file from the link's own server, with its permit to read the file from a holder, read once and kept for <see cref="PieceListLife"/>,
     /// or null when that server has none yet or names another File ID.
     /// </summary>
-    private async Task<PieceList?> PiecesForAsync(LinkEntry link, string fileId, CancellationToken aborted)
+    private async Task<SourcePieces?> PiecesForAsync(LinkEntry link, string fileId, CancellationToken aborted)
     {
         var now = DateTime.UtcNow;
         foreach (var old in _pieceLists.Where(p => now - p.Value.At >= PieceListLife).Select(p => p.Key).ToList())
@@ -570,7 +571,7 @@ public sealed class LinkStreamer
 
         if (_pieceLists.TryGetValue(fileId, out var kept))
         {
-            return kept.List;
+            return kept.Pieces;
         }
 
         if (_configManager.Configuration.FindServer(link.ServerKey) is not { IsEnabled: true, IsConfigured: true } source
@@ -583,7 +584,7 @@ public sealed class LinkStreamer
         {
             using var client = _clientFactory.Create(source);
             var list = await client.GetPieceListAsync(itemId, size, aborted).ConfigureAwait(false);
-            if (list is null || !string.Equals(list.FileId, fileId, StringComparison.Ordinal))
+            if (list is null || !string.Equals(list.List.FileId, fileId, StringComparison.Ordinal))
             {
                 return null;
             }

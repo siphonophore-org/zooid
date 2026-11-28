@@ -506,7 +506,7 @@ public class DownloadService
             local = await PieceList.HashAsync(stream, cancellationToken).ConfigureAwait(false);
         }
 
-        var source = await client.GetPieceListAsync(itemId, local.Size, cancellationToken).ConfigureAwait(false);
+        var source = (await client.GetPieceListAsync(itemId, local.Size, cancellationToken).ConfigureAwait(false))?.List;
         return (local, source is not null && !string.Equals(source.FileId, local.FileId, StringComparison.Ordinal));
     }
 

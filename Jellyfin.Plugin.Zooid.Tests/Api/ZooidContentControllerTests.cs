@@ -102,6 +102,30 @@ public sealed class ZooidContentControllerTests : IDisposable
     }
 
     /// <summary>
+    /// A piece list comes with the File ID and a permit this server signed for the caller and that file.
+    /// True: the caller can read the file from a holder, and only that caller and only that file.
+    /// False: stand-ins could not be used, or a permit could open other files or be passed to others.
+    /// </summary>
+    [Fact]
+    public void Pieces_Offered_ComesWithAPermitForTheCaller()
+    {
+        var info = new FileInfo(_file);
+        using (var stream = File.OpenRead(_file))
+        {
+            var list = Jellyfin.Plugin.Zooid.Services.Files.PieceList.HashAsync(stream, System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+            new PieceListStore(_harness.Provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PieceListStore>.Instance).Set(_file, info.LastWriteTimeUtc.Ticks, list, DateTime.UtcNow);
+        }
+
+        var controller = Controller();
+        Assert.IsType<FileContentResult>(controller.Pieces(ItemId));
+
+        var fileId = controller.Response.Headers[ZooidContentController.FileIdHeader].ToString();
+        var permit = controller.Response.Headers[Jellyfin.Plugin.Zooid.Services.Connections.FilePermit.Header].ToString();
+        var me = Jellyfin.Plugin.Zooid.Services.Connections.PublicIdentity.Of(_harness.Identity.Get());
+        Assert.True(Jellyfin.Plugin.Zooid.Services.Connections.FilePermit.Check(permit, me.ServerId, me.SigningPublicKey, ControllerTestHarness.PeerId, fileId, DateTimeOffset.UtcNow));
+    }
+
+    /// <summary>
     /// A connection whose Plays as user may not download is refused the file.
     /// True: the operator's download setting for that user holds for a connected server too.
     /// False: a connection held to a user without downloads could still copy every file.
@@ -215,6 +239,6 @@ public sealed class ZooidContentControllerTests : IDisposable
     {
         var catalog = new CatalogService(_harness.Library, InterfaceStub.Create<IDtoService>().Proxy, _harness.UserManager, _harness.Config);
         var hasher = new Jellyfin.Plugin.Zooid.Services.Files.PieceHasher(new PieceListStore(_harness.Provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PieceListStore>.Instance), TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<Jellyfin.Plugin.Zooid.Services.Files.PieceHasher>.Instance);
-        return _harness.Signed(new ZooidContentController(_harness.Library, catalog, hasher), signedBy);
+        return _harness.Signed(new ZooidContentController(_harness.Library, catalog, hasher, _harness.Identity, TimeProvider.System), signedBy);
     }
 }

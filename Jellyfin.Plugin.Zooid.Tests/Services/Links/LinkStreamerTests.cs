@@ -292,6 +292,24 @@ public class LinkStreamerTests
     }
 
     /// <summary>
+    /// A holder is not asked while the source sends no permit with its piece list, and the source plays the file instead.
+    /// True: this server never asks a holder for a file its source did not let it read.
+    /// False: the holder would refuse every read, or a play would stop.
+    /// </summary>
+    [Fact]
+    public async Task Holder_NoPermit_IsNotAsked()
+    {
+        using var peers = new PoolSourceHandler(Large) { Permit = null };
+        var link = Link with { LinkId = "11111111111111111111111111111111", Size = Large.Length };
+        var (context, body, _) = Request();
+
+        await HolderStreamer(peers, new StandIn(new LinkRoute("a", link.LinkId))).StreamAsync(context, link, new LinkGrant(Guid.NewGuid(), false, new HolderRoute("d", link.LinkId, peers.Pieces.FileId)), "/src/Film.mkv");
+
+        Assert.Equal(Large, body.ToArray());
+        Assert.DoesNotContain(peers.Requests, r => r.Path.StartsWith(SourceServerClient.PoolFilePath, StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// A holder is not used while the source has no piece list for the file, and the source plays it instead.
     /// True: nothing a source cannot vouch for reaches a player.
     /// False: a holder's unchecked bytes would play.

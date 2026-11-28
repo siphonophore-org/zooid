@@ -127,7 +127,7 @@ public sealed class PoolFiller
         PieceList? pieces;
         try
         {
-            pieces = await client.GetPieceListAsync(itemId, row.SourceSize, cancellationToken).ConfigureAwait(false);
+            pieces = (await client.GetPieceListAsync(itemId, row.SourceSize, cancellationToken).ConfigureAwait(false))?.List;
         }
         catch (HttpRequestException ex)
         {

@@ -6,6 +6,7 @@ using System.Net.Mime;
 using Jellyfin.Data;
 using Jellyfin.Database.Implementations.Enums;
 using Jellyfin.Plugin.Zooid.Models.Depots;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Services.Catalog;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
@@ -31,6 +32,8 @@ public class ZooidContentController : ControllerBase
     private readonly ILibraryManager _library;
     private readonly CatalogService _catalog;
     private readonly Services.Files.PieceHasher _hasher;
+    private readonly IdentityStore _identity;
+    private readonly TimeProvider _time;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ZooidContentController"/> class.
@@ -38,22 +41,29 @@ public class ZooidContentController : ControllerBase
     /// <param name="library">Finds items.</param>
     /// <param name="catalog">Says what each connection is offered and who it reads as.</param>
     /// <param name="hasher">Makes and keeps piece lists.</param>
-    public ZooidContentController(ILibraryManager library, CatalogService catalog, Services.Files.PieceHasher hasher)
+    /// <param name="identity">Signs the permits a piece list comes with.</param>
+    /// <param name="time">The clock permits run out by.</param>
+    public ZooidContentController(ILibraryManager library, CatalogService catalog, Services.Files.PieceHasher hasher, IdentityStore identity, TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(library);
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(hasher);
+        ArgumentNullException.ThrowIfNull(identity);
+        ArgumentNullException.ThrowIfNull(time);
         _library = library;
         _catalog = catalog;
         _hasher = hasher;
+        _identity = identity;
+        _time = time;
     }
 
     /// <summary>
     /// Serves an item's piece list, so the copy a connection downloads can be checked piece by piece.
-    /// A file not hashed yet is queued, and the answer says to ask again later.
+    /// A file not hashed yet is queued, and the answer says to ask again later. The list comes with a permit
+    /// that lets the caller read the file from a holder's pool cache.
     /// </summary>
     /// <param name="itemId">The item.</param>
-    /// <returns>The piece hashes with the File ID in a header, 202 while they are made, 403 or 404 as for the file.</returns>
+    /// <returns>The piece hashes with the File ID and a permit in headers, 202 while they are made, 403 or 404 as for the file.</returns>
     [HttpGet("Pieces/{itemId}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status202Accepted)]
@@ -79,6 +89,7 @@ public class ZooidContentController : ControllerBase
         }
 
         Response.Headers[FileIdHeader] = list.FileId;
+        Response.Headers[FilePermit.Header] = FilePermit.Make(_identity.Get(), ZooidCaller.Entry(HttpContext)!.PeerId, list.FileId, _time.GetUtcNow());
         return File(list.ToBytes(), "application/octet-stream");
     }
 

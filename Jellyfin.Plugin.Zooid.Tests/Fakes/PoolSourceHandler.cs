@@ -39,6 +39,9 @@ public sealed class PoolSourceHandler : HttpMessageHandler
     /// <summary>Gets or sets the piece list the source answers, built from <see cref="Data"/>.</summary>
     public PieceList Pieces { get; set; }
 
+    /// <summary>Gets or sets the permit the source sends with its piece list, which the holder asks for, or null to send none.</summary>
+    public string? Permit { get; set; } = "1900000000.permit";
+
     /// <summary>Gets or sets a value indicating whether the source is still making its piece list, which answers 202.</summary>
     public bool PiecesPending { get; set; }
 
@@ -79,6 +82,11 @@ public sealed class PoolSourceHandler : HttpMessageHandler
 
             var answer = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Pieces.ToBytes()) };
             answer.Headers.Add(ZooidContentController.FileIdHeader, Pieces.FileId);
+            if (Permit is not null)
+            {
+                answer.Headers.Add(Jellyfin.Plugin.Zooid.Services.Connections.FilePermit.Header, Permit);
+            }
+
             return answer;
         }
 
@@ -97,6 +105,11 @@ public sealed class PoolSourceHandler : HttpMessageHandler
 
         if (path.StartsWith(SourceServerClient.PoolFilePath, StringComparison.Ordinal))
         {
+            if (Permit is null || !uri.Query.Contains("permit=" + Uri.EscapeDataString(Permit), StringComparison.Ordinal))
+            {
+                return new HttpResponseMessage(HttpStatusCode.Forbidden);
+            }
+
             return HolderStatus is { } status ? new HttpResponseMessage(status) { Content = new StringContent("refused") } : Ranged(HolderData, request.Headers.Range, null);
         }
 

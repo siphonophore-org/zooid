@@ -84,7 +84,7 @@ public sealed class SourceServerClientDepotsTests
     }
 
     /// <summary>
-    /// A pool file is opened by its File ID, for one viewer, with the range asked for and no retry.
+    /// A pool file is opened by its File ID, with the source's permit, for one viewer, with the range asked for and no retry.
     /// True: the holder counts the read against the right viewer and serves the right bytes.
     /// False: a holder could not apply its stream limits, or a retry would replay a stream.
     /// </summary>
@@ -94,11 +94,11 @@ public sealed class SourceServerClientDepotsTests
         var server = new ClientStubServer().OnStatus(SourceServerClient.PoolFilePath + "5-abc", HttpStatusCode.PartialContent, "x");
         using var client = server.Client();
 
-        using var answer = await client.OpenPoolFileAsync("5-abc", "viewer1", "bytes=0-9", head: false);
+        using var answer = await client.OpenPoolFileAsync("5-abc", "123.p_1-x", "viewer1", "bytes=0-9", head: false);
 
         var seen = Assert.Single(server.To(SourceServerClient.PoolFilePath + "5-abc"));
         Assert.Equal(HttpStatusCode.PartialContent, answer.StatusCode);
-        Assert.Equal("?viewerId=viewer1", seen.Query);
+        Assert.Equal("?permit=123.p_1-x&viewerId=viewer1", seen.Query);
         Assert.Equal("bytes=0-9", seen.Header("Range"));
         Assert.True(seen.NoRetry);
     }

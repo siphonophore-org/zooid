@@ -21,9 +21,9 @@ public partial class SourceServerClient
     /// <param name="itemId">The item on the connected server.</param>
     /// <param name="size">The file's size, which the list must fit.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
-    /// <returns>The list, or null while the server is still making it.</returns>
+    /// <returns>The list and its permit, or null while the server is still making it.</returns>
     /// <exception cref="HttpRequestException">The server refused, or sent a list that does not make the File ID it named.</exception>
-    public virtual async Task<PieceList?> GetPieceListAsync(Guid itemId, long size, CancellationToken cancellationToken = default)
+    public virtual async Task<SourcePieces?> GetPieceListAsync(Guid itemId, long size, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         using var request = new HttpRequestMessage(HttpMethod.Get, _serverUrl + PiecesPath + itemId.ToString("N"));
@@ -40,7 +40,9 @@ public partial class SourceServerClient
         }
 
         var named = response.Headers.TryGetValues(Api.ZooidContentController.FileIdHeader, out var values) ? values.FirstOrDefault() : null;
-        return PieceList.FromBytes(size, bytes, named)
+        var list = PieceList.FromBytes(size, bytes, named)
             ?? throw new HttpRequestException("The connected server sent a piece list that does not fit the file");
+        var permit = response.Headers.TryGetValues(Connections.FilePermit.Header, out var permits) ? permits.FirstOrDefault() : null;
+        return new SourcePieces(list, permit);
     }
 }

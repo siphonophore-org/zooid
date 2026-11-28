@@ -7,6 +7,7 @@ using System.Text;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Depots;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Services.Depots;
 using Jellyfin.Plugin.Zooid.Services.Links;
 using Microsoft.AspNetCore.Authorization;
@@ -58,7 +59,7 @@ public class ZooidDepotController : ControllerBase
     /// <summary>
     /// Answers what this server's pool cache holds: how much it may hold, each title, and each file's source, item, and File ID.
     /// </summary>
-    /// <returns>The holdings, 403 for a caller that is not an accepted connection, 404 with no pool cache, or 503 while its storage is offline.</returns>
+    /// <returns>The holdings, 403 for a caller that is not an accepted connection or has no permit from the file's source, 404 with no pool cache, or 503 while its storage is offline.</returns>
     [HttpGet("Holdings")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -102,8 +103,9 @@ public class ZooidDepotController : ControllerBase
     /// Monthly data and against the stream limits this server sets for that connection.
     /// </summary>
     /// <param name="fileId">The file's File ID.</param>
+    /// <param name="permit">The file's source's permit for the caller.</param>
     /// <param name="viewerId">The opaque ID the caller gives its viewer.</param>
-    /// <returns>The file, 400 with no viewer, 403 for a caller that is not an accepted connection, 404 when the pool does not hold it, 429 at a stream limit, or 503 at Monthly data or while the pool's storage is offline.</returns>
+    /// <returns>The file, 400 with no viewer, 403 for a caller that is not an accepted connection or has no permit from the file's source, 404 when the pool does not hold it, 429 at a stream limit, or 503 at Monthly data or while the pool's storage is offline.</returns>
     [ZooidStream]
     [HttpGet("File/{fileId}")]
     [HttpHead("File/{fileId}")]
@@ -114,7 +116,7 @@ public class ZooidDepotController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
-    public IActionResult PoolFile([FromRoute] string fileId, [FromQuery] string? viewerId)
+    public IActionResult PoolFile([FromRoute] string fileId, [FromQuery] string? permit, [FromQuery] string? viewerId)
     {
         if (Caller() is not { } caller)
         {
@@ -131,9 +133,16 @@ public class ZooidDepotController : ControllerBase
             return _cache.Pool() is null ? NotFound() : StatusCode(StatusCodes.Status503ServiceUnavailable, "The pool cache's storage is offline.");
         }
 
-        if (pool.PathFor(fileId) is not { } path)
+        if (pool.PathFor(fileId) is not { } path || pool.List().FirstOrDefault(e => e.FileId == fileId) is not { } entry)
         {
             return NotFound();
+        }
+
+        // The file's source decides who may read it, so a holder serves only a caller the source gave a permit.
+        var source = _config.Configuration.Servers.FirstOrDefault(s => string.Equals(s.PeerId, entry.FromServerId, StringComparison.Ordinal));
+        if (!FilePermit.Check(permit, entry.FromServerId, source?.Identity?.SigningPublicKey, caller.PeerId, fileId, _time.GetUtcNow()))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden);
         }
 
         if (_allowance.Reached())

@@ -5,6 +5,8 @@ using Jellyfin.Plugin.Zooid.Api;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.ContentSync.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Depots;
+using Jellyfin.Plugin.Zooid.Models.Connections;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Services.Depots;
 using Jellyfin.Plugin.Zooid.Services.Links;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
@@ -32,6 +34,8 @@ public sealed class ZooidDepotControllerTests : IDisposable
     private readonly LinkCache _cache;
     private readonly PoolAllowance _allowance;
     private readonly SourceServer _peer;
+    private readonly ServerIdentity _source = TestIdentity.Create().Get();
+    private readonly string _sourceId;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ZooidDepotControllerTests"/> class, with a connected peer and an online pool that holds one file.
@@ -40,6 +44,9 @@ public sealed class ZooidDepotControllerTests : IDisposable
     {
         _peer = _harness.AddPeer();
         _peer.ReaderRating = ReaderRating.High;
+        var source = PublicIdentity.Of(_source);
+        _sourceId = source.ServerId;
+        _harness.Config.Configuration.Servers.Add(new SourceServer { Key = "source", Name = "Source", Url = "http://127.0.0.1:8097", Identity = new ConnectionIdentity { ServerId = source.ServerId, SigningPublicKey = source.SigningPublicKey, Accepted = true } });
         var config = _harness.Config.Configuration;
         config.LinkCacheSizing = LinkCacheSizing.Fixed;
         config.LinkCacheSizeGb = 1;
@@ -48,7 +55,7 @@ public sealed class ZooidDepotControllerTests : IDisposable
         config.PoolMarker = _cache.Pool()!.SetUp();
         var pool = _cache.Pool()!;
         File.WriteAllBytes(pool.PartPathFor(FileId), new byte[] { 1, 2, 3, 4, 5 });
-        Assert.True(pool.Complete(new PoolEntry { FileId = FileId, TitleId = "SRC|/films/A", FromServerId = "SRC", SourceItemId = "item1", Size = 5, Extension = ".mkv", FilledUtc = DateTime.UtcNow }));
+        Assert.True(pool.Complete(new PoolEntry { FileId = FileId, TitleId = "SRC|/films/A", FromServerId = _sourceId, SourceItemId = "item1", Size = 5, Extension = ".mkv", FilledUtc = DateTime.UtcNow }));
         _allowance = new PoolAllowance(Path.Combine(_harness.TempDir, PoolAllowance.FileName), _harness.Config, _time, NullLogger<PoolAllowance>.Instance);
     }
 
@@ -57,6 +64,9 @@ public sealed class ZooidDepotControllerTests : IDisposable
 
     private ZooidDepotController Controller(string? signedBy = ControllerTestHarness.PeerId)
         => _harness.Signed(new ZooidDepotController(_harness.Config, _cache, _allowance, _sessions, _time), signedBy);
+
+    private string Permit(string? forServerId = ControllerTestHarness.PeerId, string fileId = FileId)
+        => FilePermit.Make(_source, forServerId!, fileId, _time.GetUtcNow());
 
     private static int Status(IActionResult result) => Assert.IsAssignableFrom<IStatusCodeActionResult>(result).StatusCode ?? 200;
 
@@ -75,7 +85,7 @@ public sealed class ZooidDepotControllerTests : IDisposable
         var title = Assert.Single(holdings.Titles);
         Assert.Equal("SRC|/films/A", title.TitleId);
         var file = Assert.Single(title.Files);
-        Assert.Equal(("SRC", "item1", FileId), (file.SourceServerId, file.SourceItemId, file.FileId));
+        Assert.Equal((_sourceId, "item1", FileId), (file.SourceServerId, file.SourceItemId, file.FileId));
     }
 
     /// <summary>
@@ -106,7 +116,7 @@ public sealed class ZooidDepotControllerTests : IDisposable
     [Fact]
     public void PoolFile_ServesWithRangesAndCounts()
     {
-        var result = Assert.IsType<FileStreamResult>(Controller().PoolFile(FileId, "viewer"));
+        var result = Assert.IsType<FileStreamResult>(Controller().PoolFile(FileId, Permit(), "viewer"));
 
         Assert.True(result.EnableRangeProcessing);
         Assert.False(result.EntityTag!.IsWeak);
@@ -125,19 +135,37 @@ public sealed class ZooidDepotControllerTests : IDisposable
     [Fact]
     public void PoolFile_RefusesOutsideItsLimits()
     {
-        Assert.Equal(403, Status(Controller(signedBy: null).PoolFile(FileId, "viewer")));
-        Assert.Equal(400, Status(Controller().PoolFile(FileId, null)));
-        Assert.IsType<NotFoundResult>(Controller().PoolFile("9-nothing", "viewer"));
+        Assert.Equal(403, Status(Controller(signedBy: null).PoolFile(FileId, Permit(), "viewer")));
+        Assert.Equal(400, Status(Controller().PoolFile(FileId, Permit(), null)));
+        Assert.IsType<NotFoundResult>(Controller().PoolFile("9-nothing", Permit(), "viewer"));
 
         _peer.LinkMaxStreams = 1;
         using (_sessions.Open(_peer.Key, "someone", Guid.NewGuid()))
         {
-            Assert.Equal(429, Status(Controller().PoolFile(FileId, "viewer")));
+            Assert.Equal(429, Status(Controller().PoolFile(FileId, Permit(), "viewer")));
         }
 
         _harness.Config.Configuration.MonthlyDataGb = 1;
         _allowance.Take(int.MaxValue);
-        Assert.Equal(503, Status(Controller().PoolFile(FileId, "viewer")));
+        Assert.Equal(503, Status(Controller().PoolFile(FileId, Permit(), "viewer")));
+    }
+
+    /// <summary>
+    /// A file is served only with a permit its source signed for this caller and this file, before it runs out.
+    /// True: a holder never serves a file to a connection its source does not offer it to.
+    /// False: any connection could read every file a holder keeps.
+    /// </summary>
+    [Fact]
+    public void PoolFile_WithoutTheSourcesPermit_Refused()
+    {
+        Assert.Equal(403, Status(Controller().PoolFile(FileId, null, "viewer")));
+        Assert.Equal(403, Status(Controller().PoolFile(FileId, Permit(forServerId: "someone-else"), "viewer")));
+        Assert.Equal(403, Status(Controller().PoolFile(FileId, Permit(fileId: "6-other"), "viewer")));
+        Assert.Equal(403, Status(Controller().PoolFile(FileId, FilePermit.Make(TestIdentity.Create().Get(), ControllerTestHarness.PeerId, FileId, _time.GetUtcNow()), "viewer")));
+
+        var permit = Permit();
+        _time.Advance(FilePermit.Lifetime + TimeSpan.FromMinutes(1));
+        Assert.Equal(403, Status(Controller().PoolFile(FileId, permit, "viewer")));
     }
 
     /// <summary>

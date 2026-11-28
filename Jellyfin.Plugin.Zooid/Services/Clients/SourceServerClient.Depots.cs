@@ -80,16 +80,19 @@ public partial class SourceServerClient
     /// Opens a pool file on the connected server, for a viewer here.
     /// </summary>
     /// <param name="fileId">The file's File ID.</param>
+    /// <param name="permit">The file's source's permit for this server.</param>
     /// <param name="viewerId">The opaque ID this server gives the viewer there, which its stream limits count.</param>
     /// <param name="range">The Range header to send, or null for the whole file.</param>
     /// <param name="head">Whether to ask for the headers only.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The response, which the caller disposes.</returns>
-    public virtual async Task<HttpResponseMessage> OpenPoolFileAsync(string fileId, string? viewerId, string? range, bool head, CancellationToken cancellationToken = default)
+    public virtual async Task<HttpResponseMessage> OpenPoolFileAsync(string fileId, string permit, string? viewerId, string? range, bool head, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(fileId);
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var path = PoolFilePath + Uri.EscapeDataString(fileId) + (string.IsNullOrEmpty(viewerId) ? string.Empty : "?viewerId=" + Uri.EscapeDataString(viewerId));
+        ArgumentException.ThrowIfNullOrEmpty(permit);
+        var path = PoolFilePath + Uri.EscapeDataString(fileId) + "?permit=" + Uri.EscapeDataString(permit)
+            + (string.IsNullOrEmpty(viewerId) ? string.Empty : "&viewerId=" + Uri.EscapeDataString(viewerId));
         return await SendPeerStreamAsync(path, range, head, cancellationToken).ConfigureAwait(false);
     }
 }
