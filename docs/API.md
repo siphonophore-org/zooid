@@ -1,6 +1,6 @@
 # Zooid API
 
-Zooid adds an HTTP API to Jellyfin, with every route under `/Zooid`. Connected servers call each other through the signed routes. The dashboard pages call the administrator routes. Jellyfin itself calls the link file route when a link plays. The plugin adds no login of its own.
+Zooid adds an HTTP API to Jellyfin, with every route under `/zooid`. Connected servers call each other through the signed routes. The dashboard pages call the administrator routes. Jellyfin itself calls the link file route when a link plays. The plugin adds no login of its own.
 
 Requests and answers are JSON unless a route says otherwise. Property names are Pascal case, enums travel as their names, and dates are UTC in ISO 8601. The server reads property names without regard to case. A route that answers a reason in its body sends it as a JSON string.
 
@@ -32,7 +32,7 @@ Each server has an identity made of two P-256 keys, one for signing and one for 
 * The fingerprint is the first 12 characters of the server ID in upper case, in three groups of four, such as `K7Q2-M4XW-Z5R3`.
 * Two connected servers work out a shared secret from their exchange keys with ECDH.
 * The pair key is 32 bytes from HKDF with SHA-256 over that secret. The salt is the two server IDs in ordinal order, joined with a colon. The info is `zooid/pair/requests`.
-* A connection gets a new pair key only when one server makes a new identity, which every connection must accept again.
+* A connection's pair key changes only when one server makes another identity, which every connection must accept again.
 
 ### Request Headers
 
@@ -88,11 +88,11 @@ A signed request is checked before the route runs, in this order.
 9. `X-Zooid-Time` must be within 300 seconds of this server's clock, either way. A time outside that window gets `412`.
 10. The nonce must not have been used by that sender in the last 10 minutes.
 
-Every refusal but the clock answers `403` with no body, so a caller learns nothing about why. The server log holds the reason at debug level.
+Every refusal but the size and the clock answers `403` with no body, so a caller learns nothing about why. The server log holds the reason at debug level.
 
 ### Clock Answers
 
-A `412` answer carries `X-Zooid-Time`, `X-Zooid-From`, and `X-Zooid-Sig`. It is signed as an answer with the status `412` and an empty body, so a stranger cannot push a wrong time on a server. The caller checks that signature, learns how far the other clock is from its own, signs the request again in the other server's time, and sends it once more. The caller also keeps the offset fresh from the `Date` header of successful answers when it drifts more than 30 seconds. Offsets live in memory only.
+A `412` answer carries `X-Zooid-Time`, `X-Zooid-From`, and `X-Zooid-Sig`. It is signed as an answer with the status `412` and an empty body, so a stranger cannot push a wrong time on a server. The caller checks that signature, learns how far the other clock is from its own, signs the request again in the other server's time, and sends it once more. The caller also reads `X-Zooid-Time` on every signed answer, and keeps that as the offset when it is more than 30 seconds from the one it holds. Offsets live in memory only.
 
 ### Signed Answers
 
@@ -110,11 +110,13 @@ ZOOID-ANS-1
 
 The answer names the request's nonce, so it fits one request only. The caller refuses an answer whose signature does not match. It also refuses a successful JSON answer with a body that carries no signature.
 
+A refusal from the checks answers unsigned, except the clock answer. A route that fails with an error answers `500` unsigned, since the error is written after the signing step.
+
 Routes that stream files answer unsigned, with ranges. These are `GET /zooid/peer/stream/{itemid}`, `GET /zooid/peer/links/{itemid}/images/{kind}/{index}`, `GET /zooid/content/file/{itemid}`, `GET /zooid/content/companion/{itemid}/{streamindex}`, and `GET /zooid/metadata/images/{itemid}/{imagetype}/{imageindex}`. A copy checks its file against the piece list from `GET /zooid/content/pieces/{itemid}` instead.
 
 ### Protocol
 
-The Peer routes other than `Capabilities` also check the caller's protocol after the signature. Two servers can talk when each side's protocol is at least the other's minimum. A missing `X-Zooid-Min-Protocol` counts as the caller's own protocol. A caller that sends no `X-Zooid-Protocol` gets `426`. A caller whose protocol does not overlap also gets `426`, with the reason. `Capabilities` reports `ProtocolVersion` and `MinProtocolVersion`, so a caller can tell before it sends work.
+The Peer routes other than `Capabilities` also check the caller's protocol after the signature. Two servers can talk when each side's protocol is at least the other's minimum. A missing `X-Zooid-Min-Protocol` counts as the caller's own protocol. A caller that sends no `X-Zooid-Protocol`, or whose protocol does not overlap, gets `426` with the reason. That answer is signed. `Capabilities` reports `ProtocolVersion` and `MinProtocolVersion`, so a caller can tell before it sends work.
 
 ### Refusals
 
@@ -126,6 +128,7 @@ Every signed route can answer these, beside the codes its own table lists.
 | `412` | The sender's clock is more than 300 seconds from this server's. The answer carries this server's signed time |
 | `413` | The body is larger than 16 MiB |
 | `426` | The two servers' protocols do not overlap. Peer routes other than `Capabilities` only |
+| `500` | The route failed. The answer is unsigned |
 
 ## Connect Routes
 
@@ -170,6 +173,7 @@ A join code is `zooid1.` followed by base64url JSON with the keys `i` for the se
 * `CodeId` is the first 12 bytes of the SHA-256 of the code's secret, in base64url, so the secret never travels.
 * `ServerId` must be the ID of `SigningPublicKey`.
 * `Proof` is the HMAC-SHA256 under the code's secret of `ZOOID-JOIN-1`, `joiner`, this server's ID, and the joiner's ID, signing key, exchange key, and install marker, one per line, in base64url.
+* A joiner that calls from a loopback, LAN, or other private address may be reached at private addresses. One that calls from the internet may not.
 
 A `200` answer holds this server's identity and its own proof. That proof covers `host`, this server's ID and keys and install marker, then the joiner's ID and keys and install marker. The joiner checks it before it keeps the connection.
 
@@ -189,7 +193,7 @@ A `200` answer holds this server's identity and its own proof. That proof covers
 | Status | Meaning |
 | :--- | :--- |
 | `200` | Connected. The body holds this server's identity |
-| `202` | The code waits for this server's admin to accept. The joiner asks again every 5 minutes |
+| `202` | The join waits for this server's admin to accept. The joiner asks again every 5 minutes |
 | `403` | No open code has that ID, another server used it, the ID does not belong to the key, the joiner is blocked, the proof does not match, or another key holds that server ID |
 | `429` | The address called too often |
 
@@ -224,11 +228,12 @@ Takes the last step of an introduction, where a server joins this one with a tic
 * The ticket is signed with the issuer's signing key over `ZOOID-INTRO-1` and the ticket's fields in order, one per line. A ticket lasts 14 days.
 * The outer `Signature` is the joiner's ECDSA signature in base64 over `ZOOID-TICKETJOIN-1`, the ticket nonce, the issuer's ID, and the joiner's ID, exchange key, and install marker, one per line.
 * Each ticket works once.
+* The joiner's address decides whether it may be reached at private addresses, as for `Join`.
 
 | Status | Meaning |
 | :--- | :--- |
 | `200` | Connected |
-| `403` | The ticket is not this server's, has expired, names another server, or was used, the joiner's signature or ID does not check out, or the joiner is blocked |
+| `403` | The ticket is not this server's, has expired, names another server, or was used, the joiner's signature or ID does not check out, the joiner is blocked, or another key holds that server ID |
 | `429` | The address called too often |
 
 ### POST /zooid/connect/introduceask
@@ -278,7 +283,7 @@ Takes an introduction a connection carried to this server. The introducer calls 
 
 A connected server's Zooid calls these routes on this one. Every route is signed and reads only what the calling connection is offered. A peer route reads a body of at most 4 MiB.
 
-The signature says who sent a request. Requests carry no sender ID. Every route that answers about an item, a file, a link, or a copy answers only for items in a library offered to the caller that its **Plays as** user may see. The connection's own **Plays as** wins, then the plugin's. With neither set, the offered libraries alone decide. A **Plays as** user that no longer exists may see nothing.
+The signature says who sent a request. Requests carry no sender ID. Every route that answers about an item, a file, a link, or a copy answers only for items in a library offered to the caller that its **Plays as** user may see. The connection's own **Plays as** wins, then the plugin's. With neither set, the offered libraries alone decide. A **Plays as** user that is gone may see nothing. `GET /zooid/peer/changes` and `POST /zooid/peer/versions` are the exceptions, as their sections say.
 
 ### GET /zooid/peer/capabilities
 
@@ -451,7 +456,7 @@ Says what this server wants from the caller, so the caller announces nothing els
 }
 ```
 
-* `Kinds` lists the sync types that are on here.
+* `Kinds` lists the sync types that are on here and on the caller's connection.
 * `Libraries` lists the source root of each enabled library mapping for the caller, with its filter. `FilterMode` is `AllowAll`, `Whitelist`, or `Blacklist`.
 * `Revision` is the first 16 hex characters of a hash of the rest. A different revision lets every held back hint for this server go again.
 
@@ -524,7 +529,7 @@ Reads the media segments of a batch of this server's items. The caller's media s
 
 ### POST /zooid/peer/versions
 
-Returns the stamps this server holds for a batch of its own keys. The caller reads them during scans and hint applies to decide which edit is the later one. A key with no stamp is left out.
+Returns the stamps this server holds for a batch of its own keys. The caller reads them during scans and hint applies to decide which edit is the later one. A key with no stamp is left out. The route answers for any key, offered or not.
 
 ```json
 { "Kind": "Metadata", "Keys": ["9c1e0f4a2b7d4e8f9a3b5c6d7e8f9a0b"] }
@@ -545,7 +550,7 @@ Returns the stamps this server holds for a batch of its own keys. The caller rea
 
 ### GET /zooid/peer/stream/{itemid}?viewerid={id}&probe={bool}&fill={bool}&download={bool}
 
-Streams one of this server's files to a linking server, with ranges. The linking server's link file route calls it, and `HEAD` answers the same way without the body. A `HEAD` opens no stream and does not count as a read. The answer is not signed.
+Streams one of this server's files to a linking server, with ranges. The linking server's link file route calls it, and `HEAD` answers the same way without the body. A `HEAD` passes the same checks and counts as a stream, as a `GET` does. The answer is not signed.
 
 * `viewerId` is the opaque ID the linking server gives its viewer. It is empty for the linking server's media probe.
 * `probe` marks the media probe. A probe gets a byte allowance that reads media info but cannot copy the file.
@@ -696,7 +701,7 @@ Sends a chapter image or a trickplay tile this server made for a file the caller
 
 ### GET /zooid/peer/links
 
-Lists this server's own links, each with the path its copy would have, so a peer matches a link by the file it stands in for. The caller's Content scan calls it. A **Plays as** user limits the list to items that user can see.
+Lists this server's own links, each with the path its copy would have, so a peer matches a link by the file it stands in for. The caller's Content scan calls it. The list holds only links in libraries offered to the caller that its **Plays as** user may see.
 
 ```json
 {
@@ -713,7 +718,7 @@ Lists this server's own links, each with the path its copy would have, so a peer
 
 ### GET /zooid/peer/changes?since={time}
 
-Lists the IDs of media files that left this server's library since a UTC time, since Jellyfin only answers what was added or edited. The caller's Content scan calls it.
+Lists the IDs of media files that left this server's library since a UTC time, since Jellyfin only answers what was added or edited. The caller's Content scan calls it. The IDs come from every library here, offered or not, since a removed item has no library left to check.
 
 ```json
 {
@@ -821,11 +826,12 @@ Lists an item's images, in the shape of Jellyfin's own image list. The caller's 
 
 ### GET /zooid/metadata/images/{itemid}/{imagetype}/{imageindex}
 
-Streams one of an item's images as it is stored, with ranges. The caller and the dashboard's image proxy call it, and `HEAD` answers the same way without the body. A `HEAD` opens no stream and does not count as a read. `imageIndex` may be left out for the first image. The answer is not signed.
+Streams one of an item's images as it is stored, with ranges. The caller and the dashboard's image proxy call it, and `HEAD` answers the same way without the body. `imageIndex` may be left out for the first image. The answer is not signed.
 
 | Status | Meaning |
 | :--- | :--- |
 | `200` | The image file |
+| `206` | The part of the file the range asked for |
 | `404` | The item is not offered, or has no such image stored as a local file |
 
 ## Content Routes
@@ -849,7 +855,7 @@ The header `X-Zooid-Permit` carries a permit that lets the caller read this file
 
 ### GET /zooid/content/file/{itemid}
 
-Serves an item's file, with ranges, so a copy that stopped resumes where it left off. The caller's **Sync Content** calls it for a copy and for a pool fill, and `HEAD` answers the same way without the body. A `HEAD` opens no stream and does not count as a read. The answer carries an `ETag` built from the file's size and last write time, so a resume of a file that was replaced starts over. The answer is not signed.
+Serves an item's file, with ranges, so a copy that stopped resumes where it left off. The caller's **Sync Content** calls it for a copy and for a pool fill, and `HEAD` answers the same way without the body. The answer carries an `ETag` built from the file's size and last write time, so a resume of a file that was replaced starts over. The answer is not signed.
 
 | Status | Meaning |
 | :--- | :--- |
@@ -860,11 +866,12 @@ Serves an item's file, with ranges, so a copy that stopped resumes where it left
 
 ### GET /zooid/content/companion/{itemid}/{streamindex}
 
-Serves an external subtitle file of an item, as it is stored beside the item's file. The caller's **Sync Content** calls it for each subtitle of a copy. `streamIndex` is the subtitle's media stream index. The answer is not signed.
+Serves an external subtitle file of an item, as it is stored beside the item's file, with ranges. The caller's **Sync Content** calls it for each subtitle of a copy. `streamIndex` is the subtitle's media stream index. The answer carries an `ETag` built from the file's size and last write time. The answer is not signed.
 
 | Status | Meaning |
 | :--- | :--- |
 | `200` | The subtitle file |
+| `206` | The part of the file the range asked for |
 | `403` | The **Plays as** user may not download |
 | `404` | The item is not offered or cannot be seen, or it has no external subtitle at that index |
 
@@ -943,9 +950,9 @@ Each read counts against the caller's **Link streams at once** here, and is held
 | `206` | The part of the file the range asked for |
 | `400` | `viewerId` is missing or over 256 characters. The body says "A viewer is required." |
 | `403` | The caller is not an accepted connection that is on, or the permit does not check |
-| `404` | This server has no pool share, or its pool cache does not hold the file |
+| `404` | This server has no pool share or its link cache is off, or its pool cache does not hold the file |
 | `429` | The caller is at its stream limit here. The body says "the holder's stream limit is reached" |
-| `503` | The pool cache's storage is offline, or this server has moved its **Monthly data (GB)** |
+| `503` | The pool cache is not set up yet or its storage is offline, or this server has moved all of its **Monthly data (GB)** this month |
 
 ## Link File Route
 
@@ -962,14 +969,14 @@ The route answers only this server itself.
 * `k` must match the link's secret.
 * A user here must have asked to play the link, or the request must be Jellyfin's media probe.
 
-A cached link plays from the link cache and asks nothing of the source. Otherwise the stream comes from `GET /zooid/peer/stream/{itemid}` on the source, and another server that holds the same file stands in when the source fails.
+A cached link plays from the link cache and asks nothing of the source. Otherwise the stream comes from `GET /zooid/peer/stream/{itemid}` on the source, or from a holder's pool cache through `GET /zooid/depot/file/{fileid}` when the play is routed there. Another server that holds the same file stands in when the first one fails.
 
 | Status | Meaning |
 | :--- | :--- |
 | `200` | The file |
 | `206` | The part of the file the range asked for |
 | `403` | The request did not come from this server, the secret does not match, or nobody here asked to play the link |
-| `404` | No link with that ID is in the Content sync table |
+| `404` | No row in the Content sync table has that ID, or the row is not a link |
 | `502` | The source could not be reached |
 | `503` | The server the link points to is not set up or is turned off |
 | Other | The status the source answered with |
@@ -1032,7 +1039,7 @@ Gets this server's identity, its connections, and everything waiting.
 
 ### GET /zooid/connections/rows?skip={n}&take={n}&search={text}&filter={state}
 
-Lists every row of the **Connections** table, one page at a time: the connections in rank order, then the joins and introductions that wait here, the joins this server started, and the blocked servers. `take` is clamped to 200. `search` matches the name, address, or fingerprint. `filter` is `Connected`, `Off`, `Waiting`, `Joining`, or `Blocked`, and `Waiting` also holds the rows the admin ignored.
+Lists every row of the **Connections** table, one page at a time. The connections come first in rank order, then the joins and introductions that wait here, newest first, then the joins this server started, then the blocked servers. `take` defaults to 50 and is clamped to 200. `search` matches the name, address, or fingerprint. `filter` names a `State`, without regard to case, and `Waiting` also holds the rows the admin ignored. An empty `filter` or `all` lists every row. The page has the shape of a list. See [Lists and Counts](#lists-and-counts).
 
 ```json
 {
@@ -1040,7 +1047,11 @@ Lists every row of the **Connections** table, one page at a time: the connection
     { "Id": "connection:k7q2…", "State": "Connected", "ServerId": "k7q2…", "Fingerprint": "K7Q2-M4XW-Z5R3", "Name": "Den", "Role": "Server", "Url": "http://den:8096", "Direction": "Sync", "Rank": 1, "IsManager": false },
     { "Id": "waiting:Join:c2d3…:", "State": "Waiting", "ServerId": "c2d3…", "Fingerprint": "C2D3-E4F5-G6H7", "Name": "Attic", "PendingKind": "Join", "AtUnix": 1790000000 }
   ],
-  "TotalCount": 2
+  "TotalCount": 2,
+  "Page": 1,
+  "PageSize": 50,
+  "TotalPages": 1,
+  "HasMore": false
 }
 ```
 
@@ -1116,7 +1127,7 @@ Accepts a join or an introduction waiting on this server. `kind` is `Join`, `Int
 
 | Status | Meaning |
 | :--- | :--- |
-| `200` | The outcome. `Status` is `200` when done, `502` when a server it calls cannot be reached, and `400` with the reason when nothing like that waits or the introducer is not a connection |
+| `200` | The outcome. `Status` is `200` when done, `502` when a server it calls cannot be reached or refuses, and `400` with the reason when nothing like that waits or the introducer is not a connection |
 
 ### POST /zooid/connections/pending/{kind}/{serverid}/reject
 
@@ -1144,7 +1155,7 @@ Introduces one connection to another. It calls `POST /zooid/connect/introduceask
 
 | Status | Meaning |
 | :--- | :--- |
-| `200` | The outcome in `Message`, `Status` `502` when the introduced server cannot be reached, or `400` when either server is not a connection or both are the same |
+| `200` | The outcome. `Status` is `200` with the outcome in `Message`, including when a server refused, `502` when a server cannot be reached, and `400` with the reason when either server is not a connection, both are the same, or the ticket does not check out |
 
 ### POST /zooid/connections/{serverid}/cut
 
@@ -1299,7 +1310,7 @@ Reads the stamp an object carries on this server, which names the server that la
 
 ### POST /zooid/hints/failed/retry
 
-Tries every failed row again at once with its attempts cleared, delivering outbound rows and applying inbound ones. It also lifts every pause.
+Tries every failed row again at once with its attempts cleared, delivering outbound rows and applying inbound ones. When an outbound row comes back, it also lifts every pause.
 
 ```json
 { "Retried": 3, "Outbound": 2, "Inbound": 1 }
@@ -1372,7 +1383,7 @@ Lists the libraries a connection offers this one, for **Library mappings**. It r
 
 #### GET /zooid/sourcelibraryitems?libraryid={id}&serverkey={key}&search={text}&startindex={n}&limit={n}&collections={bool}&playlists={bool}
 
-Lists the top level items of a source library, or its collections or playlists, for the **Library filter** picker. `serverKey` defaults to the first source. `limit` defaults to 50 and is clamped to 200. `skip` and `take` work as aliases for `startIndex` and `limit`.
+Lists the top level items of a source library, or the source's collections or playlists, for the **Library filter** picker. `libraryId` is not needed with `collections=true` or `playlists=true`. A missing `serverKey`, or one that names no connection, reads the first source. `limit` defaults to 50 and is clamped to 200. `skip` and `take` work as aliases for `startIndex` and `limit`.
 
 ```json
 {
@@ -1392,7 +1403,7 @@ Lists the top level items of a source library, or its collections or playlists, 
 
 #### GET /zooid/imageproxy?itemid={id}&serverkey={key}
 
-Streams an item's primary image from a source, since only this server can sign the request. The sync table pages call it for posters. It reads `GET /zooid/metadata/images/{itemid}/primary` on that server. `serverKey` defaults to the first source. The answer is cached privately for five minutes.
+Streams an item's primary image from a source, since only this server can sign the request. The sync table pages call it for posters. It reads `GET /zooid/metadata/images/{itemid}/primary` on that server. A missing `serverKey`, or one that names no connection, reads the first source. The answer is cached privately for five minutes.
 
 | Status | Meaning |
 | :--- | :--- |
@@ -1538,7 +1549,7 @@ The values are JSON text.
 
 #### GET /zooid/metadatastatus
 
-Counts the Metadata rows in each status. It carries the fields of `GET /zooid/status` up to `Ignored`, then `Total`, the last run failure, `LastSyncTime`, and `LibraryCount`, the number of enabled library mappings.
+Counts the Metadata rows in each status. It carries the fields of `GET /zooid/status` up to `Ignored`, then `Total`, the last run failure, `LastSyncTime`, and `LibraryCount`, the number of library mappings.
 
 | Status | Meaning |
 | :--- | :--- |
@@ -1635,7 +1646,7 @@ Marks the selected Metadata or People rows as Ignored.
 
 #### POST /zooid/metadataitems/queue and POST /zooid/peopleitems/queue
 
-Queues the selected Metadata or People rows. With no `Ids` and a `Status`, it queues every row in that status and resets each row's retry count, which is how a retry reaches every errored row. The status is read without regard to case here.
+Queues the selected Metadata or People rows, and resets each row's retry count. With no `Ids` and a `Status`, it queues every row in that status, which is how a retry reaches every errored row. The status is read without regard to case here. That answer has no `Failed` entries.
 
 | Status | Meaning |
 | :--- | :--- |
@@ -1659,15 +1670,16 @@ Sums the bytes waiting to sync, which is downloads plus replacements plus queued
 
 #### POST /zooid/retryerroreditems
 
-Queues the named Content rows again, or every Errored row when the body names none. Each row gets its full retry allowance back.
+Queues every Errored Content row again. It takes no body. Each row gets its full retry allowance back.
 
 ```json
-{ "Success": true }
+{ "Updated": 1, "Requested": 1, "Failed": [] }
 ```
 
 | Status | Meaning |
 | :--- | :--- |
-| `200` | The rows are queued |
+| `200` | How many rows were queued |
+| `500` | The rows could not be saved. The body holds `Error` |
 
 #### POST /zooid/marksynced
 
@@ -1684,7 +1696,7 @@ Marks the selected Content rows as Synced after it checks each local file exists
 
 #### POST /zooid/deletelocalitems
 
-Deletes the selected rows' files from this server only, and keeps each handled row as Ignored so the next scan does not download it again. A file outside every library folder, or behind a symlinked folder, is skipped. With the **Recycling bin** on, files move there.
+Deletes the selected rows' files from this server only, and keeps each handled row as Ignored so the next scan does not download it again. A file outside every library folder, or behind a symlinked folder, is skipped. With **Enable recycling bin** on, files move there.
 
 ```json
 { "Deleted": 1, "Failed": 0, "Skipped": 0 }
@@ -1793,6 +1805,7 @@ Reports the pool cache's state for the **Storage** page.
 ```json
 {
   "Enabled": true,
+  "SetUp": true,
   "Online": true,
   "UsedBytes": 214748364800,
   "LimitBytes": 536870912000,
@@ -1803,7 +1816,8 @@ Reports the pool cache's state for the **Storage** page.
 ```
 
 * `Enabled` is `true` while this server has a pool share and its link cache is on.
-* `Online` is `false` while the pool cache reads as **Storage offline**. `UsedBytes` and `Titles` are `0` then.
+* `SetUp` is `true` once a **Sync Content** run has set the pool cache up. It holds nothing until then.
+* `Online` is `false` until the pool cache is set up, and while its storage is offline. `UsedBytes` and `Titles` are `0` then.
 * `LimitBytes` is **Pool share (%)** of **Cache size**.
 * `MonthUsedBytes` is what pool fills and pool serving moved this month. `MonthLimitBytes` is **Monthly data (GB)**, or `0` for no limit.
 
