@@ -148,4 +148,20 @@ public sealed class JoinServiceTests : IDisposable
 
         Assert.True(response.IsSuccessStatusCode);
     }
+
+    /// <summary>
+    /// An answer changed after it was signed is refused before anyone reads it.
+    /// True: someone in the middle cannot forge a catalog or a ticket.
+    /// False: a changed answer would be trusted.
+    /// </summary>
+    [Fact]
+    public async Task SignedCall_TamperedAnswer_Throws()
+    {
+        var a = _network.Add("a");
+        var b = _network.Add("b");
+        await b.Joins.JoinAsync(a.Joins.MakeCode(null, true).Encode(), false, CancellationToken.None);
+        _network.TamperAnswers = true;
+
+        await Assert.ThrowsAsync<System.Net.Http.HttpRequestException>(() => b.Peers.SendAsync(b.Book.Find(a.ServerId)!, System.Net.Http.HttpMethod.Post, "/Zooid/Test", new { x = 1 }, CancellationToken.None));
+    }
 }

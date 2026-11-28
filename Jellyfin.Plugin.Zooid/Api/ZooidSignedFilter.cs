@@ -125,7 +125,45 @@ public sealed class ZooidSignedFilter : IAsyncResourceFilter
         }
 
         http.Items[ConnectionItem] = check.Connection;
-        await next().ConfigureAwait(false);
+        if (context.ActionDescriptor.EndpointMetadata.OfType<ZooidStreamAttribute>().Any())
+        {
+            await next().ConfigureAwait(false);
+            return;
+        }
+
+        // The answer is held until whole, so its signature can cover the body.
+        var original = http.Response.Body;
+        using var held = new MemoryStream();
+        http.Response.Body = held;
+        try
+        {
+            await next().ConfigureAwait(false);
+            SignAnswer(http, parts, held.ToArray());
+            http.Response.ContentLength = held.Length;
+            held.Position = 0;
+            http.Response.Body = original;
+            await held.CopyToAsync(original, http.RequestAborted).ConfigureAwait(false);
+        }
+        finally
+        {
+            http.Response.Body = original;
+        }
+    }
+
+    private void SignAnswer(HttpContext http, SignedRequestParts parts, byte[] body)
+    {
+        var key = KeyFor(parts.From);
+        if (key is null)
+        {
+            return;
+        }
+
+        var now = _time.GetUtcNow().ToUnixTimeSeconds();
+        var me = _identity.ServerId();
+        var answer = new SignedAnswerParts(http.Response.StatusCode, RequestSignature.BodyHash(body), me, parts.From, parts.Nonce, now);
+        http.Response.Headers[RequestSignature.TimeHeader] = now.ToString(CultureInfo.InvariantCulture);
+        http.Response.Headers[RequestSignature.FromHeader] = me;
+        http.Response.Headers[RequestSignature.SignatureHeader] = RequestSignature.Sign(key, RequestSignature.CanonicalAnswer(answer));
     }
 
     // A clock answer is signed, so a stranger cannot push a wrong time on a server.

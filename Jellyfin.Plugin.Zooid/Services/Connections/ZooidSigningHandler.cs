@@ -52,14 +52,40 @@ public sealed class ZooidSigningHandler : DelegatingHandler
 
         var nonce = signer.Sign(request, connection, body);
         var response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
-        if ((int)response.StatusCode != RequestVerifier.ClockOff || !signer.LearnClock(response, connection, nonce))
+        if ((int)response.StatusCode == RequestVerifier.ClockOff && signer.LearnClock(response, connection, nonce))
         {
-            signer.LearnFromAnswer(response, connection);
+            response.Dispose();
+            nonce = signer.Sign(request, connection, body);
+            response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        }
+
+        signer.LearnFromAnswer(response, connection);
+        return await CheckedAsync(signer, response, connection, nonce, cancellationToken).ConfigureAwait(false);
+    }
+
+    // A signed answer is checked before anyone reads it. A file stream comes unsigned, and its pieces are checked instead.
+    private static async Task<HttpResponseMessage> CheckedAsync(RequestSigner signer, HttpResponseMessage response, ConnectionKeys connection, string nonce, CancellationToken cancellationToken)
+    {
+        if (!response.Headers.Contains(RequestSignature.SignatureHeader))
+        {
+            var streamed = response.Content.Headers.ContentType?.MediaType is { } type && !type.Contains("json", StringComparison.OrdinalIgnoreCase);
+            if (response.IsSuccessStatusCode && !streamed && response.Content.Headers.ContentLength is not 0)
+            {
+                response.Dispose();
+                throw new HttpRequestException("The connected server's answer was not signed.");
+            }
+
             return response;
         }
 
-        response.Dispose();
-        signer.Sign(request, connection, body);
-        return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        await response.Content.LoadIntoBufferAsync(cancellationToken).ConfigureAwait(false);
+        var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+        if (!signer.VerifyAnswer(response, connection, nonce, bytes))
+        {
+            response.Dispose();
+            throw new HttpRequestException("The connected server's answer did not match its signature.");
+        }
+
+        return response;
     }
 }

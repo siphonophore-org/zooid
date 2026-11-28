@@ -119,6 +119,31 @@ public sealed class RequestSigner
         }
     }
 
+    /// <summary>
+    /// Checks a signed answer: it names this request, comes from the connection, and its body is unchanged.
+    /// </summary>
+    /// <param name="response">The answer, with its body buffered.</param>
+    /// <param name="connection">The connection it came from.</param>
+    /// <param name="nonce">The nonce of the request it answers.</param>
+    /// <param name="body">The answer's body.</param>
+    /// <returns><c>true</c> when the signature holds.</returns>
+    public bool VerifyAnswer(HttpResponseMessage response, ConnectionKeys connection, string nonce, byte[] body)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(body);
+        var time = Header(response, RequestSignature.TimeHeader);
+        var signature = Header(response, RequestSignature.SignatureHeader);
+        if (!long.TryParse(time, NumberStyles.Integer, CultureInfo.InvariantCulture, out var theirs) || signature is null)
+        {
+            return false;
+        }
+
+        var key = _keys.Get(connection.ServerId, connection.ExchangePublicKey, connection.Counter, PairKeys.Requests);
+        var answer = new SignedAnswerParts((int)response.StatusCode, RequestSignature.BodyHash(body), connection.ServerId, _identity.ServerId(), nonce, theirs);
+        return key is not null && RequestSignature.Verify(key, RequestSignature.CanonicalAnswer(answer), signature);
+    }
+
     private static string? Header(HttpResponseMessage response, string name) =>
         response.Headers.TryGetValues(name, out var values) ? values.FirstOrDefault() : null;
 

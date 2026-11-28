@@ -36,6 +36,9 @@ public sealed class ConnectNetwork : IDisposable
     /// <summary>Gets the join transport every node shares.</summary>
     public IJoinTransport Transport { get; }
 
+    /// <summary>Gets or sets a value indicating whether answers are changed after they are signed, as someone in the middle would.</summary>
+    public bool TamperAnswers { get; set; }
+
     /// <summary>Gets the paths of every signed call, in order.</summary>
     public List<string> SignedCalls { get; } = new();
 
@@ -143,8 +146,26 @@ public sealed class ConnectNetwork : IDisposable
             }
 
             _network.SignedCalls.Add(request.RequestUri.AbsolutePath);
-            var from = check.Connection!.ServerId;
-            switch (request.RequestUri.AbsolutePath)
+            var answer = await RouteAsync(node, check.Connection!.ServerId, request.RequestUri.AbsolutePath, body, cancellationToken).ConfigureAwait(false);
+            var answerBody = await answer.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+            var connection = check.Connection;
+            var key = node.Keys.Get(connection.ServerId, connection.ExchangePublicKey, connection.Counter, PairKeys.Requests)!;
+            var now = _network.Clock.GetUtcNow().ToUnixTimeSeconds();
+            var parts2 = new SignedAnswerParts((int)answer.StatusCode, RequestSignature.BodyHash(answerBody), node.ServerId, connection.ServerId, parts.Nonce, now);
+            answer.Headers.TryAddWithoutValidation(RequestSignature.TimeHeader, now.ToString(CultureInfo.InvariantCulture));
+            answer.Headers.TryAddWithoutValidation(RequestSignature.SignatureHeader, RequestSignature.Sign(key, RequestSignature.CanonicalAnswer(parts2)));
+            if (_network.TamperAnswers)
+            {
+                answer.Content = new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes("{\"changed\":true}"));
+                answer.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+            }
+
+            return answer;
+        }
+
+        private static async Task<HttpResponseMessage> RouteAsync(ConnectNode node, string from, string path, byte[] body, CancellationToken cancellationToken)
+        {
+            switch (path)
             {
                 case IntroductionService.AskPath:
                     var ask = System.Text.Json.JsonSerializer.Deserialize<IntroduceAsk>(body, System.Text.Json.JsonSerializerOptions.Web)!;
