@@ -21,6 +21,9 @@ public sealed class SourceServerClientFactoryTests
     private const string PeerId = "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f";
     private readonly FakeConfigManager _config = new();
     private readonly List<string> _handlerNames = new();
+    private readonly List<string> _sentThrough = new();
+    private readonly List<string> _hostsAnswered = new();
+    private string? _refuseHost;
     private readonly List<ConnectionKeys?> _named = new();
     private readonly SourceServerClientFactory _factory;
 
@@ -29,7 +32,7 @@ public sealed class SourceServerClientFactoryTests
     /// </summary>
     public SourceServerClientFactoryTests()
     {
-        _factory = new SourceServerClientFactory(Handlers(), NullLoggerFactory.Instance, _config);
+        _factory = new SourceServerClientFactory(Handlers(), NullLoggerFactory.Instance, _config, new UrlChooser(TimeProvider.System));
     }
 
     /// <summary>
@@ -42,9 +45,10 @@ public sealed class SourceServerClientFactoryTests
     {
         var handlers = Handlers();
 
-        Assert.Throws<ArgumentNullException>(() => new SourceServerClientFactory(null!, NullLoggerFactory.Instance, _config));
-        Assert.Throws<ArgumentNullException>(() => new SourceServerClientFactory(handlers, null!, _config));
-        Assert.Throws<ArgumentNullException>(() => new SourceServerClientFactory(handlers, NullLoggerFactory.Instance, null!));
+        Assert.Throws<ArgumentNullException>(() => new SourceServerClientFactory(null!, NullLoggerFactory.Instance, _config, new UrlChooser(TimeProvider.System)));
+        Assert.Throws<ArgumentNullException>(() => new SourceServerClientFactory(handlers, null!, _config, new UrlChooser(TimeProvider.System)));
+        Assert.Throws<ArgumentNullException>(() => new SourceServerClientFactory(handlers, NullLoggerFactory.Instance, null!, new UrlChooser(TimeProvider.System)));
+        Assert.Throws<ArgumentNullException>(() => new SourceServerClientFactory(handlers, NullLoggerFactory.Instance, _config, null!));
         Assert.Throws<ArgumentNullException>(() => _factory.Create(null!));
     }
 
@@ -91,21 +95,40 @@ public sealed class SourceServerClientFactoryTests
     }
 
     /// <summary>
-    /// The private network setting picks which guarded handler chain the entry uses.
+    /// The private network setting of the address called picks which guarded handler chain a request goes through.
     /// True: an entry that disallows private addresses has every resolved address checked at connect time.
     /// False: a public name that resolves to a private address would be called.
     /// </summary>
     [Theory]
     [InlineData(true, SourceServerClient.HttpClientName)]
     [InlineData(false, SourceServerClient.PublicHttpClientName)]
-    public void Create_PrivateNetworkSetting_PicksTheNamedChain(bool allowPrivateNetwork, string expectedName)
+    public async Task Create_PrivateNetworkSetting_PicksTheNamedChain(bool allowPrivateNetwork, string expectedName)
     {
         var server = Connected(ClientStubServer.Url);
         server.AllowPrivateNetwork = allowPrivateNetwork;
 
         using var client = _factory.Create(server);
+        await client.GetPeerCapabilitiesAsync();
 
-        Assert.Equal(expectedName, Assert.Single(_handlerNames));
+        Assert.Equal(expectedName, Assert.Single(_sentThrough));
+    }
+
+    /// <summary>
+    /// A request whose Server URL cannot be reached moves on to the next alternative URL.
+    /// True: a connection keeps working through its backup address.
+    /// False: every call would fail while the main address is down.
+    /// </summary>
+    [Fact]
+    public async Task Create_ServerUrlDown_UsesTheAlternative()
+    {
+        var server = Connected("http://down.test");
+        server.AlternativeUrls.Add(new AlternativeUrl { Url = ClientStubServer.Url, AllowPrivateNetwork = true });
+        _refuseHost = "down.test";
+
+        using var client = _factory.Create(server);
+        await client.GetPeerCapabilitiesAsync();
+
+        Assert.Equal(new Uri(ClientStubServer.Url).Host, Assert.Single(_hostsAnswered));
     }
 
     /// <summary>
@@ -138,9 +161,17 @@ public sealed class SourceServerClientFactoryTests
         var (factory, stub) = InterfaceStub.Create<IHttpMessageHandlerFactory>();
         stub.Answer(nameof(IHttpMessageHandlerFactory.CreateHandler), args =>
         {
-            _handlerNames.Add((string)args[0]!);
+            var name = (string)args[0]!;
+            _handlerNames.Add(name);
             return new StubHandler(request =>
             {
+                if (request.RequestUri!.Host == _refuseHost)
+                {
+                    throw new HttpRequestException(HttpRequestError.ConnectionError, "refused");
+                }
+
+                _sentThrough.Add(name);
+                _hostsAnswered.Add(request.RequestUri.Host);
                 _named.Add(request.Options.TryGetValue(ZooidSigningHandler.Connection, out var keys) ? keys : null);
                 Assert.Null(request.Headers.Authorization);
                 Assert.Equal(_config.PluginVersion, request.Headers.TryGetValues(HintProtocol.VersionHeader, out var version) ? string.Join(",", version) : _config.PluginVersion);

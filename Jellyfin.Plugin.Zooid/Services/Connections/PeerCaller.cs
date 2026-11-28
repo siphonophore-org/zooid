@@ -64,7 +64,7 @@ public sealed class PeerCaller
             try
             {
                 var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-                _urls.Worked(server, url);
+                _urls.Worked(url);
                 return response;
             }
             catch (HttpRequestException ex) when (ex.HttpRequestError is HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError or HttpRequestError.SecureConnectionError)

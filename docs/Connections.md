@@ -124,7 +124,7 @@ A connection that joins starts as **Sync** and **Enabled**, takes the other serv
 
 * **Server URL** is the main address this server uses to reach that one.
 * **Allow private network address** lets the **Server URL** be a loopback or LAN address. Cloud metadata and link local ranges are always refused.
-* **Alternative URLs** are more addresses for that server, each with its own **Allow private network address**. The calls of an introduction try the **Server URL** first, then each alternative in order, and pass over an address that failed in the last minute. Every other call uses the **Server URL**.
+* **Alternative URLs** are more addresses for that server, each with its own **Allow private network address**. Every call tries the **Server URL** first, then each alternative in order, and passes over an address that failed in the last minute. A write that timed out is not sent again to another address, since it may have arrived.
 * **Address lock** lists the addresses or ranges, such as `203.0.113.0/24`, that server may call this one from. A signed call from anywhere else is refused. An empty list accepts any address.
 
 ### Library Mappings

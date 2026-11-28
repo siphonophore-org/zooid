@@ -10,8 +10,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Jellyfin.Plugin.Zooid.Services.Connections;
 
 /// <summary>
-/// Picks which of a server's addresses to call: the last one that worked, with Server URL first otherwise.
-/// A URL that fails is passed over for a minute. A background probe moves calls back to Server URL once it answers.
+/// Picks which of a server's addresses to call: Server URL first, then each alternative URL in order.
+/// A URL that fails is passed over for a minute, then tried again in its place, so calls go back to Server URL once it answers.
 /// </summary>
 [PluginService(ServiceLifetime.Singleton)]
 public sealed class UrlChooser
@@ -19,7 +19,6 @@ public sealed class UrlChooser
     /// <summary>How long a URL that failed is passed over.</summary>
     public static readonly TimeSpan PassOver = TimeSpan.FromMinutes(1);
 
-    private readonly ConcurrentDictionary<string, string> _working = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, DateTimeOffset> _failed = new(StringComparer.Ordinal);
     private readonly TimeProvider _time;
 
@@ -47,7 +46,7 @@ public sealed class UrlChooser
     }
 
     /// <summary>
-    /// Orders a server's addresses for one call: the last that worked, then the rest in order, with recent failures last.
+    /// Orders a server's addresses for one call: in their set order, with recent failures last.
     /// </summary>
     /// <param name="server">The server's entry.</param>
     /// <returns>The addresses to try, in order.</returns>
@@ -55,25 +54,14 @@ public sealed class UrlChooser
     {
         var all = All(server);
         var now = _time.GetUtcNow();
-        var working = _working.GetValueOrDefault(Key(server));
-        return all
-            .OrderBy(u => _failed.TryGetValue(u.Url, out var at) && now - at < PassOver)
-            .ThenByDescending(u => string.Equals(u.Url, working, StringComparison.Ordinal))
-            .ThenBy(u => all.ToList().IndexOf(u))
-            .ToList();
+        return all.OrderBy(u => _failed.TryGetValue(u.Url, out var at) && now - at < PassOver).ToList();
     }
 
     /// <summary>
     /// Notes that a call to an address worked.
     /// </summary>
-    /// <param name="server">The server's entry.</param>
     /// <param name="url">The address.</param>
-    public void Worked(SourceServer server, string url)
-    {
-        ArgumentNullException.ThrowIfNull(server);
-        _working[Key(server)] = url;
-        _failed.TryRemove(url, out _);
-    }
+    public void Worked(string url) => _failed.TryRemove(url, out _);
 
     /// <summary>
     /// Notes that a call to an address failed to connect or timed out.
@@ -93,6 +81,4 @@ public sealed class UrlChooser
         ArgumentNullException.ThrowIfNull(method);
         return !connected || idempotent || method == HttpMethod.Get || method == HttpMethod.Head;
     }
-
-    private static string Key(SourceServer server) => server.PeerId.Length > 0 ? server.PeerId : server.Key;
 }

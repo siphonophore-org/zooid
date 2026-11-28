@@ -18,6 +18,7 @@ public class SourceServerClientFactory : ISourceServerClientFactory
     private readonly IHttpMessageHandlerFactory _handlers;
     private readonly ILoggerFactory _loggerFactory;
     private readonly IPluginConfigurationManager _configManager;
+    private readonly UrlChooser _urls;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SourceServerClientFactory"/> class.
@@ -25,14 +26,18 @@ public class SourceServerClientFactory : ISourceServerClientFactory
     /// <param name="handlers">Builds the handler chains of the named HTTP clients, which carry the SSRF guard and the signing handler.</param>
     /// <param name="loggerFactory">Builds each client's logger.</param>
     /// <param name="configManager">Reads the plugin version.</param>
+    /// <param name="urls">Orders each server's addresses, so a call moves on to an alternative URL.</param>
     public SourceServerClientFactory(
         IHttpMessageHandlerFactory handlers,
         ILoggerFactory loggerFactory,
-        IPluginConfigurationManager configManager)
+        IPluginConfigurationManager configManager,
+        UrlChooser urls)
     {
         ArgumentNullException.ThrowIfNull(handlers);
         ArgumentNullException.ThrowIfNull(loggerFactory);
         ArgumentNullException.ThrowIfNull(configManager);
+        ArgumentNullException.ThrowIfNull(urls);
+        _urls = urls;
 
         _handlers = handlers;
         _loggerFactory = loggerFactory;
@@ -54,9 +59,9 @@ public class SourceServerClientFactory : ISourceServerClientFactory
             throw new ArgumentException($"Invalid source server URL: {ssrfError}", nameof(server));
         }
 
-        // The named chain applies the private network rule again at connect time, when a name resolves.
-        var inner = _handlers.CreateHandler(server.AllowPrivateNetwork ? SourceServerClient.HttpClientName : SourceServerClient.PublicHttpClientName);
-        var named = new ConnectionOptionHandler(() => ConfigConnectionDirectory.KeysOf(server)) { InnerHandler = inner };
+        // Each named chain applies the private network rule again at connect time, when a name resolves.
+        var failover = new UrlFailoverHandler(server, _urls, _handlers.CreateHandler(SourceServerClient.HttpClientName), _handlers.CreateHandler(SourceServerClient.PublicHttpClientName));
+        var named = new ConnectionOptionHandler(() => ConfigConnectionDirectory.KeysOf(server)) { InnerHandler = failover };
         var httpClient = new HttpClient(named, disposeHandler: false) { Timeout = SourceServerClient.AnswerLimit };
         return new SourceServerClient(
             _loggerFactory.CreateLogger<SourceServerClient>(),

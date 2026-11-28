@@ -51,18 +51,19 @@ public class UrlChooserTests
     }
 
     /// <summary>
-    /// The URL that last worked is tried first.
-    /// True: calls stay on the working path.
-    /// False: every call would try the dead one first.
+    /// A URL that works again is no longer passed over, so Server URL comes first once it answers.
+    /// True: calls go back to the main address as soon as it works.
+    /// False: calls would stay on a backup address after the main one came back.
     /// </summary>
     [Fact]
-    public void Order_LastWorking_First()
+    public void Order_WorkedAgain_ServerUrlFirst()
     {
         var chooser = new UrlChooser(new ManualTimeProvider());
         var server = Server();
-        chooser.Worked(server, "http://10.66.1.1:8096");
+        chooser.Failed("https://jf.example.com");
+        chooser.Worked("https://jf.example.com");
 
-        Assert.Equal("http://10.66.1.1:8096", chooser.Order(server)[0].Url);
+        Assert.Equal("https://jf.example.com", chooser.Order(server)[0].Url);
     }
 
     /// <summary>

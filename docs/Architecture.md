@@ -164,7 +164,7 @@ Two connected servers share a key that neither sends. `PairKeyCache` works it ou
 
 ### Alternative URLs
 
-`AlternativeUrls` lists more addresses for a connection, each with its own **Allow private network address**. `UrlChooser` orders them for a call, with the last address that worked first, then the Server URL and the rest in order, and an address that failed in the last minute last. `PeerCaller` walks that order and moves on after a failed connection, and after a timeout only for a route that is safe to send twice. The introduction steps call through `PeerCaller`. Every `SourceServerClient` calls the Server URL.
+`AlternativeUrls` lists more addresses for a connection, each with its own **Allow private network address**. `UrlChooser` orders them for a call: the Server URL first, then the rest in order, with an address that failed in the last minute last. An address that works again is no longer passed over, so calls go back to the Server URL once it answers. `UrlFailoverHandler` sits in every `SourceServerClient` and walks that order, through the named chain each address's private setting calls for. It moves on after a failed connection, and after a timeout only for a read. `PeerCaller` walks the same order for the introduction steps.
 
 ### Protocol
 
