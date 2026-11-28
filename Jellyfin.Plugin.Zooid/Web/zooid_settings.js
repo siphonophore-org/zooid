@@ -1,5 +1,5 @@
 // zooid_settings.js
-// The Settings page: bandwidth, processing, the whitelist, and one section for each sync type.
+// The Settings page: bandwidth, processing, and one section for each sync type.
 
 import * as zooidModule from './configurationpage?name=zooid_shared.js';
 
@@ -174,15 +174,6 @@ export default function (view) {
         ZooidShared.bindReveal('chkEnableRecyclingBin', 'recyclingBinSettings');
     }
 
-    // The servers a link streams to: Push and Sync servers allowed to link here.
-    function linkingServers(config) {
-        return ((config && config.Servers) || []).filter(function (server) {
-            var mode = server.Mode;
-            return server.IsEnabled !== false && server.AllowLinking === true
-                && (mode === 'Push' || mode === 'Sync' || mode === 1 || mode === 2);
-        });
-    }
-
     // scheduleHours
     // Builds the scheduled hours, once, as Stolon's Time Range Field in whole hours. A window may run past
     // midnight, and equal times run all day. Each time box goes in its own column, under the speed it applies
@@ -221,18 +212,6 @@ export default function (view) {
         if (hours) hours.setValue({ start: zooidModule.fromHours(config.ScheduledStartHour || 0), end: zooidModule.fromHours(config.ScheduledEndHour == null ? 6 : config.ScheduledEndHour) });
         setValue('txtScheduledDownloadSpeed', config.ScheduledDownloadSpeed || 0);
 
-        // One row per server allowed to link, in Mbps like a video's bitrate.
-        var rows = getEl('streamSpeedRows');
-        if (rows) {
-            rows.innerHTML = linkingServers(config).map(function (server) {
-                return '<div class="zooid-form-row" data-server-key="' + escapeHtml(server.Key) + '">' +
-                    '<span class="zooid-form-label"><span>' + escapeHtml(ZooidShared.t.format('LabelStreamsToServer', ZooidShared.serverDisplayName(server))) + '</span><span class="zooid-form-hint">' + escapeHtml(ZooidShared.t.tr('HintEachStreamAndCache')) + '</span></span>' +
-                    '<span class="zooid-form-cell"><input is="emby-input" type="number" min="0" max="100000" class="zooid-form-input zooid-stream-speed" value="' + escapeHtml(String(server.LinkStreamSpeedMbps || 0)) + '" /><span class="zooid-unit">' + escapeHtml(ZooidShared.t.tr('UnitMbps')) + '</span></span>' +
-                    '<span class="zooid-form-cell zooid-schedule-cell"><input is="emby-input" type="number" min="0" max="100000" class="zooid-form-input zooid-stream-scheduled-speed" value="' + escapeHtml(String(server.LinkScheduledStreamSpeedMbps || 0)) + '" /><span class="zooid-unit">' + escapeHtml(ZooidShared.t.tr('UnitMbps')) + '</span></span>' +
-                '</div>';
-            }).join('');
-        }
-
         var scheduleToggle = getEl('chkEnableBandwidthScheduling');
         var reflectSchedule = function () {
             var on = getChecked('chkEnableBandwidthScheduling');
@@ -248,13 +227,6 @@ export default function (view) {
     }
 
     function saveBandwidthSettings() {
-        var speeds = {};
-        view.querySelectorAll('#streamSpeedRows [data-server-key]').forEach(function (row) {
-            speeds[row.getAttribute('data-server-key')] = {
-                normal: Math.max(0, parseInt(row.querySelector('.zooid-stream-speed').value, 10) || 0),
-                scheduled: Math.max(0, parseInt(row.querySelector('.zooid-stream-scheduled-speed').value, 10) || 0)
-            };
-        });
         return saveSection(function (config) {
             config.MaxDownloadSpeed = getIntValue('txtMaxDownloadSpeed', 0);
             config.EnableBandwidthScheduling = getChecked('chkEnableBandwidthScheduling');
@@ -263,13 +235,6 @@ export default function (view) {
             config.ScheduledStartHour = Math.floor(zooidModule.toHours(span.start) || 0);
             config.ScheduledEndHour = Math.floor(zooidModule.toHours(span.end) || 0);
             config.ScheduledDownloadSpeed = getIntValue('txtScheduledDownloadSpeed', 0);
-            (config.Servers || []).forEach(function (server) {
-                var speed = speeds[server.Key];
-                if (speed) {
-                    server.LinkStreamSpeedMbps = speed.normal;
-                    server.LinkScheduledStreamSpeedMbps = speed.scheduled;
-                }
-            });
         });
     }
 

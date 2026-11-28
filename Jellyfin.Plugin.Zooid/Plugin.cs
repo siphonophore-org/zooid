@@ -293,14 +293,14 @@ public sealed class Plugin : PluginBase<Plugin, PluginConfiguration>
 
         yield return new PluginPageInfo
         {
-            Name = "zooid_servers",
-            EmbeddedResourcePath = $"{ns}.Web.zooid_servers.html"
+            Name = "zooid_connections",
+            EmbeddedResourcePath = $"{ns}.Web.zooid_connections.html"
         };
 
         yield return new PluginPageInfo
         {
-            Name = "zooid_servers.js",
-            EmbeddedResourcePath = $"{ns}.Web.zooid_servers.js"
+            Name = "zooid_connections.js",
+            EmbeddedResourcePath = $"{ns}.Web.zooid_connections.js"
         };
 
         yield return new PluginPageInfo

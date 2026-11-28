@@ -70,16 +70,15 @@ test('scanServers returns an empty list for a missing config', function () {
     assert.deepEqual(shared.scanServers({}), []);
 });
 
-test('allLibraryMappings and allUserMappings gather only the servers that scan', function () {
+test('allLibraryMappings gathers only the servers that scan', function () {
     var config = {
         Servers: [
-            { Key: 'a', Url: 'u', Identity: { Accepted: true }, LibraryMappings: [{ Id: 1 }], UserMappings: [{ Id: 'u1' }] },
-            { Key: 'b', Url: 'u', Identity: { Accepted: true }, Mode: 'Push', LibraryMappings: [{ Id: 2 }], UserMappings: [{ Id: 'u2' }] },
+            { Key: 'a', Url: 'u', Identity: { Accepted: true }, LibraryMappings: [{ Id: 1 }] },
+            { Key: 'b', Url: 'u', Identity: { Accepted: true }, Mode: 'Push', LibraryMappings: [{ Id: 2 }] },
             { Key: 'c', Url: 'u', Identity: { Accepted: true }, Mode: 'Sync', LibraryMappings: [{ Id: 3 }] }
         ]
     };
     assert.deepEqual(shared.allLibraryMappings(config), [{ Id: 1 }, { Id: 3 }]);
-    assert.deepEqual(shared.allUserMappings(config), [{ Id: 'u1' }]);
 });
 
 test('serverFor finds a server by key and falls back to the first scan server', function () {
@@ -283,11 +282,11 @@ test('fetchLocalServerName reads the name once and falls back to Local', async f
     assert.equal(await shared.fetchLocalServerName(), 'Local');
 });
 
-test('the shared module re-exports Stolon builders and the kept secret sentinel', function () {
+test('the shared module re-exports the Stolon builders the pages use', function () {
     assert.equal(typeof mod.createPaginatedTable, 'function');
     assert.equal(typeof mod.confirmDialog, 'function');
     assert.equal(typeof mod.bindSidecar, 'function');
     assert.equal(typeof mod.generateGuid, 'function');
-    assert.equal(shared.SECRET_KEPT, mod.SECRET_KEPT);
-    assert.ok(mod.SECRET_KEPT.length > 0);
+    assert.equal(typeof mod.createDataTable, 'function');
+    assert.equal(typeof mod.createStringList, 'function');
 });

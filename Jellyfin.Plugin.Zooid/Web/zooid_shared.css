@@ -1,5 +1,5 @@
 /* zooid_shared.css */
-/* The layout the Sync, Servers, Storage, and Settings pages add to Stolon. Every class carries the zooid- prefix. */
+/* The layout the Sync, Connections, Storage, and Settings pages add to Stolon. Every class carries the zooid- prefix. */
 
 /* zooid-health-dashboard */
 /* Dark rounded panel holding a row of labeled figures for the last run. */
@@ -167,82 +167,9 @@
 .zooid-filter-pill { flex: 0 0 auto; font: inherit; font-size: .85em; background: var(--stolon-surface); border: 1px solid var(--stolon-border); color: inherit; padding: 6px 12px; border-radius: 14px; cursor: pointer; }
 .zooid-filter-pill.zooid-on { background: var(--stolon-accent); border-color: var(--stolon-accent); color: var(--stolon-on-accent); }
 
-/* zooid-access-grid */
-/* Bordered list of rows, each a title and description beside a badge. */
-/* Example: <div class="zooid-access-grid"><div class="zooid-access-row"><div class="zooid-access-text"><div class="zooid-access-title">Content listing</div><div class="zooid-access-description">Every library.</div></div><span class="stolon-badge stolon-green">Available</span></div></div> */
-.zooid-access-grid {
-    border: 1px solid var(--stolon-border);
-    border-radius: 6px;
-}
-
-.zooid-access-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1em;
-    padding: 0.75em 1em;
-}
-
-.zooid-access-row + .zooid-access-row {
-    border-top: 1px solid var(--stolon-border);
-}
-
-.zooid-access-text {
-    min-width: 0;
-}
-
-.zooid-access-title {
-    color: var(--stolon-fg);
-}
-
-.zooid-access-description {
-    color: var(--stolon-gray-fg);
-    font-size: 0.9em;
-    margin-top: 0.2em;
-}
-
-.zooid-access-row .stolon-badge {
-    flex-shrink: 0;
-}
-
-/* zooid-role-table */
-/* Bordered grid that shows what a user and an administrator key may do, one badge pair per row. */
-/* Example: <div class="zooid-role-table"><div class="zooid-role-row zooid-role-head"><span>Permission</span><span>User</span><span>Admin</span></div></div> */
-.zooid-role-table {
-    border: 1px solid var(--stolon-border);
-    border-radius: 6px;
-    margin: 0.5em 0 1em;
-}
-
-.zooid-role-row {
-    display: grid;
-    grid-template-columns: 1fr 5.5em 5.5em;
-    align-items: center;
-    gap: 1em;
-    padding: 0.6em 1em;
-}
-
-.zooid-role-row + .zooid-role-row {
-    border-top: 1px solid var(--stolon-border);
-}
-
-.zooid-role-head {
-    color: var(--stolon-gray-fg);
-}
-
-.zooid-role-head > span {
-    font-size: 0.85em;
-}
-
-.zooid-role-row > span:not(:first-child) {
-    justify-self: center;
-    text-align: center;
-}
-
-.zooid-role-label {
-    color: var(--stolon-fg);
-}
-
+/* zooid-role-note */
+/* A quiet note under a form table, set off by a line above it. */
+/* Example: <div class="zooid-role-note">Ignore keeps the files.</div> */
 .zooid-role-note {
     border-top: 1px solid var(--stolon-border);
     padding: 0.6em 1em;
@@ -408,11 +335,9 @@ div:not(.zooid-form-row) + .zooid-form-row {
     .zooid-usage-bar { grid-column: 1 / -1; grid-row: 2; }
 }
 
-/* zooid-panel */
-/* Bordered sub card, with the narrow spacing helper so no page sets them inline. */
-/* Example: <div class="zooid-panel zooid-mt-sm">None</div> */
-.pluginConfigurationPage .zooid-mt-sm { margin-top: 8px; }
-.pluginConfigurationPage .zooid-panel { padding: 14px; border: 1px solid var(--stolon-border); border-radius: 6px; background: rgba(255, 255, 255, 0.04); }
+/* zooid-empty-cell */
+/* A dimmed table cell for a missing value, and a smaller one for a note. */
+/* Example: <td class="zooid-empty-cell">-</td> */
 .pluginConfigurationPage .zooid-empty-cell, .stolon-dialog .zooid-empty-cell { text-align: center; opacity: 0.5; }
 .pluginConfigurationPage .zooid-note-cell, .stolon-dialog .zooid-note-cell { opacity: 0.6; font-size: 0.85em; }
 
@@ -420,11 +345,6 @@ div:not(.zooid-form-row) + .zooid-form-row {
 /* Result line under a sync type page description, spaced from the field below only while it holds a message. */
 /* Example: <div class="stolon-status-text zooid-sync-status" role="status"></div> */
 .zooid-sync-status:not(:empty) { margin-bottom: 12px; }
-
-/* zooid-gap-sm */
-/* Sets a small gap between the children of a flex row. */
-/* Example: <div class="flex zooid-gap-sm"></div> */
-.zooid-gap-sm { gap: 8px; }
 
 /* zooid-modal-top-row */
 /* The rows inside a sync item's detail sidecar: status line, info grid, paths, and the change summary. */
@@ -563,41 +483,6 @@ div:not(.zooid-form-row) + .zooid-form-row {
     .zooid-queue-thumb.zooid-wide, .zooid-queue-thumb-holder.zooid-wide { width: 72px; height: 40px; }
 }
 
-/* #authChoices */
-/* Two column choice cards for the sign in method, one column on a tablet. */
-/* Example: <div class="stolon-choice-group" id="authChoices"></div> */
-#authChoices { grid-template-columns: repeat(2, 1fr); }
-@media (max-width: 768px) { #authChoices { grid-template-columns: 1fr; } }
-#btnCheckPeer, #btnTestConnection { white-space: nowrap; flex: 0 0 auto; }
-
-/* zooid-mapping */
-/* Bordered row of a library or user mapping, a header with Remove and a two column grid of fields. */
-/* Example: <div class="zooid-mapping"><div class="zooid-mapping-header"></div><div class="zooid-mapping-grid"><div class="zooid-mapping-column"></div></div></div> */
-.zooid-mapping {
-    margin-bottom: 2em;
-    padding-bottom: 1em;
-    border-bottom: 1px solid var(--stolon-border);
-}
-.zooid-mapping:last-child {
-    border-bottom: none;
-    margin-bottom: 1em;
-}
-.zooid-mapping-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0 24px;
-}
-.zooid-mapping-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 1em;
-}
-.zooid-mapping-column {
-    display: flex;
-    flex-direction: column;
-}
-
 /* zooid-kept-bulk-button */
 /* Bulk action button with an icon before its label. */
 /* Example: <button class="raised zooid-kept-bulk-button"><span class="material-icons">link</span><span>Turn back into links</span></button> */
@@ -619,37 +504,37 @@ div:not(.zooid-form-row) + .zooid-form-row {
 }
 
 /* zooid-section-flow */
-/* Settings and the server editor lay each open section and each group in it out as one column with the standard
+/* Settings and Connections lay each open section and each group in it out as one column with the standard
    gap, so every field, checkbox, table, and list sits the same distance from the next. Stolon and Jellyfin give fields their own margins,
    some with !important, which stack unevenly, so the column takes them over. A group keeps its dividing line, with the
    same gap on each side of it. */
 /* Example: <div id="ZooidSettingsPage"><div class="stolon-collapsible-content"><div class="zooid-settings-group">…</div></div></div> */
 #ZooidSettingsPage .stolon-collapsible-content:not(.stolon-collapsed),
 #ZooidSettingsPage .zooid-settings-group,
-#ZooidServersPage .stolon-collapsible-content:not(.stolon-collapsed),
-#ZooidServersPage .zooid-settings-group { display: flex; flex-direction: column; gap: var(--stolon-gap-wide); }
+#ZooidConnectionsPage .stolon-collapsible-content:not(.stolon-collapsed),
+#ZooidConnectionsPage .zooid-settings-group { display: flex; flex-direction: column; gap: var(--stolon-gap-wide); }
 #ZooidSettingsPage .stolon-collapsible-content > *,
 #ZooidSettingsPage .zooid-settings-group > *,
-#ZooidServersPage .stolon-collapsible-content > *,
-#ZooidServersPage .zooid-settings-group > * { flex: none; margin-top: 0 !important; margin-bottom: 0 !important; }
+#ZooidConnectionsPage .stolon-collapsible-content > *,
+#ZooidConnectionsPage .zooid-settings-group > * { flex: none; margin-top: 0 !important; margin-bottom: 0 !important; }
 #ZooidSettingsPage .zooid-settings-group,
-#ZooidServersPage .zooid-settings-group { padding-bottom: var(--stolon-gap-wide); }
+#ZooidConnectionsPage .zooid-settings-group { padding-bottom: var(--stolon-gap-wide); }
 #ZooidSettingsPage .zooid-settings-group:last-child,
-#ZooidServersPage .zooid-settings-group:last-child { padding-bottom: 0; }
+#ZooidConnectionsPage .zooid-settings-group:last-child { padding-bottom: 0; }
 #ZooidSettingsPage .stolon-collapsible-content > .stolon-subsection-title:not(:first-child),
-#ZooidServersPage .stolon-collapsible-content > .stolon-subsection-title:not(:first-child) { margin-top: var(--stolon-gap-wide) !important; }
+#ZooidConnectionsPage .stolon-collapsible-content > .stolon-subsection-title:not(:first-child) { margin-top: var(--stolon-gap-wide) !important; }
 #ZooidSettingsPage .inputContainer > .fieldDescription,
 #ZooidSettingsPage .selectContainer > .fieldDescription,
 #ZooidSettingsPage .checkboxContainer > .fieldDescription,
-#ZooidServersPage .inputContainer > .fieldDescription,
-#ZooidServersPage .selectContainer > .fieldDescription,
-#ZooidServersPage .checkboxContainer > .fieldDescription { margin-bottom: 0 !important; padding-left: 0; }
+#ZooidConnectionsPage .inputContainer > .fieldDescription,
+#ZooidConnectionsPage .selectContainer > .fieldDescription,
+#ZooidConnectionsPage .checkboxContainer > .fieldDescription { margin-bottom: 0 !important; padding-left: 0; }
 #ZooidSettingsPage .fieldDescription,
-#ZooidServersPage .fieldDescription { padding-left: 0; }
+#ZooidConnectionsPage .fieldDescription { padding-left: 0; }
 #ZooidSettingsPage .zooid-settings-group > .stolon-subsection-title:not(:first-child),
-#ZooidServersPage .zooid-settings-group > .stolon-subsection-title:not(:first-child) { margin-top: var(--stolon-gap-wide) !important; }
+#ZooidConnectionsPage .zooid-settings-group > .stolon-subsection-title:not(:first-child) { margin-top: var(--stolon-gap-wide) !important; }
 #ZooidSettingsPage .stolon-collapsible-content > div > :last-child,
-#ZooidServersPage .stolon-collapsible-content > div > :last-child { margin-bottom: 0 !important; }
+#ZooidConnectionsPage .stolon-collapsible-content > div > :last-child { margin-bottom: 0 !important; }
 
 /* zooid-storage-editor */
 /* The library editor's column, whose field descriptions line up with their fields. */
@@ -657,7 +542,7 @@ div:not(.zooid-form-row) + .zooid-form-row {
 .zooid-storage-editor .fieldDescription { padding-left: 0; }
 
 /* zooid-storage-empty */
-/* The Storage page's empty state, its sentence above the button to the Servers page. */
+/* The Storage page's empty state, its sentence above the button to the Connections page. */
 /* Example: <div class="stolon-empty-section zooid-storage-empty"><div>No server has library mappings yet.</div><button></button></div> */
 .zooid-storage-empty { display: flex; flex-direction: column; align-items: center; gap: var(--stolon-gap-wide); }
 

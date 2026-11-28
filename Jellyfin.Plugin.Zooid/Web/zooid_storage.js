@@ -2,7 +2,7 @@
 // The Storage page. It shows each enabled library mapping of the picked server as a row with what it holds, and
 // opens a row in a sidecar that edits how it keeps its files: Copy or Link, the link cache, Always keep, the library
 // filter. It also lists the permanent copies of the Link libraries and the link cache's use.
-// The mappings themselves are made on the Servers page, and a save here changes only these fields of the stored mapping.
+// The mappings themselves are made on the Connections page, and a save here changes only these fields of the stored mapping.
 
 import * as zooidModule from './configurationpage?name=zooid_shared.js';
 
@@ -397,7 +397,7 @@ export default function (view) {
         if (holder && list.length > 1) {
             if (!picker) {
                 picker = zooidModule.createSubTabs({
-                    label: tr('TabServers'),
+                    label: tr('TabConnections'),
                     tabs: tabs,
                     value: selectedKey,
                     onChange: function (id) {
@@ -1045,7 +1045,7 @@ export default function (view) {
     function bindPage() {
         ZooidShared.initCollapsibles();
         var mapButton = getEl('btnStorageMapLibraries');
-        if (mapButton) mapButton.addEventListener('click', function () { zooidModule.openTool(view, 'servers'); });
+        if (mapButton) mapButton.addEventListener('click', function () { zooidModule.openTool(view, 'connections'); });
     }
 
     // hidePage

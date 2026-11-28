@@ -1,5 +1,5 @@
 <!-- zooid_troubleshooting.html -->
-<!-- The Troubleshooting tool: resets that forget Zooid's tracking, one table at a time or all at once. -->
+<!-- The Troubleshooting tool: resets that forget Zooid's tracking, one table at a time or all at once, and a new identity. -->
 
 <div id="ZooidTroubleshootingPage" data-role="page" class="page type-interior pluginConfigurationPage"
      data-require="emby-button"
@@ -42,6 +42,21 @@
                             </div>
                             <button is="emby-button" type="button" id="btnResetPeopleTable" class="raised stolon-button stolon-destructive stolon-small">
                                 <span data-str="Reset">Reset</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- New identity -->
+                    <h3 class="stolon-subsection-title" data-str="HeaderIdentity">Identity</h3>
+                    <div class="stolon-reset-group">
+                        <div class="stolon-reset-row">
+                            <span class="stolon-collapsible-tile" aria-hidden="true"><span class="material-icons">fingerprint</span></span>
+                            <div class="stolon-reset-info">
+                                <div data-str="TitleRenewIdentity">Make a new identity</div>
+                                <div class="fieldDescription" data-str="HelpRenewIdentity">Every connection must accept this server again by hand.</div>
+                            </div>
+                            <button is="emby-button" type="button" id="btnRenewIdentity" class="raised stolon-button stolon-destructive stolon-small">
+                                <span data-str="ButtonRenew">Renew</span>
                             </button>
                         </div>
                     </div>

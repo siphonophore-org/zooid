@@ -29,6 +29,7 @@ public class ConnectionsController : ControllerBase
     private readonly IntroductionService _introductions;
     private readonly IPluginConfigurationManager _config;
     private readonly PairKeyCache _keys;
+    private readonly TimeProvider _time;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ConnectionsController"/> class.
@@ -40,7 +41,8 @@ public class ConnectionsController : ControllerBase
     /// <param name="introductions">Runs introductions.</param>
     /// <param name="config">Reads and saves the block list.</param>
     /// <param name="keys">Forgets keys after a new identity.</param>
-    public ConnectionsController(IdentityStore identity, ConnectStore store, ConnectionBook book, JoinService joins, IntroductionService introductions, IPluginConfigurationManager config, PairKeyCache keys)
+    /// <param name="time">The clock that decides which codes have expired.</param>
+    public ConnectionsController(IdentityStore identity, ConnectStore store, ConnectionBook book, JoinService joins, IntroductionService introductions, IPluginConfigurationManager config, PairKeyCache keys, TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(store);
@@ -49,6 +51,7 @@ public class ConnectionsController : ControllerBase
         ArgumentNullException.ThrowIfNull(introductions);
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(keys);
+        ArgumentNullException.ThrowIfNull(time);
         _identity = identity;
         _store = store;
         _book = book;
@@ -56,6 +59,7 @@ public class ConnectionsController : ControllerBase
         _introductions = introductions;
         _config = config;
         _keys = keys;
+        _time = time;
     }
 
     /// <summary>
@@ -76,7 +80,7 @@ public class ConnectionsController : ControllerBase
         overview.Pending.AddRange(state.Pending.Select(p => new PendingRow(
             p.Kind.ToString(), p.ServerId, ServerIds.WellFormed(p.ServerId) ? ServerIds.Fingerprint(p.ServerId) : string.Empty, p.Name,
             names.GetValueOrDefault(p.IntroducerId, string.Empty), p.IntroducerId, p.ArrivedUnix, p.Ignored)));
-        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var now = _time.GetUtcNow().ToUnixTimeSeconds();
         overview.Codes.AddRange(state.Codes.Where(c => c.ExpiresUnix > now).Select(c => new CodeRow(c.CodeId, c.ExpiresUnix, c.AcceptOnUse, c.UsedBy.Length > 0)));
         overview.Outgoing.AddRange(state.Outgoing.Select(o => (o, JoinCode.Decode(o.Code))).Where(t => t.Item2 is not null).Select(t => new OutgoingRow(
             t.Item2!.ServerId, ServerIds.Fingerprint(t.Item2.ServerId), t.Item2.Url, t.o.LastAnswer, t.o.Code)));
@@ -87,10 +91,9 @@ public class ConnectionsController : ControllerBase
     /// Makes a join code for another server to use.
     /// </summary>
     /// <param name="request">The address and whether use connects at once.</param>
-    /// <returns>The code to hand over, or 400 when this server has no address yet.</returns>
+    /// <returns>The code to hand over, or a 400 outcome with the reason when this server has no address yet.</returns>
     [HttpPost("Codes")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public ActionResult<ConnectResult> MakeCode([FromBody] NewCodeRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -100,7 +103,7 @@ public class ConnectionsController : ControllerBase
         }
         catch (InvalidOperationException ex)
         {
-            return BadRequest(new ConnectResult(400, ex.Message));
+            return Ok(new ConnectResult(400, ex.Message));
         }
     }
 

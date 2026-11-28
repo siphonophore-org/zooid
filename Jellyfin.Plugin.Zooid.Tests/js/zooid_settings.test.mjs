@@ -10,7 +10,7 @@ globalThis.setTimeout = function () { return 1; };
 globalThis.clearTimeout = function () {};
 globalThis.setInterval = function () { return 1; };
 
-var IDS = ['settingsStatus', 'bandwidthConfigContent', 'streamSpeedRows', 'linkTakeRows', 'linkCacheStatus', 'bandwidthTable', 'watchedFilterUsersList', 'contentSyncSettingsContent'];
+var IDS = ['settingsStatus', 'bandwidthConfigContent', 'linkTakeRows', 'linkCacheStatus', 'bandwidthTable', 'watchedFilterUsersList', 'contentSyncSettingsContent'];
 var BUTTONS = ['btnClearLinkCache'];
 
 // openPage
@@ -76,20 +76,16 @@ test('deleting the cached files asks a destructive question and posts only when 
     assert.equal(posts(opened)[0].url, 'Zooid/LinkCache/Clear');
 });
 
-test('the bandwidth rows list each server that may link, with its name and speeds escaped', async function () {
-    var opened = await openPage({ config: { Servers: [
-        { Key: 'k"1', Name: '<b>Alpha</b>', Url: 'u', Identity: { Accepted: true }, Mode: 'Push', AllowLinking: true, LinkStreamSpeedMbps: 25, LinkScheduledStreamSpeedMbps: 10 },
-        { Key: 'k2', Name: 'Pull only', Url: 'u', Identity: { Accepted: true }, Mode: 'Pull', AllowLinking: true },
-        { Key: 'k3', Name: 'No linking', Url: 'u', Identity: { Accepted: true }, Mode: 'Sync', AllowLinking: false }
-    ] } });
-    var html = opened.view.querySelector('#streamSpeedRows').innerHTML;
-    assert.match(html, /Streams to &lt;b&gt;Alpha&lt;\/b&gt;/);
-    assert.doesNotMatch(html, /<\s*\/?\s*b\b/i);
-    assert.match(html, /data-server-key="k&quot;1"/);
-    assert.match(html, /value="25"/);
-    assert.match(html, /value="10"/);
-    assert.doesNotMatch(html, /Pull only/);
-    assert.doesNotMatch(html, /No linking/);
+test('saving the bandwidth leaves the link speeds of each connection alone, since its editor sets them', async function () {
+    var opened = await openPage({ config: { Servers: [{ Key: 'k1', Mode: 'Push', AllowLinking: true, LinkStreamSpeedMbps: 25, LinkScheduledStreamSpeedMbps: 10 }] } });
+    var saved = null;
+    globalThis.ApiClient.updatePluginConfiguration = function (id, config) { saved = config; return Promise.resolve(); };
+    opened.view.querySelector('#txtMaxDownloadSpeed').value = '12';
+    saveButton(opened.view, 'bandwidthConfigContent').click();
+    await settle(20);
+    assert.equal(saved.MaxDownloadSpeed, 12);
+    assert.equal(saved.Servers[0].LinkStreamSpeedMbps, 25);
+    assert.equal(saved.Servers[0].LinkScheduledStreamSpeedMbps, 10);
 });
 
 test('saving the bandwidth posts the changed fields and reports it on the Save Bar', async function () {

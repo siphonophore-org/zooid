@@ -52,12 +52,16 @@ import {
     fromHours,
     loadTranslations,
     createTranslations,
-    SECRET_KEPT
+    createDataTable,
+    createCopyField,
+    createStringList,
+    createUserSelector,
+    createInputField
 } from './configurationpage?name=zooid_stolon.js';
 
 // Re-exports
-// The Stolon builders and the kept secret sentinel, so a page takes everything from this one module.
-export { createSaveBars, createPaginatedTable, createSortableCardList, createChoiceGroup, make, createCheckboxField, createSelectField, createPillGroup, createSubTabs, createMediaCard, createDefinitionList, openEditorSidecar, createCheckboxList, createPieChart, createBarChart, createLineChart, createUsageMeter, createRepeater, generateGuid, bindSidecar, confirmDialog, createDialogItem, openTool, createStatusCardGrid, createCollapsibleSection, createTimeline, setDotColor, setCollapsibleTile, bindTileToSwitch, createTimeRangeField, toHours, fromHours, SECRET_KEPT };
+// The Stolon builders, so a page takes everything from this one module.
+export { createSaveBars, createPaginatedTable, createSortableCardList, createChoiceGroup, make, createCheckboxField, createSelectField, createInputField, createPillGroup, createSubTabs, createMediaCard, createDefinitionList, openEditorSidecar, createCheckboxList, createPieChart, createBarChart, createLineChart, createUsageMeter, createRepeater, createDataTable, createCopyField, createStringList, createUserSelector, generateGuid, bindSidecar, confirmDialog, createDialogItem, openTool, createStatusCardGrid, createCollapsibleSection, createTimeline, setDotColor, setCollapsibleTile, bindTileToSwitch, createTimeRangeField, toHours, fromHours };
 
 var PLUGIN_ID = 'd25d4326-c40f-450a-95d1-377254a318ac';
 
@@ -126,7 +130,7 @@ export function zooidTools() {
         { key: 'content', name: tabName('SyncTypeContent', 'Content'), icon: 'video_library', page: 'zooid_content' },
         { key: 'metadata', name: tabName('LabelMetadata', 'Metadata'), icon: 'info', page: 'zooid_metadata' },
         { key: 'people', name: tabName('People', 'People'), icon: 'recent_actors', page: 'zooid_people' },
-        { key: 'servers', name: tabName('TabServers', 'Servers'), icon: 'dns', page: 'zooid_servers' },
+        { key: 'connections', name: tabName('TabConnections', 'Connections'), icon: 'hub', page: 'zooid_connections' },
         { key: 'storage', name: tabName('TabStorage', 'Storage'), icon: 'storage', page: 'zooid_storage' },
         { key: 'statistics', name: tabName('TabStatistics', 'Statistics'), icon: 'insights', page: 'zooid_statistics' }
     ];
@@ -206,8 +210,6 @@ export function createZooidPage(view, opts) {
 export function createZooidShared(view, bag) {
     var shared = bag || baseCreateShared(view, PLUGIN_ID, 'Zooid');
 
-    shared.SECRET_KEPT = SECRET_KEPT;
-
     // The plugin's strings. t has none until translations resolves, which every page waits for.
     shared.t = createTranslations({});
     shared.translations = loadTranslations(TRANSLATIONS_URL).then(function (t) {
@@ -249,8 +251,8 @@ export function createZooidShared(view, bag) {
     // This server's name, filled by fetchLocalServerName.
     shared.localServerName = null;
 
-    // Source images go through the plugin's ImageProxy endpoint so the source API key never reaches the
-    // browser. The image bytes are fetched with ApiClient, which keeps the session token in the
+    // Source images go through the plugin's ImageProxy endpoint, so the browser never calls another server.
+    // The image bytes are fetched with ApiClient, which keeps the session token in the
     // Authorization header and out of the URL, and attached as an object URL once the row is in the DOM.
     var thumbSeq = 0;
 
@@ -319,8 +321,8 @@ export function createZooidShared(view, bag) {
     };
 
     // scanServers
-    // Lists the configured servers that scan, in rank order. A server scans when it is on, has a Server
-    // URL and API Key, and pulls. A server with no Mode is a Pull server, matching the server side default.
+    // Lists the connections that scan, in rank order. A connection scans when it is on, is accepted, has a
+    // Server URL, and pulls. A server with no Mode is a Pull server, matching the server side default.
     // The mode arrives as the enum name or, from older writers, as its number, so both spellings count.
     //
     // Inputs
@@ -347,20 +349,6 @@ export function createZooidShared(view, bag) {
     shared.allLibraryMappings = function (config) {
         var out = [];
         shared.scanServers(config).forEach(function (s) { out = out.concat(s.LibraryMappings || []); });
-        return out;
-    };
-
-    // allUserMappings
-    // Gathers the user mappings of every server that scans.
-    //
-    // Inputs
-    // config [object]: The plugin configuration.
-    //
-    // Output
-    // [object[]]: The mappings, in server rank order.
-    shared.allUserMappings = function (config) {
-        var out = [];
-        shared.scanServers(config).forEach(function (s) { out = out.concat(s.UserMappings || []); });
         return out;
     };
 
@@ -434,7 +422,7 @@ export function createZooidShared(view, bag) {
     };
 
     // pageHelpers
-    // Binds the helpers the Servers, Settings, and Storage pages call by bare name to this bag, so a page
+    // Binds the helpers the pages call by bare name to this bag, so a page
     // takes the ones it uses in one destructuring assignment once the module has loaded.
     //
     // Output
