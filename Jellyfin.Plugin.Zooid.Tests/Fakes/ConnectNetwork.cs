@@ -172,8 +172,8 @@ public sealed class ConnectNetwork : IDisposable
                     var message = node.Introductions.AnswerAsk(from, ask);
                     return message is null ? new HttpResponseMessage(HttpStatusCode.Accepted) : new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(message) };
                 case IntroductionService.TicketPath:
-                    await node.Introductions.CarryAsync(from, System.Text.Json.JsonSerializer.Deserialize<IntroductionMessage>(body, System.Text.Json.JsonSerializerOptions.Web), cancellationToken).ConfigureAwait(false);
-                    return new HttpResponseMessage(HttpStatusCode.OK);
+                    var carried = await node.Introductions.CarryAsync(from, System.Text.Json.JsonSerializer.Deserialize<IntroductionMessage>(body, System.Text.Json.JsonSerializerOptions.Web), cancellationToken).ConfigureAwait(false);
+                    return new HttpResponseMessage(carried ? HttpStatusCode.OK : HttpStatusCode.Forbidden);
                 case IntroductionService.IntroducePath:
                     var ok = await node.Introductions.ReceiveAsync(from, System.Text.Json.JsonSerializer.Deserialize<IntroductionMessage>(body, System.Text.Json.JsonSerializerOptions.Web)!, cancellationToken).ConfigureAwait(false);
                     return new HttpResponseMessage(ok ? HttpStatusCode.OK : HttpStatusCode.Forbidden);

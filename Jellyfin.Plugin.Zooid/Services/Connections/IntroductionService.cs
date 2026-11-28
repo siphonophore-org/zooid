@@ -102,7 +102,9 @@ public sealed class IntroductionService
         }
 
         var message = await response.Content.ReadFromJsonAsync<IntroductionMessage>(cancellationToken).ConfigureAwait(false);
-        return await CarryAsync(serverId, message, cancellationToken).ConfigureAwait(false);
+        return await CarryAsync(serverId, message, cancellationToken).ConfigureAwait(false)
+            ? "Introduced. " + target.DisplayName + " decides next."
+            : target.DisplayName + " refused the introduction.";
     }
 
     /// <summary>
@@ -163,8 +165,9 @@ public sealed class IntroductionService
     /// <param name="fromServerId">The connection that signed it.</param>
     /// <param name="message">The ticket and the signer's details.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
-    /// <returns>A message for the admin.</returns>
-    public async Task<string> CarryAsync(string fromServerId, IntroductionMessage? message, CancellationToken cancellationToken)
+    /// <returns><c>true</c> when the server it names took it.</returns>
+    /// <exception cref="InvalidOperationException">The ticket does not fit this introduction.</exception>
+    public async Task<bool> CarryAsync(string fromServerId, IntroductionMessage? message, CancellationToken cancellationToken)
     {
         var ticket = message?.Ticket;
         var me = _identity.ServerId();
@@ -180,7 +183,7 @@ public sealed class IntroductionService
         }
 
         using var response = await _peers.SendAsync(target, HttpMethod.Post, IntroducePath, message, cancellationToken).ConfigureAwait(false);
-        return response.IsSuccessStatusCode ? "Introduced. " + target.DisplayName + " decides next." : target.DisplayName + " refused the introduction.";
+        return response.IsSuccessStatusCode;
     }
 
     /// <summary>
@@ -224,7 +227,15 @@ public sealed class IntroductionService
 
         if (_book.IsManager(introducerId))
         {
-            await AcceptIntroductionAsync(pending.ServerId, cancellationToken).ConfigureAwait(false);
+            // The introduction is kept either way, so the admin can accept it again by hand if the join fails now.
+            try
+            {
+                await AcceptIntroductionAsync(pending.ServerId, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
+            {
+                _logger.LogWarning("Could not finish an introduction from the manager to {Name}: {Reason}", FormatUtilities.SanitizeForLog(pending.Name), ex.Message);
+            }
         }
 
         return true;
@@ -314,7 +325,16 @@ public sealed class IntroductionService
             return false;
         }
 
-        _book.Accept(joiner, join.Name, join.Role, join.Urls, fromPrivateAddress);
+        try
+        {
+            _book.Accept(joiner, join.Name, join.Role, join.Urls, fromPrivateAddress);
+        }
+        catch (InvalidOperationException ex)
+        {
+            _logger.LogWarning("Refused a ticket join from {ServerId}: {Reason}", joiner.ServerId, ex.Message);
+            return false;
+        }
+
         return true;
     }
 

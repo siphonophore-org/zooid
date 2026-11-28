@@ -263,8 +263,9 @@ Takes a ticket from a connection this server asked, and carries it to the server
 
 | Status | Meaning |
 | :--- | :--- |
-| `200` | The ticket was passed on. The other server may still refuse it |
-| `403` | The caller did not sign the ticket, it does not name this server as introducer, the server it names is not a connection, or the ticket does not check out |
+| `200` | The server the ticket names took it |
+| `403` | The caller did not sign the ticket, it does not name this server as introducer, the server it names is not a connection, the ticket does not check out, or that server refused it |
+| `502` | The server the ticket names could not be reached |
 
 ### POST /Zooid/Connect/Introduce
 
@@ -1021,7 +1022,7 @@ Accepts a join or an introduction waiting on this server. `kind` is `Join`, `Int
 
 | Status | Meaning |
 | :--- | :--- |
-| `200` | The outcome. `Status` is `200` when done, `502` when the introduced server did not answer, and `400` with the reason when nothing like that waits or the introducer is not a connection |
+| `200` | The outcome. `Status` is `200` when done, `502` when a server it calls cannot be reached, and `400` with the reason when nothing like that waits or the introducer is not a connection |
 
 ### POST /Zooid/Connections/Pending/{kind}/{serverId}/Reject
 
@@ -1049,7 +1050,7 @@ Introduces one connection to another. It calls `POST /Zooid/Connect/IntroduceAsk
 
 | Status | Meaning |
 | :--- | :--- |
-| `200` | The outcome in `Message`, or `Status` `400` when either server is not a connection or both are the same |
+| `200` | The outcome in `Message`, `Status` `502` when the introduced server cannot be reached, or `400` when either server is not a connection or both are the same |
 
 ### POST /Zooid/Connections/{serverId}/Cut
 

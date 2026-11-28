@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.Http;
 using System.Net.Mime;
 using System.Threading;
 using System.Threading.Tasks;
@@ -108,6 +109,10 @@ public class ConnectionsController : ControllerBase
         {
             return Ok(new ConnectResult(400, ex.Message));
         }
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException)
+        {
+            return Ok(new ConnectResult(502, "That server could not be reached. Try again later."));
+        }
     }
 
     /// <summary>
@@ -204,6 +209,10 @@ public class ConnectionsController : ControllerBase
         {
             return Ok(new ConnectResult(400, ex.Message));
         }
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException)
+        {
+            return Ok(new ConnectResult(502, "That server could not be reached. Try again later."));
+        }
     }
 
     /// <summary>
@@ -259,6 +268,10 @@ public class ConnectionsController : ControllerBase
         catch (InvalidOperationException ex)
         {
             return Ok(new ConnectResult(400, ex.Message));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException)
+        {
+            return Ok(new ConnectResult(502, "That server could not be reached. Try again later."));
         }
     }
 

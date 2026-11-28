@@ -1,4 +1,5 @@
 using System;
+using System.Net.Http;
 using System.Net.Mime;
 using System.Threading;
 using System.Threading.Tasks;
@@ -122,24 +123,31 @@ public class ConnectController : ControllerBase
     /// </summary>
     /// <param name="message">The ticket and the signer's details.</param>
     /// <param name="cancellationToken">Cancels the carry.</param>
-    /// <returns>200 when carried, or 403 when the ticket does not fit.</returns>
+    /// <returns>200 when carried, 403 when the ticket does not fit or the server it names refused it, or 502 when that server cannot be reached.</returns>
     [HttpPost("Ticket")]
     [AllowAnonymous]
     [ZooidSigned]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status502BadGateway)]
     public async Task<ActionResult> Ticket([FromBody] IntroductionMessage message, CancellationToken cancellationToken)
     {
         var from = ZooidSignedFilter.ConnectionOf(HttpContext)!;
         try
         {
-            await _introductions.CarryAsync(from.ServerId, message, cancellationToken).ConfigureAwait(false);
-            return Ok();
+            return await _introductions.CarryAsync(from.ServerId, message, cancellationToken).ConfigureAwait(false)
+                ? Ok()
+                : StatusCode(StatusCodes.Status403Forbidden);
         }
         catch (InvalidOperationException ex)
         {
             _logger.LogInformation("Did not carry a ticket from {ServerId}: {Reason}", from.ServerId, ex.Message);
             return StatusCode(StatusCodes.Status403Forbidden);
+        }
+        catch (HttpRequestException ex)
+        {
+            _logger.LogInformation("Could not carry a ticket from {ServerId}: {Reason}", from.ServerId, ex.Message);
+            return StatusCode(StatusCodes.Status502BadGateway);
         }
     }
 
