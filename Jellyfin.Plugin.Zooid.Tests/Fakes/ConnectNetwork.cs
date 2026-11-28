@@ -86,14 +86,14 @@ public sealed class ConnectNetwork : IDisposable
                 return Task.FromResult<(int, JoinAnswer?)>((503, null));
             }
 
-            var outcome = node.Joins.Answer(request);
+            var outcome = node.Joins.Answer(request, allowPrivateNetwork);
             return Task.FromResult((outcome.Status, outcome.Answer));
         }
 
         public Task<int> SendTicketJoinAsync(string url, bool allowPrivateNetwork, TicketJoin join, CancellationToken cancellationToken)
         {
             var node = _network.NodeAt(url);
-            return Task.FromResult(node is null ? 503 : node.Introductions.AnswerTicketJoin(join) ? 200 : 403);
+            return Task.FromResult(node is null ? 503 : node.Introductions.AnswerTicketJoin(join, allowPrivateNetwork) ? 200 : 403);
         }
     }
 

@@ -268,7 +268,7 @@ public sealed class IntroductionService
             return false;
         }
 
-        _book.Accept(ticket.Issuer(), pending.Name, pending.Role, pending.Urls);
+        _book.Accept(ticket.Issuer(), pending.Name, pending.Role, pending.Urls, privateOk);
         _store.Update(s => s.Pending.RemoveAll(p => p.Kind == PendingKind.Introduction && p.ServerId == serverId));
         return true;
     }
@@ -277,8 +277,9 @@ public sealed class IntroductionService
     /// Answers the last step of an introduction: a server joins this one with a ticket this one issued.
     /// </summary>
     /// <param name="join">The join.</param>
+    /// <param name="fromPrivateAddress">Whether the request came from a private network address.</param>
     /// <returns><c>true</c> when the ticket is this server's own, unused, names the joiner, and the joiner proved its key.</returns>
-    public bool AnswerTicketJoin(TicketJoin join)
+    public bool AnswerTicketJoin(TicketJoin join, bool fromPrivateAddress)
     {
         ArgumentNullException.ThrowIfNull(join);
         var ticket = join.Ticket;
@@ -310,7 +311,7 @@ public sealed class IntroductionService
             return false;
         }
 
-        _book.Accept(joiner, join.Name, join.Role, join.Urls);
+        _book.Accept(joiner, join.Name, join.Role, join.Urls, fromPrivateAddress);
         return true;
     }
 

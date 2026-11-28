@@ -155,7 +155,7 @@ public class ConnectionsController : ControllerBase
                 case PendingKind.Join:
                     var pending = _store.Load().Pending.FirstOrDefault(p => p.Kind == PendingKind.Join && p.ServerId == serverId)
                         ?? throw new InvalidOperationException("No join from that server is waiting.");
-                    _book.Accept(new PublicIdentity(pending.ServerId, pending.SigningPublicKey, pending.ExchangePublicKey, pending.InstallMarker), pending.Name, pending.Role, pending.Urls);
+                    _book.Accept(new PublicIdentity(pending.ServerId, pending.SigningPublicKey, pending.ExchangePublicKey, pending.InstallMarker), pending.Name, pending.Role, pending.Urls, pending.AllowPrivateNetwork);
                     _store.Update(s => s.Pending.RemoveAll(p => p.Kind == PendingKind.Join && p.ServerId == serverId));
                     return Ok(new ConnectResult(200, "Accepted. The join finishes the next time that server asks."));
                 case PendingKind.IntroduceAsk:

@@ -37,6 +37,24 @@ public sealed class JoinServiceTests : IDisposable
     }
 
     /// <summary>
+    /// Each side may call the other at private addresses only as far as the join allowed it.
+    /// True: a join over the internet never lets the host call into the joiner's private network.
+    /// False: a public joiner could point the host at private addresses.
+    /// </summary>
+    [Fact]
+    public async Task Join_PrivateFlag_FollowsEachSide()
+    {
+        var a = _network.Add("a");
+        var b = _network.Add("b");
+        var code = a.Joins.MakeCode(null, acceptOnUse: true).Encode();
+
+        await b.Joins.JoinAsync(code, false, CancellationToken.None);
+
+        Assert.False(a.Book.Find(b.ServerId)?.AllowPrivateNetwork);
+        Assert.False(b.Book.Find(a.ServerId)?.AllowPrivateNetwork);
+    }
+
+    /// <summary>
     /// A code works for one server only.
     /// True: a leaked code cannot connect a second server.
     /// False: anyone holding an old code could join.
@@ -89,7 +107,7 @@ public sealed class JoinServiceTests : IDisposable
 
         var first = await b.Joins.JoinAsync(code, false, CancellationToken.None);
         var pending = a.Store.Load().Pending.Single();
-        a.Book.Accept(new Jellyfin.Plugin.Zooid.Services.Connections.PublicIdentity(pending.ServerId, pending.SigningPublicKey, pending.ExchangePublicKey, pending.InstallMarker), pending.Name, pending.Role, pending.Urls);
+        a.Book.Accept(new Jellyfin.Plugin.Zooid.Services.Connections.PublicIdentity(pending.ServerId, pending.SigningPublicKey, pending.ExchangePublicKey, pending.InstallMarker), pending.Name, pending.Role, pending.Urls, pending.AllowPrivateNetwork);
         var second = await b.Joins.JoinAsync(code, false, CancellationToken.None);
 
         Assert.Equal(202, first.Status);

@@ -91,8 +91,9 @@ public sealed class JoinService
     /// Answers a join from a server that used one of this server's codes.
     /// </summary>
     /// <param name="request">The join request.</param>
+    /// <param name="fromPrivateAddress">Whether the request came from a private network address, so the joiner's own private addresses may be called back.</param>
     /// <returns>The outcome.</returns>
-    public JoinOutcome Answer(JoinRequest request)
+    public JoinOutcome Answer(JoinRequest request, bool fromPrivateAddress)
     {
         ArgumentNullException.ThrowIfNull(request);
         var now = _time.GetUtcNow().ToUnixTimeSeconds();
@@ -128,13 +129,13 @@ public sealed class JoinService
         var accepted = code.AcceptOnUse || _book.Find(joiner.ServerId)?.Identity?.Accepted == true;
         if (!accepted)
         {
-            Hold(request, now);
+            Hold(request, now, fromPrivateAddress);
             return new JoinOutcome(202, null, "waiting for the admin to accept");
         }
 
         try
         {
-            _book.Accept(joiner, request.Name, request.Role, request.Urls);
+            _book.Accept(joiner, request.Name, request.Role, request.Urls, fromPrivateAddress);
         }
         catch (InvalidOperationException ex)
         {
@@ -243,14 +244,12 @@ public sealed class JoinService
         }
 
         var urls = answer.Urls.Count > 0 ? answer.Urls : new() { code.Url };
-        var entry = _book.Accept(host, answer.Name, answer.Role, urls);
-        entry.AllowPrivateNetwork = allowPrivateNetwork;
-        _config.SaveConfiguration();
+        _book.Accept(host, answer.Name, answer.Role, urls, allowPrivateNetwork);
         Forget(codeText);
         return new JoinOutcome(200, answer, null);
     }
 
-    private void Hold(JoinRequest request, long now)
+    private void Hold(JoinRequest request, long now, bool fromPrivateAddress)
     {
         _store.Update(s =>
         {
@@ -267,6 +266,7 @@ public sealed class JoinService
                 Urls = request.Urls.ToList(),
                 CodeId = request.CodeId,
                 ArrivedUnix = now,
+                AllowPrivateNetwork = fromPrivateAddress,
             });
         });
     }

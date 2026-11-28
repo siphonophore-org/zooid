@@ -51,9 +51,10 @@ public sealed class ConnectionBook
     /// <param name="name">Its name.</param>
     /// <param name="role">Its role.</param>
     /// <param name="urls">Its addresses, the main one first.</param>
+    /// <param name="allowPrivateNetwork">Whether its addresses may be private network addresses.</param>
     /// <returns>The connection's server entry.</returns>
     /// <exception cref="InvalidOperationException">A server with that ID but another key is already connected, which means a clone or a new identity.</exception>
-    public SourceServer Accept(PublicIdentity identity, string name, ServerRole role, IReadOnlyList<string> urls)
+    public SourceServer Accept(PublicIdentity identity, string name, ServerRole role, IReadOnlyList<string> urls, bool allowPrivateNetwork)
     {
         ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(urls);
@@ -77,6 +78,7 @@ public sealed class ConnectionBook
             entry = existing ?? new SourceServer { Mode = ServerMode.Sync, IsEnabled = true };
             entry.Name = string.IsNullOrWhiteSpace(entry.Name) ? name : entry.Name;
             entry.ServerName = name;
+            entry.AllowPrivateNetwork = existing?.AllowPrivateNetwork ?? allowPrivateNetwork;
             if (urls.Count > 0)
             {
                 entry.Url = urls[0].TrimEnd('/');
