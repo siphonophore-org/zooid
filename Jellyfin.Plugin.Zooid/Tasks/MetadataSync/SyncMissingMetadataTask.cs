@@ -89,6 +89,9 @@ public class SyncMissingMetadataTask : SyncQueueTaskBase<MetadataSyncItem, (stri
     public override string Category => "Metadata Sync";
 
     /// <inheritdoc />
+    protected override Models.Queue.HintKind? SyncKind => Models.Queue.HintKind.Metadata;
+
+    /// <inheritdoc />
     protected override string ModuleMutexKey => "Metadata";
 
     /// <summary>

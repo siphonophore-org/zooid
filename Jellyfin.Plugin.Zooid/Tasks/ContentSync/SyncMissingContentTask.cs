@@ -131,6 +131,9 @@ public class SyncMissingContentTask
     public override string Category => "Content Sync";
 
     /// <inheritdoc />
+    protected override Models.Queue.HintKind? SyncKind => Models.Queue.HintKind.Content;
+
+    /// <inheritdoc />
     protected override int MaxDegreeOfParallelism => Math.Max(1, ConfigManager.Configuration.MaxConcurrentDownloads);
 
     /// <inheritdoc />

@@ -84,6 +84,9 @@ public class RefreshMetadataSyncTableTask
     /// Clears the local items a run holds, which each server's listing then fills again.
     /// </summary>
     /// <inheritdoc />
+    protected override Models.Queue.HintKind? SyncKind => Models.Queue.HintKind.Metadata;
+
+    /// <inheritdoc />
     protected override void OnRunStarting()
     {
         _localByLibrary.Clear();

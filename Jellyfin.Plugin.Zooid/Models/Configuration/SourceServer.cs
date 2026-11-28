@@ -108,6 +108,19 @@ public class SourceServer
     /// <summary>Gets or sets a value indicating whether the connection carries People.</summary>
     public bool SyncPeople { get; set; } = true;
 
+    /// <summary>
+    /// Checks whether the connection carries one sync type, which its scans, hints, and interest all follow.
+    /// </summary>
+    /// <param name="kind">The sync type.</param>
+    /// <returns><c>true</c> when its switch is on.</returns>
+    public bool Takes(Models.Queue.HintKind kind) => kind switch
+    {
+        Models.Queue.HintKind.Content => SyncContent,
+        Models.Queue.HintKind.Metadata => SyncMetadata,
+        Models.Queue.HintKind.People => SyncPeople,
+        _ => false
+    };
+
     /// <summary>Gets the other server's ID, or an empty string before the two connect.</summary>
     [XmlIgnore]
     [JsonIgnore]

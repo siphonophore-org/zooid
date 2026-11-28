@@ -4,6 +4,7 @@ using System.Linq;
 using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.Zooid.Models.Queue;
 using Jellyfin.Plugin.Zooid.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
@@ -29,8 +30,8 @@ public sealed class ScanSourcesTests
         return server;
     }
 
-    private Task<List<ScanSource>> ConnectAsync(Action<string>? onUnavailable = null, CancellationToken cancellationToken = default)
-        => (Task<List<ScanSource>>)TaskInternals.Call("ScanSources", "ConnectAsync", _config, _factory, NullLogger.Instance, "Test Task", onUnavailable, cancellationToken)!;
+    private Task<List<ScanSource>> ConnectAsync(Action<string>? onUnavailable = null, CancellationToken cancellationToken = default, HintKind? kind = null)
+        => (Task<List<ScanSource>>)TaskInternals.Call("ScanSources", "ConnectAsync", _config, _factory, NullLogger.Instance, "Test Task", onUnavailable, kind, cancellationToken)!;
 
     private ScanSource? Find(IReadOnlyList<ScanSource> sources, string? key)
         => (ScanSource?)TaskInternals.Call("ScanSources", "Find", sources, _config, key);
@@ -121,6 +122,26 @@ public sealed class ScanSourcesTests
 
         Assert.Empty(sources);
         Assert.Empty(_factory.Created);
+    }
+
+    /// <summary>
+    /// A task connects only to connections that carry its sync type.
+    /// True: turning Metadata off for a connection keeps metadata scans away from it.
+    /// False: a connection's sync type switches would do nothing.
+    /// </summary>
+    [Fact]
+    public async Task ConnectAsync_SyncTypeOff_NeverAsked()
+    {
+        AddServer("on");
+        AddServer("off").SyncMetadata = false;
+
+        var sources = await ConnectAsync(kind: HintKind.Metadata);
+
+        Assert.Equal(new[] { "on" }, sources.Select(s => s.Server.Key).ToArray());
+        foreach (var source in sources)
+        {
+            source.Dispose();
+        }
     }
 
     /// <summary>

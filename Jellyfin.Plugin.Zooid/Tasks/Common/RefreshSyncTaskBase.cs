@@ -163,6 +163,11 @@ public abstract class RefreshSyncTaskBase<TRecord, TSource, TKey> : IScheduledTa
     public abstract string Category { get; }
 
     /// <summary>
+    /// Gets the sync type the task runs, so it connects only to connections that carry it, or null for every connection.
+    /// </summary>
+    protected virtual Models.Queue.HintKind? SyncKind => null;
+
+    /// <summary>
     /// Says whether the sync type is turned on in the current settings.
     /// </summary>
     /// <returns><c>true</c> when the sync type is on.</returns>
@@ -187,7 +192,7 @@ public abstract class RefreshSyncTaskBase<TRecord, TSource, TKey> : IScheduledTa
     /// <returns><c>false</c> only when no server connected.</returns>
     protected virtual async Task<bool> TestConnectionAsync(CancellationToken cancellationToken)
     {
-        var connected = await ScanSources.ConnectAsync(_configManager, _clientFactory, Logger, Name, MarkServerUnreachable, cancellationToken).ConfigureAwait(false);
+        var connected = await ScanSources.ConnectAsync(_configManager, _clientFactory, Logger, Name, MarkServerUnreachable, SyncKind, cancellationToken).ConfigureAwait(false);
         Sources = connected;
         return connected.Count > 0;
     }

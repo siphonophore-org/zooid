@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Configuration;
@@ -24,6 +25,7 @@ internal static class ScanSources
     /// <param name="logger">Receives an error for each server that is skipped.</param>
     /// <param name="taskName">The task's name, for the log.</param>
     /// <param name="onUnavailable">Told why each server was skipped, or null.</param>
+    /// <param name="kind">The sync type the task runs, so only connections that carry it are connected, or null for every one.</param>
     /// <param name="cancellationToken">Cancels the connection tests.</param>
     /// <returns>The connected sources. The caller disposes them.</returns>
     public static async Task<List<ScanSource>> ConnectAsync(
@@ -32,6 +34,7 @@ internal static class ScanSources
         ILogger logger,
         string taskName,
         Action<string>? onUnavailable,
+        Models.Queue.HintKind? kind,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(configManager);
@@ -39,7 +42,7 @@ internal static class ScanSources
         ArgumentNullException.ThrowIfNull(logger);
 
         var connected = new List<ScanSource>();
-        var servers = configManager.Configuration.GetPullServers();
+        var servers = configManager.Configuration.GetPullServers().Where(s => kind is not { } k || s.Takes(k)).ToList();
         for (var i = 0; i < servers.Count; i++)
         {
             var server = servers[i];

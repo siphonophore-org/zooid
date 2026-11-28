@@ -62,6 +62,9 @@ public class RefreshPeopleSyncTableTask : RefreshSyncTaskBase<PeopleSyncItem, Pe
     /// Readies the cache for a single person from a hint, holding just that one local person, found by name.
     /// </summary>
     /// <inheritdoc />
+    protected override Models.Queue.HintKind? SyncKind => Models.Queue.HintKind.People;
+
+    /// <inheritdoc />
     protected override void PrepareForOne(PersonWork work)
     {
         ArgumentNullException.ThrowIfNull(work);

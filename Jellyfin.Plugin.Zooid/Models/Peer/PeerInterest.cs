@@ -37,7 +37,7 @@ public class PeerInterest
         ArgumentNullException.ThrowIfNull(entry);
         var interest = new PeerInterest
         {
-            Kinds = HintProtocol.AcceptedKinds(config).ToList(),
+            Kinds = HintProtocol.AcceptedKinds(config).Where(entry.Takes).ToList(),
             Libraries = entry.GetEnabledLibraryMappings()
                 .Where(m => !string.IsNullOrWhiteSpace(m.SourceRootPath))
                 .Select(m => new PeerInterestLibrary

@@ -158,6 +158,11 @@ public sealed class HintTriage
             return new(HintCode.FutureVersion, $"the hint's version is dated more than {HintProtocol.MaxVersionLead.TotalMinutes:0} minutes ahead of this server's clock. Check the clock on the sender");
         }
 
+        if (!origin.Takes(hint.Kind))
+        {
+            return new(HintCode.Unsupported, $"this server does not take {hint.Kind} from {origin.DisplayName}");
+        }
+
         var config = _configManager.Configuration;
         return hint.Kind switch
         {

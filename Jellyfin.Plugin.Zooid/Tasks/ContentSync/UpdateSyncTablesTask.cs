@@ -215,6 +215,9 @@ public class UpdateSyncTablesTask
     /// A copy another source covers waits for the full scan, and so does a source that names more than half its rows as removed.
     /// </summary>
     /// <inheritdoc />
+    protected override Models.Queue.HintKind? SyncKind => Models.Queue.HintKind.Content;
+
+    /// <inheritdoc />
     protected override async Task<int> ApplyReportedRemovalsAsync(IReadOnlyDictionary<string, SyncItem> existing, HashSet<string> seenKeys, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(existing);

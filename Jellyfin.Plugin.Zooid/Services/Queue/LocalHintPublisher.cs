@@ -178,7 +178,7 @@ public sealed class LocalHintPublisher
         var queued = 0;
         foreach (var peer in _configManager.Configuration.Servers)
         {
-            if (!peer.Pushes || string.Equals(peer.Key, excludePeerKey, StringComparison.OrdinalIgnoreCase) || !mapped(peer) || !_worker.PeerWants(peer.Key, kind, itemPath, localKey))
+            if (!peer.Pushes || !peer.Takes(kind) || string.Equals(peer.Key, excludePeerKey, StringComparison.OrdinalIgnoreCase) || !mapped(peer) || !_worker.PeerWants(peer.Key, kind, itemPath, localKey))
             {
                 continue;
             }

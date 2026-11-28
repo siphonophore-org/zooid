@@ -132,6 +132,11 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : IScheduledTask, IConfig
     public abstract string Category { get; }
 
     /// <summary>
+    /// Gets the sync type the task runs, so it connects only to connections that carry it, or null for every connection.
+    /// </summary>
+    protected virtual Models.Queue.HintKind? SyncKind => null;
+
+    /// <summary>
     /// Says whether the sync type is turned on in the current settings.
     /// </summary>
     /// <returns><c>true</c> when the sync type is on.</returns>
@@ -212,7 +217,7 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : IScheduledTask, IConfig
     /// <returns><c>false</c> to stop the run.</returns>
     protected virtual async Task<bool> BeforeRunAsync(CancellationToken cancellationToken)
     {
-        var connected = await ScanSources.ConnectAsync(_configManager, _clientFactory, Logger, Name, null, cancellationToken).ConfigureAwait(false);
+        var connected = await ScanSources.ConnectAsync(_configManager, _clientFactory, Logger, Name, null, SyncKind, cancellationToken).ConfigureAwait(false);
         Sources = connected;
         if (connected.Count == 0)
         {

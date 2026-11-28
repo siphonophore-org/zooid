@@ -63,6 +63,9 @@ public class SyncMissingPeopleTask : SyncQueueTaskBase<PeopleSyncItem, string>
     }
 
     /// <inheritdoc />
+    protected override Models.Queue.HintKind? SyncKind => Models.Queue.HintKind.People;
+
+    /// <inheritdoc />
     protected override IDisposable? EnterApplyGuard(PeopleSyncItem record)
         => _applied.Enter(Models.Queue.HintKind.People, HintProtocol.PeopleKey(record?.PersonName ?? string.Empty));
 

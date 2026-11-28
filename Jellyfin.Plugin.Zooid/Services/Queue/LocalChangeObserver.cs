@@ -545,7 +545,7 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
     {
         foreach (var server in _configManager.Configuration.Servers)
         {
-            if (server.Pushes && (itemPath is null || HintMapping.FindByLocalPath(server, itemPath) is not null)
+            if (server.Pushes && server.Takes(kind) && (itemPath is null || HintMapping.FindByLocalPath(server, itemPath) is not null)
                 && (localKey is null ? _worker.PeerAccepts(server.Key, kind) : _worker.PeerWants(server.Key, kind, itemPath, localKey)))
             {
                 return true;

@@ -101,7 +101,7 @@ A connection that joins starts as **Sync** and **Enabled**, takes the other serv
 * **Name** names the connection in tables and logs. Empty uses the server's own name.
 * **Enabled** keeps the settings and skips this connection while off. Calls from it are refused while it is off.
 * **Direction** is **Pull**, **Push**, or **Sync**.
-* **Sync types** holds a switch for **Content**, **Metadata**, and **People**. Scans and live changes follow the sync types turned on under **Settings**.
+* **Sync types** holds a switch for **Content**, **Metadata**, and **People**. A type turned off here is never scanned from this connection, its live changes from there are refused, and this server sends it none. A type also needs its switch on under **Settings**.
 * **Rank** is the connection's place in the list. Higher ranked connections win ties. See [Several Servers](SyncTypes.md#several-servers).
 * **Reader rating** is **None**, **Low**, **Medium**, or **High**. It sets how gladly this server serves that one. A server reads first from those that rate it highest. See [Choosing a Server](Links.md#choosing-a-server).
 * **Plays as** names the local user this connection's reads, plays, and downloads show under. **Default** uses the one under **This server**.

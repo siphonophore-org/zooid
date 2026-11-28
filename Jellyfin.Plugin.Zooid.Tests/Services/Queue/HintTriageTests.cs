@@ -41,6 +41,20 @@ public sealed class HintTriageTests : IDisposable
         => _triage.Assess(origin ?? QueueSamples.Server(), hint, OriginId, Now);
 
     /// <summary>
+    /// A hint of a sync type the origin's connection does not carry is unsupported.
+    /// True: turning People off for a connection stops its people hints too.
+    /// False: a switched off sync type would still be applied through hints.
+    /// </summary>
+    [Fact]
+    public void Assess_SyncTypeOffForTheOrigin_Unsupported()
+    {
+        var origin = QueueSamples.Server();
+        origin.SyncPeople = false;
+
+        Assert.Equal(HintCode.Unsupported, Assess(Hint(HintKind.People, path: null, key: "Ana"), origin).Code);
+    }
+
+    /// <summary>
     /// A missing collaborator or argument is refused.
     /// True: a wiring mistake fails at startup and a bad call is named.
     /// False: a peer's request ends in a null reference.
