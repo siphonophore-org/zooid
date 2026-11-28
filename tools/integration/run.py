@@ -1077,7 +1077,8 @@ def scenario_peer_endpoint_auth(creds, apis):
                 ("POST", "/Zooid/Connections/Introduce"), ("POST", "/Zooid/Connections/x/Cut"), ("POST", "/Zooid/Connections/Identity/Renew"),
                 ("GET", "/Zooid/Hints"), ("POST", "/Zooid/Hints/Run"), ("POST", "/Zooid/Hints/CheckPeer"),
                 ("GET", "/Zooid/Hints/Version?kind=People&name=x"), ("DELETE", "/Zooid/Hints/Outbound/1"), ("DELETE", "/Zooid/Hints/Inbound/1"),
-                ("DELETE", "/Zooid/Servers/x/Rows"), ("GET", "/Zooid/Items"), ("GET", "/Zooid/ImageProxy?itemId=00000000000000000000000000000000"),
+                ("GET", "/Zooid/Connections/Rows"), ("POST", "/Zooid/Connections/x/Block"), ("POST", "/Zooid/Connections/Outgoing/x/Retry"),
+                ("DELETE", "/Zooid/Connections/Outgoing/x"), ("GET", "/Zooid/Items"), ("GET", "/Zooid/ImageProxy?itemId=00000000000000000000000000000000"),
                 ("GET", "/Zooid/MetadataItems"), ("GET", "/Zooid/PeopleItems"), ("POST", "/Zooid/Tasks/ZooidDownloadContent/Run"), ("POST", "/Zooid/Reset/All"))
     peer = (("GET", "/Zooid/Peer/Capabilities"), ("POST", "/Zooid/Peer/Queue"), ("POST", "/Zooid/Peer/Complete"), ("GET", "/Zooid/Peer/Status"),
             ("POST", "/Zooid/Peer/Versions"), ("GET", "/Zooid/Peer/Interest"), ("POST", "/Zooid/Peer/Lookup"), ("GET", "/Zooid/Peer/Links"),
@@ -1101,8 +1102,8 @@ def scenario_peer_endpoint_auth(creds, apis):
                                       "X-Zooid-Nonce": uuid.uuid4().hex, "X-Zooid-Time": str(int(time.time())), "X-Zooid-Sig": "AAAA"})
     status, _, _ = http(local, "GET", "/Zooid/Peer/Capabilities", forged)
     expect(status == 403, f"a call that names a connected server with a forged signature is refused ({status})")
-    status, removed = local.call("DELETE", "/Zooid/Servers/no-such-key/Rows")
-    expect(status == 200 and removed and all(v == 0 for v in removed.values()), "forgetting an unknown server removes nothing and answers with the counts")
+    status, _ = local.call("POST", "/Zooid/Connections/" + "0" * 32 + "/Cut", {})
+    expect(status == 404, f"cutting a server that is not connected answers 404 ({status})")
     status, _ = anon.call("POST", "/Zooid/Connect/Join", {"CodeId": "nope", "ServerId": "x"})
     expect(status == 403, f"a join with a code this server never made is refused ({status})")
     _, made = local.post("/Zooid/Connections/Join", {"Code": "not a code", "AllowPrivateNetwork": True}, expect=200)
