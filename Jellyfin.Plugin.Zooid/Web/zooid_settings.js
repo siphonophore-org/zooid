@@ -3,6 +3,51 @@
 
 import * as zooidModule from './configurationpage?name=zooid_shared.js';
 
+// wholeIn
+// Reads a field's text as a whole number held to a range, or a fallback when it is not a number.
+//
+// Inputs
+// text [string]: The field's text.
+// low [number]: The least it may be.
+// high [number]: The most it may be, or Infinity.
+// fallback [number]: The value when the text is not a number.
+//
+// Output
+// [number]: The number.
+function wholeIn(text, low, high, fallback) {
+    var value = parseInt(text, 10);
+    return isNaN(value) ? fallback : Math.min(high, Math.max(low, value));
+}
+
+// poolShareOf
+// Reads Pool share from its field, 0 to 100, with 0 for anything that is not a number.
+//
+// Inputs
+// text [string]: The field's text.
+//
+// Output
+// [number]: The share in percent.
+export function poolShareOf(text) {
+    return wholeIn(text, 0, 100, 0);
+}
+
+// poolSettingsOf
+// Reads the pool cache's fields into the settings they save, each held to its range.
+//
+// Inputs
+// fields [object]: The text of share, holders, speed, and data.
+//
+// Output
+// [object]: PoolSharePercent, HoldersPerTitle, PoolFillSpeedMbps, and MonthlyDataGb.
+export function poolSettingsOf(fields) {
+    return {
+        PoolSharePercent: poolShareOf(fields.share),
+        HoldersPerTitle: wholeIn(fields.holders, 1, 5, 2),
+        PoolFillSpeedMbps: wholeIn(fields.speed, 0, 100000, 0),
+        MonthlyDataGb: wholeIn(fields.data, 0, 1000000, 0)
+    };
+}
+
 // zooid_settings
 // Builds the Settings page. It loads the config into each section, saves a section on its own, and resets
 // sync tables after a question.
@@ -144,6 +189,10 @@ export default function (view) {
         setValue('txtLinkCacheRetentionDays', config.LinkCacheRetentionDays == null ? 30 : config.LinkCacheRetentionDays);
         setValue('txtLinkCachePreCacheEpisodes', config.LinkCachePreCacheEpisodes == null ? 2 : config.LinkCachePreCacheEpisodes);
         setValue('selLinkCacheRemovalOrder', config.LinkCacheRemovalOrder || 'LastPlayed');
+        setValue('txtPoolSharePercent', config.PoolSharePercent || 0);
+        setValue('txtHoldersPerTitle', config.HoldersPerTitle || 2);
+        setValue('txtPoolFillSpeedMbps', config.PoolFillSpeedMbps || 0);
+        setValue('txtMonthlyDataGb', config.MonthlyDataGb || 0);
         loadLinkCacheStatus();
         renderWatchedFilterUsers(config.WatchedFilterUserIds || []);
         setValue('selDownloadNewContentMode', config.DownloadNewContentMode || 'Enabled');
@@ -171,6 +220,16 @@ export default function (view) {
             cacheSizing.addEventListener('change', reflectCache);
         }
         reflectCache();
+
+        // The pool's other settings only matter while it has a share.
+        var poolShare = getEl('txtPoolSharePercent');
+        var reflectPool = function () { setVisible('poolCacheOptions', poolShareOf(getValue('txtPoolSharePercent')) > 0); };
+        if (poolShare && !poolShare.dataset.bound) {
+            poolShare.dataset.bound = '1';
+            poolShare.addEventListener('input', reflectPool);
+            poolShare.addEventListener('change', reflectPool);
+        }
+        reflectPool();
         ZooidShared.bindReveal('chkEnableRecyclingBin', 'recyclingBinSettings');
     }
 
@@ -302,6 +361,12 @@ export default function (view) {
             config.LinkCacheRetentionDays = Math.max(0, getIntValue('txtLinkCacheRetentionDays', 30));
             config.LinkCachePreCacheEpisodes = Math.max(0, getIntValue('txtLinkCachePreCacheEpisodes', 2));
             config.LinkCacheRemovalOrder = getValue('selLinkCacheRemovalOrder', 'LastPlayed');
+            Object.assign(config, poolSettingsOf({
+                share: getValue('txtPoolSharePercent'),
+                holders: getValue('txtHoldersPerTitle'),
+                speed: getValue('txtPoolFillSpeedMbps'),
+                data: getValue('txtMonthlyDataGb')
+            }));
             // Only the users on screen can be judged. A saved id whose server did not answer this time is
             // kept as it was, so a failed user list never clears the filter and lets watched files back in.
             var shown = {};

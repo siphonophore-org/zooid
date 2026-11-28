@@ -130,6 +130,40 @@ public class PluginConfiguration : BasePluginConfiguration
         };
     }
 
+    /// <summary>
+    /// Gets or sets the most of the link cache's Cache size the pool cache may use, in percent. At 0 the pool cache is off.
+    /// </summary>
+    public int PoolSharePercent { get; set; }
+
+    /// <summary>Gets or sets how many holders each title should have across the known depots, clamped 1 to 5.</summary>
+    public int HoldersPerTitle { get; set; } = 2;
+
+    /// <summary>Gets or sets the most pool fills may use, in Mbps. 0 is no limit, and the download speed and its schedule still apply.</summary>
+    public int PoolFillSpeedMbps { get; set; }
+
+    /// <summary>
+    /// Gets or sets the most pool fills and pool serving may move together each month, in gigabytes. 0 is no limit. The count starts again on the 1st.
+    /// </summary>
+    public int MonthlyDataGb { get; set; }
+
+    /// <summary>Gets or sets the marker written into the pool cache's folder when it was set up, which ties the pool to its drive. It is never shown.</summary>
+    public string PoolMarker { get; set; } = string.Empty;
+
+    /// <summary>Gets a value indicating whether this server is a holder: it has a pool share and a link cache for it to share, whatever its role.</summary>
+    [System.Xml.Serialization.XmlIgnore]
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsHolder => PoolSharePercent > 0 && LinkCacheOn;
+
+    /// <summary>Reads the pool fill speed limit that applies now, the lower of Pool fill speed and the download speed for this hour.</summary>
+    /// <param name="currentHour">The local hour, 0 to 23.</param>
+    /// <returns>The speed in bytes per second, or 0 for no limit.</returns>
+    public long GetPoolFillSpeedBytes(int currentHour)
+    {
+        var pool = RateUtilities.MbpsToBytesPerSecond(PoolFillSpeedMbps);
+        var download = GetEffectiveDownloadSpeedBytes(currentHour);
+        return pool <= 0 ? download : download <= 0 ? pool : Math.Min(pool, download);
+    }
+
     /// <summary>Gets or sets how many files download at once, clamped 1 to 10.</summary>
     public int MaxConcurrentDownloads { get; set; } = 2;
 
@@ -494,6 +528,11 @@ public class PluginConfiguration : BasePluginConfiguration
         LinkCacheRetentionDays = Math.Clamp(LinkCacheRetentionDays, 0, 3650);
         LinkCachePreCacheEpisodes = Math.Clamp(LinkCachePreCacheEpisodes, 0, 50);
         LinkCachePath = (LinkCachePath ?? string.Empty).Trim();
+        PoolSharePercent = Math.Clamp(PoolSharePercent, 0, 100);
+        HoldersPerTitle = Math.Clamp(HoldersPerTitle, 1, 5);
+        PoolFillSpeedMbps = Math.Clamp(PoolFillSpeedMbps, 0, 100_000);
+        MonthlyDataGb = Math.Clamp(MonthlyDataGb, 0, 1_000_000);
+        PoolMarker = (PoolMarker ?? string.Empty).Trim();
         MinimumFreeDiskSpaceGb = Math.Clamp(MinimumFreeDiskSpaceGb, 0, 1000);
         ScheduledStartHour = Math.Clamp(ScheduledStartHour, 0, 23);
         ScheduledEndHour = Math.Clamp(ScheduledEndHour, 0, 24);

@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Zooid.Tasks.Information;
 
 /// <summary>
-/// Scans every source for content, downloads what is queued, processes deletions, then syncs collections, under one progress bar.
+/// Scans every source for content, downloads what is queued, processes deletions, fills the pool cache, then syncs collections, under one progress bar.
 /// It is the scheduled safety net for replacements, removals, and anything that arrived while the plugin was down.
 /// </summary>
 public class SyncContentTask : IScheduledTask, IConfigurableScheduledTask
@@ -75,7 +75,10 @@ public class SyncContentTask : IScheduledTask, IConfigurableScheduledTask
         // A failed scan leaves the queue stale, so the download is skipped.
         if (refreshed)
         {
-            await RunStepAsync(() => ActivatorUtilities.CreateInstance<SyncMissingContentTask>(_services), 25, 65, progress, failures, cancellationToken).ConfigureAwait(false);
+            await RunStepAsync(() => ActivatorUtilities.CreateInstance<SyncMissingContentTask>(_services), 25, 40, progress, failures, cancellationToken).ConfigureAwait(false);
+
+            // Pool fills come after every copy, so they never hold one up.
+            await RunStepAsync(() => ActivatorUtilities.CreateInstance<FillPoolTask>(_services), 65, 25, progress, failures, cancellationToken).ConfigureAwait(false);
         }
 
         await RunStepAsync(() => ActivatorUtilities.CreateInstance<SyncCollectionsTask>(_services), 90, 10, progress, failures, cancellationToken).ConfigureAwait(false);

@@ -1,0 +1,171 @@
+using System;
+using System.IO;
+using System.Reflection;
+using Jellyfin.Plugin.Zooid.Api;
+using Jellyfin.Plugin.Zooid.Models.Configuration;
+using Jellyfin.Plugin.Zooid.Models.ContentSync.Configuration;
+using Jellyfin.Plugin.Zooid.Models.Depots;
+using Jellyfin.Plugin.Zooid.Services.Depots;
+using Jellyfin.Plugin.Zooid.Services.Links;
+using Jellyfin.Plugin.Zooid.Tests.Fakes;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Infrastructure;
+using Microsoft.Extensions.Logging.Abstractions;
+using Siphonophore.Stolon;
+using Xunit;
+
+namespace Jellyfin.Plugin.Zooid.Tests.Api;
+
+/// <summary>
+/// The depot routes answer only accepted connections that are on, report the pool cache as it is, and serve a pool file
+/// with ranges and a validator, counted against Monthly data and the connection's stream limits here.
+/// </summary>
+public sealed class ZooidDepotControllerTests : IDisposable
+{
+    private const string FileId = "5-abc";
+
+    private readonly ControllerTestHarness _harness = new();
+    private readonly ManualTimeProvider _time = new();
+    private readonly LinkSessions _sessions = new();
+    private readonly LinkCache _cache;
+    private readonly PoolAllowance _allowance;
+    private readonly SourceServer _peer;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ZooidDepotControllerTests"/> class, with a connected peer and an online pool that holds one file.
+    /// </summary>
+    public ZooidDepotControllerTests()
+    {
+        _peer = _harness.AddPeer();
+        _peer.ReaderRating = ReaderRating.High;
+        var config = _harness.Config.Configuration;
+        config.LinkCacheSizing = LinkCacheSizing.Fixed;
+        config.LinkCacheSizeGb = 1;
+        config.PoolSharePercent = 50;
+        _cache = new LinkCache(_harness.Config, Path.Combine(_harness.TempDir, "cache", LinkCache.DefaultFolder), NullLogger<LinkCache>.Instance, () => DateTime.UtcNow);
+        config.PoolMarker = _cache.Pool()!.SetUp();
+        var pool = _cache.Pool()!;
+        File.WriteAllBytes(pool.PartPathFor(FileId), new byte[] { 1, 2, 3, 4, 5 });
+        Assert.True(pool.Complete(new PoolEntry { FileId = FileId, TitleId = "SRC|/films/A", FromServerId = "SRC", SourceItemId = "item1", Size = 5, Extension = ".mkv", FilledUtc = DateTime.UtcNow }));
+        _allowance = new PoolAllowance(Path.Combine(_harness.TempDir, PoolAllowance.FileName), _harness.Config, _time, NullLogger<PoolAllowance>.Instance);
+    }
+
+    /// <inheritdoc />
+    public void Dispose() => _harness.Dispose();
+
+    private ZooidDepotController Controller(string? signedBy = ControllerTestHarness.PeerId)
+        => _harness.Signed(new ZooidDepotController(_harness.Config, _cache, _allowance, _sessions, _time), signedBy);
+
+    private static int Status(IActionResult result) => Assert.IsAssignableFrom<IStatusCodeActionResult>(result).StatusCode ?? 200;
+
+    /// <summary>
+    /// The holdings name the pool's size, how this server rates the caller, and each title's files by source, item, and File ID.
+    /// True: a connection can plan with this holder and stream from it.
+    /// False: other depots would plan blind, or a linking server could not match a link to a held file.
+    /// </summary>
+    [Fact]
+    public void Holdings_AnswersThePool()
+    {
+        var holdings = Controller().Holdings().Value!;
+
+        Assert.Equal(512L * 1024 * 1024, holdings.PoolBytes);
+        Assert.Equal(ReaderRating.High, holdings.ReaderRating);
+        var title = Assert.Single(holdings.Titles);
+        Assert.Equal("SRC|/films/A", title.TitleId);
+        var file = Assert.Single(title.Files);
+        Assert.Equal(("SRC", "item1", FileId), (file.SourceServerId, file.SourceItemId, file.FileId));
+    }
+
+    /// <summary>
+    /// A caller that is not a connection, or one turned off, is refused, a server with no pool share answers 404, and an offline pool 503.
+    /// True: only accepted connections learn what is held, and a missing drive is never read as an empty pool.
+    /// False: anyone could list the pool, or a pulled drive would tell others the pool dropped everything.
+    /// </summary>
+    [Fact]
+    public void Holdings_RefusesAndReportsState()
+    {
+        Assert.Equal(403, Status(Controller(signedBy: null).Holdings().Result!));
+        _peer.IsEnabled = false;
+        Assert.Equal(403, Status(Controller().Holdings().Result!));
+        _peer.IsEnabled = true;
+
+        _harness.Config.Configuration.PoolMarker = "other";
+        Assert.Equal(503, Status(Controller().Holdings().Result!));
+
+        _harness.Config.Configuration.PoolSharePercent = 0;
+        Assert.IsType<NotFoundResult>(Controller().Holdings().Result);
+    }
+
+    /// <summary>
+    /// A held file is served with ranges and a strong validator, its read counts against Monthly data, and it opens a stream under the caller's limits.
+    /// True: a linking server can seek in a holder's file, and every byte counts.
+    /// False: pool serving would run past Monthly data, or past the connection's stream limit.
+    /// </summary>
+    [Fact]
+    public void PoolFile_ServesWithRangesAndCounts()
+    {
+        var result = Assert.IsType<FileStreamResult>(Controller().PoolFile(FileId, "viewer"));
+
+        Assert.True(result.EnableRangeProcessing);
+        Assert.False(result.EntityTag!.IsWeak);
+        Assert.IsType<MeteredReadStream>(result.FileStream);
+        Assert.Equal(5, result.FileStream.Read(new byte[10], 0, 10));
+        Assert.Equal(5, _allowance.UsedBytes());
+        Assert.Equal(1, _sessions.CountForPeer(_peer.Key));
+        result.FileStream.Dispose();
+    }
+
+    /// <summary>
+    /// A caller that is not a connection, a read with no viewer, a file not held, Monthly data used up, and a full stream limit are each refused.
+    /// True: a pool file is only served within every limit this server sets.
+    /// False: a connection could read past its limits or read files the pool does not hold.
+    /// </summary>
+    [Fact]
+    public void PoolFile_RefusesOutsideItsLimits()
+    {
+        Assert.Equal(403, Status(Controller(signedBy: null).PoolFile(FileId, "viewer")));
+        Assert.Equal(400, Status(Controller().PoolFile(FileId, null)));
+        Assert.IsType<NotFoundResult>(Controller().PoolFile("9-nothing", "viewer"));
+
+        _peer.LinkMaxStreams = 1;
+        using (_sessions.Open(_peer.Key, "someone", Guid.NewGuid()))
+        {
+            Assert.Equal(429, Status(Controller().PoolFile(FileId, "viewer")));
+        }
+
+        _harness.Config.Configuration.MonthlyDataGb = 1;
+        _allowance.Take(int.MaxValue);
+        Assert.Equal(503, Status(Controller().PoolFile(FileId, "viewer")));
+    }
+
+    /// <summary>
+    /// Every read of one file counts as the same stream, and two files as two.
+    /// True: a player's many range requests count once against the limit.
+    /// False: each seek would take another stream from the limit.
+    /// </summary>
+    [Fact]
+    public void StreamIdOf_IsStablePerFile()
+    {
+        Assert.Equal(ZooidDepotController.StreamIdOf(FileId), ZooidDepotController.StreamIdOf(FileId));
+        Assert.NotEqual(ZooidDepotController.StreamIdOf(FileId), ZooidDepotController.StreamIdOf("6-def"));
+    }
+
+    /// <summary>
+    /// The routes skip sign in only for the signature check, sit under Zooid/Depot, and only the file streams unsigned.
+    /// True: the depot routes are reachable by a connected server and nobody else.
+    /// False: the pool would be open to any caller, or its listing would go out unsigned.
+    /// </summary>
+    [Fact]
+    public void Routes_AreSignedUnderZooidDepot()
+    {
+        var controller = typeof(ZooidDepotController);
+
+        Assert.NotNull(controller.GetCustomAttribute<ZooidSignedAttribute>());
+        Assert.NotNull(controller.GetCustomAttribute<AllowAnonymousAttribute>());
+        Assert.Equal("Zooid/Depot", controller.GetCustomAttribute<RouteAttribute>()!.Template);
+        Assert.NotNull(ControllerRouteAssert.Route(controller, nameof(ZooidDepotController.PoolFile), "GET,HEAD", "File/{fileId}").GetCustomAttribute<ZooidStreamAttribute>());
+        Assert.Null(ControllerRouteAssert.Route(controller, nameof(ZooidDepotController.Holdings), "GET", "Holdings").GetCustomAttribute<ZooidStreamAttribute>());
+    }
+}

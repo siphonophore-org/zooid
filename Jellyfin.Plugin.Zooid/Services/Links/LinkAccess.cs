@@ -11,6 +11,8 @@ using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Connections;
+using Jellyfin.Plugin.Zooid.Services.Depots;
+using Jellyfin.Plugin.Zooid.Models.Depots;
 using Siphonophore.Stolon;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -21,7 +23,8 @@ namespace Jellyfin.Plugin.Zooid.Services.Links;
 /// Asks the source whether a user here may play one of this server's links before Jellyfin starts on
 /// it, so a refusal shows when they press play. When the link's own server is down, full, slow, or
 /// refuses, the other pull servers that map the same folder are asked, and the highest ranked that allows it is used.
-/// Once any of those servers has rated this one other than Medium, all of them are asked and <see cref="StandInScore"/> picks.
+/// Once any of those servers has rated this one other than Medium, or a holder keeps the file in its pool cache, all of them
+/// are asked and <see cref="StandInScore"/> picks, holders included.
 /// </summary>
 [PluginService(ServiceLifetime.Singleton, ServiceType = typeof(ILinkAccess))]
 public sealed class LinkAccess : ILinkAccess
@@ -45,11 +48,19 @@ public sealed class LinkAccess : ILinkAccess
     /// <param name="logger">Writes log entries.</param>
     /// <param name="health">Remembers which servers did not answer.</param>
     /// <param name="grants">The plays in progress, or null to apply no limits of this server.</param>
-    public LinkAccess(IPluginConfigurationManager configManager, ISourceServerClientFactory clientFactory, IdentityStore identity, ILogger<LinkAccess> logger, LinkHealth health, LinkGrants? grants = null)
+    /// <param name="holdings">What each connection keeps in its pool cache, or null to use no holders.</param>
+    public LinkAccess(IPluginConfigurationManager configManager, ISourceServerClientFactory clientFactory, IdentityStore identity, ILogger<LinkAccess> logger, LinkHealth health, LinkGrants? grants = null, HoldingsBook? holdings = null)
         : this(configManager, clientFactory, identity, logger, health, Hedge)
     {
         Grants = grants;
+        Holdings = holdings;
     }
+
+    /// <summary>
+    /// Gets or sets what each connection keeps in its pool cache, which makes holders of a link's file stand-ins for a play.
+    /// With none given, no holder is used.
+    /// </summary>
+    public HoldingsBook? Holdings { get; set; }
 
     /// <summary>
     /// Gets or sets the plays in progress here, which say how many links this server is streaming
@@ -123,10 +134,11 @@ public sealed class LinkAccess : ILinkAccess
             return new LinkChoice(null, $"this server is already streaming {streaming} link(s), the most it streams at once");
         }
 
-        // While every server rates this one Medium, rank and room decide as they always have.
-        if (LinkFallback.Alternates(config, link).Select(a => a.Server).Prepend(primary).Any(s => s is not null && RatingOf(s) != ReaderRating.Medium))
+        // While every server rates this one Medium and nobody holds the file, rank and room decide as they always have.
+        var holders = HoldersFor(link, primary, userId, download, skip);
+        if (holders.Count > 0 || LinkFallback.Alternates(config, link).Select(a => a.Server).Prepend(primary).Any(s => s is not null && RatingOf(s) != ReaderRating.Medium))
         {
-            return await ChooseRatedAsync(link, primary, userId, download, skip, cancellationToken).ConfigureAwait(false);
+            return await ChooseRatedAsync(link, primary, holders, userId, download, skip, cancellationToken).ConfigureAwait(false);
         }
 
         if (primary is null)
@@ -314,6 +326,22 @@ public sealed class LinkAccess : ILinkAccess
         }
     }
 
+    /// <summary>
+    /// The connections that keep a link's file in their pool cache, for a user's play. A download, the media probe, and a
+    /// link whose own server is gone use no holder, since only the link's own server can vouch for the file.
+    /// </summary>
+    private IReadOnlyList<PoolHolder> HoldersFor(LinkEntry link, SourceServer? primary, Guid? userId, bool download, IReadOnlyCollection<string>? skip)
+    {
+        if (Holdings is null || primary is null || userId is null || download)
+        {
+            return Array.Empty<PoolHolder>();
+        }
+
+        return Holdings.Holders(primary.PeerId, link.LinkId, link.Size)
+            .Where(h => skip?.Contains(h.Server.Key, StringComparer.OrdinalIgnoreCase) != true && !_health.IsDown(h.Server.Key))
+            .ToList();
+    }
+
     /// <summary>How a server rated this one in its last answer, Medium until it answers.</summary>
     private ReaderRating RatingOf(SourceServer server) => _ratings.TryGetValue(server.Key, out var rating) ? rating : ReaderRating.Medium;
 
@@ -321,7 +349,7 @@ public sealed class LinkAccess : ILinkAccess
     /// Asks the link's own server and every other that holds the file at once, and picks among those that allow it with <see cref="StandInScore"/>.
     /// A server that rates this one None is used only when nothing else allows the play.
     /// </summary>
-    private async Task<LinkChoice> ChooseRatedAsync(LinkEntry link, SourceServer? primary, Guid? userId, bool download, IReadOnlyCollection<string>? skip, CancellationToken cancellationToken)
+    private async Task<LinkChoice> ChooseRatedAsync(LinkEntry link, SourceServer? primary, IReadOnlyList<PoolHolder> holders, Guid? userId, bool download, IReadOnlyCollection<string>? skip, CancellationToken cancellationToken)
     {
         var config = _configManager.Configuration;
         var tries = LinkFallback.Alternates(config, link).Select(a => (a.Server, Path: (string?)a.SourcePath)).ToList();
@@ -352,9 +380,17 @@ public sealed class LinkAccess : ILinkAccess
             routes[candidate] = path is null ? LinkFallback.PrimaryOf(link) : new LinkRoute(server.Key, answers[i].ItemId!);
         }
 
+        // A holder serves its pool file without being asked, within the streams this server takes from it.
+        foreach (var holder in holders.Where(h => !Full(h.Server)))
+        {
+            var taking = Taking(holder.Server);
+            var room = holder.Server.LinkTakeMaxStreams > 0 ? holder.Server.LinkTakeMaxStreams - (long)taking : long.MaxValue;
+            routes[new StandInCandidate(holder.Server.PeerId, holder.Rating, config.Servers.IndexOf(holder.Server), false, room, taking, 0)] = new HolderRoute(holder.Server.Key, link.LinkId, holder.FileId);
+        }
+
         if (StandInScore.Order(routes.Keys) is { Count: > 0 } order && order[0] is var best)
         {
-            _logger.LogDebug("Playing the link {Path} from the server ranked best for it, rated {Rating}", FormatUtilities.SanitizeForLog(link.LinkPath), best.Rating);
+            _logger.LogDebug("Playing the link {Path} from the server ranked best for it, rated {Rating}{Holder}", FormatUtilities.SanitizeForLog(link.LinkPath), best.Rating, routes[best] is HolderRoute ? ", from its pool cache" : string.Empty);
             return new LinkChoice(routes[best], null);
         }
 

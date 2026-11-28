@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Jellyfin.Plugin.Zooid.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Depots;
 using Microsoft.Extensions.Logging;
 using Siphonophore.Stolon;
@@ -204,6 +205,141 @@ public sealed class PoolStore
             TryDelete(FilePath(entry.FileId, entry.Extension));
             _index.Update(i => i.Entries.RemoveAll(e => e.FileId == fileId));
             return true;
+        }
+    }
+
+    /// <summary>
+    /// Drops every file of a title. Nothing is dropped while offline.
+    /// </summary>
+    /// <param name="titleId">The title.</param>
+    /// <returns>How many files were dropped.</returns>
+    public int RemoveTitle(string titleId) =>
+        List().Where(e => string.Equals(e.TitleId, titleId, StringComparison.Ordinal)).Count(e => Remove(e.FileId));
+
+    /// <summary>
+    /// Records each held title's score and reason from the last plan, which order what goes first when room is needed.
+    /// </summary>
+    /// <param name="titles">The score and reason of each title, by title key. A title not named keeps what it had.</param>
+    public void Rate(IReadOnlyDictionary<string, (double Score, PoolReason Reason)> titles)
+    {
+        ArgumentNullException.ThrowIfNull(titles);
+        if (!IsOnline())
+        {
+            return;
+        }
+
+        _index.UpdateIf(i =>
+        {
+            var changed = false;
+            foreach (var entry in i.Entries)
+            {
+                if (titles.TryGetValue(entry.TitleId, out var rated) && (entry.Score != rated.Score || entry.Reason != rated.Reason))
+                {
+                    entry.Score = rated.Score;
+                    entry.Reason = rated.Reason;
+                    changed = true;
+                }
+            }
+
+            return changed;
+        });
+    }
+
+    /// <summary>
+    /// Gets when the pool last swapped in a film and a series.
+    /// </summary>
+    /// <returns>The two times, or null for one that never happened.</returns>
+    public (DateTime? Film, DateTime? Series) SwapTimes()
+    {
+        if (!IsOnline())
+        {
+            return (null, null);
+        }
+
+        var index = _index.Load();
+        return (index.LastFilmSwapUtc, index.LastSeriesSwapUtc);
+    }
+
+    /// <summary>
+    /// Records a swap, which starts the wait before the next of its kind.
+    /// </summary>
+    /// <param name="series">Whether a series was swapped in, rather than a film.</param>
+    /// <param name="nowUtc">The time.</param>
+    public void NoteSwap(bool series, DateTime nowUtc)
+    {
+        if (!IsOnline())
+        {
+            return;
+        }
+
+        _index.Update(i =>
+        {
+            if (series)
+            {
+                i.LastSeriesSwapUtc = nowUtc;
+            }
+            else
+            {
+                i.LastFilmSwapUtc = nowUtc;
+            }
+        });
+    }
+
+    /// <summary>
+    /// Gets what fills in progress hold on the disk, which count toward the budget before they are whole.
+    /// </summary>
+    /// <returns>The bytes of every part file.</returns>
+    public long PartBytes()
+    {
+        try
+        {
+            return Directory.Exists(_root) ? Directory.EnumerateFiles(_root, "*" + PartExtension).Sum(p => new FileInfo(p).Length) : 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return 0;
+        }
+    }
+
+    /// <summary>
+    /// Settles the pool's marker when settings are saved from the page, which never sets it. A pool turned off or moved
+    /// loses its marker, so it is set up again when next on.
+    /// </summary>
+    /// <param name="incoming">The settings being saved.</param>
+    /// <param name="stored">The settings already stored.</param>
+    /// <param name="locationBefore">The cache location under the stored settings.</param>
+    /// <param name="locationAfter">The cache location under the incoming settings.</param>
+    /// <returns>The cache location whose pool is to be emptied, or null when the pool stays.</returns>
+    public static string? SettleOnSave(PluginConfiguration incoming, PluginConfiguration stored, string locationBefore, string locationAfter)
+    {
+        ArgumentNullException.ThrowIfNull(incoming);
+        ArgumentNullException.ThrowIfNull(stored);
+        incoming.PoolMarker = stored.PoolMarker;
+        if (!stored.IsHolder || (incoming.IsHolder && string.Equals(locationBefore, locationAfter, StringComparison.Ordinal)))
+        {
+            return null;
+        }
+
+        incoming.PoolMarker = string.Empty;
+        return locationBefore;
+    }
+
+    /// <summary>
+    /// Empties the pool's folder under a cache location, marker and index included, and removes the folder.
+    /// The folder is the pool's alone, so every file in it goes.
+    /// </summary>
+    /// <param name="location">The cache location that holds the pool's folder.</param>
+    public static void WipeFolder(string location)
+    {
+        if (string.IsNullOrWhiteSpace(location))
+        {
+            return;
+        }
+
+        var root = Path.Combine(location, FolderName);
+        if (Directory.Exists(root))
+        {
+            Directory.Delete(root, recursive: true);
         }
     }
 

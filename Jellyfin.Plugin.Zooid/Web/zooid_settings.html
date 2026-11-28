@@ -293,6 +293,33 @@
                                         </select>
                                         <div class="fieldDescription" data-str="HelpDecidesWhichFileDropped">Decides which file is dropped first when the cache is full.</div>
                                     </div>
+
+                                    <!-- Pool cache -->
+                                    <!-- The share of Cache size held for connections ahead of time, and its limits. -->
+                                    <h3 class="stolon-subsection-title" data-str="HeaderPoolCache">Pool cache</h3>
+                                    <div class="fieldDescription" data-str="HelpPoolCache">Holds titles ahead of time for the servers this one connects to, inside Cache size.</div>
+                                    <div class="inputContainer">
+                                        <label for="txtPoolSharePercent" data-str="LabelPoolShare">Pool share (%)</label>
+                                        <input is="emby-input" type="number" id="txtPoolSharePercent" min="0" max="100" />
+                                        <div class="fieldDescription" data-str="HelpPoolShare">Sets the most of Cache size the pool cache may use. 0 turns it off and empties it.</div>
+                                    </div>
+                                    <div id="poolCacheOptions">
+                                    <div class="inputContainer">
+                                        <label for="txtHoldersPerTitle" data-str="LabelHoldersPerTitle">Holders per title</label>
+                                        <input is="emby-input" type="number" id="txtHoldersPerTitle" min="1" max="5" />
+                                        <div class="fieldDescription" data-str="HelpHoldersPerTitle">Sets how many holders keep each title. 1 to 5.</div>
+                                    </div>
+                                    <div class="inputContainer">
+                                        <label for="txtPoolFillSpeedMbps" data-str="LabelPoolFillSpeed">Pool fill speed (Mbps)</label>
+                                        <input is="emby-input" type="number" id="txtPoolFillSpeedMbps" min="0" />
+                                        <div class="fieldDescription" data-str="HelpPoolFillSpeed">Sets the most pool fills may use. 0 is no limit, and the download speed still applies.</div>
+                                    </div>
+                                    <div class="inputContainer">
+                                        <label for="txtMonthlyDataGb" data-str="LabelMonthlyData">Monthly data (GB)</label>
+                                        <input is="emby-input" type="number" id="txtMonthlyDataGb" min="0" />
+                                        <div class="fieldDescription" data-str="HelpMonthlyData">Sets the most pool fills and pool serving may move each month. 0 is no limit.</div>
+                                    </div>
+                                    </div>
                                     </div>
                                     <div id="linkCacheStatus" class="stolon-callout-neutral"></div>
                                 </div>

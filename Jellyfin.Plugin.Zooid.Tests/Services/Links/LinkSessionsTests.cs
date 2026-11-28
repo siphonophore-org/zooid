@@ -55,6 +55,24 @@ public sealed class LinkSessionsTests
     }
 
     /// <summary>
+    /// The total counts every stream to every server, and one that ended stops counting once its linger runs out.
+    /// True: a pool fill waits exactly while any link streams from this server.
+    /// False: a fill would share the line with a play, or wait forever after one ended.
+    /// </summary>
+    [Fact]
+    public void Count_IsEveryStreamUntilItsLingerEnds()
+    {
+        var sessions = Sessions();
+        var one = sessions.Open("peer", User, Item);
+        using var two = sessions.Open("other", Other, Item2);
+
+        Assert.Equal(2, sessions.Count());
+        one.Dispose();
+        _now += LinkSessions.Linger + TimeSpan.FromSeconds(1);
+        Assert.Equal(1, sessions.Count());
+    }
+
+    /// <summary>
     /// The first request of a stream says it began one, and a further request of the same stream does not. A refused request began nothing.
     /// True: the Statistics page counts a film once however many range requests its player makes.
     /// False: every seek would count as another stream.

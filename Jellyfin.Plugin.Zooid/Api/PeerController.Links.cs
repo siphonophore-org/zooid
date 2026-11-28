@@ -293,9 +293,9 @@ public partial class PeerController
 
         var session = sessionManager.Sessions.FirstOrDefault(s => string.Equals(s.Id, request.SessionKey, StringComparison.Ordinal));
         var playing = session?.NowPlayingItem?.Id is { } nowId ? libraryManager.GetItemById(nowId)?.Path : null;
-        // Only the server the viewer streams from may control the session.
+        // Only the server the viewer's play is reported to may control the session.
         if (session is null || playing is null || links.Find(playing) is not { } link
-            || !string.Equals((grants.RouteFor(link.LinkId, session.UserId) ?? LinkFallback.PrimaryOf(link)).ServerKey, peer.Key, StringComparison.OrdinalIgnoreCase))
+            || !string.Equals(LinkFallback.ReportedTo(link, grants.RouteFor(link.LinkId, session.UserId)).ServerKey, peer.Key, StringComparison.OrdinalIgnoreCase))
         {
             return NotFound("no session here is playing a link to that server");
         }

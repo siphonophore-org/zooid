@@ -7,4 +7,8 @@ namespace Jellyfin.Plugin.Zooid.Models.Depots;
 /// </summary>
 /// <param name="Fills">Depot and title pairs to fill, best first.</param>
 /// <param name="Drops">Depot and title pairs to drop.</param>
-public sealed record DepotPlan(IReadOnlyList<(string DepotId, string TitleId)> Fills, IReadOnlyList<(string DepotId, string TitleId)> Drops);
+/// <param name="Swaps">The fills that swap a title in for a full depot's worst, which start that depot's swap wait.</param>
+public sealed record DepotPlan(
+    IReadOnlyList<(string DepotId, string TitleId)> Fills,
+    IReadOnlyList<(string DepotId, string TitleId)> Drops,
+    IReadOnlyList<(string DepotId, string TitleId)> Swaps);

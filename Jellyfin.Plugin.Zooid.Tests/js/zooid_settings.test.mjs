@@ -1,6 +1,6 @@
 // zooid_settings.test.mjs
 // Tests for zooid_settings.js: that a load failure and every result show on a status line
-// and never in an alert, that a cache delete asks first, and that a saved section posts its fields.
+// and never in an alert, that a cache delete asks first, that a saved section posts its fields, and the pool cache's fields.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,6 +22,7 @@ async function openPage(opts) {
     var children = IDS.concat(opts.ids || []).map(function (id) { return page.dom.el('div', { id: id }); })
         .concat(BUTTONS.concat(opts.buttons || []).map(function (id) { return page.dom.el('button', { id: id }); }))
         .concat((opts.checkboxes || []).map(function (id) { return page.dom.el('input', { id: id, type: 'checkbox' }); }))
+        .concat((opts.inputs || []).map(function (id) { return page.dom.el('input', { id: id, type: 'number' }); }))
         .concat([page.dom.el('input', { id: 'txtMaxDownloadSpeed' })]);
     var view = page.dom.el('div', {}, children);
     page.dom.document.documentElement.appendChild(view);
@@ -237,4 +238,39 @@ test('a sync type tile is green while its switch is on, gray while it is off, an
     people.dispatchEvent(new globalThis.Event('change'));
     assert.ok(b.tile.classList.contains('stolon-green'));
     assert.ok(!b.tile.classList.contains('stolon-gray'));
+});
+
+var POOL_INPUTS = ['txtPoolSharePercent', 'txtHoldersPerTitle', 'txtPoolFillSpeedMbps', 'txtMonthlyDataGb'];
+
+test('poolSettingsOf holds each pool field to its range and falls back when a field is not a number', async function () {
+    var mod = await loadScript('zooid_settings.js');
+    assert.deepEqual(mod.poolSettingsOf({ share: '150', holders: '9', speed: '-3', data: '40' }), { PoolSharePercent: 100, HoldersPerTitle: 5, PoolFillSpeedMbps: 0, MonthlyDataGb: 40 });
+    assert.deepEqual(mod.poolSettingsOf({ share: '', holders: 'x', speed: '', data: '' }), { PoolSharePercent: 0, HoldersPerTitle: 2, PoolFillSpeedMbps: 0, MonthlyDataGb: 0 });
+    assert.equal(mod.poolShareOf('25'), 25);
+    assert.equal(mod.poolShareOf('-1'), 0);
+});
+
+test('the pool fields load from the config, show their options only with a share, and save with Content', async function () {
+    var opened = await openPage({
+        config: { Servers: [], PoolSharePercent: 0, HoldersPerTitle: 3, PoolFillSpeedMbps: 50, MonthlyDataGb: 200 },
+        inputs: POOL_INPUTS,
+        ids: ['poolCacheOptions']
+    });
+    var share = opened.view.querySelector('#txtPoolSharePercent');
+    assert.equal(String(share.value), '0');
+    assert.equal(String(opened.view.querySelector('#txtHoldersPerTitle').value), '3');
+    assert.ok(opened.view.querySelector('#poolCacheOptions').classList.contains('stolon-hidden'));
+
+    share.value = '40';
+    share.dispatch('input');
+    assert.equal(opened.view.querySelector('#poolCacheOptions').classList.contains('stolon-hidden'), false);
+
+    var saved = null;
+    globalThis.ApiClient.updatePluginConfiguration = function (id, config) { saved = config; return Promise.resolve(); };
+    saveButton(opened.view, 'contentSyncSettingsContent').click();
+    await settle(20);
+    assert.equal(saved.PoolSharePercent, 40);
+    assert.equal(saved.HoldersPerTitle, 3);
+    assert.equal(saved.PoolFillSpeedMbps, 50);
+    assert.equal(saved.MonthlyDataGb, 200);
 });

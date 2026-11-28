@@ -228,4 +228,74 @@ public class PluginConfigurationTests
         Assert.Equal(1000, server.LinkTakeMaxStreams);
         Assert.Equal(0, server.LinkMaxStreams);
     }
+
+    /// <summary>
+    /// The pool settings start off, hold to their ranges on save, and the marker is trimmed and never null.
+    /// True: a pool share above 100 or holders past 5 can never be saved.
+    /// False: a typed value out of range would size the pool past Cache size, or ask for more holders than can exist.
+    /// </summary>
+    [Fact]
+    public void SanitizeValues_HoldsPoolSettingsToTheirRanges()
+    {
+        var fresh = new PluginConfiguration();
+        Assert.Equal((0, 2, 0, 0, string.Empty), (fresh.PoolSharePercent, fresh.HoldersPerTitle, fresh.PoolFillSpeedMbps, fresh.MonthlyDataGb, fresh.PoolMarker));
+
+        var config = new PluginConfiguration { PoolSharePercent = 150, HoldersPerTitle = 9, PoolFillSpeedMbps = -1, MonthlyDataGb = -5, PoolMarker = null! };
+        config.SanitizeValues();
+        Assert.Equal((100, 5, 0, 0, string.Empty), (config.PoolSharePercent, config.HoldersPerTitle, config.PoolFillSpeedMbps, config.MonthlyDataGb, config.PoolMarker));
+
+        config.HoldersPerTitle = 0;
+        config.PoolMarker = "  m  ";
+        config.SanitizeValues();
+        Assert.Equal((1, "m"), (config.HoldersPerTitle, config.PoolMarker));
+    }
+
+    /// <summary>
+    /// A server is a holder while it has a pool share and a link cache to share, whatever its role.
+    /// True: a Server with a pool share holds titles for its connections, and one with no cache holds none.
+    /// False: only depots could hold, or a pool would run with no Cache size to share.
+    /// </summary>
+    [Theory]
+    [InlineData(10, LinkCacheSizing.Fixed, ServerRole.Server, true)]
+    [InlineData(10, LinkCacheSizing.All, ServerRole.Depot, true)]
+    [InlineData(0, LinkCacheSizing.Fixed, ServerRole.Depot, false)]
+    [InlineData(10, LinkCacheSizing.Off, ServerRole.Depot, false)]
+    public void IsHolder_NeedsAShareAndALinkCache(int share, LinkCacheSizing sizing, ServerRole role, bool holder)
+    {
+        var config = new PluginConfiguration { PoolSharePercent = share, LinkCacheSizing = sizing, LinkCacheSizeGb = 1, Role = role };
+
+        Assert.Equal(holder, config.IsHolder);
+    }
+
+    /// <summary>
+    /// The pool fill speed is the lower of Pool fill speed and the download speed for the hour, either alone when the other is no limit.
+    /// True: a fill keeps to both limits and to the download schedule.
+    /// False: a fill would ignore the download speed, or its own limit.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 0, 0L)]
+    [InlineData(8, 0, 1_000_000L)]
+    [InlineData(0, 16, 2_000_000L)]
+    [InlineData(8, 16, 1_000_000L)]
+    [InlineData(80, 16, 2_000_000L)]
+    public void GetPoolFillSpeedBytes_TakesTheLowerLimit(int pool, int download, long expected)
+    {
+        var config = new PluginConfiguration { PoolFillSpeedMbps = pool, MaxDownloadSpeed = download };
+
+        Assert.Equal(expected, config.GetPoolFillSpeedBytes(12));
+    }
+
+    /// <summary>
+    /// Inside the bandwidth schedule the scheduled download speed caps a pool fill.
+    /// True: an overnight schedule holds pool fills too.
+    /// False: a fill would run at the daytime speed through the scheduled hours.
+    /// </summary>
+    [Fact]
+    public void GetPoolFillSpeedBytes_FollowsTheSchedule()
+    {
+        var config = new PluginConfiguration { PoolFillSpeedMbps = 80, MaxDownloadSpeed = 0, EnableBandwidthScheduling = true, ScheduledStartHour = 0, ScheduledEndHour = 6, ScheduledDownloadSpeed = 8 };
+
+        Assert.Equal(1_000_000L, config.GetPoolFillSpeedBytes(3));
+        Assert.Equal(10_000_000L, config.GetPoolFillSpeedBytes(12));
+    }
 }

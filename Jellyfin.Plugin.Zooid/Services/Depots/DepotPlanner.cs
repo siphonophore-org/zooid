@@ -37,7 +37,7 @@ public static class DepotPlanner
     /// <param name="depots">The manager's depots.</param>
     /// <param name="holdersPerTitle">How many depots should hold each title, at least 1.</param>
     /// <param name="nowUtc">The current time, which also picks the month's random order.</param>
-    /// <returns>The fills and drops.</returns>
+    /// <returns>The fills, the drops, and which fills are swaps.</returns>
     public static DepotPlan Plan(IReadOnlyList<PlanTitle> titles, IReadOnlyList<PlanDepot> depots, int holdersPerTitle, DateTime nowUtc)
     {
         ArgumentNullException.ThrowIfNull(titles);
@@ -51,6 +51,7 @@ public static class DepotPlanner
         var used = depots.ToDictionary(d => d.DepotId, d => holds[d.DepotId].Sum(id => byId[id].Title.Bytes), StringComparer.Ordinal);
         var fills = new List<(string, string)>();
         var drops = new List<(string, string)>();
+        var swaps = new List<(string, string)>();
 
         int Holders(string titleId) => holds.Values.Count(h => h.Contains(titleId)) + byId[titleId].Title.HeldElsewhere;
 
@@ -120,6 +121,7 @@ public static class DepotPlanner
                 holds[depot.DepotId].Add(candidate.Title.TitleId);
                 used[depot.DepotId] += candidate.Title.Bytes;
                 fills.Add((depot.DepotId, candidate.Title.TitleId));
+                swaps.Add((depot.DepotId, candidate.Title.TitleId));
                 if (isSeries)
                 {
                     seriesOk = false;
@@ -146,10 +148,11 @@ public static class DepotPlanner
                 holds[lowest.DepotId].Remove(title.TitleId);
                 drops.Add((lowest.DepotId, title.TitleId));
                 fills.Remove((lowest.DepotId, title.TitleId));
+                swaps.Remove((lowest.DepotId, title.TitleId));
             }
         }
 
-        return new DepotPlan(fills, drops.Distinct().ToList());
+        return new DepotPlan(fills, drops.Distinct().ToList(), swaps);
     }
 
     /// <summary>

@@ -20,7 +20,7 @@ namespace Jellyfin.Plugin.Zooid.Services.Links;
 /// playing from here under this server's own rules while held and streaming from the source when not.
 /// </summary>
 [PluginService(ServiceLifetime.Singleton)]
-public sealed class LinkCache
+public sealed partial class LinkCache
 {
     /// <summary>The folder under Jellyfin's cache path the cache uses unless another is set.</summary>
     public const string DefaultFolder = "zooid-links";
@@ -100,7 +100,7 @@ public sealed class LinkCache
         {
             LinkCacheSizing.Off => 0,
             LinkCacheSizing.Fixed => config.GetLinkCacheLimitBytes(0, 0),
-            _ => config.GetLinkCacheLimitBytes(UsedBytes() + DownloadingBytes(), FreeSpace(Root))
+            _ => config.GetLinkCacheLimitBytes(UsedBytes() + DownloadingBytes() + PoolHeldBytes(), FreeSpace(Root))
         };
     }
 
@@ -541,9 +541,9 @@ public sealed class LinkCache
     }
 
     /// <summary>
-    /// Drops what retention says is too old, then drops files in the removal order until the cache,
-    /// with <paramref name="incoming"/> more bytes, fits its size. Returns <c>false</c> when it still does
-    /// not fit, because what is left may not be dropped.
+    /// Drops what retention says is too old, then drops pool files in the pool's removal order and then cached
+    /// files in the removal order until both caches, with <paramref name="incoming"/> more bytes, fit Cache size.
+    /// Returns <c>false</c> when it still does not fit, because what is left may not be dropped.
     /// </summary>
     /// <param name="incoming">The size of a file about to be cached, or 0.</param>
     /// <param name="keep">Links that must not be dropped now, such as one being played.</param>
@@ -568,7 +568,7 @@ public sealed class LinkCache
                 }
             }
 
-            var used = entries.Values.Sum(e => e.Size);
+            var used = entries.Values.Sum(e => e.Size) + DropPoolFor(limit - entries.Values.Sum(e => e.Size) - incoming);
             foreach (var next in RemovalOrder(entries.Values, config.LinkCacheRemovalOrder).Where(e => keep?.Contains(e.LinkId) != true).ToList())
             {
                 if (used + incoming <= limit)

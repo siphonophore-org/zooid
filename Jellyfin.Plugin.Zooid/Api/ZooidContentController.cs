@@ -5,6 +5,7 @@ using System.Linq;
 using System.Net.Mime;
 using Jellyfin.Data;
 using Jellyfin.Database.Implementations.Enums;
+using Jellyfin.Plugin.Zooid.Models.Depots;
 using Jellyfin.Plugin.Zooid.Services.Catalog;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
@@ -79,6 +80,53 @@ public class ZooidContentController : ControllerBase
 
         Response.Headers[FileIdHeader] = list.FileId;
         return File(list.ToBytes(), "application/octet-stream");
+    }
+
+    /// <summary>
+    /// Answers how often each named item was played in the last 30 days, as the number of this server's users who played it.
+    /// Only items offered to the caller that its Plays as user, if one is set, can see are answered, and no user is named.
+    /// </summary>
+    /// <param name="request">The items, by their ID here.</param>
+    /// <param name="users">Lists this server's users.</param>
+    /// <param name="userData">Reads when each user last played an item.</param>
+    /// <param name="time">The clock.</param>
+    /// <returns>The plays by item ID, 400 for too many items, or 403 when the request was not signed by a connection.</returns>
+    [HttpPost("Plays")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public ActionResult<PlaysAnswer> Plays([FromBody] PlaysRequest request, [FromServices] IUserManager users, [FromServices] IUserDataManager userData, [FromServices] TimeProvider time)
+    {
+        ArgumentNullException.ThrowIfNull(users);
+        ArgumentNullException.ThrowIfNull(userData);
+        ArgumentNullException.ThrowIfNull(time);
+        var server = ZooidCaller.Entry(HttpContext);
+        if (server is null)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        if (request?.ItemIds is null || request.ItemIds.Count > PlaysRequest.MaxItems)
+        {
+            return BadRequest($"Name at most {PlaysRequest.MaxItems} items.");
+        }
+
+        var since = time.GetUtcNow().UtcDateTime - Services.Depots.PoolTitles.Window;
+        var viewer = _catalog.PlaysAs(server);
+        var everyone = users.GetUsers().ToList();
+        var answer = new PlaysAnswer();
+        foreach (var id in request.ItemIds.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!Guid.TryParse(id, out var itemId) || _library.GetItemById(itemId) is not { IsFolder: false } item
+                || !_catalog.IsOffered(server, item.Id) || (viewer is not null && !item.IsVisible(viewer)))
+            {
+                continue;
+            }
+
+            answer.Plays[id] = everyone.Count(user => userData.GetUserData(user, item) is { LastPlayedDate: { } played } && played >= since);
+        }
+
+        return answer;
     }
 
     /// <summary>The header a piece list's File ID travels in.</summary>

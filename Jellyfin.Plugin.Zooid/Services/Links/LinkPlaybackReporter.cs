@@ -277,7 +277,7 @@ public sealed class LinkPlaybackReporter : BackgroundService
             }
 
             var userId = e.Users?.FirstOrDefault()?.Id;
-            var route = (userId is { } user ? _grants.RouteFor(link.LinkId, user) : null) ?? LinkFallback.PrimaryOf(link);
+            var route = LinkFallback.ReportedTo(link, userId is { } user ? _grants.RouteFor(link.LinkId, user) : null);
             var server = _configManager.Configuration.FindServer(route.ServerKey);
             _queue.Writer.TryWrite((link, route, new PeerPlaybackReport
             {
