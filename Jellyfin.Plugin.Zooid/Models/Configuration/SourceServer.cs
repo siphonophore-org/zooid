@@ -96,8 +96,14 @@ public class SourceServer
     /// <summary>Gets or sets the local user this connection's plays and downloads show under. Empty uses the plugin's user.</summary>
     public string PlaysAsUserId { get; set; } = string.Empty;
 
-    /// <summary>Gets or sets the IDs of this server's libraries the other may map.</summary>
+    /// <summary>
+    /// Gets or sets the IDs of this server's libraries the other may map. While <see cref="OfferDefaultLibraries"/> is on,
+    /// each save copies the plugin's default offered libraries here.
+    /// </summary>
     public List<string> OfferedLibraryIds { get; set; } = new();
+
+    /// <summary>Gets or sets a value indicating whether the connection is offered the plugin's default libraries instead of its own list.</summary>
+    public bool OfferDefaultLibraries { get; set; }
 
     /// <summary>Gets or sets a value indicating whether the connection carries Content.</summary>
     public bool SyncContent { get; set; } = true;

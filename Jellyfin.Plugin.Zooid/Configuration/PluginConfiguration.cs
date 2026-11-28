@@ -28,6 +28,9 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Gets or sets the local user every connection's plays and downloads show under, unless a connection names its own.</summary>
     public string PlaysAsUserId { get; set; } = string.Empty;
 
+    /// <summary>Gets or sets the IDs of this server's libraries offered to every connection that takes the default.</summary>
+    public List<string> DefaultOfferedLibraryIds { get; set; } = new();
+
     /// <summary>Gets or sets the ID of the one connection that decides for this server, or empty for none.</summary>
     public string ManagerServerId { get; set; } = string.Empty;
 
@@ -509,6 +512,13 @@ public class PluginConfiguration : BasePluginConfiguration
     {
         // Every connection comes from a join or an introduction, so an entry with no identity is left from paired servers and goes.
         Servers.RemoveAll(s => s is null || s.Identity is null || string.IsNullOrWhiteSpace(s.Identity.ServerId));
+
+        // A connection that takes the default is offered exactly the default libraries.
+        DefaultOfferedLibraryIds = (DefaultOfferedLibraryIds ?? new List<string>()).Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        foreach (var server in Servers.Where(s => s.OfferDefaultLibraries))
+        {
+            server.OfferedLibraryIds = new List<string>(DefaultOfferedLibraryIds);
+        }
 
         MaxConcurrentDownloads = Math.Clamp(MaxConcurrentDownloads, 1, 10);
         MaxDownloadSpeed = Math.Max(0, MaxDownloadSpeed);

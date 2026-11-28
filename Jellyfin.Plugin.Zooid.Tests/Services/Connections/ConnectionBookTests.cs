@@ -35,6 +35,24 @@ public sealed class ConnectionBookTests : IDisposable
     }
 
     /// <summary>
+    /// A new connection takes the default offered libraries.
+    /// True: a server that joins is offered what this server offers by default, with no step per connection.
+    /// False: every new connection would start with nothing offered, or with a list that does not follow the default.
+    /// </summary>
+    [Fact]
+    public void Accept_NewConnection_TakesTheDefaultLibraries()
+    {
+        var a = _network.Add("a");
+        var b = _network.Add("b");
+        a.Config.Configuration.DefaultOfferedLibraryIds.Add("movies");
+
+        var entry = a.Book.Accept(PublicIdentity.Of(b.Identity.Get()), "b", ServerRole.Server, new[] { "https://b.test" }, false);
+
+        Assert.True(entry.OfferDefaultLibraries);
+        Assert.Equal(new[] { "movies" }, entry.OfferedLibraryIds);
+    }
+
+    /// <summary>
     /// A server with a known ID but other keys is refused.
     /// True: a clone or a stolen ID cannot take over an existing connection.
     /// False: anyone with the ID could replace the keys.

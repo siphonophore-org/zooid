@@ -230,6 +230,25 @@ public class PluginConfigurationTests
     }
 
     /// <summary>
+    /// A connection that takes the default is offered exactly the default libraries on each save, and one with its own list keeps it.
+    /// True: changing the default offers every connection that takes it the new list, and an override stays as set.
+    /// False: a connection set to the default would keep an old list, or an override would be overwritten.
+    /// </summary>
+    [Fact]
+    public void SanitizeValues_DefaultOfferedLibraries_FollowToConnectionsThatTakeThem()
+    {
+        var config = new PluginConfiguration { DefaultOfferedLibraryIds = new() { "movies", "MOVIES", " ", "shows" } };
+        config.Servers.Add(new SourceServer { Key = "d", OfferDefaultLibraries = true, OfferedLibraryIds = new() { "old" }, Identity = new ConnectionIdentity { ServerId = "d" } });
+        config.Servers.Add(new SourceServer { Key = "o", OfferDefaultLibraries = false, OfferedLibraryIds = new() { "music" }, Identity = new ConnectionIdentity { ServerId = "o" } });
+
+        config.SanitizeValues();
+
+        Assert.Equal(new[] { "movies", "shows" }, config.DefaultOfferedLibraryIds);
+        Assert.Equal(new[] { "movies", "shows" }, config.Servers[0].OfferedLibraryIds);
+        Assert.Equal(new[] { "music" }, config.Servers[1].OfferedLibraryIds);
+    }
+
+    /// <summary>
     /// The pool settings start off, hold to their ranges on save, and the marker is trimmed and never null.
     /// True: a pool share above 100 or holders past 5 can never be saved.
     /// False: a typed value out of range would size the pool past Cache size, or ask for more holders than can exist.

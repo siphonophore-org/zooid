@@ -76,7 +76,7 @@ public sealed class ConnectionBook
                 throw new InvalidOperationException("A server with this ID is already connected with other keys.");
             }
 
-            entry = existing ?? new SourceServer { Mode = ServerMode.Sync, IsEnabled = true };
+            entry = existing ?? new SourceServer { Mode = ServerMode.Sync, IsEnabled = true, OfferDefaultLibraries = true, OfferedLibraryIds = new List<string>(config.DefaultOfferedLibraryIds) };
             entry.Name = string.IsNullOrWhiteSpace(entry.Name) ? name : entry.Name;
             entry.ServerName = name;
             entry.AllowPrivateNetwork = existing?.AllowPrivateNetwork ?? allowPrivateNetwork;
