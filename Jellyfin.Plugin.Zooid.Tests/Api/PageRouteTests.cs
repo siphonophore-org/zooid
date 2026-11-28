@@ -19,11 +19,11 @@ public class PageRouteTests
 {
     // apiRequest('X'...), endpoint: 'X', listEndpoint: 'X', and the other spec endpoints. The quote after the path tells a whole path from a joined one.
     private static readonly Regex Call = new(
-        @"(?:apiRequest\(\s*|[A-Za-z]*[eE]ndpoint\s*:\s*)'([A-Za-z0-9/_?=.-]+)'(\s*\+)?",
+        @"(?:apiRequest\(\s*|[A-Za-z]*[eE]ndpoint\s*:\s*)'([A-Za-z0-9/_?=.-]+)'(\s*\+)?(?:[^,)]*,\s*'(GET|POST|PUT|DELETE)')?",
         RegexOptions.Compiled);
 
     /// <summary>
-    /// Each path a page names matches a controller route, and a path built by joining text matches the start of one.
+    /// Each path a page names matches a controller route with the method the page calls it with, and a path built by joining text matches the start of one.
     /// True: no page calls a route that was renamed or removed.
     /// False: a button would answer 404 the first time someone pressed it.
     /// </summary>
@@ -46,13 +46,14 @@ public class PageRouteTests
                 }
 
                 var full = "Zooid/" + path;
-                var found = joined
-                    ? routes.Any(r => r.StartsWith(full, StringComparison.OrdinalIgnoreCase))
-                    : routes.Any(r => Matches(r, full));
+                var verb = match.Groups[3].Success ? match.Groups[3].Value : null;
+                var found = routes.Any(r => (verb is null || r.Verbs.Contains(verb)) && (joined
+                    ? r.Template.StartsWith(full, StringComparison.OrdinalIgnoreCase)
+                    : Matches(r.Template, full)));
                 checkedPaths += path.Length > 0 ? 1 : 0;
                 if (path.Length > 0 && !found)
                 {
-                    missing.Add(Path.GetFileName(file) + ": " + match.Groups[1].Value);
+                    missing.Add(Path.GetFileName(file) + ": " + (verb ?? "any") + " " + match.Groups[1].Value);
                 }
             }
         }
@@ -69,9 +70,9 @@ public class PageRouteTests
         return a.Length == b.Length && a.Zip(b).All(p => p.First.StartsWith('{') || string.Equals(p.First, p.Second, StringComparison.OrdinalIgnoreCase));
     }
 
-    private static List<string> Routes()
+    private static List<(string Template, IReadOnlyCollection<string> Verbs)> Routes()
     {
-        var routes = new List<string>();
+        var routes = new List<(string Template, IReadOnlyCollection<string> Verbs)>();
         foreach (var controller in typeof(ConfigurationController).Assembly.GetTypes().Where(t => typeof(ControllerBase).IsAssignableFrom(t) && !t.IsAbstract))
         {
             var prefix = controller.GetCustomAttribute<RouteAttribute>()?.Template ?? string.Empty;
@@ -79,7 +80,7 @@ public class PageRouteTests
             {
                 foreach (var verb in method.GetCustomAttributes<HttpMethodAttribute>())
                 {
-                    routes.Add(string.IsNullOrEmpty(verb.Template) ? prefix : prefix + "/" + verb.Template);
+                    routes.Add((string.IsNullOrEmpty(verb.Template) ? prefix : prefix + "/" + verb.Template, verb.HttpMethods.ToList()));
                 }
             }
         }
