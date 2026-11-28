@@ -164,7 +164,7 @@ jobs:
 
             # Delete old assets if they exist
             gh release view "${TAG}" --json assets --jq '.assets[].name' | while read asset; do
-              if [[ "$asset" == *"zooid"* ]]; then
+              if [[ "$asset" == *"${GITHUB_REPOSITORY#*/}"* ]]; then
                 echo "Deleting old asset: $asset"
                 gh release delete-asset "${TAG}" "$asset" -y || true
               fi
@@ -182,8 +182,8 @@ jobs:
 
           # Upload new assets
           gh release upload "${TAG}" \
-            ./dist/zooid-${FINAL_VERSION}.zip \
-            ./dist/zooid-${FINAL_VERSION}.zip.md5 \
+            "./dist/${GITHUB_REPOSITORY#*/}-${FINAL_VERSION}.zip" \
+            "./dist/${GITHUB_REPOSITORY#*/}-${FINAL_VERSION}.zip.md5" \
             --clobber
 
           echo "Successfully uploaded assets to ${TAG}"
