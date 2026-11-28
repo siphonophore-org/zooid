@@ -283,7 +283,7 @@ Takes an introduction a connection carried to this server. The introducer calls 
 
 A connected server's Zooid calls these routes on this one. Every route is signed and reads only what the calling connection is offered. A peer route reads a body of at most 4 MiB.
 
-The signature says who sent a request. Requests carry no sender ID. Every route that answers about an item, a file, a link, or a copy answers only for items in a library offered to the caller that its **Plays as** user may see. The connection's own **Plays as** wins, then the plugin's. With neither set, the offered libraries alone decide. A **Plays as** user that is gone may see nothing. `GET /zooid/peer/changes` and `POST /zooid/peer/versions` are the exceptions, as their sections say.
+The signature says who sent a request. Requests carry no sender ID. Every route that answers about an item, a file, a link, or a copy answers only for items in a library offered to the caller that its **Plays as** user may see. The connection's own **Plays as** wins, then the plugin's. With neither set, the offered libraries alone decide. A **Plays as** user that is gone may see nothing. `GET /zooid/peer/changes` lists removed items by their path, inside the offered libraries, since a removed item has no item left to check. `POST /zooid/peer/versions` is the exception, as its section says.
 
 ### GET /zooid/peer/capabilities
 
@@ -718,7 +718,7 @@ Lists this server's own links, each with the path its copy would have, so a peer
 
 ### GET /zooid/peer/changes?since={time}
 
-Lists the IDs of media files that left this server's library since a UTC time, since Jellyfin only answers what was added or edited. The caller's Content scan calls it. The IDs come from every library here, offered or not, since a removed item has no library left to check.
+Lists the IDs of media files that left this server's library since a UTC time, since Jellyfin only answers what was added or edited. The caller's Content scan calls it. A removal is kept with the path its file had, and only those inside a library offered to the caller are listed.
 
 ```json
 {

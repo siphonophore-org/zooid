@@ -1,6 +1,7 @@
 #pragma warning disable CA2100 // SQL is internal and parameterized.
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Jellyfin.Plugin.Zooid.Services.Queue;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -27,19 +28,21 @@ public sealed class RemovedItemsStore : QueueStoreBase
     {
     }
 
-    /// <summary>Records that an item left the library.</summary>
+    /// <summary>Records that an item left the library, with the path it had, so a caller hears only of items in libraries offered to it.</summary>
     /// <param name="itemId">The item's id here, without dashes.</param>
+    /// <param name="path">The item's path, or null when it had none.</param>
     /// <param name="when">When it left.</param>
     /// <exception cref="ArgumentException">The id is empty.</exception>
-    public void Note(string itemId, DateTime when)
+    public void Note(string itemId, string? path, DateTime when)
     {
         ArgumentException.ThrowIfNullOrEmpty(itemId);
         Write(conn =>
         {
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = "INSERT INTO RemovedItems (ItemId, RemovedAt) VALUES (@id, @at)";
+            cmd.CommandText = "INSERT INTO RemovedItems (ItemId, RemovedAt, Path) VALUES (@id, @at, @path)";
             Add(cmd, "@id", itemId);
             Add(cmd, "@at", Stamp(when));
+            Add(cmd, "@path", path);
             cmd.ExecuteNonQuery();
         });
     }
@@ -50,8 +53,9 @@ public sealed class RemovedItemsStore : QueueStoreBase
     /// </summary>
     /// <param name="since">Removals at or after this are returned.</param>
     /// <param name="now">The current time.</param>
+    /// <param name="inside">Whether a removed item's path may be named, or null to name every one.</param>
     /// <returns>The time the record covers from, and the ids.</returns>
-    public (DateTime CoveredFrom, IReadOnlyList<string> ItemIds) Since(DateTime since, DateTime now) => Read(conn =>
+    public (DateTime CoveredFrom, IReadOnlyList<string> ItemIds) Since(DateTime since, DateTime now, Func<string?, bool>? inside = null) => Read(conn =>
     {
         var started = now;
         using (var start = conn.CreateCommand())
@@ -64,17 +68,20 @@ public sealed class RemovedItemsStore : QueueStoreBase
         }
 
         var covered = started > now - Kept ? started : now - Kept;
-        var ids = new List<string>();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT DISTINCT ItemId FROM RemovedItems WHERE RemovedAt >= @since AND ItemId <> ''";
+        cmd.CommandText = "SELECT ItemId, Path FROM RemovedItems WHERE RemovedAt >= @since AND ItemId <> ''";
         Add(cmd, "@since", Stamp(since));
         using var reader = cmd.ExecuteReader();
         while (reader.Read())
         {
-            ids.Add(reader.GetString(0));
+            if (inside is null || inside(reader.IsDBNull(1) ? null : reader.GetString(1)))
+            {
+                ids.Add(reader.GetString(0));
+            }
         }
 
-        return (covered, (IReadOnlyList<string>)ids);
+        return (covered, (IReadOnlyList<string>)ids.ToList());
     });
 
     /// <summary>

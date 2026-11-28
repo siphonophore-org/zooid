@@ -608,21 +608,23 @@ public sealed class PeerControllerLinksTests : IDisposable
     }
 
     /// <summary>
-    /// The removed items since a time are listed, and a time before the record began is marked too old.
-    /// True: a peer learns which of its copies' sources left, and knows when it must do a full check.
-    /// False: a peer would keep copies of removed files, or trust a record that does not reach back far enough.
+    /// The removed items since a time are listed, only from libraries offered to the caller, and a time before the record began is marked too old.
+    /// True: a peer learns which of its copies' sources left, knows when it must do a full check, and hears nothing of other libraries.
+    /// False: a peer would keep copies of removed files, trust a record that does not reach back far enough, or learn of libraries it is not offered.
     /// </summary>
     [Fact]
     public void Changes_RemovedSinceATime_AreListedAndAnOldTimeIsMarked()
     {
         var now = DateTime.UtcNow;
-        _harness.Removed.Note("old", now.AddDays(-3));
-        _harness.Removed.Note("recent", now.AddMinutes(-5));
+        _harness.Removed.Note("old", "/m/Old.mkv", now.AddDays(-3));
+        _harness.Removed.Note("recent", "/m/Recent.mkv", now.AddMinutes(-5));
+        _harness.Removed.Note("elsewhere", "/private/Other.mkv", now.AddMinutes(-5));
+        _harness.Removed.Note("pathless", null, now.AddMinutes(-5));
         var controller = _harness.PeerRoutes();
 
-        var recent = Assert.IsType<PeerChangesResponse>(Assert.IsType<OkObjectResult>(controller.Changes(now.AddHours(-1), _harness.Removed).Result).Value);
-        var all = Assert.IsType<PeerChangesResponse>(Assert.IsType<OkObjectResult>(controller.Changes(DateTime.SpecifyKind(now.AddDays(-10), DateTimeKind.Unspecified), _harness.Removed).Result).Value);
-        var future = Assert.IsType<PeerChangesResponse>(Assert.IsType<OkObjectResult>(controller.Changes(now.AddDays(1), _harness.Removed).Result).Value);
+        var recent = Assert.IsType<PeerChangesResponse>(Assert.IsType<OkObjectResult>(controller.Changes(now.AddHours(-1), _harness.Removed, _harness.Library).Result).Value);
+        var all = Assert.IsType<PeerChangesResponse>(Assert.IsType<OkObjectResult>(controller.Changes(DateTime.SpecifyKind(now.AddDays(-10), DateTimeKind.Unspecified), _harness.Removed, _harness.Library).Result).Value);
+        var future = Assert.IsType<PeerChangesResponse>(Assert.IsType<OkObjectResult>(controller.Changes(now.AddDays(1), _harness.Removed, _harness.Library).Result).Value);
 
         Assert.Equal(new[] { "recent" }, recent.RemovedItemIds);
         Assert.Equal(new[] { "old", "recent" }, all.RemovedItemIds.OrderBy(i => i, StringComparer.Ordinal).ToArray());
@@ -638,7 +640,7 @@ public sealed class PeerControllerLinksTests : IDisposable
     [Fact]
     public void Changes_NoSinceTime_Answers400()
     {
-        var result = _harness.PeerRoutes().Changes(null, _harness.Removed);
+        var result = _harness.PeerRoutes().Changes(null, _harness.Removed, _harness.Library);
 
         Assert.IsType<BadRequestObjectResult>(result.Result);
     }

@@ -48,8 +48,8 @@ public sealed class RemovedItemsStoreTests : IDisposable
     [Fact]
     public void Note_MissingId_Throws()
     {
-        Assert.Throws<ArgumentNullException>(() => _store.Note(null!, Noon));
-        Assert.Throws<ArgumentException>(() => _store.Note(string.Empty, Noon));
+        Assert.Throws<ArgumentNullException>(() => _store.Note(null!, null, Noon));
+        Assert.Throws<ArgumentException>(() => _store.Note(string.Empty, null, Noon));
         Assert.Empty(_store.Since(DateTime.UnixEpoch, Noon).ItemIds);
     }
 
@@ -61,10 +61,10 @@ public sealed class RemovedItemsStoreTests : IDisposable
     [Fact]
     public void Since_RemovalsAroundTheAskedTime_ReturnsThoseAtOrAfterItOnce()
     {
-        _store.Note("before", Noon.AddSeconds(-1));
-        _store.Note("at", Noon);
-        _store.Note("after", Noon.AddHours(1));
-        _store.Note("after", Noon.AddHours(2));
+        _store.Note("before", null, Noon.AddSeconds(-1));
+        _store.Note("at", null, Noon);
+        _store.Note("after", null, Noon.AddHours(1));
+        _store.Note("after", null, Noon.AddHours(2));
 
         var (_, ids) = _store.Since(Noon, Noon.AddDays(1));
 
@@ -79,7 +79,7 @@ public sealed class RemovedItemsStoreTests : IDisposable
     [Fact]
     public void Since_RemovalNotedInLocalTime_IsComparedInUtc()
     {
-        _store.Note("local", Noon.ToLocalTime());
+        _store.Note("local", null, Noon.ToLocalTime());
 
         Assert.Single(_store.Since(Noon, Noon.AddDays(1)).ItemIds);
         Assert.Empty(_store.Since(Noon.AddSeconds(1), Noon.AddDays(1)).ItemIds);
@@ -117,7 +117,7 @@ public sealed class RemovedItemsStoreTests : IDisposable
         var content = new ContentSyncTableManager(_provider, NullLogger<ContentSyncTableManager>.Instance);
         content.NoteRemovedCopy("/media/movies/copy.mkv", "origin-1");
         content.NoteRemovedCopy("/media/movies/own.mkv", string.Empty);
-        _store.Note("plain-item", DateTime.UtcNow);
+        _store.Note("plain-item", null, DateTime.UtcNow);
 
         var copies = _store.CopiesSince(DateTime.UnixEpoch);
         var later = _store.CopiesSince(DateTime.UtcNow.AddDays(1));
@@ -136,10 +136,10 @@ public sealed class RemovedItemsStoreTests : IDisposable
     [Fact]
     public void Trim_Cutoff_ForgetsOnlyOlderRemovals()
     {
-        _store.Note("old-1", Noon.AddDays(-2));
-        _store.Note("old-2", Noon.AddSeconds(-1));
-        _store.Note("at", Noon);
-        _store.Note("new", Noon.AddDays(1));
+        _store.Note("old-1", null, Noon.AddDays(-2));
+        _store.Note("old-2", null, Noon.AddSeconds(-1));
+        _store.Note("at", null, Noon);
+        _store.Note("new", null, Noon.AddDays(1));
 
         var forgotten = _store.Trim(Noon);
         var again = _store.Trim(Noon);
@@ -159,7 +159,7 @@ public sealed class RemovedItemsStoreTests : IDisposable
     {
         const string Hostile = "x'); DROP TABLE RemovedItems; --";
 
-        _store.Note(Hostile, Noon);
+        _store.Note(Hostile, null, Noon);
 
         Assert.Equal(Hostile, Assert.Single(_store.Since(Noon, Noon).ItemIds));
     }

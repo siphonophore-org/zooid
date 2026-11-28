@@ -414,7 +414,7 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
         }
 
         var now = DateTime.UtcNow;
-        _removed?.Note(item.Id.ToString("N", System.Globalization.CultureInfo.InvariantCulture), now);
+        _removed?.Note(item.Id.ToString("N", System.Globalization.CultureInfo.InvariantCulture), item.Path, now);
         _heldRemovals[item.Id] = new HeldRemoval(item.Id, item.Path, item.GetType().Name, now, now + HintProtocol.RemovalHold);
     }
 

@@ -543,16 +543,18 @@ public partial class PeerController
     [RequireCompatibleProtocol]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public ActionResult<PeerChangesResponse> Changes([FromQuery] DateTime? since, [FromServices] RemovedItemsStore removed)
+    public ActionResult<PeerChangesResponse> Changes([FromQuery] DateTime? since, [FromServices] RemovedItemsStore removed, [FromServices] ILibraryManager libraryManager)
     {
         ArgumentNullException.ThrowIfNull(removed);
+        ArgumentNullException.ThrowIfNull(libraryManager);
         if (since is not { } from)
         {
             return BadRequest("A since time is required.");
         }
 
         from = from.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(from, DateTimeKind.Utc) : from.ToUniversalTime();
-        var (covered, ids) = removed.Since(from, DateTime.UtcNow);
+        var roots = OfferedRoots(libraryManager);
+        var (covered, ids) = removed.Since(from, DateTime.UtcNow, path => path is not null && roots.Any(root => path.StartsWith(root, StringComparison.OrdinalIgnoreCase)));
         return Ok(new PeerChangesResponse { CoveredFrom = covered, TooOld = from < covered, RemovedItemIds = ids.ToList() });
     }
 
@@ -588,12 +590,7 @@ public partial class PeerController
         // A removed copy has no item to check, so a caller hears it only with no Plays as user, and only inside a library offered to it.
         if (ZooidCaller.PlaysAs(HttpContext) is null && HttpContext.RequestServices.GetService(typeof(RemovedItemsStore)) is RemovedItemsStore removedItems)
         {
-            var offered = ZooidCaller.Entry(HttpContext)!.OfferedLibraryIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var roots = libraryManager.GetVirtualFolders()
-                .Where(folder => offered.Contains(folder.ItemId))
-                .SelectMany(folder => folder.Locations ?? Array.Empty<string>())
-                .Select(location => location.TrimEnd('/', '\\') + Path.DirectorySeparatorChar)
-                .ToList();
+            var roots = OfferedRoots(libraryManager);
             var listed = new System.Collections.Generic.HashSet<string>(copies.Select(copy => copy.Path), StringComparer.OrdinalIgnoreCase);
             copies.AddRange(removedItems.CopiesSince(DateTime.UtcNow.AddDays(-1))
                 .Where(removed => roots.Any(root => removed.Key.StartsWith(root, StringComparison.OrdinalIgnoreCase)) && listed.Add(removed.Key))
@@ -601,5 +598,16 @@ public partial class PeerController
         }
 
         return Ok(new PeerCopiesResponse { Copies = copies });
+    }
+
+    // The folders of the libraries offered to the caller, each ending in a separator, so a path is inside one only when it starts with it.
+    private System.Collections.Generic.List<string> OfferedRoots(ILibraryManager libraryManager)
+    {
+        var offered = ZooidCaller.Entry(HttpContext)!.OfferedLibraryIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return libraryManager.GetVirtualFolders()
+            .Where(folder => offered.Contains(folder.ItemId))
+            .SelectMany(folder => folder.Locations ?? Array.Empty<string>())
+            .Select(location => location.TrimEnd('/', '\\') + Path.DirectorySeparatorChar)
+            .ToList();
     }
 }
