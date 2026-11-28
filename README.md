@@ -2,6 +2,14 @@
 
 A Jellyfin plugin that keeps several Jellyfin servers in step. Servers connect with a one time join code and sign every call to each other. It syncs **Content**, **Metadata**, and **People** across them, on a schedule and as changes happen.
 
+## What It Does
+
+* **Connects servers with a join code**, and signs every call between them. No API key, password, or user crosses between servers.
+* **Syncs Content, Metadata, and People**, on a schedule and as changes happen, each switchable per connection.
+* **Copies or links files.** A link streams from the source and takes almost no disk.
+* **Depots and pool caches** keep the most watched titles ahead of time on always-on servers, with every piece checked against the source.
+* **Works across any shape of pool**, from a parent and child to equals in a circle.
+
 ## The Name
 
 A [zooid](https://en.wikipedia.org/wiki/Zooid) is "an animal that is part of a colonial animal." A siphonophore is a colony of zooids that live and work as one, and each Jellyfin server running Zooid is one member of that colony.

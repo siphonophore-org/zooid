@@ -23,6 +23,21 @@ A depot, or any server, can give part of its link cache to a **pool cache**. It 
 
 A connection's place in the **Connections** table is its rank. For metadata and people, **Precedence** decides which server speaks for an item that several hold. For content, each library mapping's **Version rule** decides which file it keeps. See [Sync Types](SyncTypes.md#several-servers).
 
+## What It Syncs
+
+| Syncs | Leaves alone |
+| :--- | :--- |
+| Files, as copies or as links that stream from the source | Users, passwords, and API keys, which never cross between servers |
+| Metadata and images, with the newest edit winning | Each user's watch state, favorites, and playlists |
+| People, with their bios and images | Jellyfin's own settings and plugins |
+| Collections a library syncs by, mirrored with the copies here | Anything in a library a connection is not offered |
+
+Each connection turns **Content**, **Metadata**, and **People** on or off for itself under **Sync types**.
+
+## Setups
+
+A pool can be two servers or many. A parent can feed children that copy or stream, equals can sync in a circle, and friends can stream from each other with a depot holding the most watched titles ahead of time. [Examples](Examples.md) walks through each, with what to set on every side. A server behind a reverse proxy needs the proxy to pass Zooid's signed calls unchanged. See [Reverse Proxy](ReverseProxy.md).
+
 ## Before You Start
 
 **Matching libraries is the core rule.** Zooid matches files by their path under each mapped library's root folder. Both servers must keep the same folder and file structure under that root.
