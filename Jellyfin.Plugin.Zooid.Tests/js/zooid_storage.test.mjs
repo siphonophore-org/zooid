@@ -131,7 +131,9 @@ test('each enabled library mapping gets a row with its counts, and the cards sum
     var cards = all(opened.view, '#storageSummary .stolon-card').map(function (el) {
         return el.querySelector('.stolon-card-label').textContent + '=' + el.querySelector('.stolon-card-count').textContent;
     });
-    assert.deepEqual(cards.filter(function (c) { return !/Space used/.test(c); }), ['Libraries=2', 'Copies=3', 'Links=5', 'Cached links=1', 'Errored=1']);
+    assert.deepEqual(cards.filter(function (c) { return !/^Used=/.test(c); }), ['Libraries=2', 'Copies=3', 'Links=5', 'Cached=1', 'Errored=1']);
+    assert.ok(cards.some(function (c) { return /^Used=/.test(c); }), 'the space used shows as Used');
+    cards.forEach(function (c) { assert.equal(c.split('=')[0].indexOf(' '), -1, 'each card label is one word: ' + c); });
 });
 
 test('summaryCards shows no cards before the counts arrive or with content sync off', async function () {

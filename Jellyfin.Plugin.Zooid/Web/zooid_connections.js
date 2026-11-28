@@ -322,16 +322,16 @@ export default function (view) {
     }
 
     // renderCards
-    // Fills the count cards from the overview: connections, what waits, started joins, open join codes, and blocked servers.
+    // Fills the count cards from the overview: connections, what waits, joins this server started, open join codes, and blocked servers.
     function renderCards() {
         var o = overview || {};
         var waiting = (o.Pending || []).filter(function (p) { return !p.Ignored; }).length;
         shared.renderCards(view.querySelector('#connectionsCards'), [
             { label: tr('TabConnections'), count: (o.Connections || []).length, color: 'green' },
             { label: tr('HeaderWaiting'), count: waiting, color: waiting ? 'orange' : 'gray' },
-            { label: tr('HeaderStartedJoins'), count: (o.Outgoing || []).length, color: 'blue' },
+            { label: tr('StatusJoining'), count: (o.Outgoing || []).length, color: 'blue' },
             { label: tr('HeaderOpenCodes'), count: (o.Codes || []).length, color: 'purple' },
-            { label: tr('HeaderBlocked'), count: (o.Blocked || []).length, color: (o.Blocked || []).length ? 'red' : 'gray' }
+            { label: tr('StatusBlocked'), count: (o.Blocked || []).length, color: (o.Blocked || []).length ? 'red' : 'gray' }
         ]);
     }
 

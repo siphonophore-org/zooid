@@ -144,6 +144,21 @@ public sealed class ZooidContentControllerTests : IDisposable
     }
 
     /// <summary>
+    /// A connection whose Plays as user was deleted is refused the file, its piece list, and its plays.
+    /// True: deleting the user a connection reads as closes the libraries to it.
+    /// False: a deleted user would open every offered file to the connection with no user check at all.
+    /// </summary>
+    [Fact]
+    public void PlaysAsUserGone_RefusesFilePiecesAndPlays()
+    {
+        _harness.UserManagerStub.Answer(nameof(IUserManager.GetUserById), _ => null);
+        _harness.Config.Configuration.PlaysAsUserId = Guid.NewGuid().ToString("N");
+
+        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsAssignableFrom<IStatusCodeActionResult>(Controller().File(ItemId)).StatusCode);
+        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsAssignableFrom<IStatusCodeActionResult>(Controller().Pieces(ItemId)).StatusCode);
+    }
+
+    /// <summary>
     /// A file that left the disk answers 404, not an error.
     /// True: the copying server retries later or settles the row.
     /// False: a missing file would fail the route with an exception.

@@ -194,7 +194,8 @@ async function openEditor(opened, name) {
 test('the cards count every kind, and the table lists connections in rank order, then what waits, started joins, and blocked servers', async function () {
     var opened = await openPage({ pending: [{ Kind: 'Join', ServerId: ATTIC_ID, Fingerprint: 'QQQQ-RRRR-SSSS', Name: 'Attic', IntroducerName: '', IntroducerId: '', ArrivedUnix: 1800000000, Ignored: false }], blocked: ['zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz'] });
     var cards = Array.from(opened.view.querySelectorAll('#connectionsCards .stolon-card')).map(function (c) { return c.textContent; });
-    assert.deepEqual(cards, ['2Connections', '1Waiting', '1Started joins', '1Open codes', '1Blocked servers']);
+    assert.deepEqual(cards, ['2Connections', '1Waiting', '1Joining', '1Codes', '1Blocked']);
+    cards.forEach(function (c) { assert.equal(c.replace(/^[0-9]+/, '').indexOf(' '), -1, 'each card label is one word: ' + c); });
     assert.equal(opened.view.querySelectorAll('#connectionsTable .stolon-table-row').length, 5);
     assert.deepEqual(opened.rows().map(function (r) { return r.State; }), ['Connected', 'Connected', 'Waiting', 'Joining', 'Blocked']);
     assert.match(opened.view.querySelector('#connectionsTable').textContent, /5 items/);

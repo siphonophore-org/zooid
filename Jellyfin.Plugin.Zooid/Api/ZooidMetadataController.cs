@@ -141,7 +141,11 @@ public class ZooidMetadataController : ControllerBase
             return (null, NotFound());
         }
 
-        var user = _catalog.PlaysAs(server);
+        if (!_catalog.TryViewer(server, out var user))
+        {
+            return (null, NotFound());
+        }
+
         return user is not null && !item.IsVisible(user) ? (null, NotFound()) : (item, null);
     }
 

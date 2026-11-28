@@ -128,8 +128,8 @@ export function summaryCards(mappings, counts, contentOn, t, formatSize) {
     });
     cards.push({ count: sum.Copies, label: t.tr('ChartCopies'), color: 'blue' });
     cards.push({ count: sum.Links + sum.CachedLinks, label: t.tr('ChartLinks'), color: 'green' });
-    if (sum.CachedLinks > 0) cards.push({ count: sum.CachedLinks, label: t.tr('ChartCachedLinks'), color: 'orange' });
-    cards.push({ count: formatSize(sum.CopyBytes), label: t.tr('LabelSpaceUsed') });
+    if (sum.CachedLinks > 0) cards.push({ count: sum.CachedLinks, label: t.tr('StatusCached'), color: 'orange' });
+    cards.push({ count: formatSize(sum.CopyBytes), label: t.tr('LabelUsed') });
     if (sum.Errored > 0) cards.push({ count: sum.Errored, label: t.tr('StatusErrored'), color: 'red' });
     return cards;
 }

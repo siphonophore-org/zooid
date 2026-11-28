@@ -151,6 +151,26 @@ public sealed class CatalogService
         => PlaysAsId(server) is { } userId ? _users.GetUserById(userId) : null;
 
     /// <summary>
+    /// Gets the local user a connection's reads and plays show under, and whether reads may go on at all.
+    /// A Plays as user that is set but gone allows nothing, so a deleted user never opens the offered libraries to the caller.
+    /// </summary>
+    /// <param name="server">The connection's entry.</param>
+    /// <param name="user">The user, or null when none is set.</param>
+    /// <returns><c>false</c> when a Plays as user is set but no longer exists.</returns>
+    public bool TryViewer(SourceServer server, out User? user)
+    {
+        ArgumentNullException.ThrowIfNull(server);
+        if (PlaysAsId(server) is not { } userId)
+        {
+            user = null;
+            return true;
+        }
+
+        user = _users.GetUserById(userId);
+        return user is not null;
+    }
+
+    /// <summary>
     /// Gets the ID of the local user a connection's reads and plays show under, whether or not that user still exists.
     /// </summary>
     /// <param name="server">The connection's entry, or null to read the plugin's own Plays as.</param>

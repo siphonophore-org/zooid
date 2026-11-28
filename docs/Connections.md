@@ -2,7 +2,7 @@
 
 A connection is two servers that accepted each other. Servers connect with a one time join code, or through an introduction from a server both are connected to. Every call between two connected servers is signed with keys Zooid makes itself, so no Jellyfin API key, password, or user crosses between them.
 
-The **Connections** page shows count cards for **Connections**, **Waiting**, **Started joins**, **Open codes**, and **Blocked servers**, the **Use a code** and **Make join code** buttons, and one table of every server this one knows of. The table lists the connections in rank order, then what waits here, the joins this server started, and the blocked servers, each with its state: **Connected**, **Disabled**, **Waiting**, **Ignored**, **Joining**, or **Blocked**. Search finds a server by name, address, or fingerprint, and the state filter narrows the table. The page reads the cards and the table again every 15 seconds while no sidecar is open. Select a row to open it in a sidecar. [Setup](Setup.md) walks through a first connection.
+The **Connections** page shows count cards for **Connections**, **Waiting**, **Joining**, **Codes**, and **Blocked**, the **Use a code** and **Make join code** buttons, and one table of every server this one knows of. The table lists the connections in rank order, then what waits here, the joins this server started, and the blocked servers, each with its state: **Connected**, **Disabled**, **Waiting**, **Ignored**, **Joining**, or **Blocked**. Search finds a server by name, address, or fingerprint, and the state filter narrows the table. The page reads the cards and the table again every 15 seconds while no sidecar is open. Select a row to open it in a sidecar. [Setup](Setup.md) walks through a first connection.
 
 ![The Connections page](screenshots/Connections.png)
 
@@ -40,7 +40,7 @@ Zooid makes this server's identity the first time it needs one. The identity is 
 
 A code starts with `zooid1.`. It names this server's ID, the address to call, and a one time secret. It works once and runs out after 24 hours.
 
-**Open codes**, in the same sidecar, lists the codes that have not run out, with when each expires, whether it accepts on use, and whether it was used. **Withdraw** a code to stop it working.
+**Codes**, in the same sidecar, lists the codes that have not run out, with when each expires, whether it accepts on use, and whether it was used. **Withdraw** a code to stop it working.
 
 Making a code needs an address. Without a **Server URL** on the form or under **Server URLs**, the sidecar shows "Set this server's address under Settings first."
 
@@ -164,7 +164,7 @@ Usernames never cross between servers. A connection's reads, plays, and download
 * A link plays only when that user may play the item, and the play shows under that user. See [Who the Source Streams As](Links.md#who-the-source-streams-as).
 * The other server names its viewers only by a viewer ID it makes for this connection, and by the type of client playing.
 
-With no **Plays as** user anywhere, a connection reads everything in the libraries it is offered.
+With no **Plays as** user anywhere, a connection reads everything in the libraries it is offered. A **Plays as** user that was deleted allows nothing, so the connection reads no item, file, or image until another user is picked.
 
 ## Signed Calls
 

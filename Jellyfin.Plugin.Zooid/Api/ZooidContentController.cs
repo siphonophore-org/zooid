@@ -123,7 +123,11 @@ public class ZooidContentController : ControllerBase
         }
 
         var since = time.GetUtcNow().UtcDateTime - Services.Depots.PoolTitles.Window;
-        var viewer = _catalog.PlaysAs(server);
+        if (!_catalog.TryViewer(server, out var viewer))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, "the user this server reads as is gone");
+        }
+
         var everyone = users.GetUsers().ToList();
         var answer = new PlaysAnswer();
         foreach (var id in request.ItemIds.Distinct(StringComparer.OrdinalIgnoreCase))
@@ -234,7 +238,11 @@ public class ZooidContentController : ControllerBase
             return (null, NotFound());
         }
 
-        var user = _catalog.PlaysAs(server);
+        if (!_catalog.TryViewer(server, out var user))
+        {
+            return (null, StatusCode(StatusCodes.Status403Forbidden, "the user this server reads as is gone"));
+        }
+
         if (user is null)
         {
             return (item, null);
