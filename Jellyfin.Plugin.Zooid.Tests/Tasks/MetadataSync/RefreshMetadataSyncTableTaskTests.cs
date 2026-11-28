@@ -86,7 +86,7 @@ public sealed class RefreshMetadataSyncTableTaskTests : IDisposable
     private sealed class Probe : RefreshMetadataSyncTableTask
     {
         public Probe(RefreshMetadataSyncTableTaskTests test, MediaSegmentStore? segments = null)
-            : base(NullLogger<RefreshMetadataSyncTableTask>.Instance, test._config, test._factory, test._service, test._manager, null!, null!, null, segments, QueueSamples.Host("this-server"))
+            : base(NullLogger<RefreshMetadataSyncTableTask>.Instance, test._config, test._factory, test._service, test._manager, null!, null!, null, segments, TestIdentity.Create())
         {
         }
 

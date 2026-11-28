@@ -2,8 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Services.Providers;
-using MediaBrowser.Controller;
 using MediaBrowser.Controller.Library;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -14,8 +14,8 @@ namespace Jellyfin.Plugin.Zooid.Tests.Fakes;
 /// </summary>
 internal sealed class ProviderTestHarness
 {
-    /// <summary>The id this server reports as its own.</summary>
-    public const string ThisServerId = "this-server-id";
+    /// <summary>This server's identity.</summary>
+    public static readonly IdentityStore Identity = TestIdentity.Create();
 
     /// <summary>The local root every added source maps.</summary>
     public const string LocalRoot = "/local/movies";
@@ -28,8 +28,7 @@ internal sealed class ProviderTestHarness
     /// </summary>
     public ProviderTestHarness()
     {
-        var (host, hostStub) = InterfaceStub.Create<IServerApplicationHost>();
-        hostStub.Answer("get_SystemId", _ => ThisServerId);
+        var host = Identity;
         var (libraryManager, _) = InterfaceStub.Create<ILibraryManager>();
         Directory = new ParentDirectory(Config, Factory, host, NullLogger<ParentDirectory>.Instance);
         // The provider answers only while its sync type is on, so tests start with both on.

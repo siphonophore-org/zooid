@@ -1,21 +1,19 @@
 using System;
 using System.IO;
-using System.Linq;
 using Siphonophore.Stolon;
 using Jellyfin.Data;
 using Jellyfin.Database.Implementations.Enums;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
+using Jellyfin.Plugin.Zooid.Services.Catalog;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
-using MediaBrowser.Controller.Session;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Jellyfin.Plugin.Zooid.Services.Links;
 
 /// <summary>
-/// Decides on the source whether a server may stream one of its files to one of its users through a
-/// link. The source's own rules apply: the user it streams as must exist here, may play media, may see
-/// the item, and stays within this server's limits for that server.
+/// Decides on the source whether a connection may stream one of its files through a link. The file must sit in a
+/// library offered to that connection, and when the connection has a Plays as user, that user must be able to play it.
 /// </summary>
 [PluginService(ServiceLifetime.Singleton)]
 public sealed class LinkPolicy
@@ -25,41 +23,39 @@ public sealed class LinkPolicy
 
     private readonly ILibraryManager _libraryManager;
     private readonly IUserManager _userManager;
-    private readonly ISessionManager _sessionManager;
+    private readonly CatalogService _catalog;
     private readonly LinkSessions _sessions;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="LinkPolicy"/> class.
     /// </summary>
     /// <param name="libraryManager">Finds the item a stream asks for.</param>
-    /// <param name="userManager">Finds the user a stream runs as.</param>
-    /// <param name="sessionManager">Counts the user's own playback here.</param>
+    /// <param name="userManager">Finds the Plays as user.</param>
+    /// <param name="catalog">Knows which libraries each connection is offered, and its Plays as user.</param>
     /// <param name="sessions">Counts the link streams this server is serving.</param>
-    public LinkPolicy(ILibraryManager libraryManager, IUserManager userManager, ISessionManager sessionManager, LinkSessions sessions)
+    public LinkPolicy(ILibraryManager libraryManager, IUserManager userManager, CatalogService catalog, LinkSessions sessions)
     {
         ArgumentNullException.ThrowIfNull(libraryManager);
         ArgumentNullException.ThrowIfNull(userManager);
-        ArgumentNullException.ThrowIfNull(sessionManager);
+        ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(sessions);
         _libraryManager = libraryManager;
         _userManager = userManager;
-        _sessionManager = sessionManager;
+        _catalog = catalog;
         _sessions = sessions;
     }
 
     /// <summary>
-    /// Decides on one stream. A probe has no user, so only the calling server's own permission and the
-    /// item apply, and it is not counted.
+    /// Decides on one stream. A probe has no viewer, so it is not counted and needs no play right.
     /// </summary>
-    /// <param name="peer">The calling server's entry here.</param>
-    /// <param name="itemId">This server's id of the item.</param>
-    /// <param name="remoteUserId">The user's id on the calling server.</param>
-    /// <param name="claimedUserId">The user here the calling server maps them to, if it does.</param>
+    /// <param name="peer">The calling connection's entry here.</param>
+    /// <param name="itemId">This server's ID of the item.</param>
+    /// <param name="viewerId">The opaque ID the calling server gives its viewer, or null for a probe.</param>
     /// <param name="probe">Whether this is the calling server's media probe.</param>
     /// <param name="watching">Whether someone is watching, since a download into the calling server's link cache is exempt from the stream limits.</param>
-    /// <param name="download">Whether the user is downloading the file, which also needs download permission here.</param>
-    /// <returns>The verdict, which names the item and the user when it allows the stream.</returns>
-    public LinkVerdict Check(SourceServer peer, Guid itemId, string? remoteUserId, string? claimedUserId, bool probe, bool watching = true, bool download = false)
+    /// <param name="download">Whether the viewer is downloading the file, which also needs the Plays as user's download right.</param>
+    /// <returns>The verdict, which names the item and the viewer when it allows the stream.</returns>
+    public LinkVerdict Check(SourceServer peer, Guid itemId, string? viewerId, bool probe, bool watching = true, bool download = false)
     {
         ArgumentNullException.ThrowIfNull(peer);
         if (!peer.OffersLinks)
@@ -84,99 +80,71 @@ public sealed class LinkPolicy
             return LinkVerdict.Refuse("the item is a link on the source, not a file");
         }
 
-        if (probe && string.IsNullOrEmpty(remoteUserId))
+        if (!_catalog.IsOffered(peer, item.Id))
+        {
+            return LinkVerdict.Refuse("the file is in a library the source does not offer you");
+        }
+
+        var playsAs = _catalog.PlaysAsId(peer);
+        var user = playsAs is { } userId ? _userManager.GetUserById(userId) : null;
+        if (playsAs is not null)
+        {
+            if (user is null || user.HasPermission(PermissionKind.IsDisabled))
+            {
+                return LinkVerdict.Refuse("the account you play as on the source is missing or disabled");
+            }
+
+            if (!item.IsVisible(user))
+            {
+                return LinkVerdict.Refuse("the account you play as on the source cannot see this item");
+            }
+        }
+
+        if (probe)
         {
             return new LinkVerdict(true, null, item, null);
         }
 
-        if (UserFor(peer, remoteUserId, claimedUserId) is not { } userId)
+        if (string.IsNullOrEmpty(viewerId) || viewerId.Length > LinkViewer.Length * 2)
         {
-            return LinkVerdict.Refuse("your account is not mapped to a user on the source");
+            return LinkVerdict.Refuse("the request names no viewer");
         }
 
-        var user = _userManager.GetUserById(userId);
-        if (user is null || user.HasPermission(PermissionKind.IsDisabled))
+        if (user is not null)
         {
-            return LinkVerdict.Refuse("the account you stream as on the source is missing or disabled");
-        }
+            if (!user.HasPermission(PermissionKind.EnableMediaPlayback))
+            {
+                return LinkVerdict.Refuse("the account you play as on the source may not play media");
+            }
 
-        if (!user.HasPermission(PermissionKind.EnableMediaPlayback))
-        {
-            return LinkVerdict.Refuse("the account you stream as on the source may not play media");
-        }
+            if (download && !user.HasPermission(PermissionKind.EnableContentDownloading))
+            {
+                return LinkVerdict.Refuse("the account you play as on the source may not download media");
+            }
 
-        if (!item.IsVisible(user))
-        {
-            return LinkVerdict.Refuse("the account you stream as on the source cannot see this item");
-        }
-
-        if (download && !user.HasPermission(PermissionKind.EnableContentDownloading))
-        {
-            return LinkVerdict.Refuse("the account you stream as on the source may not download media");
-        }
-
-        if (peer.LinkHonorBitrateLimit
-            && user.RemoteClientBitrateLimit is > 0 and var limit
-            && item.TotalBitrate is > 0 and var bitrate
-            && bitrate > limit)
-        {
-            return LinkVerdict.Refuse($"the file's bitrate is above the {limit / 1_000_000.0:0.#} Mbps the source allows your account");
+            if (peer.LinkHonorBitrateLimit
+                && user.RemoteClientBitrateLimit is > 0 and var limit
+                && item.TotalBitrate is > 0 and var bitrate
+                && bitrate > limit)
+            {
+                return LinkVerdict.Refuse($"the file's bitrate is above the {limit / 1_000_000.0:0.#} Mbps the source allows your account");
+            }
         }
 
         // A running stream is not a new one, so seeking never trips a limit.
-        if (watching && !_sessions.IsActive(peer.Key, userId, item.Id))
+        if (watching && !_sessions.IsActive(peer.Key, viewerId, item.Id))
         {
             if (peer.LinkMaxStreams > 0 && _sessions.CountForPeer(peer.Key) >= peer.LinkMaxStreams)
             {
                 return LinkVerdict.Refuse($"the source allows {ActivityText.Count(peer.LinkMaxStreams, "link stream")} at once and all are in use");
             }
 
-            var most = peer.GetLinkMaxStreamsFor(userId);
-            if (most > 0 && StreamsOf(userId, peer.LinkCountOwnSessions) >= most)
+            if (peer.LinkMaxStreamsPerViewer > 0 && _sessions.CountForViewer(peer.Key, viewerId) >= peer.LinkMaxStreamsPerViewer)
             {
-                return LinkVerdict.Refuse($"the source allows your account {ActivityText.Count(most, "stream")} at once and all are in use");
+                return LinkVerdict.Refuse($"the source allows each viewer {ActivityText.Count(peer.LinkMaxStreamsPerViewer, "stream")} at once and all are in use");
             }
         }
 
-        return new LinkVerdict(true, null, item, userId);
+        return new LinkVerdict(true, null, item, viewerId);
     }
-
-    /// <summary>
-    /// The user here a link stream for a user on the calling server runs as, or null for none. This
-    /// server's own user mapping decides first, then the user it sets for unmapped users.
-    /// </summary>
-    /// <param name="peer">The linking server's entry here, which holds the user mappings.</param>
-    /// <param name="remoteUserId">The user's id on that server, or null.</param>
-    /// <param name="claimedUserId">The user id the request named, which is never trusted.</param>
-    /// <returns>The local user's id, or null.</returns>
-    public static Guid? UserFor(SourceServer peer, string? remoteUserId, string? claimedUserId)
-    {
-        ArgumentNullException.ThrowIfNull(peer);
-        if (Guid.TryParse(remoteUserId, out var remote))
-        {
-            var mapped = peer.UserMappings?.FirstOrDefault(m => m.IsEnabled && Guid.TryParse(m.SourceUserId, out var id) && id == remote);
-            if (mapped is not null)
-            {
-                return Guid.TryParse(mapped.LocalUserId, out var local) ? local : null;
-            }
-        }
-
-        // The claimed user is never taken, since it could name an administrator here.
-        return Guid.TryParse(peer.LinkFallbackUserId, out var fallback) ? fallback : null;
-    }
-
-    /// <summary>The user's playback on this server outside links, when the setting counts it, otherwise 0.</summary>
-    /// <param name="userId">The local user whose sessions are counted.</param>
-    /// <param name="countOwnSessions">Whether the setting counts the user's own playback.</param>
-    /// <returns>The number of sessions.</returns>
-    public int OwnPlayback(Guid userId, bool countOwnSessions)
-        => countOwnSessions
-            ? _sessionManager.Sessions.Count(s => s.UserId == userId
-                && s.NowPlayingItem is not null
-                && !string.Equals(s.Client, ClientName, StringComparison.Ordinal))
-            : 0;
-
-    /// <summary>Counts a user's link streams, plus their own playback here when the setting counts it.</summary>
-    private int StreamsOf(Guid userId, bool countOwnSessions)
-        => _sessions.CountForUser(userId) + OwnPlayback(userId, countOwnSessions);
 }

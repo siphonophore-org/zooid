@@ -223,13 +223,6 @@ public class SyncMissingContentTask
                     continue;
                 }
 
-                if (server.CanDownload == false)
-                {
-                    leftOut.Add(source);
-                    Logger.LogWarning("{Task}: leaving '{Server}' out of this run: the account its key belongs to may not download media there. Allow media downloading for that user on '{Server}', or use an administrator's API key", Name, source.Name, source.Name);
-                    continue;
-                }
-
                 if (!AdmitServer(breaker, out var circuitReason))
                 {
                     leftOut.Add(source);

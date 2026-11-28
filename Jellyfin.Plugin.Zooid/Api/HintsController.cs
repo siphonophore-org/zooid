@@ -10,6 +10,7 @@ using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Models.Queue;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Services.Queue;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Library;
@@ -44,6 +45,7 @@ public class HintsController : ControllerBase
     private readonly IPluginConfigurationManager _configManager;
     private readonly ISourceServerClientFactory _clientFactory;
     private readonly IServerApplicationHost _applicationHost;
+    private readonly IdentityStore _identity;
     private readonly VersionStore _versions;
     private readonly ILibraryManager _libraryManager;
 
@@ -57,7 +59,8 @@ public class HintsController : ControllerBase
     /// <param name="observer">Holds the local changes still gathering.</param>
     /// <param name="configManager">Reads and saves the plugin settings.</param>
     /// <param name="clientFactory">Builds the client for another server.</param>
-    /// <param name="applicationHost">Gives this server's ID and name.</param>
+    /// <param name="applicationHost">Gives this server's name.</param>
+    /// <param name="identity">Gives this server's ID.</param>
     /// <param name="versions">Reads the stamp an object carries.</param>
     /// <param name="libraryManager">Names the items of changes still gathering.</param>
     public HintsController(
@@ -69,6 +72,7 @@ public class HintsController : ControllerBase
         IPluginConfigurationManager configManager,
         ISourceServerClientFactory clientFactory,
         IServerApplicationHost applicationHost,
+        IdentityStore identity,
         VersionStore versions,
         ILibraryManager libraryManager)
     {
@@ -80,6 +84,7 @@ public class HintsController : ControllerBase
         ArgumentNullException.ThrowIfNull(configManager);
         ArgumentNullException.ThrowIfNull(clientFactory);
         ArgumentNullException.ThrowIfNull(applicationHost);
+        ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(versions);
         ArgumentNullException.ThrowIfNull(libraryManager);
 
@@ -93,6 +98,7 @@ public class HintsController : ControllerBase
         _configManager = configManager;
         _clientFactory = clientFactory;
         _applicationHost = applicationHost;
+        _identity = identity;
     }
 
     /// <summary>
@@ -445,10 +451,10 @@ public class HintsController : ControllerBase
             return NoContent();
         }
 
-        var isThisServer = string.Equals(version.ServerId, _applicationHost.SystemId, StringComparison.OrdinalIgnoreCase);
+        var isThisServer = string.Equals(version.ServerId, _identity.ServerId(), StringComparison.OrdinalIgnoreCase);
         var serverName = isThisServer
             ? _applicationHost.FriendlyName
-            : _configManager.Configuration.FindServerById(version.ServerId)?.DisplayName ?? version.ServerId;
+            : _configManager.Configuration.Servers.FirstOrDefault(s => string.Equals(s.PeerId, version.ServerId, StringComparison.OrdinalIgnoreCase))?.DisplayName ?? version.ServerId;
         return Ok(new ObjectVersionDto { ServerId = version.ServerId, ServerName = serverName, Timestamp = version.Timestamp, IsThisServer = isThisServer });
     }
 

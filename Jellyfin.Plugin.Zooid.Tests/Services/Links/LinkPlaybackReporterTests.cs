@@ -11,9 +11,9 @@ using Jellyfin.Plugin.Zooid.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Services.Clients;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Services.Links;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
-using MediaBrowser.Controller;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Session;
@@ -32,6 +32,7 @@ public sealed class LinkPlaybackReporterTests
     private static readonly LinkEntry Link = new(LinkPath, "/media/Film.mkv", "aaaa", "a");
     private readonly LinkFakeRegistry _registry = new LinkFakeRegistry().Add(Link);
     private readonly LinkGrants _grants = new();
+    private readonly IdentityStore _identity = TestIdentity.Create();
     private readonly InterfaceStub _sessionStub;
     private readonly ISessionManager _sessions;
 
@@ -138,9 +139,9 @@ public sealed class LinkPlaybackReporterTests
     }
 
     /// <summary>
-    /// A playback start of a link is sent to the server the viewer's grant routes to, naming that server's id of the file, the viewer, and their user there.
-    /// True: the source lists the viewer and tracks played state for the right one of its users.
-    /// False: the report would go to the wrong server, or name an item or user the source does not know.
+    /// A playback start of a link is sent to the server the viewer's grant routes to, naming that server's id of the file, the opaque viewer, and the client type, and never the user.
+    /// True: the source lists the viewer under its Plays as user without learning who they are.
+    /// False: the report would go to the wrong server, or hand the source a user ID or name from here.
     /// </summary>
     [Fact]
     public async Task PlaybackStart_OfALink_IsReportedToTheRoutedServer()
@@ -174,16 +175,17 @@ public sealed class LinkPlaybackReporterTests
         var report = body.RootElement;
         Assert.Equal(new[] { "b" }, factory.Created);
         Assert.Equal("/Zooid/Peer/Playback", request.RequestUri!.AbsolutePath);
-        Assert.Equal("this-server", report.GetProperty("ServerId").GetString());
+        Assert.Equal(_identity.ServerId(), report.GetProperty("ServerId").GetString());
         Assert.Equal("bbbb", report.GetProperty("ItemId").GetString());
-        Assert.Equal(viewer.Id.ToString("N"), report.GetProperty("UserId").GetString());
-        Assert.Equal("source-joe", report.GetProperty("SourceUserId").GetString());
+        Assert.Equal(LinkViewer.IdFor(new SourceServer(), viewer.Id), report.GetProperty("ViewerId").GetString());
+        Assert.False(report.TryGetProperty("UserId", out _));
+        Assert.False(report.TryGetProperty("UserName", out _));
+        Assert.DoesNotContain("joe", report.GetRawText(), StringComparison.Ordinal);
         Assert.Equal("device-1", report.GetProperty("SessionKey").GetString());
         Assert.Equal("play-1", report.GetProperty("PlaySessionId").GetString());
         Assert.Equal(77, report.GetProperty("PositionTicks").GetInt64());
         Assert.Equal("DirectStream", report.GetProperty("PlayMethod").GetString());
-        Assert.Equal("Jellyfin Web", report.GetProperty("ClientName").GetString());
-        Assert.Equal("joe", report.GetProperty("UserName").GetString());
+        Assert.Equal("Jellyfin Web", report.GetProperty("ClientType").GetString());
     }
 
     /// <summary>
@@ -213,17 +215,10 @@ public sealed class LinkPlaybackReporterTests
 
     private LinkPlaybackReporter Reporter(ISourceServerClientFactory factory, User? viewer = null)
     {
+        _ = viewer;
         var config = new PluginConfiguration();
-        var server = new SourceServer { Key = "b", Name = "Server B", Url = "http://b:8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true }, Mode = ServerMode.Pull };
-        if (viewer is not null)
-        {
-            server.UserMappings.Add(new UserMapping { SourceUserId = "source-joe", LocalUserId = viewer.Id.ToString("N") });
-        }
-
-        config.Servers.Add(server);
+        config.Servers.Add(new SourceServer { Key = "b", Name = "Server B", Url = "http://b:8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true }, Mode = ServerMode.Pull });
         var (library, _) = InterfaceStub.Create<ILibraryManager>();
-        var (host, hostStub) = InterfaceStub.Create<IServerApplicationHost>();
-        hostStub.Answer("get_SystemId", _ => "this-server");
-        return new LinkPlaybackReporter(_sessions, library, _registry, new FakeConfigManager(config), factory, host, _grants, NullLogger<LinkPlaybackReporter>.Instance);
+        return new LinkPlaybackReporter(_sessions, library, _registry, new FakeConfigManager(config), factory, _identity, _grants, NullLogger<LinkPlaybackReporter>.Instance);
     }
 }

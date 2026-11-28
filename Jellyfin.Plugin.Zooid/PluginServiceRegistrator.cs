@@ -54,7 +54,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection
             .AddHttpClient(SourceServerClient.HttpClientName, c =>
             {
-                c.Timeout = SlowAnswerHandler.SlowLimit;
+                c.Timeout = SourceServerClient.AnswerLimit;
             })
             .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
             {
@@ -62,7 +62,6 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
                 AllowAutoRedirect = false,
                 ConnectCallback = Utilities.ConfigurationUtilities.ConnectPrivateAllowedAsync
             })
-            .AddHttpMessageHandler(() => new SlowAnswerHandler())
             .AddHttpMessageHandler(() => new Siphonophore.Stolon.StolonRetryHandler())
             .AddHttpMessageHandler(() => new RedirectRefusingHandler(RedirectAdvice))
             .AddHttpMessageHandler(sp => new Services.Connections.ZooidSigningHandler(() => sp.GetRequiredService<Services.Connections.RequestSigner>()))
@@ -71,7 +70,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection
             .AddHttpClient(SourceServerClient.PublicHttpClientName, c =>
             {
-                c.Timeout = SlowAnswerHandler.SlowLimit;
+                c.Timeout = SourceServerClient.AnswerLimit;
             })
             .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
             {
@@ -79,7 +78,6 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
                 AllowAutoRedirect = false,
                 ConnectCallback = Utilities.ConfigurationUtilities.ConnectPublicOnlyAsync
             })
-            .AddHttpMessageHandler(() => new SlowAnswerHandler())
             .AddHttpMessageHandler(() => new Siphonophore.Stolon.StolonRetryHandler())
             .AddHttpMessageHandler(() => new RedirectRefusingHandler(RedirectAdvice))
             .AddHttpMessageHandler(sp => new Services.Connections.ZooidSigningHandler(() => sp.GetRequiredService<Services.Connections.RequestSigner>()))

@@ -87,10 +87,8 @@ public sealed class PluginConfigurationExtensionsTests
         Assert.Empty(config.GetPushServers());
         Assert.Empty(config.GetActiveServers());
         Assert.Empty(config.GetEnabledLibraryMappings());
-        Assert.Empty(config.GetEnabledUserMappings());
         Assert.Empty(config.GetAllLibraryMappings());
         Assert.Null(config.FindServer("a"));
-        Assert.Null(config.FindServerById(PeerId));
         Assert.Null(config.ResolveServer(null));
     }
 
@@ -108,9 +106,7 @@ public sealed class PluginConfigurationExtensionsTests
         Assert.Throws<ArgumentNullException>(() => config.GetPushServers());
         Assert.Throws<ArgumentNullException>(() => config.GetActiveServers());
         Assert.Throws<ArgumentNullException>(() => config.FindServer("a"));
-        Assert.Throws<ArgumentNullException>(() => config.FindServerById("a"));
         Assert.Throws<ArgumentNullException>(() => config.GetEnabledLibraryMappings());
-        Assert.Throws<ArgumentNullException>(() => config.GetEnabledUserMappings());
         Assert.Throws<ArgumentNullException>(() => config.GetAllLibraryMappings());
     }
 
@@ -132,45 +128,6 @@ public sealed class PluginConfigurationExtensionsTests
         var server = config.FindServer(key);
 
         Assert.Equal(found, server is not null);
-    }
-
-    /// <summary>
-    /// An entry is found by the server's own ID whatever the case, even when the entry is disabled.
-    /// True: a peer that names itself reaches its entry, so a disabled one can be refused by name.
-    /// False: a peer would be told it is not listed when it is only switched off.
-    /// </summary>
-    [Theory]
-    [InlineData(PeerId, true)]
-    [InlineData("0F0F0F0F0F0F0F0F0F0F0F0F0F0F0F0F", true)]
-    [InlineData("ffffffffffffffffffffffffffffffff", false)]
-    [InlineData("", false)]
-    [InlineData(null, false)]
-    public void FindServerById_ByServerId_MatchesWithoutCase(string? serverId, bool found)
-    {
-        var entry = Server("abc", ServerMode.Pull);
-        entry.IsEnabled = false;
-        var config = With(entry);
-
-        var server = config.FindServerById(serverId);
-
-        Assert.Equal(found, server is not null);
-    }
-
-    /// <summary>
-    /// An entry with an empty server ID is never matched by an empty ID.
-    /// True: a caller that names no server reaches no entry.
-    /// False: an entry never tested would stand in for any caller that sends no ID.
-    /// </summary>
-    [Fact]
-    public void FindServerById_EntryWithoutAnId_IsNotMatchedByAnEmptyId()
-    {
-        var entry = Server("abc", ServerMode.Pull);
-        entry.ServerId = string.Empty;
-        var config = With(entry);
-
-        var server = config.FindServerById(string.Empty);
-
-        Assert.Null(server);
     }
 
     /// <summary>
@@ -217,19 +174,14 @@ public sealed class PluginConfigurationExtensionsTests
         var pull = Server("pull", ServerMode.Pull);
         pull.LibraryMappings.Add(new LibraryMapping { SourceLibraryId = "on", IsEnabled = true });
         pull.LibraryMappings.Add(new LibraryMapping { SourceLibraryId = "off", IsEnabled = false });
-        pull.UserMappings.Add(new UserMapping { SourceUserId = "u-on", LocalUserId = "l", IsEnabled = true });
-        pull.UserMappings.Add(new UserMapping { SourceUserId = "u-off", LocalUserId = "l", IsEnabled = false });
         var push = Server("push", ServerMode.Push);
         push.LibraryMappings.Add(new LibraryMapping { SourceLibraryId = "push", IsEnabled = true });
-        push.UserMappings.Add(new UserMapping { SourceUserId = "u-push", LocalUserId = "l", IsEnabled = true });
         var config = With(pull, push);
 
         var enabledLibraries = config.GetEnabledLibraryMappings().Select(m => m.SourceLibraryId).ToArray();
-        var enabledUsers = config.GetEnabledUserMappings().Select(m => m.SourceUserId).ToArray();
         var allLibraries = config.GetAllLibraryMappings().Select(m => m.SourceLibraryId).ToArray();
 
         Assert.Equal(new[] { "on" }, enabledLibraries);
-        Assert.Equal(new[] { "u-on" }, enabledUsers);
         Assert.Equal(new[] { "on", "off", "push" }, allLibraries);
     }
 
@@ -240,8 +192,7 @@ public sealed class PluginConfigurationExtensionsTests
         Key = key,
         Name = key,
         Url = "http://" + key + ":8096",
-        Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true },
-        ServerId = PeerId,
+        Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { ServerId = PeerId, Accepted = true },
         Mode = mode
     };
 }

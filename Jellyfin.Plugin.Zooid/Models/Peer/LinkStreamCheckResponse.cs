@@ -1,3 +1,5 @@
+using Jellyfin.Plugin.Zooid.Models.Configuration;
+
 namespace Jellyfin.Plugin.Zooid.Models.Peer;
 
 /// <summary>The source's answer to a <see cref="LinkStreamCheckRequest"/>.</summary>
@@ -26,4 +28,7 @@ public class LinkStreamCheckResponse
     /// <c>false</c> did not check download permission, so the asking server refuses the download.
     /// </summary>
     public bool DownloadAllowed { get; set; }
+
+    /// <summary>Gets or sets how this server rates the caller as a reader.</summary>
+    public ReaderRating ReaderRating { get; set; } = ReaderRating.Medium;
 }

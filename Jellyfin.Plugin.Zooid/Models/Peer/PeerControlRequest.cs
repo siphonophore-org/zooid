@@ -6,7 +6,7 @@ namespace Jellyfin.Plugin.Zooid.Models.Peer;
 /// </summary>
 public class PeerControlRequest
 {
-    /// <summary>Gets or sets the sending server's Jellyfin id.</summary>
+    /// <summary>Gets or sets the sending server's ID.</summary>
     public string ServerId { get; set; } = string.Empty;
 
     /// <summary>Gets or sets the receiving server's session id for the viewer.</summary>

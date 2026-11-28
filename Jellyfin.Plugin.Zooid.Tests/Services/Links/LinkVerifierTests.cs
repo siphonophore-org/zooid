@@ -11,7 +11,6 @@ using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Links;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
-using MediaBrowser.Controller;
 using MediaBrowser.Controller.Library;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -37,7 +36,7 @@ public sealed class LinkVerifierTests : IDisposable
     public async Task Members_NullArguments_Throw()
     {
         var (library, _) = InterfaceStub.Create<ILibraryManager>();
-        var (host, _) = InterfaceStub.Create<IServerApplicationHost>();
+        var host = TestIdentity.Create();
         var verifier = Verifier();
         using var client = Client(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)));
         var row = LinkTestTable.Row("aaaa", _store.Media("A.strm"));
@@ -228,8 +227,7 @@ public sealed class LinkVerifierTests : IDisposable
     private static LinkVerifier Verifier()
     {
         var (library, _) = InterfaceStub.Create<ILibraryManager>();
-        var (host, hostStub) = InterfaceStub.Create<IServerApplicationHost>();
-        hostStub.Answer("get_SystemId", _ => "local");
+        var host = TestIdentity.Create();
         return new LinkVerifier(library, null, host, NullLogger<LinkVerifier>.Instance);
     }
 }

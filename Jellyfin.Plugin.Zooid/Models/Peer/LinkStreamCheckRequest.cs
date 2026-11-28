@@ -1,9 +1,9 @@
 namespace Jellyfin.Plugin.Zooid.Models.Peer;
 
-/// <summary>Asks a source whether a user on the asking server may stream one of its files through a link.</summary>
+/// <summary>Asks a source whether a viewer on the asking server may stream one of its files through a link.</summary>
 public class LinkStreamCheckRequest
 {
-    /// <summary>Gets or sets the asking server's Jellyfin id.</summary>
+    /// <summary>Gets or sets the asking server's ID.</summary>
     public string ServerId { get; set; } = string.Empty;
 
     /// <summary>Gets or sets the source's id of the item. Empty when the item is named by <see cref="Path"/>.</summary>
@@ -15,15 +15,12 @@ public class LinkStreamCheckRequest
     /// </summary>
     public string? Path { get; set; }
 
-    /// <summary>Gets or sets a value indicating whether this is the asking server's media probe, with no user.</summary>
+    /// <summary>Gets or sets a value indicating whether this is the asking server's media probe, with no viewer.</summary>
     public bool Probe { get; set; }
 
-    /// <summary>Gets or sets the user's id on the asking server.</summary>
-    public string? UserId { get; set; }
+    /// <summary>Gets or sets the opaque ID the asking server gives the viewer, which never names them.</summary>
+    public string? ViewerId { get; set; }
 
-    /// <summary>Gets or sets the source user the asking server maps that user to, if it maps them.</summary>
-    public string? SourceUserId { get; set; }
-
-    /// <summary>Gets or sets a value indicating whether the user is downloading the file, which also needs download permission on the source.</summary>
+    /// <summary>Gets or sets a value indicating whether the viewer is downloading the file, which also needs download permission on the source.</summary>
     public bool Download { get; set; }
 }

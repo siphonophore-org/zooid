@@ -9,8 +9,8 @@ using Jellyfin.Plugin.Zooid.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Services.Queue;
-using MediaBrowser.Controller;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -33,7 +33,7 @@ public sealed class ParentDirectory
 
     private readonly IPluginConfigurationManager _configManager;
     private readonly ISourceServerClientFactory _clientFactory;
-    private readonly IServerApplicationHost _applicationHost;
+    private readonly IdentityStore _identity;
     private readonly ILogger<ParentDirectory> _logger;
     private readonly object _gate = new();
     private readonly ConcurrentDictionary<string, byte> _failed = new(StringComparer.OrdinalIgnoreCase);
@@ -44,18 +44,18 @@ public sealed class ParentDirectory
     /// </summary>
     /// <param name="configManager">Reads the plugin configuration.</param>
     /// <param name="clientFactory">Builds the client that asks each source.</param>
-    /// <param name="applicationHost">Names this server.</param>
+    /// <param name="identity">Gives this server's ID.</param>
     /// <param name="logger">Writes why a source will not be asked.</param>
-    public ParentDirectory(IPluginConfigurationManager configManager, ISourceServerClientFactory clientFactory, IServerApplicationHost applicationHost, ILogger<ParentDirectory> logger)
+    public ParentDirectory(IPluginConfigurationManager configManager, ISourceServerClientFactory clientFactory, IdentityStore identity, ILogger<ParentDirectory> logger)
     {
         ArgumentNullException.ThrowIfNull(configManager);
         ArgumentNullException.ThrowIfNull(clientFactory);
-        ArgumentNullException.ThrowIfNull(applicationHost);
+        ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(logger);
 
         _configManager = configManager;
         _clientFactory = clientFactory;
-        _applicationHost = applicationHost;
+        _identity = identity;
         _logger = logger;
     }
 
@@ -154,7 +154,7 @@ public sealed class ParentDirectory
                 return false;
             }
 
-            if (string.Equals(capabilities.ServerId, _applicationHost.SystemId, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(capabilities.ServerId, _identity.ServerId(), StringComparison.OrdinalIgnoreCase))
             {
                 _logger.LogInformation("Zooid will not ask '{Server}' for metadata: it reports this server's own id", FormatUtilities.SanitizeForLog(server.DisplayName));
                 return false;

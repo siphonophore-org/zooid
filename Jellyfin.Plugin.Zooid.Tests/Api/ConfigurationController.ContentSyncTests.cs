@@ -40,7 +40,6 @@ public sealed class ConfigurationControllerContentSyncTests : IDisposable
         _library = Path.Combine(_harness.TempDir, "library");
         Directory.CreateDirectory(_library);
         var peer = _harness.AddPeer();
-        peer.ExternalUrl = "https://peer.example";
         peer.LibraryMappings.Add(new LibraryMapping { SourceLibraryId = "lib", SourceLibraryName = "Source Films", LocalLibraryId = "local", LocalLibraryName = "Films", SourceRootPath = "/src", LocalRootPath = _library });
     }
 
@@ -62,7 +61,7 @@ public sealed class ConfigurationControllerContentSyncTests : IDisposable
         var row = Assert.Single(page.Items);
         Assert.Equal(1, page.TotalCount);
         Assert.Equal(("Source Films", "Films"), (row.SourceLibraryName, row.LocalLibraryName));
-        Assert.Equal(("Peer", ControllerTestHarness.PeerId, "https://peer.example"), (row.ServerName, row.SourceServerId, row.SourceServerUrl));
+        Assert.Equal(("Peer", ControllerTestHarness.PeerId, "http://127.0.0.1:8096"), (row.ServerName, row.SourceServerId, row.SourceServerUrl));
         Assert.Equal(("Errored", "disk full", "Copy", null), (row.Status, row.ErrorMessage, row.StorageMode, row.Kept));
         Assert.Equal(FormatUtilities.FormatBytes(100), row.SourceSizeFormatted);
         Assert.False(row.Cached);
@@ -748,6 +747,6 @@ public sealed class ConfigurationControllerContentSyncTests : IDisposable
     {
         var (links, _) = InterfaceStub.Create<ILinkRegistry>();
         var (sessions, _) = InterfaceStub.Create<ISessionManager>();
-        return new LinkCacheFiller(cache, links, new ServiceCollection().BuildServiceProvider(), _harness.Config, _harness.Clients, _harness.Host, sessions, _harness.Library, NullLogger<LinkCacheFiller>.Instance);
+        return new LinkCacheFiller(cache, links, new ServiceCollection().BuildServiceProvider(), _harness.Config, _harness.Clients, _harness.Identity, sessions, _harness.Library, NullLogger<LinkCacheFiller>.Instance);
     }
 }

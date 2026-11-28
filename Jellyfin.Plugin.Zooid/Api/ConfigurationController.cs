@@ -73,10 +73,10 @@ public partial class ConfigurationController : ControllerBase
     }
 
     /// <summary>
-    /// Finds the URL the browser loads images from for a row of the given server entry. A row with no key belongs to the first source.
+    /// Finds the Server URL of the entry a row came from, which the browser loads images from. A row with no key belongs to the first source.
     /// </summary>
-    private string? BrowserUrlFor(string? serverKey)
-        => _configManager.Configuration.ResolveServer(serverKey)?.BrowserUrl;
+    private string? ServerUrlFor(string? serverKey)
+        => _configManager.Configuration.ResolveServer(serverKey)?.Url;
 
     /// <summary>
     /// Builds a client for the server a row came from, or null when that entry is gone or not set up. The caller disposes it.

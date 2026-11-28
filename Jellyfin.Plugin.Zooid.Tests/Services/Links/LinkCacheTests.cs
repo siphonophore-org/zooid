@@ -496,36 +496,6 @@ public sealed class LinkCacheTests : IDisposable
     }
 
     /// <summary>
-    /// A user mapping's own stream limit and speed apply to that user, and everyone else gets the
-    /// server entry's. The lower of the two speeds applies.
-    /// True: one user can be held tighter, or looser, than the rest on that server.
-    /// False: a per user setting would be ignored, or would raise a user above the server's speed.
-    /// </summary>
-    [Fact]
-    public void UserCaps_OverrideTheServersDefaults()
-    {
-        var capped = Guid.NewGuid();
-        var other = Guid.NewGuid();
-        var server = new SourceServer
-        {
-            LinkMaxStreams = 2,
-            LinkStreamSpeedMbps = 80,
-            UserMappings = new List<UserMapping> { new() { LocalUserId = capped.ToString(), SourceUserId = Guid.NewGuid().ToString(), LinkMaxStreams = 1, LinkStreamSpeedMbps = 8 } }
-        };
-
-        Assert.Equal(1, server.GetLinkMaxStreamsFor(capped));
-        Assert.Equal(2, server.GetLinkMaxStreamsFor(other));
-        Assert.Equal(1_000_000, server.GetLinkStreamSpeedBytes(false, capped));
-        Assert.Equal(10_000_000, server.GetLinkStreamSpeedBytes(false, other));
-        Assert.Equal(10_000_000, server.GetLinkStreamSpeedBytes(false, null));
-
-        server.UserMappings[0].LinkStreamSpeedMbps = 800;
-        Assert.Equal(10_000_000, server.GetLinkStreamSpeedBytes(false, capped));
-        server.LinkStreamSpeedMbps = 0;
-        Assert.Equal(100_000_000, server.GetLinkStreamSpeedBytes(false, capped));
-    }
-
-    /// <summary>
     /// A cached file of another size than the source reports now is dropped when asked for at that size.
     /// True: a film replaced on its source plays the new version, not the old cached one.
     /// False: the old version would keep playing from the cache after the source replaced it.
@@ -643,8 +613,6 @@ public sealed class LinkCacheTests : IDisposable
         public string LocalServerName => string.Empty;
 
         public string PluginVersion => "0.0.0-test";
-
-        public string DecryptApiKey(string protectedKey) => protectedKey;
 
         public void SaveConfiguration()
         {

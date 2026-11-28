@@ -6,8 +6,8 @@ using Jellyfin.Plugin.Zooid.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Siphonophore.Stolon;
-using MediaBrowser.Controller;
 using MediaBrowser.Controller.Session;
 using MediaBrowser.Model.Session;
 using Microsoft.Extensions.Logging;
@@ -37,7 +37,7 @@ public sealed class LinkSessionController : ISessionController
     private readonly string _sessionKey;
     private readonly IPluginConfigurationManager _configManager;
     private readonly ISourceServerClientFactory _clientFactory;
-    private readonly IServerApplicationHost _applicationHost;
+    private readonly IdentityStore _identity;
     private readonly ILogger _logger;
 
     /// <summary>
@@ -47,15 +47,15 @@ public sealed class LinkSessionController : ISessionController
     /// <param name="sessionKey">The viewer's session key on the linking server.</param>
     /// <param name="configManager">Reads the plugin configuration.</param>
     /// <param name="clientFactory">Builds clients for other servers.</param>
-    /// <param name="applicationHost">Names this server.</param>
+    /// <param name="identity">Gives this server's ID.</param>
     /// <param name="logger">Writes log entries.</param>
-    public LinkSessionController(string peerKey, string sessionKey, IPluginConfigurationManager configManager, ISourceServerClientFactory clientFactory, IServerApplicationHost applicationHost, ILogger logger)
+    public LinkSessionController(string peerKey, string sessionKey, IPluginConfigurationManager configManager, ISourceServerClientFactory clientFactory, IdentityStore identity, ILogger logger)
     {
         _peerKey = peerKey;
         _sessionKey = sessionKey;
         _configManager = configManager;
         _clientFactory = clientFactory;
-        _applicationHost = applicationHost;
+        _identity = identity;
         _logger = logger;
     }
 
@@ -120,7 +120,7 @@ public sealed class LinkSessionController : ISessionController
             return;
         }
 
-        request.ServerId = _applicationHost.SystemId;
+        request.ServerId = _identity.ServerId();
         request.SessionKey = _sessionKey;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(SendTimeout);

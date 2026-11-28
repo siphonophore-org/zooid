@@ -361,23 +361,23 @@ public sealed class LinkRouteTests : IDisposable
     }
 
     /// <summary>
-    /// A stream counts while a request is open and for a short while after, and only once per user and item.
+    /// A stream counts while a request is open and for a short while after, and only once per viewer and item.
     /// True: limits see a film being played as one stream through its pauses and seeks.
     /// False: a limit would trip on a seek, or let a second film start in a buffering gap.
     /// </summary>
     [Fact]
-    public void Sessions_CountOncePerUserAndItem_AndLinger()
+    public void Sessions_CountOncePerViewerAndItem_AndLinger()
     {
         var now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         var sessions = new LinkSessions(() => now);
-        var user = Guid.NewGuid();
+        var user = "viewer";
         var item = Guid.NewGuid();
 
         using (sessions.Open("peer", user, item))
         {
             sessions.Open("peer", user, item).Dispose();
             Assert.Equal(1, sessions.CountForPeer("PEER"));
-            Assert.Equal(1, sessions.CountForUser(user));
+            Assert.Equal(1, sessions.CountForViewer("peer", user));
         }
 
         now += TimeSpan.FromSeconds(60);
@@ -385,34 +385,6 @@ public sealed class LinkRouteTests : IDisposable
         now += TimeSpan.FromSeconds(60);
         Assert.False(sessions.IsActive("peer", user, item));
         Assert.Equal(0, sessions.CountForPeer("peer"));
-    }
-
-    /// <summary>
-    /// The source's own mapping decides who streams. An unmapped user is refused unless the source
-    /// chose a user for them. The user the caller claims is never taken.
-    /// True: an administrator on the source controls which of its users each remote user streams as.
-    /// False: a remote user could stream as anyone, or a mapped user could be refused.
-    /// </summary>
-    [Fact]
-    public void Policy_UserFor_PrefersTheSourcesOwnMapping()
-    {
-        var remote = Guid.NewGuid();
-        var mapped = Guid.NewGuid();
-        var claimed = Guid.NewGuid();
-        var fallback = Guid.NewGuid();
-        var peer = new SourceServer();
-
-        Assert.Null(LinkPolicy.UserFor(peer, remote.ToString(), claimed.ToString()));
-
-        peer.LinkFallbackUserId = fallback.ToString();
-        Assert.Equal(fallback, LinkPolicy.UserFor(peer, remote.ToString(), claimed.ToString()));
-
-        peer.UserMappings.Add(new UserMapping { SourceUserId = remote.ToString(), LocalUserId = mapped.ToString(), IsEnabled = true });
-        Assert.Equal(mapped, LinkPolicy.UserFor(peer, remote.ToString(), claimed.ToString()));
-        Assert.Equal(fallback, LinkPolicy.UserFor(peer, Guid.NewGuid().ToString(), claimed.ToString()));
-
-        peer.LinkFallbackUserId = string.Empty;
-        Assert.Null(LinkPolicy.UserFor(peer, Guid.NewGuid().ToString(), claimed.ToString()));
     }
 
     /// <summary>
@@ -788,14 +760,11 @@ public sealed class LinkRouteTests : IDisposable
     {
         var path = Path.Combine(_dir, name);
         File.WriteAllText(path, "http://127.0.0.1:8096/Zooid/Link/x?k=y");
-        var (library, stub) = InterfaceStub.Create<ILibraryManager>();
-        stub.Answer(nameof(ILibraryManager.GetItemById), _ => new Movie { Path = path });
-        var (users, _) = InterfaceStub.Create<IUserManager>();
-        var (sessions, _) = InterfaceStub.Create<MediaBrowser.Controller.Session.ISessionManager>();
-        var policy = new LinkPolicy(library, users, sessions, new LinkSessions());
-        var peer = new SourceServer { Name = "third", IsEnabled = true, Mode = ServerMode.Push, AllowLinking = true };
+        var movie = new Movie { Id = Guid.NewGuid(), Path = path };
+        var policy = OfferingPolicy(movie);
+        var peer = new SourceServer { Name = "third", IsEnabled = true, Mode = ServerMode.Push, AllowLinking = true, OfferedLibraryIds = { movie.Id.ToString("N") } };
 
-        var verdict = policy.Check(peer, Guid.NewGuid(), null, null, probe: true);
+        var verdict = policy.Check(peer, movie.Id, null, probe: true);
 
         Assert.Equal(allowed, verdict.Allowed);
         if (!allowed)
@@ -822,14 +791,20 @@ public sealed class LinkRouteTests : IDisposable
     {
         var path = Path.Combine(_dir, "Film.mkv");
         File.WriteAllText(path, "video");
-        var (library, stub) = InterfaceStub.Create<ILibraryManager>();
-        stub.Answer(nameof(ILibraryManager.GetItemById), _ => new Movie { Path = path });
-        var (users, _) = InterfaceStub.Create<IUserManager>();
-        var (sessions, _) = InterfaceStub.Create<MediaBrowser.Controller.Session.ISessionManager>();
-        var policy = new LinkPolicy(library, users, sessions, new LinkSessions());
-        var peer = new SourceServer { Name = "friend", IsEnabled = true, Mode = mode, AllowLinking = allowLinking };
+        var movie = new Movie { Id = Guid.NewGuid(), Path = path };
+        var policy = OfferingPolicy(movie);
+        var peer = new SourceServer { Name = "friend", IsEnabled = true, Mode = mode, AllowLinking = allowLinking, OfferedLibraryIds = { movie.Id.ToString("N") } };
 
-        Assert.Equal(allowed, policy.Check(peer, Guid.NewGuid(), null, null, probe: true).Allowed);
+        Assert.Equal(allowed, policy.Check(peer, movie.Id, null, probe: true).Allowed);
+    }
+
+    private static LinkPolicy OfferingPolicy(Movie movie)
+    {
+        var (library, stub) = InterfaceStub.Create<ILibraryManager>();
+        stub.Answer(nameof(ILibraryManager.GetItemById), _ => movie);
+        var (users, _) = InterfaceStub.Create<IUserManager>();
+        var (dtos, _) = InterfaceStub.Create<MediaBrowser.Controller.Dto.IDtoService>();
+        return new LinkPolicy(library, users, new Jellyfin.Plugin.Zooid.Services.Catalog.CatalogService(library, dtos, users, new FakeConfigManager()), new LinkSessions());
     }
 
     private static LinkPlaybackFilter Filter(string path, bool isLink, LinkGrants? grants = null, ILinkAccess? access = null)

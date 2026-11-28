@@ -11,9 +11,10 @@ using Jellyfin.Plugin.Zooid.Models.ContentSync.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
+using Jellyfin.Plugin.Zooid.Services.Connections;
+using Jellyfin.Plugin.Zooid.Services.ContentSync;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Tables;
 using Siphonophore.Stolon;
-using MediaBrowser.Controller;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -29,7 +30,7 @@ public sealed class LinkRehomer
     private readonly IPluginConfigurationManager _configManager;
     private readonly ISourceServerClientFactory _clientFactory;
     private readonly ContentSyncTableManager _table;
-    private readonly IServerApplicationHost _applicationHost;
+    private readonly IdentityStore _identity;
     private readonly LinkWriter? _writer;
     private readonly ILogger<LinkRehomer> _logger;
 
@@ -39,26 +40,26 @@ public sealed class LinkRehomer
     /// <param name="configManager">Reads the plugin configuration.</param>
     /// <param name="clientFactory">Builds clients for other servers.</param>
     /// <param name="table">Holds the link's row.</param>
-    /// <param name="applicationHost">Names this server.</param>
+    /// <param name="identity">Gives this server's ID.</param>
     /// <param name="logger">Writes log entries.</param>
     /// <param name="writer">Rewrites the .strm when the link's id changes, or null to leave it for the next run.</param>
     public LinkRehomer(
         IPluginConfigurationManager configManager,
         ISourceServerClientFactory clientFactory,
         ContentSyncTableManager table,
-        IServerApplicationHost applicationHost,
+        IdentityStore identity,
         ILogger<LinkRehomer> logger,
         LinkWriter? writer = null)
     {
         ArgumentNullException.ThrowIfNull(configManager);
         ArgumentNullException.ThrowIfNull(clientFactory);
         ArgumentNullException.ThrowIfNull(table);
-        ArgumentNullException.ThrowIfNull(applicationHost);
+        ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(logger);
         _configManager = configManager;
         _clientFactory = clientFactory;
         _table = table;
-        _applicationHost = applicationHost;
+        _identity = identity;
         _logger = logger;
         _writer = writer;
     }
@@ -85,7 +86,7 @@ public sealed class LinkRehomer
                 {
                     using var client = _clientFactory.Create(alternate.Server);
                     answer = await client.CheckLinkStreamAsync(
-                        new LinkStreamCheckRequest { ServerId = _applicationHost.SystemId, Path = alternate.SourcePath, Probe = true },
+                        new LinkStreamCheckRequest { ServerId = _identity.ServerId(), Path = alternate.SourcePath, Probe = true },
                         cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is HttpRequestException or IOException or ArgumentException || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
@@ -100,7 +101,7 @@ public sealed class LinkRehomer
                 }
 
                 var mapping = alternate.Server.GetEnabledLibraryMappings()
-                    .FirstOrDefault(m => LinkFallback.SourcePathFor(copied, m.LocalRootPath, m.SourceRootPath) is not null);
+                    .FirstOrDefault(m => MappingPaths.IsUnderAny(m, copied));
                 var newId = heldId.ToString("N", CultureInfo.InvariantCulture);
                 if (!string.Equals(newId, row.SourceItemId, StringComparison.OrdinalIgnoreCase))
                 {

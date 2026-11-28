@@ -7,8 +7,8 @@ using System.Threading.Tasks;
 using Siphonophore.Stolon;
 using Jellyfin.Plugin.Zooid.Models.Queue;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Tasks.Common;
-using MediaBrowser.Controller;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -23,7 +23,7 @@ public sealed class VersionConflictResolver
 {
     private static readonly TimeSpan CapabilityCache = TimeSpan.FromMinutes(5);
     private readonly VersionStore _versions;
-    private readonly IServerApplicationHost _applicationHost;
+    private readonly IdentityStore _identity;
     private readonly IPluginConfigurationManager _configManager;
     private readonly ILogger<VersionConflictResolver> _logger;
     private readonly ConcurrentDictionary<string, (DateTime CheckedAt, bool? Carries)> _capabilities = new(StringComparer.OrdinalIgnoreCase);
@@ -32,18 +32,18 @@ public sealed class VersionConflictResolver
     /// Initializes a new instance of the <see cref="VersionConflictResolver"/> class.
     /// </summary>
     /// <param name="versions">Holds the stamps recorded on this server.</param>
-    /// <param name="applicationHost">Gives this server's id.</param>
+    /// <param name="identity">Gives this server's ID.</param>
     /// <param name="configManager">Gives the plugin version a peer must be compatible with.</param>
     /// <param name="logger">Writes a peer whose stamps could not be read or trusted.</param>
-    public VersionConflictResolver(VersionStore versions, IServerApplicationHost applicationHost, IPluginConfigurationManager configManager, ILogger<VersionConflictResolver> logger)
+    public VersionConflictResolver(VersionStore versions, IdentityStore identity, IPluginConfigurationManager configManager, ILogger<VersionConflictResolver> logger)
     {
         ArgumentNullException.ThrowIfNull(versions);
-        ArgumentNullException.ThrowIfNull(applicationHost);
+        ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(configManager);
         ArgumentNullException.ThrowIfNull(logger);
 
         _versions = versions;
-        _applicationHost = applicationHost;
+        _identity = identity;
         _configManager = configManager;
         _logger = logger;
     }
@@ -66,7 +66,7 @@ public sealed class VersionConflictResolver
     {
         Kind = kind,
         Key = localKey,
-        ServerId = _applicationHost.SystemId,
+        ServerId = _identity.ServerId(),
         Timestamp = DateTime.UtcNow
     };
 
@@ -119,7 +119,7 @@ public sealed class VersionConflictResolver
     public bool IsThisServer(ObjectVersion version)
     {
         ArgumentNullException.ThrowIfNull(version);
-        return string.Equals(version.ServerId, _applicationHost.SystemId, StringComparison.OrdinalIgnoreCase);
+        return string.Equals(version.ServerId, _identity.ServerId(), StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Keeps the stamp a peer held for a value the scan queued, until that value applies.</summary>
@@ -202,6 +202,6 @@ public sealed class VersionConflictResolver
             return local is null ? VersionDecision.Apply : VersionDecision.Keep;
         }
 
-        return VersionDecider.Decide(local, peerVersion, valuesEqual: false, _applicationHost.SystemId, string.IsNullOrEmpty(peerServerId) ? null : peerServerId);
+        return VersionDecider.Decide(local, peerVersion, valuesEqual: false, _identity.ServerId(), string.IsNullOrEmpty(peerServerId) ? null : peerServerId);
     }
 }

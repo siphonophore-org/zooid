@@ -16,33 +16,25 @@ public class PluginConfigurationManager : IPluginConfigurationManager
 {
     private readonly IApplicationPaths _applicationPaths;
     private readonly IServerConfigurationManager _serverConfigurationManager;
-    private readonly SecretProtector _secrets;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PluginConfigurationManager"/> class.
     /// </summary>
     /// <param name="applicationPaths">Locates Jellyfin's cache folder.</param>
     /// <param name="serverConfigurationManager">Gives this server's name.</param>
-    /// <param name="secrets">Protects and reads stored secrets.</param>
     public PluginConfigurationManager(
         IApplicationPaths applicationPaths,
-        IServerConfigurationManager serverConfigurationManager,
-        SecretProtector secrets)
+        IServerConfigurationManager serverConfigurationManager)
     {
         ArgumentNullException.ThrowIfNull(applicationPaths);
         ArgumentNullException.ThrowIfNull(serverConfigurationManager);
-        ArgumentNullException.ThrowIfNull(secrets);
         _applicationPaths = applicationPaths;
         _serverConfigurationManager = serverConfigurationManager;
-        _secrets = secrets;
     }
 
     /// <inheritdoc />
     public PluginConfiguration Configuration =>
         Plugin.Instance?.Configuration ?? throw new InvalidOperationException("Plugin is not initialized");
-
-    /// <inheritdoc />
-    public string DecryptApiKey(string protectedKey) => _secrets.Unprotect(protectedKey);
 
     /// <inheritdoc />
     public void SaveConfiguration()
@@ -52,11 +44,6 @@ public class PluginConfigurationManager : IPluginConfigurationManager
         lock (ConfigurationSaveLock.Sync)
         {
             plugin.Configuration.SanitizeValues();
-
-            foreach (var server in plugin.Configuration.Servers)
-            {
-                server.ApiKey = _secrets.Protect(server.ApiKey);
-            }
 
             plugin.SaveConfiguration();
         }

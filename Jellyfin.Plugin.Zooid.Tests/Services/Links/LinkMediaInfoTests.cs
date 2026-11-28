@@ -11,9 +11,9 @@ using Jellyfin.Plugin.Zooid.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Services.Clients;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Services.Links;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
-using MediaBrowser.Controller;
 using MediaBrowser.Controller.Entities.Audio;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Library;
@@ -29,6 +29,8 @@ namespace Jellyfin.Plugin.Zooid.Tests.Services.Links;
 /// </summary>
 public sealed class LinkMediaInfoTests
 {
+    private static readonly IdentityStore Identity = TestIdentity.Create();
+
     private static readonly LinkEntry Link = new("/media/Film.strm", "/media/Film.mkv", "aaaa", "a", 1000);
 
     /// <summary>
@@ -43,7 +45,7 @@ public sealed class LinkMediaInfoTests
         var (library, _) = InterfaceStub.Create<ILibraryManager>();
         var config = new FakeConfigManager();
         var factory = new FakeClientFactory();
-        var (host, _) = InterfaceStub.Create<IServerApplicationHost>();
+        var host = Identity;
         var logger = NullLogger<LinkMediaInfo>.Instance;
         var info = new LinkMediaInfo(services, library, config, factory, host, logger);
         var movie = new Movie();
@@ -224,7 +226,7 @@ public sealed class LinkMediaInfoTests
 
         using var body = JsonDocument.Parse(Assert.Single(handler.Bodies));
         Assert.Equal("/Zooid/Peer/Links/Describe", sent!.RequestUri!.AbsolutePath);
-        Assert.Equal("this-server", body.RootElement.GetProperty("ServerId").GetString());
+        Assert.Equal(Identity.ServerId(), body.RootElement.GetProperty("ServerId").GetString());
         Assert.Equal("aaaa", body.RootElement.GetProperty("ItemIds")[0].GetString());
         Assert.True(body.RootElement.GetProperty("Details").GetBoolean());
     }
@@ -276,8 +278,7 @@ public sealed class LinkMediaInfoTests
         }
 
         var (library, _) = InterfaceStub.Create<ILibraryManager>();
-        var (host, hostStub) = InterfaceStub.Create<IServerApplicationHost>();
-        hostStub.Answer("get_SystemId", _ => "this-server");
+        var host = Identity;
         return new LinkMediaInfo(new ServiceCollection().BuildServiceProvider(), library, new FakeConfigManager(config), factory, host, NullLogger<LinkMediaInfo>.Instance);
     }
 }

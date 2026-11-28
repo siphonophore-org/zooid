@@ -7,8 +7,8 @@ using System.Threading.Tasks;
 using Siphonophore.Stolon;
 using Jellyfin.Plugin.Zooid.Models.Queue;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Services.Database;
-using MediaBrowser.Controller;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Plugins;
@@ -35,7 +35,7 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
     private readonly ApplyGuard _guard;
     private readonly HintSuppression _suppression;
     private readonly InboundHintWorker _inboundWorker;
-    private readonly IServerApplicationHost _applicationHost;
+    private readonly IdentityStore _identity;
     private readonly ILogger<LocalChangeObserver> _logger;
     private readonly ConcurrentDictionary<string, PendingChange> _pending = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<Guid, HeldRemoval> _heldRemovals = new();
@@ -59,7 +59,7 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
     /// <param name="versions">Records the stamp of each hand made edit, even one no peer is told about.</param>
     /// <param name="suppression">Holds the objects peers declined, which are forgotten when the configuration changes.</param>
     /// <param name="inboundWorker">Wakes the hints parked for an item or person that arrives.</param>
-    /// <param name="applicationHost">Gives this server's id.</param>
+    /// <param name="identity">Gives this server's ID.</param>
     /// <param name="logger">Writes a change that could not be recorded or raised.</param>
     /// <param name="removed">Writes down each media file that leaves the library, or null.</param>
     public LocalChangeObserver(
@@ -72,7 +72,7 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
         VersionStore versions,
         HintSuppression suppression,
         InboundHintWorker inboundWorker,
-        IServerApplicationHost applicationHost,
+        IdentityStore identity,
         ILogger<LocalChangeObserver> logger,
         RemovedItemsStore? removed = null)
     {
@@ -85,7 +85,7 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
         ArgumentNullException.ThrowIfNull(versions);
         ArgumentNullException.ThrowIfNull(suppression);
         ArgumentNullException.ThrowIfNull(inboundWorker);
-        ArgumentNullException.ThrowIfNull(applicationHost);
+        ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(logger);
 
         _removed = removed;
@@ -98,7 +98,7 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
         _configManager = configManager;
         _publisher = publisher;
         _guard = guard;
-        _applicationHost = applicationHost;
+        _identity = identity;
         _logger = logger;
     }
 
@@ -223,7 +223,7 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
 
             try
             {
-                var version = new ObjectVersion { ServerId = _applicationHost.SystemId, Timestamp = held.Value.RemovedAt };
+                var version = new ObjectVersion { ServerId = _identity.ServerId(), Timestamp = held.Value.RemovedAt };
                 _publisher.PublishContent(held.Value.ItemId, held.Value.Path, version, excludePeerKey: null, itemType: held.Value.ItemType, removed: true);
                 raised++;
             }
@@ -449,7 +449,7 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
         var now = DateTime.UtcNow;
         if (recorded)
         {
-            _versions.Set(new ObjectVersion { Kind = kind, Key = localKey, ServerId = _applicationHost.SystemId, Timestamp = now });
+            _versions.Set(new ObjectVersion { Kind = kind, Key = localKey, ServerId = _identity.ServerId(), Timestamp = now });
         }
 
         // Nothing gathers for a change no peer will take.
@@ -507,12 +507,12 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
     private void Raise(PendingChange change)
     {
         _unmatched.TryRemove(HintProtocol.GuardKey(change.Kind, change.LocalKey), out _);
-        var version = new ObjectVersion { ServerId = _applicationHost.SystemId, Timestamp = change.VersionAt };
+        var version = new ObjectVersion { ServerId = _identity.ServerId(), Timestamp = change.VersionAt };
 
         // A peer's newer edit applied during the wait, so this one is not announced.
         if (change.Recorded
             && _versions.Get(change.Kind, change.LocalKey) is { } current
-            && !string.Equals(current.ServerId, _applicationHost.SystemId, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(current.ServerId, _identity.ServerId(), StringComparison.OrdinalIgnoreCase)
             && VersionDecider.IsNewer(current, new ObjectVersion { Kind = change.Kind, Key = change.LocalKey, ServerId = version.ServerId, Timestamp = version.Timestamp }))
         {
             return;

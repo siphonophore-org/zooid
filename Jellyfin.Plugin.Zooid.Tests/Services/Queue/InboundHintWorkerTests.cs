@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Queue;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Tables;
 using Jellyfin.Plugin.Zooid.Services.Queue;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
@@ -19,7 +20,9 @@ namespace Jellyfin.Plugin.Zooid.Tests.Services.Queue;
 [Collection(QueueStateCollection.Name)]
 public sealed class InboundHintWorkerTests : IDisposable
 {
-    private const string Me = "this-server";
+    private static readonly IdentityStore Identity = TestIdentity.Create();
+
+    private static readonly string Me = Identity.ServerId();
     private const string CompletePath = "/Zooid/Peer/Complete";
 
     /// <summary>A kind this build does not apply, so its hints finish as unsupported.</summary>
@@ -42,7 +45,7 @@ public sealed class InboundHintWorkerTests : IDisposable
         var triage = new HintTriage(_config, _local, new VersionStore(_db.Provider, NullLogger<VersionStore>.Instance));
         var items = new ItemHintHandler(new QueueServices(), _config, triage, QueueSamples.Resolver(_db.Provider, _config), null!, null!, NullLogger<ItemHintHandler>.Instance);
         var content = new ContentHintHandler(new QueueServices(), _config, new ContentSyncTableManager(_db.Provider, NullLogger<ContentSyncTableManager>.Instance), null!, NullLogger<ContentHintHandler>.Instance);
-        _worker = new InboundHintWorker(_inbound, _config, _factory, items, content, _activity.Log, triage, QueueSamples.Host(Me), NullLogger<InboundHintWorker>.Instance);
+        _worker = new InboundHintWorker(_inbound, _config, _factory, items, content, _activity.Log, triage, Identity, NullLogger<InboundHintWorker>.Instance);
     }
 
     /// <inheritdoc/>

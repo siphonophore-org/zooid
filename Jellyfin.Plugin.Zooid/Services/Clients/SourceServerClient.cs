@@ -28,6 +28,9 @@ public partial class SourceServerClient : IDisposable
     /// </summary>
     public const string PublicHttpClientName = "ZooidSourcePublic";
 
+    /// <summary>How long another server may take to start its answer, every retry included.</summary>
+    public static readonly TimeSpan AnswerLimit = TimeSpan.FromMinutes(5);
+
     private readonly ILogger<SourceServerClient> _logger;
     private readonly string _serverUrl;
     private readonly string _pluginVersion;

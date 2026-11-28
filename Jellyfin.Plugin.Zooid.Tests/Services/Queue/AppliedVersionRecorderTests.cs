@@ -29,7 +29,7 @@ public sealed class AppliedVersionRecorderTests : IDisposable
     public AppliedVersionRecorderTests()
     {
         _versions = new VersionStore(_db.Provider, NullLogger<VersionStore>.Instance);
-        var resolver = new VersionConflictResolver(_versions, QueueSamples.Host(), new FakeConfigManager { PluginVersion = PluginVersion }, NullLogger<VersionConflictResolver>.Instance);
+        var resolver = new VersionConflictResolver(_versions, TestIdentity.Create(), new FakeConfigManager { PluginVersion = PluginVersion }, NullLogger<VersionConflictResolver>.Instance);
         _recorder = new AppliedVersionRecorder(_guard, resolver);
     }
 
@@ -46,7 +46,7 @@ public sealed class AppliedVersionRecorderTests : IDisposable
     [Fact]
     public void Constructor_NullCollaborator_Throws()
     {
-        var resolver = new VersionConflictResolver(_versions, QueueSamples.Host(), new FakeConfigManager(), NullLogger<VersionConflictResolver>.Instance);
+        var resolver = new VersionConflictResolver(_versions, TestIdentity.Create(), new FakeConfigManager(), NullLogger<VersionConflictResolver>.Instance);
 
         Assert.Throws<ArgumentNullException>(() => new AppliedVersionRecorder(null!, resolver));
         Assert.Throws<ArgumentNullException>(() => new AppliedVersionRecorder(_guard, null!));

@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Models.Queue;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Services.Queue;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
 using MediaBrowser.Controller.Library;
@@ -22,7 +23,9 @@ namespace Jellyfin.Plugin.Zooid.Tests.Services.Queue;
 [Collection(QueueStateCollection.Name)]
 public sealed class OutboundHintWorkerTests : IDisposable
 {
-    private const string Me = "this-server";
+    private static readonly IdentityStore Identity = TestIdentity.Create();
+
+    private static readonly string Me = Identity.ServerId();
     private const string QueuePath = "/Zooid/Peer/Queue";
     private const string StatusPath = "/Zooid/Peer/Status";
     private static readonly DateTime Edited = new(2026, 10, 3, 12, 0, 0, DateTimeKind.Utc);
@@ -44,7 +47,7 @@ public sealed class OutboundHintWorkerTests : IDisposable
         _outbound = new OutboundHintStore(_db.Provider, NullLogger<OutboundHintStore>.Instance);
         var (library, stub) = InterfaceStub.Create<ILibraryManager>();
         _library = stub;
-        _worker = new OutboundHintWorker(_outbound, _config, _factory, QueueSamples.Host(Me), _activity.Log, _suppression, library, NullLogger<OutboundHintWorker>.Instance);
+        _worker = new OutboundHintWorker(_outbound, _config, _factory, Identity, _activity.Log, _suppression, library, NullLogger<OutboundHintWorker>.Instance);
     }
 
     /// <inheritdoc/>
@@ -707,7 +710,7 @@ public sealed class OutboundHintWorkerTests : IDisposable
     [Fact]
     public async Task WakeStartAndStop_InAnyOrder_EndCleanly()
     {
-        using var neverStarted = new OutboundHintWorker(_outbound, _config, _factory, QueueSamples.Host(Me), _activity.Log, _suppression, null!, NullLogger<OutboundHintWorker>.Instance);
+        using var neverStarted = new OutboundHintWorker(_outbound, _config, _factory, Identity, _activity.Log, _suppression, null!, NullLogger<OutboundHintWorker>.Instance);
 
         _worker.Wake();
         _worker.Wake();

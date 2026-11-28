@@ -19,13 +19,11 @@ namespace Jellyfin.Plugin.Zooid;
 public sealed class Plugin : PluginBase<Plugin, PluginConfiguration>
 {
     /// <summary>
-    /// The name the secret key folder, application name, and purpose derive from. Changing it makes every stored API Key unreadable.
+    /// The name the secret key folder, application name, and purpose derive from. Changing it makes every stored secret unreadable.
     /// </summary>
     public const string SecretsName = "Jellyfin.Plugin.Zooid";
 
     private readonly ILogger<Plugin> _logger;
-    /// <summary>Protects API Keys with the same key ring as the protector registered for injection.</summary>
-    private readonly Lazy<SecretProtector> _secrets;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Plugin"/> class.
@@ -41,49 +39,13 @@ public sealed class Plugin : PluginBase<Plugin, PluginConfiguration>
     {
         _logger = logger;
 
-        _secrets = new Lazy<SecretProtector>(() => StableSecretProtection.CreateProtector(applicationPaths, SecretsName, logger));
-
         DiskSpaceService.Logger = logger;
-
-        try
-        {
-            // A key saved while Data Protection was down is plaintext until protected here.
-            var encrypted = false;
-            foreach (var server in Configuration.Servers ?? new System.Collections.Generic.List<Models.Configuration.SourceServer>())
-            {
-                if (string.IsNullOrEmpty(server.ApiKey) || SecretProtector.IsProtected(server.ApiKey))
-                {
-                    continue;
-                }
-
-                var protectedKey = _secrets.Value.Protect(server.ApiKey);
-                if (!string.Equals(protectedKey, server.ApiKey, StringComparison.Ordinal))
-                {
-                    server.ApiKey = protectedKey;
-                    encrypted = true;
-                }
-            }
-
-            if (encrypted)
-            {
-                lock (Services.Configuration.ConfigurationSaveLock.Sync)
-                {
-                    SaveConfiguration();
-                }
-            }
-        }
-        // No failure here may keep the plugin from loading.
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Failed to prepare the stored server list at startup. It will be fixed on the next save");
-        }
 
         _logger.LogInformation("Zooid plugin initialized");
     }
 
     /// <summary>
-    /// Sanitizes the settings and protects each API Key on every save from the settings page, which reaches no other server side check.
-    /// A key the page posts as kept resolves to the stored secret.
+    /// Sanitizes the settings on every save from the settings page, which reaches no other server side check.
     /// </summary>
     /// <param name="incoming">The settings being saved.</param>
     /// <param name="stored">The settings already stored.</param>
@@ -107,33 +69,6 @@ public sealed class Plugin : PluginBase<Plugin, PluginConfiguration>
                 _logger.LogWarning(ex, "Could not empty the link cache at {Root}", FormatUtilities.SanitizeForLog(before));
             }
         }
-
-        foreach (var server in incoming.Servers)
-        {
-            // A key posted in protected form is the stored key, kept like the sentinel.
-            var incomingKey = SecretProtector.IsProtected(server.ApiKey) ? SecretProtector.KeptSentinel : server.ApiKey;
-            server.ApiKey = _secrets.Value.ResolveIncoming(incomingKey, KeptApiKeyFor(server, stored));
-        }
-    }
-
-    /// <summary>
-    /// Finds the stored API Key an incoming entry may keep, which is the same entry's key while its Server URL is unchanged.
-    /// An edited address would hand the old server's key to whatever the address names, so the key is dropped.
-    /// </summary>
-    /// <param name="incoming">The entry being saved.</param>
-    /// <param name="stored">The stored settings, which hold the protected keys.</param>
-    /// <returns>The stored key in protected form, or empty when there is none to keep.</returns>
-    public static string KeptApiKeyFor(SourceServer incoming, PluginConfiguration stored)
-    {
-        ArgumentNullException.ThrowIfNull(incoming);
-        ArgumentNullException.ThrowIfNull(stored);
-        var storedServer = stored.FindServer(incoming.Key);
-        if (storedServer is null || !UrlUtilities.SameServer(storedServer.Url, incoming.Url))
-        {
-            return string.Empty;
-        }
-
-        return storedServer.ApiKey ?? string.Empty;
     }
 
     /// <summary>

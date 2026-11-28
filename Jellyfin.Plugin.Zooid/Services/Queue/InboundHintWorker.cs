@@ -10,9 +10,9 @@ using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Queue;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Tasks.MetadataSync;
 using Jellyfin.Sdk.Generated.Models;
-using MediaBrowser.Controller;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -36,7 +36,7 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
     private readonly ContentHintHandler _content;
     private readonly HintActivityLog _activity;
     private readonly HintTriage _triage;
-    private readonly IServerApplicationHost _applicationHost;
+    private readonly IdentityStore _identity;
     private readonly ILogger<InboundHintWorker> _logger;
     private readonly SemaphoreSlim _wake = new(0, 1);
     private readonly SemaphoreSlim _wakeContent = new(0, 1);
@@ -57,7 +57,7 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
     /// <param name="content">Applies content hints.</param>
     /// <param name="activity">Writes how hints ended to the Activity page.</param>
     /// <param name="triage">Finds the local object a parked hint waits for.</param>
-    /// <param name="applicationHost">Gives this server's id.</param>
+    /// <param name="identity">Gives this server's ID.</param>
     /// <param name="logger">Writes how each hint ended.</param>
     public InboundHintWorker(
         InboundHintStore inbound,
@@ -67,7 +67,7 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
         ContentHintHandler content,
         HintActivityLog activity,
         HintTriage triage,
-        IServerApplicationHost applicationHost,
+        IdentityStore identity,
         ILogger<InboundHintWorker> logger)
     {
         _triage = triage;
@@ -77,7 +77,7 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
         _clientFactory = clientFactory;
         _items = items;
         _content = content;
-        _applicationHost = applicationHost;
+        _identity = identity;
         _logger = logger;
     }
 
@@ -274,7 +274,7 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                var origin = config.Servers.FirstOrDefault(s => s.Pulls && string.Equals(s.ServerId, row.OriginServerId, StringComparison.OrdinalIgnoreCase));
+                var origin = config.Servers.FirstOrDefault(s => s.Pulls && string.Equals(s.PeerId, row.OriginServerId, StringComparison.Ordinal));
                 if (origin is null)
                 {
                     // The server may be added back, so the hint is retried for a day.
@@ -522,7 +522,7 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
             .Where(g => g.Count() > 1);
         foreach (var originGroup in byOrigin)
         {
-            var origin = config.Servers.FirstOrDefault(s => s.Pulls && string.Equals(s.ServerId, originGroup.Key, StringComparison.OrdinalIgnoreCase));
+            var origin = config.Servers.FirstOrDefault(s => s.Pulls && string.Equals(s.PeerId, originGroup.Key, StringComparison.Ordinal));
             if (origin is null)
             {
                 continue;
@@ -546,7 +546,7 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
                 var fetched = await client.GetItemsByIdsAsync(ids, fields, cancellationToken: cancellationToken).ConfigureAwait(false);
                 foreach (var dto in fetched.Where(d => d.Id.HasValue))
                 {
-                    items[PrefetchKey(origin.ServerId, dto.Id!.Value.ToString("N"))] = dto;
+                    items[PrefetchKey(origin.PeerId, dto.Id!.Value.ToString("N"))] = dto;
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -575,8 +575,8 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
     {
         try
         {
-            var request = new CompleteRequest { SenderServerId = _applicationHost.SystemId, Items = done };
-            // A standard user's API Key cannot reach the route, so the origin reads status.
+            var request = new CompleteRequest { SenderServerId = _identity.ServerId(), Items = done };
+            // An origin this report does not reach reads this server's status instead.
             if (!await client.CompleteHintsAsync(request, cancellationToken).ConfigureAwait(false))
             {
                 _logger.LogDebug("Could not tell '{Origin}' that {Count} hint(s) are complete. It will read them from this server's status", FormatUtilities.SanitizeForLog(origin.DisplayName), done.Count);

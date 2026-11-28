@@ -115,7 +115,7 @@ public sealed class HintTriage
     /// <summary>Decides what to do with a hint as it arrives.</summary>
     /// <param name="origin">The server entry of the origin, whose mappings the hint must fit.</param>
     /// <param name="hint">The hint to assess.</param>
-    /// <param name="senderServerId">The id of the server that sent the request.</param>
+    /// <param name="senderServerId">The ID of the connection that signed the request.</param>
     /// <param name="utcNow">This server's time, which bounds the hint's stamp.</param>
     /// <returns>The code the sender is told, with a reason and a park key when they apply.</returns>
     public HintAssessment Assess(SourceServer origin, SyncHint hint, string senderServerId, DateTime utcNow)
@@ -135,9 +135,10 @@ public sealed class HintTriage
             return new(HintCode.Invalid, "the hint carries no key");
         }
 
+        // No connection may forward for another server, so the origin is the signer.
         if (!string.Equals(hint.OriginServerId, senderServerId, StringComparison.OrdinalIgnoreCase))
         {
-            return new(HintCode.Invalid, "a hint's origin must be the sender, since hints are never forwarded");
+            return new(HintCode.Invalid, "a hint's origin must be the connection that signed it");
         }
 
         // A stamp naming another server would let one peer stand in for a third.

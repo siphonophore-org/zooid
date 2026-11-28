@@ -7,9 +7,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Services.Links;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
-using MediaBrowser.Controller;
 using MediaBrowser.Model.Session;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -21,6 +21,8 @@ namespace Jellyfin.Plugin.Zooid.Tests.Services.Links;
 /// </summary>
 public sealed class LinkSessionControllerTests
 {
+    private static readonly IdentityStore Identity = TestIdentity.Create();
+
     private static readonly DateTime Reported = new(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
 
     /// <summary>
@@ -181,7 +183,7 @@ public sealed class LinkSessionControllerTests
         Assert.Equal(HttpMethod.Post, sent!.Method);
         Assert.Equal("/Zooid/Peer/Control", sent.RequestUri!.AbsolutePath);
         using var body = JsonDocument.Parse(Assert.Single(handler.Bodies));
-        Assert.Equal("this-server", body.RootElement.GetProperty("ServerId").GetString());
+        Assert.Equal(Identity.ServerId(), body.RootElement.GetProperty("ServerId").GetString());
         Assert.Equal("viewer-session", body.RootElement.GetProperty("SessionKey").GetString());
         Assert.Equal("Seek", body.RootElement.GetProperty("Command").GetString());
         Assert.Equal(42, body.RootElement.GetProperty("SeekPositionTicks").GetInt64());
@@ -260,8 +262,7 @@ public sealed class LinkSessionControllerTests
 
     private static LinkSessionController Controller(PluginConfiguration config, Jellyfin.Plugin.Zooid.Services.Clients.ISourceServerClientFactory factory)
     {
-        var (host, hostStub) = InterfaceStub.Create<IServerApplicationHost>();
-        hostStub.Answer("get_SystemId", _ => "this-server");
+        var host = Identity;
         return new LinkSessionController("peer", "viewer-session", new FakeConfigManager(config), factory, host, NullLogger.Instance);
     }
 }

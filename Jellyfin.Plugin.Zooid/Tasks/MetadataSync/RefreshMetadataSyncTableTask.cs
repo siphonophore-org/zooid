@@ -10,6 +10,7 @@ using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.MetadataSync;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Services.Database;
 using Jellyfin.Plugin.Zooid.Services.MetadataSync;
 using Jellyfin.Plugin.Zooid.Services.Queue;
@@ -30,7 +31,7 @@ public class RefreshMetadataSyncTableTask
     private readonly MetadataSyncTableService _metadataService;
     private readonly ScanConflictSettler _conflicts;
     private readonly MediaSegmentStore? _segments;
-    private readonly string _thisServerId;
+    private readonly IdentityStore? _identity;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RefreshMetadataSyncTableTask"/> class.
@@ -44,7 +45,7 @@ public class RefreshMetadataSyncTableTask
     /// <param name="watermarks">Holds when each source was last scanned, or null when scans are never incremental.</param>
     /// <param name="statistics">Keeps what each scan found for the Statistics page, or null to keep nothing.</param>
     /// <param name="segments">Holds the local segment table, which each row's media segments are compared with, or null to read no segments.</param>
-    /// <param name="applicationHost">Gives this server's id, so its own segments are never taken back, or null.</param>
+    /// <param name="identity">Gives this server's ID.</param>
     public RefreshMetadataSyncTableTask(
         ILogger<RefreshMetadataSyncTableTask> logger,
         IPluginConfigurationManager configManager,
@@ -55,13 +56,13 @@ public class RefreshMetadataSyncTableTask
         ScanWatermarkStore watermarks,
         SyncStatisticsStore? statistics = null,
         MediaSegmentStore? segments = null,
-        MediaBrowser.Controller.IServerApplicationHost? applicationHost = null)
+        IdentityStore? identity = null)
         : base(logger, manager, clientFactory, configManager, watermarks, statistics)
     {
         _metadataService = metadataService;
         _conflicts = conflicts;
         _segments = segments;
-        _thisServerId = applicationHost?.SystemId ?? string.Empty;
+        _identity = identity;
     }
 
     /// <summary>
@@ -464,7 +465,7 @@ public class RefreshMetadataSyncTableTask
 
                 foreach (var path in paths)
                 {
-                    _segmentAnswers.GetOrAdd(path, _ => new()).Add((source.Priority, source.Key, source.Server.ServerId, item.ItemId!, item));
+                    _segmentAnswers.GetOrAdd(path, _ => new()).Add((source.Priority, source.Key, source.Server.PeerId, item.ItemId!, item));
                 }
             }
         }
@@ -767,7 +768,7 @@ public class RefreshMetadataSyncTableTask
         if (_segmentAnswers.TryGetValue(fresh.LocalPath ?? string.Empty, out var answers))
         {
             var config = ConfigManager.Configuration;
-            var chosen = MediaSegmentsValue.Choose(answers.OrderBy(a => a.Rank).Select(a => (a.ServerKey, a.ServerId, a.SourceItemId, a.Answer)), _thisServerId)
+            var chosen = MediaSegmentsValue.Choose(answers.OrderBy(a => a.Rank).Select(a => (a.ServerKey, a.ServerId, a.SourceItemId, a.Answer)), _identity?.ServerId() ?? string.Empty)
                 ?.Consolidate(config.MetadataSyncConsolidateIntros, config.MetadataSyncConsolidateOutros, config.MetadataSyncConsolidateOtherSegments);
             fresh.Segments.UpdateSource(MediaSegmentsValue.Worth(chosen, local, config.MetadataSyncRemoveSegments)?.ToJson());
         }

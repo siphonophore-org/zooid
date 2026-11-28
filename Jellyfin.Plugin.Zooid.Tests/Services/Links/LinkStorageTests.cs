@@ -766,8 +766,7 @@ public sealed class LinkStorageTests : IDisposable
     private static LinkVerifier Verifier()
     {
         var (library, _) = InterfaceStub.Create<MediaBrowser.Controller.Library.ILibraryManager>();
-        var (host, hostStub) = InterfaceStub.Create<IServerApplicationHost>();
-        hostStub.Answer("get_SystemId", _ => "local");
+        var host = TestIdentity.Create();
         return new LinkVerifier(library, null, host, NullLogger<LinkVerifier>.Instance);
     }
 

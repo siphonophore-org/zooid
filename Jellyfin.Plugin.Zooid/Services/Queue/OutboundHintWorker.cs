@@ -11,8 +11,8 @@ using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Queue;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Utilities;
-using MediaBrowser.Controller;
 using MediaBrowser.Controller.Library;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -34,7 +34,7 @@ public sealed class OutboundHintWorker : IHostedService, IDisposable
     private readonly OutboundHintStore _outbound;
     private readonly IPluginConfigurationManager _configManager;
     private readonly ISourceServerClientFactory _clientFactory;
-    private readonly IServerApplicationHost _applicationHost;
+    private readonly IdentityStore _identity;
     private readonly HintActivityLog _activity;
     private readonly HintSuppression _suppression;
     private readonly ILibraryManager _libraryManager;
@@ -54,7 +54,7 @@ public sealed class OutboundHintWorker : IHostedService, IDisposable
     /// <param name="outbound">Holds the hints waiting to be sent.</param>
     /// <param name="configManager">Lists the server entries and the retry settings.</param>
     /// <param name="clientFactory">Builds the client that sends to each peer.</param>
-    /// <param name="applicationHost">Gives this server's id.</param>
+    /// <param name="identity">Gives this server's ID.</param>
     /// <param name="activity">Writes pauses and rejections to the Activity page.</param>
     /// <param name="suppression">Holds the objects peers declined, which are not sent to them again.</param>
     /// <param name="libraryManager">Tells whether a row's object still exists here.</param>
@@ -63,7 +63,7 @@ public sealed class OutboundHintWorker : IHostedService, IDisposable
         OutboundHintStore outbound,
         IPluginConfigurationManager configManager,
         ISourceServerClientFactory clientFactory,
-        IServerApplicationHost applicationHost,
+        IdentityStore identity,
         HintActivityLog activity,
         HintSuppression suppression,
         ILibraryManager libraryManager,
@@ -74,7 +74,7 @@ public sealed class OutboundHintWorker : IHostedService, IDisposable
         _outbound = outbound;
         _configManager = configManager;
         _clientFactory = clientFactory;
-        _applicationHost = applicationHost;
+        _identity = identity;
         _activity = activity;
         _logger = logger;
     }
@@ -348,10 +348,10 @@ public sealed class OutboundHintWorker : IHostedService, IDisposable
         using var owned = client;
         if (due.Count > 0)
         {
-            var request = new QueueRequest { SenderServerId = _applicationHost.SystemId };
+            var request = new QueueRequest { SenderServerId = _identity.ServerId() };
             foreach (var row in due)
             {
-                request.Items.Add(row.ToHint(_applicationHost.SystemId));
+                request.Items.Add(row.ToHint(_identity.ServerId()));
             }
 
             int status;
@@ -575,7 +575,7 @@ public sealed class OutboundHintWorker : IHostedService, IDisposable
                 _logger.LogInformation("'{Peer}' now runs the same Zooid version, so waiting changes go out again", FormatUtilities.SanitizeForLog(peer.DisplayName));
             }
 
-            var interest = await client.GetPeerInterestAsync(_applicationHost.SystemId, cancellationToken).ConfigureAwait(false);
+            var interest = await client.GetPeerInterestAsync(_identity.ServerId(), cancellationToken).ConfigureAwait(false);
             if (interest is null)
             {
                 return;
@@ -627,7 +627,7 @@ public sealed class OutboundHintWorker : IHostedService, IDisposable
         QueueStatusResponse? status;
         try
         {
-            status = await client.GetPeerQueueStatusAsync(_applicationHost.SystemId, cancellationToken).ConfigureAwait(false);
+            status = await client.GetPeerQueueStatusAsync(_identity.ServerId(), cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
@@ -653,7 +653,7 @@ public sealed class OutboundHintWorker : IHostedService, IDisposable
         }
 
         var (finished, lostIds) = HintDelivery.Reconcile(sent.Select(r => r.HintId), held, completed);
-        // A peer with a standard user's API Key cannot report, so its status does.
+        // A peer whose completions did not arrive is read from its status instead.
         if (finished.Count > 0)
         {
             var reported = (status.CompletedHints ?? new List<CompletedHint>()).GroupBy(c => c.HintId, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);

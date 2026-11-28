@@ -13,7 +13,6 @@ using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Links;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
-using MediaBrowser.Controller;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -238,8 +237,7 @@ public class LinkStreamerTests
 
     private static LinkStreamer Streamer(Streams peers, ILinkAccess access, LinkGrants? grants = null, LinkHealth? health = null, TimeSpan? stall = null)
     {
-        var (host, hostStub) = InterfaceStub.Create<IServerApplicationHost>();
-        hostStub.Answer("get_SystemId", _ => "local");
+        var host = TestIdentity.Create();
         var config = new PluginConfiguration { Servers = new[] { "a", "b" }.Select(key => new SourceServer { Key = key, Name = key, Url = $"http://{key}", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true }, IsEnabled = true }).ToList() };
         return new LinkStreamer(new FakeConfig(config), new Factory(peers), host, access, grants ?? new LinkGrants(), health ?? new LinkHealth(), NullLogger<LinkStreamer>.Instance, stall ?? LinkStreamer.StallTimeout);
     }
@@ -399,8 +397,6 @@ public class LinkStreamerTests
         public string LocalServerName => string.Empty;
 
         public string PluginVersion => "0.0.0-test";
-
-        public string DecryptApiKey(string protectedKey) => protectedKey;
 
         public void SaveConfiguration()
         {

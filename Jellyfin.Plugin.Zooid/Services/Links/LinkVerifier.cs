@@ -10,9 +10,9 @@ using Jellyfin.Plugin.Zooid.Models.Common;
 using Jellyfin.Plugin.Zooid.Models.ContentSync;
 using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Services.Clients;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Tables;
 using Siphonophore.Stolon;
-using MediaBrowser.Controller;
 using MediaBrowser.Controller.Library;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -38,7 +38,7 @@ public sealed class LinkVerifier
 
     private readonly ILibraryManager _libraryManager;
     private readonly LinkMediaInfo? _mediaInfo;
-    private readonly IServerApplicationHost _applicationHost;
+    private readonly IdentityStore _identity;
     private readonly ILogger<LinkVerifier> _logger;
 
     /// <summary>
@@ -46,16 +46,16 @@ public sealed class LinkVerifier
     /// </summary>
     /// <param name="libraryManager">Finds the item each link stands for.</param>
     /// <param name="mediaInfo">Takes the source's media info, or null to take none.</param>
-    /// <param name="applicationHost">Names this server.</param>
+    /// <param name="identity">Gives this server's ID.</param>
     /// <param name="logger">Writes log entries.</param>
-    public LinkVerifier(ILibraryManager libraryManager, LinkMediaInfo? mediaInfo, IServerApplicationHost applicationHost, ILogger<LinkVerifier> logger)
+    public LinkVerifier(ILibraryManager libraryManager, LinkMediaInfo? mediaInfo, IdentityStore identity, ILogger<LinkVerifier> logger)
     {
         ArgumentNullException.ThrowIfNull(libraryManager);
-        ArgumentNullException.ThrowIfNull(applicationHost);
+        ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(logger);
         _libraryManager = libraryManager;
         _mediaInfo = mediaInfo;
-        _applicationHost = applicationHost;
+        _identity = identity;
         _logger = logger;
     }
 
@@ -238,7 +238,7 @@ public sealed class LinkVerifier
 
     /// <summary>Builds the request that asks a server about some links.</summary>
     private PeerLinkDescribeRequest Request(IEnumerable<SyncItem> rows, bool details)
-        => new() { ServerId = _applicationHost.SystemId, ItemIds = rows.Select(r => r.SourceItemId).ToList(), Details = details };
+        => new() { ServerId = _identity.ServerId(), ItemIds = rows.Select(r => r.SourceItemId).ToList(), Details = details };
 
     /// <summary>Whether a link's item is in the library and still without media info.</summary>
     private bool Lacks(SyncItem row)

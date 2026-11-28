@@ -13,12 +13,6 @@ namespace Jellyfin.Plugin.Zooid.Models.Configuration;
 /// </summary>
 public class SourceServer
 {
-    /// <summary>The <see cref="AccessLevel"/> of a key that belongs to an administrator.</summary>
-    public const string AdministratorAccess = "Administrator";
-
-    /// <summary>The <see cref="AccessLevel"/> of a key that belongs to a standard user.</summary>
-    public const string StandardUserAccess = "User";
-
     /// <summary>
     /// Gets or sets the stable key of this entry, carried on every sync table row that came from it so a reorder or rename never orphans rows.
     /// </summary>
@@ -31,39 +25,13 @@ public class SourceServer
     public string Url { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets or sets the External URL a browser loads images from, for a server reached over an address the browser cannot use.
-    /// </summary>
-    public string ExternalUrl { get; set; } = string.Empty;
-
-    /// <summary>
     /// Gets or sets a value indicating whether the Server URL may be a loopback, private, or unique local address.
     /// Cloud metadata and link local ranges are always refused.
     /// </summary>
     public bool AllowPrivateNetwork { get; set; } = true;
 
-    /// <summary>Gets or sets the API Key or access token, protected at rest.</summary>
-    public string ApiKey { get; set; } = string.Empty;
-
-    /// <summary>Gets or sets the username the token was generated for, or empty for a manually entered key.</summary>
-    public string AuthenticatedUser { get; set; } = string.Empty;
-
-    /// <summary>Gets or sets the id of that user on the peer, used for user scoped fallbacks.</summary>
-    public string AuthenticatedUserId { get; set; } = string.Empty;
-
     /// <summary>Gets or sets the peer's reported server name.</summary>
     public string ServerName { get; set; } = string.Empty;
-
-    /// <summary>Gets or sets the peer's Jellyfin server id.</summary>
-    public string ServerId { get; set; } = string.Empty;
-
-    /// <summary>
-    /// Gets or sets what the key can do there, "Administrator", "User", or empty when not yet known.
-    /// A standard user's key scans what that user sees, and Push and Sync need an administrator.
-    /// </summary>
-    public string AccessLevel { get; set; } = string.Empty;
-
-    /// <summary>Gets or sets a value indicating whether the key's user may download files there, or null when not yet known.</summary>
-    public bool? CanDownload { get; set; }
 
     /// <summary>Gets or sets the Direction changes travel between this server and that one.</summary>
     public ServerMode Mode { get; set; } = ServerMode.Pull;
@@ -84,20 +52,11 @@ public class SourceServer
     /// </summary>
     public int LinkTakeMaxStreams { get; set; }
 
-    /// <summary>
-    /// Gets or sets a per user stream limit for the whole entry.
-    /// <see cref="Jellyfin.Plugin.Zooid.Configuration.PluginConfiguration.SanitizeValues"/> moves it onto every user mapping that sets none.
-    /// </summary>
-    public int LinkMaxStreamsPerUser { get; set; }
+    /// <summary>Gets or sets the most link streams one viewer on that server may hold at once, or 0 for no limit.</summary>
+    public int LinkMaxStreamsPerViewer { get; set; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether a user's own playback on this server counts toward the
-    /// limit their user mapping sets.
-    /// </summary>
-    public bool LinkCountOwnSessions { get; set; }
-
-    /// <summary>
-    /// Gets or sets a value indicating whether a file above a user's remote bitrate limit is refused,
+    /// Gets or sets a value indicating whether a file above the Plays as user's remote bitrate limit is refused,
     /// since a link streams the file as it is.
     /// </summary>
     public bool LinkHonorBitrateLimit { get; set; }
@@ -119,47 +78,8 @@ public class SourceServer
     public long GetLinkStreamSpeedBytes(bool scheduled)
         => RateUtilities.MbpsToBytesPerSecond(scheduled ? LinkScheduledStreamSpeedMbps : LinkStreamSpeedMbps);
 
-    /// <summary>
-    /// Reads the most a link stream or cache download for one user is sent at, the lower of this entry's speed and that user mapping's speed.
-    /// </summary>
-    /// <param name="scheduled">Whether the bandwidth schedule's hours apply at this moment.</param>
-    /// <param name="localUserId">The user here the stream runs as, or null for none.</param>
-    /// <returns>The rate in bytes per second, or 0 for no limit.</returns>
-    public long GetLinkStreamSpeedBytes(bool scheduled, Guid? localUserId)
-    {
-        var server = GetLinkStreamSpeedBytes(scheduled);
-        var user = RateUtilities.MbpsToBytesPerSecond(MappingForLocalUser(localUserId)?.LinkStreamSpeedMbps ?? 0);
-        return server > 0 && user > 0 ? Math.Min(server, user) : Math.Max(server, user);
-    }
-
-    /// <summary>
-    /// Reads the most link streams one user here may hold at once, from that user's mapping and never above the entry's total.
-    /// </summary>
-    /// <param name="localUserId">The user here the stream runs as.</param>
-    /// <returns>The limit, or 0 for no limit.</returns>
-    public int GetLinkMaxStreamsFor(Guid? localUserId)
-    {
-        var perUser = Math.Max(0, MappingForLocalUser(localUserId)?.LinkMaxStreams ?? 0);
-        var total = Math.Max(0, LinkMaxStreams);
-        return total > 0 && (perUser == 0 || perUser > total) ? total : perUser;
-    }
-
-    /// <summary>Finds the enabled user mapping for a user on this server.</summary>
-    private UserMapping? MappingForLocalUser(Guid? localUserId)
-        => localUserId is { } user
-            ? UserMappings?.FirstOrDefault(m => m.IsEnabled && Guid.TryParse(m.LocalUserId, out var id) && id == user)
-            : null;
-
-    /// <summary>
-    /// Gets or sets this server's user that streams for unmapped users of that server. Empty refuses them.
-    /// </summary>
-    public string LinkFallbackUserId { get; set; } = string.Empty;
-
     /// <summary>Gets or sets the library mappings between that server and this one.</summary>
     public List<LibraryMapping> LibraryMappings { get; set; } = new();
-
-    /// <summary>Gets or sets the user mappings between that server and this one.</summary>
-    public List<UserMapping> UserMappings { get; set; } = new();
 
     /// <summary>Gets or sets the other server's identity, set when the two connect.</summary>
     public ConnectionIdentity? Identity { get; set; }
@@ -223,43 +143,10 @@ public class SourceServer
     [JsonIgnore]
     public bool OffersLinks => IsEnabled && AllowLinking && Mode is ServerMode.Push or ServerMode.Sync;
 
-    /// <summary>Gets the URL the browser should use for images from this peer.</summary>
-    [XmlIgnore]
-    [JsonIgnore]
-    public string BrowserUrl => !string.IsNullOrEmpty(ExternalUrl) ? ExternalUrl : Url;
-
     /// <summary>Returns the enabled library mappings of this peer as a fresh list.</summary>
     /// <returns>The enabled mappings.</returns>
     public List<LibraryMapping> GetEnabledLibraryMappings()
         => LibraryMappings?.Where(m => m.IsEnabled).ToList() ?? new List<LibraryMapping>();
-
-    /// <summary>Gets a value indicating whether the key belongs to a standard user.</summary>
-    [XmlIgnore]
-    [JsonIgnore]
-    public bool IsStandardUser => string.Equals(AccessLevel, StandardUserAccess, StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>Returns the enabled user mappings of this peer as a fresh list.</summary>
-    /// <returns>The enabled mappings.</returns>
-    public List<UserMapping> GetEnabledUserMappings()
-        => UserMappings?.Where(m => m.IsEnabled && MaySyncUser(m.SourceUserId)).ToList() ?? new List<UserMapping>();
-
-    /// <summary>Whether a source user may be synced, which a standard user's key limits to that user.</summary>
-    /// <param name="sourceUserId">The user's id on the source.</param>
-    /// <returns><c>true</c> when the user may be synced.</returns>
-    public bool MaySyncUser(string? sourceUserId)
-    {
-        if (!IsStandardUser)
-        {
-            return true;
-        }
-
-        if (!Guid.TryParse(AuthenticatedUserId, out var self))
-        {
-            return true;
-        }
-
-        return Guid.TryParse(sourceUserId, out var source) && source == self;
-    }
 
     /// <summary>Makes a new entry key.</summary>
     /// <returns>A 32 character hex key.</returns>

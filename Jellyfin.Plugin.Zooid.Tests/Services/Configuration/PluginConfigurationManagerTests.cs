@@ -11,12 +11,11 @@ using Xunit;
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Configuration;
 
 /// <summary>
-/// The manager must hand back a typed API Key as it is, decrypt a stored one, and name this server.
+/// The manager must refuse missing services and name this server.
 /// </summary>
 public sealed class PluginConfigurationManagerTests : IDisposable
 {
     private readonly string _tempDir;
-    private readonly SecretProtector _secrets;
     private readonly ServerConfiguration _serverConfiguration = new();
     private readonly PluginConfigurationManager _manager;
 
@@ -27,8 +26,7 @@ public sealed class PluginConfigurationManagerTests : IDisposable
     {
         _tempDir = Path.Combine(Path.GetTempPath(), "zooid-configmanager-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_tempDir);
-        _secrets = ClientSecretKeys.Protector(_tempDir);
-        _manager = new PluginConfigurationManager(Paths(), ServerConfig(), _secrets);
+        _manager = new PluginConfigurationManager(Paths(), ServerConfig());
     }
 
     /// <inheritdoc/>
@@ -51,24 +49,8 @@ public sealed class PluginConfigurationManagerTests : IDisposable
     [Fact]
     public void Constructor_MissingDependency_Throws()
     {
-        Assert.Throws<ArgumentNullException>(() => new PluginConfigurationManager(null!, ServerConfig(), _secrets));
-        Assert.Throws<ArgumentNullException>(() => new PluginConfigurationManager(Paths(), null!, _secrets));
-        Assert.Throws<ArgumentNullException>(() => new PluginConfigurationManager(Paths(), ServerConfig(), null!));
-    }
-
-    /// <summary>
-    /// A stored key decrypts to the key that was saved, and a plain key comes back as it is.
-    /// True: a key saved before encryption was available still works.
-    /// False: an old plain key would be unreadable after an update.
-    /// </summary>
-    [Fact]
-    public void DecryptApiKey_StoredAndPlainKey_ReturnThePlainKey()
-    {
-        var stored = _secrets.Protect("the-api-key");
-
-        Assert.True(SecretProtector.IsProtected(stored));
-        Assert.Equal("the-api-key", _manager.DecryptApiKey(stored));
-        Assert.Equal("typed-plain", _manager.DecryptApiKey("typed-plain"));
+        Assert.Throws<ArgumentNullException>(() => new PluginConfigurationManager(null!, ServerConfig()));
+        Assert.Throws<ArgumentNullException>(() => new PluginConfigurationManager(Paths(), null!));
     }
 
     /// <summary>

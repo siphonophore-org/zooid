@@ -14,10 +14,10 @@ using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.ContentSync;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Tables;
 using Jellyfin.Plugin.Zooid.Utilities;
 using Siphonophore.Stolon;
-using MediaBrowser.Controller;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
@@ -41,7 +41,7 @@ public sealed class LinkCacheFiller : BackgroundService
     private readonly IServiceProvider _services;
     private readonly IPluginConfigurationManager _configManager;
     private readonly ISourceServerClientFactory _clientFactory;
-    private readonly IServerApplicationHost _applicationHost;
+    private readonly IdentityStore _identity;
     private readonly ISessionManager _sessionManager;
     private readonly ILibraryManager _libraryManager;
     private readonly ILogger<LinkCacheFiller> _logger;
@@ -62,7 +62,7 @@ public sealed class LinkCacheFiller : BackgroundService
     /// <param name="services">Resolves the content sync table on demand.</param>
     /// <param name="configManager">Reads the plugin configuration.</param>
     /// <param name="clientFactory">Builds clients for other servers.</param>
-    /// <param name="applicationHost">Names this server.</param>
+    /// <param name="identity">Gives this server's ID.</param>
     /// <param name="sessionManager">Raises the playback events that queue a file.</param>
     /// <param name="libraryManager">Finds the version played and the episodes ahead.</param>
     /// <param name="logger">Writes log entries.</param>
@@ -72,7 +72,7 @@ public sealed class LinkCacheFiller : BackgroundService
         IServiceProvider services,
         IPluginConfigurationManager configManager,
         ISourceServerClientFactory clientFactory,
-        IServerApplicationHost applicationHost,
+        IdentityStore identity,
         ISessionManager sessionManager,
         ILibraryManager libraryManager,
         ILogger<LinkCacheFiller> logger)
@@ -82,7 +82,7 @@ public sealed class LinkCacheFiller : BackgroundService
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configManager);
         ArgumentNullException.ThrowIfNull(clientFactory);
-        ArgumentNullException.ThrowIfNull(applicationHost);
+        ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(sessionManager);
         ArgumentNullException.ThrowIfNull(libraryManager);
         ArgumentNullException.ThrowIfNull(logger);
@@ -91,7 +91,7 @@ public sealed class LinkCacheFiller : BackgroundService
         _services = services;
         _configManager = configManager;
         _clientFactory = clientFactory;
-        _applicationHost = applicationHost;
+        _identity = identity;
         _sessionManager = sessionManager;
         _libraryManager = libraryManager;
         _logger = logger;
@@ -386,9 +386,9 @@ public sealed class LinkCacheFiller : BackgroundService
         {
             using var response = await client.OpenPeerStreamAsync(
                 fill.LinkId,
-                _applicationHost.SystemId,
+                _identity.ServerId(),
                 new LinkGrant(fill.UserId, fill.UserId is null),
-                LinkAccess.SourceUserFor(server, fill.UserId),
+                LinkViewer.IdFor(server, fill.UserId),
                 null,
                 false,
                 true,

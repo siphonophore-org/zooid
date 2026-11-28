@@ -56,21 +56,6 @@ public static class PluginConfigurationExtensions
         return config.Servers?.FirstOrDefault(s => string.Equals(s.Key, key, StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>Finds a server entry by the server's own ID.</summary>
-    /// <param name="config">The plugin settings to read.</param>
-    /// <param name="serverId">The Jellyfin server id, as a peer names itself.</param>
-    /// <returns>The entry, or null when no entry has that id.</returns>
-    public static SourceServer? FindServerById(this PluginConfiguration config, string? serverId)
-    {
-        ArgumentNullException.ThrowIfNull(config);
-        if (string.IsNullOrEmpty(serverId))
-        {
-            return null;
-        }
-
-        return config.Servers?.FirstOrDefault(s => string.Equals(s.ServerId, serverId, StringComparison.OrdinalIgnoreCase));
-    }
-
     /// <summary>
     /// Resolves the server a sync row came from. A row that carries no key belongs to the first source.
     /// </summary>
@@ -89,17 +74,6 @@ public static class PluginConfigurationExtensions
     {
         ArgumentNullException.ThrowIfNull(config);
         return config.GetPullServers().SelectMany(s => s.GetEnabledLibraryMappings()).ToList();
-    }
-
-    /// <summary>
-    /// Returns the enabled user mappings of every source, in Rank order.
-    /// </summary>
-    /// <param name="config">The plugin settings to read.</param>
-    /// <returns>The enabled mappings across all sources, never null.</returns>
-    public static List<UserMapping> GetEnabledUserMappings(this PluginConfiguration config)
-    {
-        ArgumentNullException.ThrowIfNull(config);
-        return config.GetPullServers().SelectMany(s => s.GetEnabledUserMappings()).ToList();
     }
 
     /// <summary>

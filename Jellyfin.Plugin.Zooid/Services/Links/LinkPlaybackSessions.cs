@@ -6,10 +6,11 @@ using System.Text;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Peer;
+using Jellyfin.Plugin.Zooid.Services.Catalog;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Siphonophore.Stolon;
-using MediaBrowser.Controller;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Session;
 using MediaBrowser.Model.Session;
@@ -19,8 +20,8 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Zooid.Services.Links;
 
 /// <summary>
-/// Shows playback of a link on this server, the source, as a session under the client name Zooid,
-/// so the dashboard lists it and Jellyfin updates played state for the user it streams as. A stop report
+/// Shows playback of a link on this server, the source, as a session under the client name Zooid and the
+/// connection's Plays as user, so the dashboard lists it and Jellyfin updates played state for that user. A stop report
 /// leaves the session idle, and <see cref="SweepAsync"/> stops and removes sessions that get no reports.
 /// </summary>
 [PluginService(ServiceLifetime.Singleton)]
@@ -29,9 +30,10 @@ public sealed class LinkPlaybackSessions
     private readonly ISessionManager _sessionManager;
     private readonly ILibraryManager _libraryManager;
     private readonly IUserManager _userManager;
+    private readonly CatalogService _catalog;
     private readonly IPluginConfigurationManager _configManager;
     private readonly ISourceServerClientFactory _clientFactory;
-    private readonly IServerApplicationHost _applicationHost;
+    private readonly IdentityStore _identity;
     private readonly ILogger<LinkSessionController> _controllerLogger;
 
     /// <summary>
@@ -39,26 +41,29 @@ public sealed class LinkPlaybackSessions
     /// </summary>
     /// <param name="sessionManager">Holds the sessions and takes the playback reports.</param>
     /// <param name="libraryManager">Finds the item a report names.</param>
-    /// <param name="userManager">Finds the user a report streams as.</param>
+    /// <param name="userManager">Finds the Plays as user.</param>
+    /// <param name="catalog">Knows which libraries each connection is offered, and its Plays as user.</param>
     /// <param name="configManager">Reads the plugin configuration.</param>
     /// <param name="clientFactory">Builds clients for other servers.</param>
-    /// <param name="applicationHost">Names this server.</param>
+    /// <param name="identity">Gives this server's ID.</param>
     /// <param name="controllerLogger">Writes log entries for the sessions and their controllers.</param>
     public LinkPlaybackSessions(
         ISessionManager sessionManager,
         ILibraryManager libraryManager,
         IUserManager userManager,
+        CatalogService catalog,
         IPluginConfigurationManager configManager,
         ISourceServerClientFactory clientFactory,
-        IServerApplicationHost applicationHost,
+        IdentityStore identity,
         ILogger<LinkSessionController> controllerLogger)
     {
         _clientFactory = clientFactory;
-        _applicationHost = applicationHost;
+        _identity = identity;
         _controllerLogger = controllerLogger;
         _sessionManager = sessionManager;
         _libraryManager = libraryManager;
         _userManager = userManager;
+        _catalog = catalog;
         _configManager = configManager;
     }
 
@@ -87,25 +92,31 @@ public sealed class LinkPlaybackSessions
             return $"linking is not allowed for {peer.DisplayName} here";
         }
 
-        if (!Guid.TryParse(report.ItemId, out var itemId) || _libraryManager.GetItemById(itemId) is not { } item)
+        if (!Guid.TryParse(report.ItemId, out var itemId) || _libraryManager.GetItemById(itemId) is not { } item || !_catalog.IsOffered(peer, item.Id))
         {
             return "no such item here";
-        }
-
-        if (LinkPolicy.UserFor(peer, report.UserId, report.SourceUserId) is not { } userId || _userManager.GetUserById(userId) is not { } user)
-        {
-            return "the user is not mapped to a user here";
-        }
-
-        // A report may only move played state the user could reach here.
-        if (!item.IsVisible(user))
-        {
-            return "the user cannot see that item here";
         }
 
         if (string.IsNullOrWhiteSpace(report.SessionKey))
         {
             return "the report names no session";
+        }
+
+        // With no Plays as user there is nobody to show the session under.
+        if (_catalog.PlaysAsId(peer) is not { } userId)
+        {
+            return null;
+        }
+
+        if (_userManager.GetUserById(userId) is not { } user)
+        {
+            return "the Plays as user for that server is missing here";
+        }
+
+        // A report may only move played state the Plays as user could reach here.
+        if (!item.IsVisible(user))
+        {
+            return "the Plays as user cannot see that item here";
         }
 
         var session = await _sessionManager.LogSessionActivity(
@@ -116,7 +127,7 @@ public sealed class LinkPlaybackSessions
             remoteEndPoint,
             user).ConfigureAwait(false);
 
-        var (controller, isNew) = session.EnsureController<LinkSessionController>(_ => new LinkSessionController(peer.Key, report.SessionKey, _configManager, _clientFactory, _applicationHost, _controllerLogger)).ToValueTuple();
+        var (controller, isNew) = session.EnsureController<LinkSessionController>(_ => new LinkSessionController(peer.Key, report.SessionKey, _configManager, _clientFactory, _identity, _controllerLogger)).ToValueTuple();
         (controller as LinkSessionController)?.Touch();
         if (isNew)
         {
@@ -250,25 +261,18 @@ public sealed class LinkPlaybackSessions
     }
 
     /// <summary>
-    /// The name a viewer's session shows under here, their client and their user on the linking server,
-    /// as in <c>Jellyfin Web (Joe)</c>. A linking server that sends no user name is named instead.
+    /// The name a viewer's session shows under here, the connection's name and the client type it plays on,
+    /// as in <c>Lake House (Android TV)</c>.
     /// </summary>
     /// <param name="peer">The linking server.</param>
-    /// <param name="report">The playback report that names the client and the user.</param>
+    /// <param name="report">The playback report that names the client type.</param>
     /// <returns>The device name.</returns>
     public static string DeviceName(SourceServer peer, PeerPlaybackReport report)
     {
         ArgumentNullException.ThrowIfNull(peer);
         ArgumentNullException.ThrowIfNull(report);
-        var client = Clean(report.ClientName);
-        var user = Clean(report.UserName);
-        return (client.Length, user.Length) switch
-        {
-            ( > 0, > 0) => $"{client} ({user})",
-            (_, > 0) => $"{peer.DisplayName} ({user})",
-            ( > 0, _) => $"{peer.DisplayName} (Zooid, {client})",
-            _ => $"{peer.DisplayName} (Zooid)"
-        };
+        var client = Clean(report.ClientType);
+        return $"{peer.DisplayName} ({(client.Length > 0 ? client : LinkPolicy.ClientName)})";
     }
 
     /// <summary>Holds a name from another server to one plain line of 64 characters.</summary>

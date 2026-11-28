@@ -7,6 +7,7 @@ using Jellyfin.Plugin.Zooid.Api;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Models.Queue;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Services.Database;
 using Jellyfin.Plugin.Zooid.Services.Peer;
 using Jellyfin.Plugin.Zooid.Services.Providers;
@@ -381,8 +382,7 @@ public sealed class HintPipelineTests : IDisposable
         var peer = Origin();
         peer.Mode = ServerMode.Sync;
         _config.Configuration.Servers.Add(peer);
-        var (host, hostStub) = InterfaceStub.Create<MediaBrowser.Controller.IServerApplicationHost>();
-        hostStub.Answer("get_SystemId", _ => "me");
+        var host = TestIdentity.Create();
         var worker = new OutboundHintWorker(_outbound, _config, null!, null!, null!, new HintSuppression(), null!, NullLogger<OutboundHintWorker>.Instance);
         var publisher = new LocalHintPublisher(_config, _outbound, _versions, worker, host, NullLogger<LocalHintPublisher>.Instance);
         var echoing = "Echo " + Guid.NewGuid().ToString("N");
@@ -557,7 +557,6 @@ public sealed class HintPipelineTests : IDisposable
         Key = "origin",
         Name = "Origin",
         Url = "http://origin:8096",
-        ServerId = OriginId,
         Identity = new ConnectionIdentity { ServerId = OriginId, Accepted = true },
         LibraryMappings =
         {

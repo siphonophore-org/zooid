@@ -27,7 +27,7 @@ public sealed class ConfigurationControllerPeopleSyncTests : IDisposable
     /// <summary>
     /// Initializes a new instance of the <see cref="ConfigurationControllerPeopleSyncTests"/> class, with one peer.
     /// </summary>
-    public ConfigurationControllerPeopleSyncTests() => _harness.AddPeer().ExternalUrl = "https://peer.example";
+    public ConfigurationControllerPeopleSyncTests() => _harness.AddPeer();
 
     /// <inheritdoc/>
     public void Dispose() => _harness.Dispose();
@@ -64,7 +64,7 @@ public sealed class ConfigurationControllerPeopleSyncTests : IDisposable
 
         var dto = Assert.IsType<PeopleSyncItemDto>(Assert.IsType<OkObjectResult>(result.Result).Value);
         Assert.Equal((row.Id, "Someone", "Errored"), (dto.Id, dto.PersonName, dto.Status));
-        Assert.Equal(("{\"Overview\":\"Bio\"}", "https://peer.example", "peer"), (dto.SourceMetadataValue, dto.SourceServerUrl, dto.ServerKey));
+        Assert.Equal(("{\"Overview\":\"Bio\"}", "http://127.0.0.1:8096", "peer"), (dto.SourceMetadataValue, dto.SourceServerUrl, dto.ServerKey));
     }
 
     /// <summary>
@@ -131,7 +131,7 @@ public sealed class ConfigurationControllerPeopleSyncTests : IDisposable
 
         var page = Assert.IsType<PagedResult<PeopleSyncItemDto>>(Assert.IsType<OkObjectResult>(result.Result).Value);
         Assert.Equal((total, rows), (page.TotalCount, page.Items.Count));
-        Assert.All(page.Items, i => Assert.Equal("https://peer.example", i.SourceServerUrl));
+        Assert.All(page.Items, i => Assert.Equal("http://127.0.0.1:8096", i.SourceServerUrl));
     }
 
     /// <summary>

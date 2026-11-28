@@ -52,7 +52,7 @@ public sealed class PeerControllerTests : IDisposable
         var result = _harness.PeerRoutes().GetCapabilities();
 
         var body = Assert.IsType<PeerCapabilities>(Assert.IsType<OkObjectResult>(result.Result).Value);
-        Assert.Equal((ControllerTestHarness.ThisServerId, "0.0.0-test"), (body.ServerId, body.PluginVersion));
+        Assert.Equal((_harness.Identity.ServerId(), "0.0.0-test"), (body.ServerId, body.PluginVersion));
         Assert.Equal((HintProtocol.ProtocolVersion, HintProtocol.MinProtocolVersion), (body.ProtocolVersion, body.MinProtocolVersion));
         Assert.Equal(new[] { "People", "Content" }, body.Accepts);
         Assert.Empty(body.Features);
@@ -120,7 +120,7 @@ public sealed class PeerControllerTests : IDisposable
         var result = controller.Status(named);
 
         var body = Assert.IsType<QueueStatusResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
-        Assert.Equal(ControllerTestHarness.ThisServerId, body.ServerId);
+        Assert.Equal(_harness.Identity.ServerId(), body.ServerId);
         Assert.Equal(PeerId + ":1", Assert.Single(body.Inbound).HintId);
         Assert.Equal(PeerId + ":2", Assert.Single(body.CompletedHints).HintId);
     }
@@ -174,6 +174,22 @@ public sealed class PeerControllerTests : IDisposable
         var result = controller.Queue(new QueueRequest { SenderServerId = PeerId, Items = { Hint("1"), bad! } });
 
         Assert.IsType<BadRequestObjectResult>(result.Result);
+        Assert.Equal(0, _harness.Inbound.Count());
+    }
+
+    /// <summary>
+    /// A batch that names a sender other than the connection that signed it is refused whole.
+    /// True: one connection cannot pass its hints off as another server's.
+    /// False: a peer could queue hints in another server's name.
+    /// </summary>
+    [Fact]
+    public void Queue_SenderOtherThanTheSigner_IsRefused()
+    {
+        var controller = PairedRoutes();
+
+        var result = controller.Queue(new QueueRequest { SenderServerId = "ffffffffffffffffffffffffffffffff", Items = { Hint("1") } });
+
+        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<ObjectResult>(result.Result).StatusCode);
         Assert.Equal(0, _harness.Inbound.Count());
     }
 

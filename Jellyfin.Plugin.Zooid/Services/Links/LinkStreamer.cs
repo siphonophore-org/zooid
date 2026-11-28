@@ -10,8 +10,8 @@ using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Siphonophore.Stolon;
-using MediaBrowser.Controller;
 using MediaBrowser.Model.Net;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -42,7 +42,7 @@ public sealed class LinkStreamer
 
     private readonly IPluginConfigurationManager _configManager;
     private readonly ISourceServerClientFactory _clientFactory;
-    private readonly IServerApplicationHost _applicationHost;
+    private readonly IdentityStore _identity;
     private readonly ILinkAccess _access;
     private readonly LinkGrants _grants;
     private readonly LinkHealth _health;
@@ -55,7 +55,7 @@ public sealed class LinkStreamer
     /// </summary>
     /// <param name="configManager">Reads the plugin configuration.</param>
     /// <param name="clientFactory">Builds clients for other servers.</param>
-    /// <param name="applicationHost">Names this server.</param>
+    /// <param name="identity">Gives this server's ID.</param>
     /// <param name="access">Picks the server a link streams from.</param>
     /// <param name="grants">The plays in progress.</param>
     /// <param name="health">Remembers which servers did not answer.</param>
@@ -64,13 +64,13 @@ public sealed class LinkStreamer
     public LinkStreamer(
         IPluginConfigurationManager configManager,
         ISourceServerClientFactory clientFactory,
-        IServerApplicationHost applicationHost,
+        IdentityStore identity,
         ILinkAccess access,
         LinkGrants grants,
         LinkHealth health,
         ILogger<LinkStreamer> logger,
         LinkCache cache)
-        : this(configManager, clientFactory, applicationHost, access, grants, health, logger, StallTimeout, cache)
+        : this(configManager, clientFactory, identity, access, grants, health, logger, StallTimeout, cache)
     {
     }
 
@@ -79,7 +79,7 @@ public sealed class LinkStreamer
     /// </summary>
     /// <param name="configManager">Reads the plugin configuration.</param>
     /// <param name="clientFactory">Builds clients for other servers.</param>
-    /// <param name="applicationHost">Names this server.</param>
+    /// <param name="identity">Gives this server's ID.</param>
     /// <param name="access">Picks the server a link streams from.</param>
     /// <param name="grants">The plays in progress.</param>
     /// <param name="health">Remembers which servers did not answer.</param>
@@ -89,7 +89,7 @@ public sealed class LinkStreamer
     public LinkStreamer(
         IPluginConfigurationManager configManager,
         ISourceServerClientFactory clientFactory,
-        IServerApplicationHost applicationHost,
+        IdentityStore identity,
         ILinkAccess access,
         LinkGrants grants,
         LinkHealth health,
@@ -100,7 +100,7 @@ public sealed class LinkStreamer
         _cache = cache;
         _configManager = configManager;
         _clientFactory = clientFactory;
-        _applicationHost = applicationHost;
+        _identity = identity;
         _access = access;
         _grants = grants;
         _health = health;
@@ -431,7 +431,7 @@ public sealed class LinkStreamer
         clients.Add(client);
         try
         {
-            var response = await client.OpenPeerStreamAsync(route.ItemId, _applicationHost.SystemId, grant, LinkAccess.SourceUserFor(server, grant.UserId), range, head, false, aborted).ConfigureAwait(false);
+            var response = await client.OpenPeerStreamAsync(route.ItemId, _identity.ServerId(), grant, LinkViewer.IdFor(server, grant.UserId), range, head, false, aborted).ConfigureAwait(false);
             _health.Answered(server.Key);
             if (!response.IsSuccessStatusCode)
             {

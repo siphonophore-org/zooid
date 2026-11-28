@@ -148,10 +148,18 @@ public sealed class CatalogService
     /// <param name="server">The connection's entry.</param>
     /// <returns>The user, or null when none is set, which reads everything offered.</returns>
     public User? PlaysAs(SourceServer server)
+        => PlaysAsId(server) is { } userId ? _users.GetUserById(userId) : null;
+
+    /// <summary>
+    /// Gets the ID of the local user a connection's reads and plays show under, whether or not that user still exists.
+    /// </summary>
+    /// <param name="server">The connection's entry.</param>
+    /// <returns>The user's ID, or null when none is set.</returns>
+    public Guid? PlaysAsId(SourceServer server)
     {
         ArgumentNullException.ThrowIfNull(server);
         var id = server.PlaysAsUserId.Length > 0 ? server.PlaysAsUserId : _config.Configuration.PlaysAsUserId;
-        return Guid.TryParse(id, out var userId) ? _users.GetUserById(userId) : null;
+        return Guid.TryParse(id, out var userId) && userId != Guid.Empty ? userId : null;
     }
 
     /// <summary>

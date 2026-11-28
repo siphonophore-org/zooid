@@ -115,6 +115,22 @@ public sealed class HintTriageTests : IDisposable
     }
 
     /// <summary>
+    /// A hint whose origin is any server but the connection that signed it is refused, whatever else it carries.
+    /// True: one connection cannot pass a change off as another server's, since no connection forwards for another.
+    /// False: a peer could apply edits here in the name of a server it does not speak for.
+    /// </summary>
+    [Fact]
+    public void Assess_OriginOtherThanTheSigner_IsInvalid()
+    {
+        var hint = Hint(HintKind.Content);
+        hint.OriginServerId = "ffffffffffffffffffffffffffffffff";
+
+        var assessment = Assess(hint);
+
+        Assert.Equal((HintCode.Invalid, "a hint's origin must be the connection that signed it"), (assessment.Code, assessment.Reason));
+    }
+
+    /// <summary>
     /// The sender's id matches the hint's origin, version, and hint id in any case.
     /// True: a peer that spells its id in upper case is still recognised as itself.
     /// False: every hint from that peer is refused as forged.

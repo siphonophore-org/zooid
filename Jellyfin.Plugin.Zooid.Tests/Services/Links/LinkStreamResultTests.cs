@@ -3,7 +3,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Services.Links;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
-using MediaBrowser.Controller;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Abstractions;
@@ -75,8 +74,7 @@ public sealed class LinkStreamResultTests
 
     private static LinkStreamer Streamer(out InterfaceStub access)
     {
-        var (host, hostStub) = InterfaceStub.Create<IServerApplicationHost>();
-        hostStub.Answer("get_SystemId", _ => "this-server");
+        var host = TestIdentity.Create();
         var (chooser, chooserStub) = InterfaceStub.Create<ILinkAccess>();
         chooserStub.Answer(nameof(ILinkAccess.ChooseAsync), _ => Task.FromResult(new LinkChoice(null, "no server holds the file")));
         access = chooserStub;

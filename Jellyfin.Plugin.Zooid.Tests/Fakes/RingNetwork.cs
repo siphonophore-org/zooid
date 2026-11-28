@@ -6,6 +6,7 @@ using Jellyfin.Plugin.Zooid.Models.Common;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.ContentSync;
 using Jellyfin.Plugin.Zooid.Models.Queue;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Tables;
 using Jellyfin.Plugin.Zooid.Services.Queue;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -30,11 +31,13 @@ public sealed class RingNetwork : IDisposable
         // Stamps are bounded to the present, so the simulated clock runs in the past.
         var start = DateTime.UtcNow.AddHours(-6);
         _clock = new DateTime(start.Year, start.Month, start.Day, start.Hour, start.Minute, start.Second, DateTimeKind.Utc);
-        var index = 0;
-        foreach (var name in names)
+        var named = names.ToList();
+
+        // Servers are given IDs in name order, so a tie between two edits settles the same way every run.
+        var identities = named.Select(_ => TestIdentity.Create()).OrderBy(i => i.ServerId(), StringComparer.Ordinal).ToList();
+        for (var i = 0; i < named.Count; i++)
         {
-            index++;
-            _servers[name] = new RingServer(name, ServerIdFor(index));
+            _servers[named[i]] = new RingServer(named[i], identities[i]);
         }
     }
 
@@ -283,7 +286,7 @@ public sealed class RingNetwork : IDisposable
         from.Outbound.Delete(row.Id);
         Delivered++;
         var to = _servers[row.PeerKey];
-        var origin = to.Config.Configuration.Servers.FirstOrDefault(s => s.Pulls && string.Equals(s.ServerId, from.Id, StringComparison.OrdinalIgnoreCase));
+        var origin = to.Config.Configuration.Servers.FirstOrDefault(s => s.Pulls && string.Equals(s.PeerId, from.Id, StringComparison.OrdinalIgnoreCase));
         if (origin is null)
         {
             return HintCode.NotMapped;
@@ -418,7 +421,7 @@ public sealed class RingNetwork : IDisposable
         }
 
         var localKey = x.MetadataKey(path);
-        var decision = x.Resolver.Decide(HintKind.Metadata, localKey, peerVersion is null ? null : new ObjectVersion { Kind = HintKind.Metadata, Key = localKey, ServerId = peerVersion.ServerId, Timestamp = peerVersion.Timestamp }, entry.ServerId);
+        var decision = x.Resolver.Decide(HintKind.Metadata, localKey, peerVersion is null ? null : new ObjectVersion { Kind = HintKind.Metadata, Key = localKey, ServerId = peerVersion.ServerId, Timestamp = peerVersion.Timestamp }, entry.PeerId);
         if (decision == VersionDecision.Keep)
         {
             x.Resolver.ClearPending(HintKind.Metadata, localKey);
@@ -568,7 +571,6 @@ public sealed class RingNetwork : IDisposable
     }
 
     /// <summary>Builds a 32 character server id whose order follows the server's position, so a tie goes to the later server.</summary>
-    private static string ServerIdFor(int index) => index.ToString("x2", CultureInfo.InvariantCulture) + new string('e', 30);
 }
 
 /// <summary>A hand edit that is stamped and gathering, waiting for Send changes after to end.</summary>
@@ -589,16 +591,16 @@ public sealed class RingServer : IDisposable
     /// Initializes a new instance of the <see cref="RingServer"/> class.
     /// </summary>
     /// <param name="name">The server's name, which is also the entry key its peers know it by.</param>
-    /// <param name="id">The server's id.</param>
-    public RingServer(string name, string id)
+    /// <param name="identity">The server's identity.</param>
+    public RingServer(string name, IdentityStore identity)
     {
         Name = name;
-        Id = id;
+        Id = identity.ServerId();
         Config = QueueSamples.Config();
         Versions = new VersionStore(_db.Provider, NullLogger<VersionStore>.Instance);
         Outbound = new OutboundHintStore(_db.Provider, NullLogger<OutboundHintStore>.Instance);
         Content = new ContentSyncTableManager(_db.Provider, NullLogger<ContentSyncTableManager>.Instance);
-        var host = QueueSamples.Host(id);
+        var host = identity;
         var worker = new OutboundHintWorker(Outbound, Config, null!, null!, null!, new HintSuppression(), null!, NullLogger<OutboundHintWorker>.Instance);
         Publisher = new LocalHintPublisher(Config, Outbound, Versions, worker, host, NullLogger<LocalHintPublisher>.Instance, links: null, content: Content);
         Triage = new HintTriage(Config, _local, Versions);
@@ -663,8 +665,7 @@ public sealed class RingServer : IDisposable
                 Key = peer.Name,
                 Name = "Server " + peer.Name,
                 Url = "http://" + peer.Name.ToLowerInvariant() + ":8096",
-                Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = true },
-                ServerId = peer.Id,
+                Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { ServerId = peer.Id, Accepted = true },
                 Mode = sends ? ServerMode.Push : ServerMode.Pull,
                 LibraryMappings = { new LibraryMapping { SourceLibraryId = "lib", SourceRootPath = RingNetwork.Root, LocalLibraryId = "lib", LocalRootPath = RingNetwork.Root } }
             };
