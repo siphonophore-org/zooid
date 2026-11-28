@@ -20,15 +20,6 @@ public class ConnectionIdentity
     /// <summary>Gets or sets its role.</summary>
     public ServerRole Role { get; set; } = ServerRole.Server;
 
-    /// <summary>Gets or sets the connection's rekey counter.</summary>
-    public int Counter { get; set; }
-
-    /// <summary>Gets or sets the counter before the last rekey, accepted until <see cref="PreviousCounterUntilUtc"/>, or -1 for none.</summary>
-    public int PreviousCounter { get; set; } = -1;
-
-    /// <summary>Gets or sets when the previous counter stops working, in UTC.</summary>
-    public System.DateTime? PreviousCounterUntilUtc { get; set; }
-
     /// <summary>Gets or sets a value indicating whether this server's admin accepted the connection.</summary>
     public bool Accepted { get; set; }
 }

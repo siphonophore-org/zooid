@@ -29,16 +29,15 @@ public sealed class PairKeyCache
     /// </summary>
     /// <param name="serverId">The other server's ID.</param>
     /// <param name="exchangePublicKey">Its key exchange public key.</param>
-    /// <param name="counter">The rekey counter.</param>
     /// <param name="use">The key's use, such as <see cref="PairKeys.Requests"/>.</param>
     /// <returns>The key, or null when the other key is not usable.</returns>
-    public byte[]? Get(string serverId, string exchangePublicKey, int counter, string use)
+    public byte[]? Get(string serverId, string exchangePublicKey, string use)
     {
         ArgumentException.ThrowIfNullOrEmpty(serverId);
         ArgumentException.ThrowIfNullOrEmpty(exchangePublicKey);
         var identity = _identity.Get();
         var mine = PublicIdentity.Of(identity).ServerId;
-        var cacheKey = string.Join('|', mine, serverId, exchangePublicKey, counter, use);
+        var cacheKey = string.Join('|', mine, serverId, exchangePublicKey, use);
         if (_keys.TryGetValue(cacheKey, out var known))
         {
             return known;
@@ -50,7 +49,7 @@ public sealed class PairKeyCache
             return null;
         }
 
-        var key = PairKeys.Derive(shared, mine, serverId, counter, use);
+        var key = PairKeys.Derive(shared, mine, serverId, use);
         _keys[cacheKey] = key;
         return key;
     }

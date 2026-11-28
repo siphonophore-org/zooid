@@ -430,7 +430,7 @@ public sealed class PeerTransportSecurityTests : IDisposable
         var http = new DefaultHttpContext { RequestServices = services };
         if (signed)
         {
-            http.Items[ZooidSignedFilter.ConnectionItem] = new Jellyfin.Plugin.Zooid.Services.Connections.ConnectionKeys(OriginId, string.Empty, string.Empty, string.Empty, 0, null, true, true, Array.Empty<string>());
+            http.Items[ZooidSignedFilter.ConnectionItem] = new Jellyfin.Plugin.Zooid.Services.Connections.ConnectionKeys(OriginId, string.Empty, string.Empty, string.Empty, true, true, Array.Empty<string>());
         }
 
         return new PeerController(config, null!, null!, null!, null!, null!, null!, null!, null!, null!, NullLogger<PeerController>.Instance)

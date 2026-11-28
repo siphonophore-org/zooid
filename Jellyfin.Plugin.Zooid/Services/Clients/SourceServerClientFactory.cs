@@ -18,7 +18,6 @@ public class SourceServerClientFactory : ISourceServerClientFactory
     private readonly IHttpMessageHandlerFactory _handlers;
     private readonly ILoggerFactory _loggerFactory;
     private readonly IPluginConfigurationManager _configManager;
-    private readonly TimeProvider _time;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SourceServerClientFactory"/> class.
@@ -26,29 +25,25 @@ public class SourceServerClientFactory : ISourceServerClientFactory
     /// <param name="handlers">Builds the handler chains of the named HTTP clients, which carry the SSRF guard and the signing handler.</param>
     /// <param name="loggerFactory">Builds each client's logger.</param>
     /// <param name="configManager">Reads the plugin version.</param>
-    /// <param name="time">The clock, for the rekey overlap.</param>
     public SourceServerClientFactory(
         IHttpMessageHandlerFactory handlers,
         ILoggerFactory loggerFactory,
-        IPluginConfigurationManager configManager,
-        TimeProvider time)
+        IPluginConfigurationManager configManager)
     {
         ArgumentNullException.ThrowIfNull(handlers);
         ArgumentNullException.ThrowIfNull(loggerFactory);
         ArgumentNullException.ThrowIfNull(configManager);
-        ArgumentNullException.ThrowIfNull(time);
 
         _handlers = handlers;
         _loggerFactory = loggerFactory;
         _configManager = configManager;
-        _time = time;
     }
 
     /// <inheritdoc />
     public SourceServerClient Create(Models.Configuration.SourceServer server)
     {
         ArgumentNullException.ThrowIfNull(server);
-        if (ConfigConnectionDirectory.KeysOf(server, _time.GetUtcNow().UtcDateTime) is not { Accepted: true })
+        if (ConfigConnectionDirectory.KeysOf(server) is not { Accepted: true })
         {
             throw new ArgumentException($"Server '{server.DisplayName}' is not connected", nameof(server));
         }
@@ -61,7 +56,7 @@ public class SourceServerClientFactory : ISourceServerClientFactory
 
         // The named chain applies the private network rule again at connect time, when a name resolves.
         var inner = _handlers.CreateHandler(server.AllowPrivateNetwork ? SourceServerClient.HttpClientName : SourceServerClient.PublicHttpClientName);
-        var named = new ConnectionOptionHandler(() => ConfigConnectionDirectory.KeysOf(server, _time.GetUtcNow().UtcDateTime)) { InnerHandler = inner };
+        var named = new ConnectionOptionHandler(() => ConfigConnectionDirectory.KeysOf(server)) { InnerHandler = inner };
         var httpClient = new HttpClient(named, disposeHandler: false) { Timeout = SourceServerClient.AnswerLimit };
         return new SourceServerClient(
             _loggerFactory.CreateLogger<SourceServerClient>(),

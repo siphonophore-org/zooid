@@ -18,22 +18,18 @@ public sealed class PeerCaller
 {
     private readonly IHttpClientFactory _http;
     private readonly UrlChooser _urls;
-    private readonly TimeProvider _time;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PeerCaller"/> class.
     /// </summary>
     /// <param name="http">Builds the HTTP clients, which sign requests that name a connection.</param>
     /// <param name="urls">Picks which of a server's addresses to call.</param>
-    /// <param name="time">The clock, for the rekey overlap.</param>
-    public PeerCaller(IHttpClientFactory http, UrlChooser urls, TimeProvider time)
+    public PeerCaller(IHttpClientFactory http, UrlChooser urls)
     {
         ArgumentNullException.ThrowIfNull(http);
         ArgumentNullException.ThrowIfNull(urls);
-        ArgumentNullException.ThrowIfNull(time);
         _http = http;
         _urls = urls;
-        _time = time;
     }
 
     /// <summary>
@@ -52,7 +48,7 @@ public sealed class PeerCaller
         ArgumentNullException.ThrowIfNull(server);
         ArgumentNullException.ThrowIfNull(method);
         ArgumentException.ThrowIfNullOrEmpty(path);
-        var keys = ConfigConnectionDirectory.KeysOf(server, _time.GetUtcNow().UtcDateTime)
+        var keys = ConfigConnectionDirectory.KeysOf(server)
             ?? throw new InvalidOperationException("The server is not connected.");
         HttpRequestException? last = null;
         foreach (var (url, allowPrivate) in _urls.Order(server))
