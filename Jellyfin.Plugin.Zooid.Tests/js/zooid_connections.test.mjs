@@ -12,6 +12,7 @@ globalThis.setInterval = function () { return 1; };
 
 var DEN_ID = 'aaaabbbbccccddddeeeeffffgggghhhh';
 var LOFT_ID = 'iiiijjjjkkkkllllmmmmnnnnoooopppp';
+var ATTIC_ID = 'qqqqrrrrssssttttuuuuvvvvwwwwxxxx';
 
 // config
 // A config with two connections, Den first with one library mapping.
@@ -48,7 +49,7 @@ function overview(pending, blocked) {
         ],
         Pending: pending || [],
         Codes: [{ CodeId: 'c1', ExpiresUnix: 1900000000, AcceptOnUse: true, Used: false }],
-        Outgoing: [],
+        Outgoing: [{ ServerId: ATTIC_ID, Fingerprint: 'MMMM-NNNN-OOOO', Url: 'https://attic.example.com', LastAnswer: 'Waiting for the other server\'s admin to accept.', LastAskedUnix: 1800000000, ExpiresUnix: 1900000000 }],
         Blocked: blocked || []
     };
 }
@@ -178,6 +179,20 @@ test('withdrawing an open code deletes it', async function () {
     await settle(30);
     assert.equal(sent(opened, 'DELETE', 'Zooid/Connections/Codes/c1').length, 1);
     assert.equal(statusText(opened.view.querySelector('#connectionsStatus')), 'Join code withdrawn.');
+});
+
+test('a started join shows with its last answer, and can be tried again or withdrawn', async function () {
+    var opened = await openPage({ routes: { ['POST Zooid/Connections/Outgoing/' + ATTIC_ID + '/Retry']: { Status: 202, Message: 'Waiting for the other server\'s admin to accept.' } } });
+    var use = section(opened.view, 'Use a code');
+    assert.match(use.textContent, /attic\.example\.com/);
+    assert.match(use.textContent, /Waiting for the other server's admin to accept\./);
+    button(use, 'Try again').click();
+    await settle(30);
+    assert.equal(sent(opened, 'POST', 'Zooid/Connections/Outgoing/' + ATTIC_ID + '/Retry').length, 1);
+    button(use, 'Withdraw').click();
+    await settle(30);
+    assert.equal(sent(opened, 'DELETE', 'Zooid/Connections/Outgoing/' + ATTIC_ID).length, 1);
+    assert.equal(statusText(opened.view.querySelector('#connectionsStatus')), 'Join withdrawn.');
 });
 
 test('using a code posts the pasted code and the private network choice, and reports the answer', async function () {

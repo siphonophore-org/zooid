@@ -103,6 +103,30 @@ public sealed class IntroductionServiceTests : IDisposable
     }
 
     /// <summary>
+    /// A used ticket's nonce is kept only until the ticket runs out.
+    /// True: the list of used tickets stays small however many introductions are made.
+    /// False: every nonce would be kept forever.
+    /// </summary>
+    [Fact]
+    public async Task TicketJoin_UsedTicketRunsOut_NonceForgotten()
+    {
+        var (a, b, c) = await TriangleAsync();
+        await a.Introductions.IntroduceAsync(b.ServerId, c.ServerId, CancellationToken.None);
+        await b.Introductions.AgreeAsync(c.ServerId, a.ServerId, CancellationToken.None);
+        await c.Introductions.AcceptIntroductionAsync(b.ServerId, CancellationToken.None);
+        Assert.Single(b.Store.Load().UsedTickets);
+
+        _network.Clock.Advance(System.TimeSpan.FromDays(30));
+        b.Book.Cut(c.ServerId);
+        await a.Introductions.IntroduceAsync(b.ServerId, c.ServerId, CancellationToken.None);
+        await b.Introductions.AgreeAsync(c.ServerId, a.ServerId, CancellationToken.None);
+        await c.Introductions.AcceptIntroductionAsync(b.ServerId, CancellationToken.None);
+
+        Assert.Single(b.Store.Load().UsedTickets);
+        Assert.NotNull(b.Book.Find(c.ServerId));
+    }
+
+    /// <summary>
     /// A blocked introduced server is refused at C.
     /// True: Block server holds against introductions too.
     /// False: a blocked server could come back through a friend.

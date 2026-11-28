@@ -49,7 +49,8 @@ Making a code needs an address. Without a **Server URL** on the form or under **
 | Message | What it means |
 | :--- | :--- |
 | Connected to *server*. | Both servers accepted each other |
-| Waiting for the other server's admin to accept. | The code does not accept on use. Select **Join** again with the same code once the other admin accepts |
+| Waiting for the other server's admin to accept. | The code does not accept on use. The join finishes on its own once the other admin accepts |
+| The other server could not be reached. This server tries again every few minutes. | The code's address did not answer, or is a private address and **Allow private network address** is off |
 | That is not a join code. | The text pasted is not a code |
 | That join code has run out. Ask for a new one. | The code is older than 24 hours |
 | That join code is this server's own. | The code was made on this server |
@@ -58,6 +59,8 @@ Making a code needs an address. Without a **Server URL** on the form or under **
 | The server that answered could not prove it made the code. | The answer did not prove it knows the code's secret |
 
 The join proves both sides hold the code's secret, and covers both servers' keys, so a server in between cannot swap a key. Using the code again from another server is refused.
+
+**Started joins** lists the joins that wait on the other server, with the last answer and when the code runs out. This server tries each one again every 5 minutes until it connects or the code runs out. Select **Try again** to ask at once, or **Withdraw** to stop. The code itself stays on this server.
 
 ## Waiting
 
@@ -171,7 +174,7 @@ The routes and headers are in [API](API.md#signed-requests).
 | What you see | What to do |
 | :--- | :--- |
 | Set this server's address under Connections first. | Add an address under **This server > Server URLs**, or enter a **Server URL** on the join code form |
-| Waiting for the other server's admin to accept. | Ask the other admin to accept the join in **Waiting**, then select **Join** again |
+| Waiting for the other server's admin to accept. | Ask the other admin to accept the join in **Waiting**. The join finishes within 5 minutes, or at once with **Try again** |
 | The other server refused the join. | Ask for a new join code. Check that this server is not blocked there |
 | The introduced server did not answer. Try again later. | Accept the introduction again once that server is up |
 | A connection shows **Cannot be reached** on the **Dashboard** | Check its **Server URL** and **Allow private network address**, and that its **Address lock** on the other server covers this server's address |

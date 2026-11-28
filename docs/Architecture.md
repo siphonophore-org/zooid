@@ -47,7 +47,7 @@ A server's `Role` is `Server` or `Depot`. A depot is a server with no users that
 * `AddPluginSecretProtector` builds Stolon's `SecretProtector` from `Plugin.SecretsName`. `IdentityStore` and `ConnectStore` encrypt their files with it.
 * `TimeProvider.System` is the clock, and `AddActivityLogger` writes to the **Activity** page.
 * `LinkPlaybackFilter` is added as an MVC filter on Jellyfin's own routes.
-* Twelve services run in the background as hosted services. They are `LinkProbe`, `LinkPlaybackReporter`, `LinkSessionSweeper`, `LinkCacheFiller`, `OutboundHintWorker`, `InboundHintWorker`, `LocalChangeObserver`, `HiddenTaskScheduleCleaner`, `QueueMaintenanceService`, `PieceHasher`, `HandDeletionObserver`, and `MovedUserDataObserver`.
+* Thirteen services run in the background as hosted services. They are `LinkProbe`, `LinkPlaybackReporter`, `LinkSessionSweeper`, `LinkCacheFiller`, `OutboundHintWorker`, `InboundHintWorker`, `LocalChangeObserver`, `HiddenTaskScheduleCleaner`, `QueueMaintenanceService`, `PieceHasher`, `HandDeletionObserver`, `MovedUserDataObserver`, and `OutgoingJoinRetrier`.
 * `Tasks/HiddenTaskScheduleCleaner` removes any schedule left on a hidden task, so only the visible tasks run on a timer.
 * Two named `HttpClient`s reach other servers. `ZooidSource` may reach private addresses through `ConfigurationUtilities.ConnectPrivateAllowedAsync`, and `ZooidSourcePublic` may not, through `ConfigurationUtilities.ConnectPublicOnlyAsync`.
 * Both clients refuse automatic redirects, wait at most `HintProtocol.ConnectTimeout` to connect and `SourceServerClient.AnswerLimit` for an answer, and carry Stolon's `StolonRetryHandler`, `RedirectRefusingHandler`, and `ZooidSigningHandler`, in that order.
@@ -370,7 +370,7 @@ Every call in the table goes to a route under `/Zooid/`, written here without th
 | **Content** | `zooid_content.html` and `zooid_sync_content.js` | `Items`, `Status`, `PendingSize`, `RetryErroredItems`, `IgnoreItems`, `QueueItems`, `PromoteItems`, `MarkSynced`, `DeleteLocalItems`, `Hints/Version`, `Tasks/{taskKey}/Run` |
 | **Metadata** | `zooid_metadata.html` and `zooid_sync_metadata.js` | `MetadataItems`, `MetadataItems/{id}`, `MetadataItems/Queue`, `MetadataItems/Ignore`, `MetadataStatus`, `Hints/Version`, `Tasks/{taskKey}/Run` |
 | **People** | `zooid_people.html` and `zooid_sync_people.js` | `PeopleItems`, `PeopleItems/{id}`, `PeopleItems/Queue`, `PeopleItems/Ignore`, `PeopleStatus`, `Hints/Version`, `Tasks/{taskKey}/Run` |
-| **Connections** | `zooid_connections.html` | `Connections`, `Connections/Codes`, `Connections/Codes/{codeId}`, `Connections/Join`, `Connections/Pending/{kind}/{serverId}/{verb}`, `Connections/Introduce`, `Connections/{serverId}/Cut`, `Connections/{serverId}/Block`, `GetSourceLibraries` |
+| **Connections** | `zooid_connections.html` | `Connections`, `Connections/Codes`, `Connections/Codes/{codeId}`, `Connections/Join`, `Connections/Outgoing/{serverId}`, `Connections/Pending/{kind}/{serverId}/{verb}`, `Connections/Introduce`, `Connections/{serverId}/Cut`, `Connections/{serverId}/Block`, `GetSourceLibraries` |
 | **Storage** | `zooid_storage.html` | `LibraryStorage`, `Items`, `SourceLibraryItems`, `KeptCopies/Unkeep`, `LinkCache`, `LinkCache/Remove` |
 | **Statistics** | `zooid_statistics.html` | `Statistics` |
 | **Settings** | `zooid_settings.html` | `LinkCache`, `LinkCache/Clear` |

@@ -86,7 +86,7 @@ public class ConnectionsController : ControllerBase
         var now = _time.GetUtcNow().ToUnixTimeSeconds();
         overview.Codes.AddRange(state.Codes.Where(c => c.ExpiresUnix > now).Select(c => new CodeRow(c.CodeId, c.ExpiresUnix, c.AcceptOnUse, c.UsedBy.Length > 0)));
         overview.Outgoing.AddRange(state.Outgoing.Select(o => (o, JoinCode.Decode(o.Code))).Where(t => t.Item2 is not null).Select(t => new OutgoingRow(
-            t.Item2!.ServerId, ServerIds.Fingerprint(t.Item2.ServerId), t.Item2.Url, t.o.LastAnswer, t.o.Code)));
+            t.Item2!.ServerId, ServerIds.Fingerprint(t.Item2.ServerId), t.Item2.Url, t.o.LastAnswer, t.o.LastAskedUnix, t.Item2.ExpiresUnix)));
         return Ok(overview);
     }
 
@@ -138,6 +138,37 @@ public class ConnectionsController : ControllerBase
         var message = outcome.Status == 200 ? "Connected to " + outcome.Answer!.Name + "." : outcome.Reason ?? string.Empty;
         return Ok(new ConnectResult(outcome.Status, message));
     }
+
+    /// <summary>
+    /// Tries again a join this server started that waits on the other server.
+    /// </summary>
+    /// <param name="serverId">The ID of the server whose code it used.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>The outcome, or 404 when no join waits on that server.</returns>
+    [HttpPost("Outgoing/{serverId}/Retry")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ConnectResult>> RetryOutgoing(string serverId, CancellationToken cancellationToken)
+    {
+        var outcome = await _joins.RetryOutgoingAsync(serverId, cancellationToken).ConfigureAwait(false);
+        if (outcome is null)
+        {
+            return NotFound();
+        }
+
+        var message = outcome.Status == 200 ? "Connected to " + outcome.Answer!.Name + "." : outcome.Reason ?? string.Empty;
+        return Ok(new ConnectResult(outcome.Status, message));
+    }
+
+    /// <summary>
+    /// Stops a join this server started that waits on the other server.
+    /// </summary>
+    /// <param name="serverId">The ID of the server whose code it used.</param>
+    /// <returns>204, or 404 when no join waits on that server.</returns>
+    [HttpDelete("Outgoing/{serverId}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public ActionResult WithdrawOutgoing(string serverId) => _joins.WithdrawOutgoing(serverId) ? NoContent() : NotFound();
 
     /// <summary>
     /// Accepts a join or introduction waiting on this server.

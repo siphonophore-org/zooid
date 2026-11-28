@@ -210,10 +210,8 @@ public sealed class JoinService
 
         _store.Update(s =>
         {
-            if (!s.Outgoing.Any(o => o.Code == codeText.Trim()))
-            {
-                s.Outgoing.Add(new OutgoingJoin { Code = codeText.Trim() });
-            }
+            s.Outgoing.RemoveAll(o => o.ServerId == code.ServerId);
+            s.Outgoing.Add(new OutgoingJoin { Code = codeText.Trim(), ServerId = code.ServerId, AllowPrivateNetwork = allowPrivateNetwork });
         });
 
         request.Proof = JoinProof.Joiner(code.SecretBytes(), code.ServerId, me);
@@ -222,6 +220,12 @@ public sealed class JoinService
         {
             Note(codeText, now, "Waiting for the other server's admin to accept.");
             return new JoinOutcome(202, null, "Waiting for the other server's admin to accept.");
+        }
+
+        if (status is 400 or 503)
+        {
+            Note(codeText, now, "The other server could not be reached.");
+            return new JoinOutcome(503, null, "The other server could not be reached. This server tries again every few minutes.");
         }
 
         if (status != 200 || answer is null)
@@ -247,6 +251,44 @@ public sealed class JoinService
         _book.Accept(host, answer.Name, answer.Role, urls, allowPrivateNetwork);
         Forget(codeText);
         return new JoinOutcome(200, answer, null);
+    }
+
+    /// <summary>
+    /// Tries again every join still waiting on another server, and drops the ones whose code ran out.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls.</param>
+    /// <returns>A task that completes when every join was tried.</returns>
+    public async Task RetryOutgoingAsync(CancellationToken cancellationToken)
+    {
+        foreach (var join in _store.Load().Outgoing)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await JoinAsync(join.Code, join.AllowPrivateNetwork, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Tries again one join still waiting on another server.
+    /// </summary>
+    /// <param name="serverId">The ID of the server whose code it used.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>The outcome, or null when no join waits on that server.</returns>
+    public async Task<JoinOutcome?> RetryOutgoingAsync(string serverId, CancellationToken cancellationToken)
+    {
+        var join = _store.Load().Outgoing.Find(o => o.ServerId == serverId);
+        return join is null ? null : await JoinAsync(join.Code, join.AllowPrivateNetwork, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Stops a join still waiting on another server.
+    /// </summary>
+    /// <param name="serverId">The ID of the server whose code it used.</param>
+    /// <returns><c>true</c> when a join was stopped.</returns>
+    public bool WithdrawOutgoing(string serverId)
+    {
+        var removed = 0;
+        _store.Update(s => removed = s.Outgoing.RemoveAll(o => o.ServerId == serverId));
+        return removed > 0;
     }
 
     private void Hold(JoinRequest request, long now, bool fromPrivateAddress)

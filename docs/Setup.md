@@ -38,7 +38,7 @@ Set **Plays as** while you are there. It is the local user that the other server
 3. On `local`, open **Connections > Use a code**, paste the code into **Join code**, turn on **Allow private network address** when the code's address is a loopback or LAN address, and select **Join**.
 4. Both servers list each other under **Connections**. Compare the **Fingerprint** each shows for the other with the one under **This server** on that server.
 
-With **Accept on use** off, the join waits in **Waiting** on `source-a` until its admin selects **Accept**. `local` then selects **Join** again with the same code. A code works once and runs out after 24 hours.
+With **Accept on use** off, the join waits in **Waiting** on `source-a` until its admin selects **Accept**. The join then finishes on `local` within 5 minutes. A code works once and runs out after 24 hours.
 
 A server connected to both `source-a` and a third server can also introduce the two, so they connect without a code. See [Introductions](Connections.md#introductions).
 

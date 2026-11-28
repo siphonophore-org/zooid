@@ -191,7 +191,7 @@ A `200` answer holds this server's identity and its own proof. That proof covers
 | Status | Meaning |
 | :--- | :--- |
 | `200` | Connected. The body holds this server's identity |
-| `202` | The code waits for this server's admin to accept. The joiner asks again |
+| `202` | The code waits for this server's admin to accept. The joiner asks again every 5 minutes |
 | `403` | No open code has that ID, another server used it, the ID does not belong to the key, the joiner is blocked, the proof does not match, or another key holds that server ID |
 | `429` | The address called too often |
 
@@ -943,7 +943,7 @@ Gets this server's identity, its connections, and everything waiting.
   ],
   "Codes": [ { "CodeId": "Qm9vbGVhbkNvZGVJZA", "ExpiresUnix": 1790086400, "AcceptOnUse": true, "Used": false } ],
   "Outgoing": [
-    { "ServerId": "c2d3e4f5g6h7j2k3m4n5p6q7r2s3t4u5", "Fingerprint": "C2D3-E4F5-G6H7", "Url": "http://source-b:8096", "LastAnswer": "Waiting for the other server's admin to accept.", "Code": "zooid1.…" }
+    { "ServerId": "c2d3e4f5g6h7j2k3m4n5p6q7r2s3t4u5", "Fingerprint": "C2D3-E4F5-G6H7", "Url": "http://source-b:8096", "LastAnswer": "Waiting for the other server's admin to accept.", "LastAskedUnix": 1790000000, "ExpiresUnix": 1790086400 }
   ],
   "Blocked": []
 }
@@ -951,7 +951,7 @@ Gets this server's identity, its connections, and everything waiting.
 
 * `Connections` lists accepted connections only. `Direction` is `Pull`, `Push`, or `Sync`, and `Role` is `Server` or `Depot`.
 * `Pending` lists joins and introductions waiting here. `Kind` is `Join`, `IntroduceAsk`, or `Introduction`.
-* `Codes` lists the join codes that have not expired. `Outgoing` lists joins this server started that wait on the other server.
+* `Codes` lists the join codes that have not expired. `Outgoing` lists joins this server started that wait on the other server. Their codes stay on the server.
 
 | Status | Meaning |
 | :--- | :--- |
@@ -983,7 +983,7 @@ Withdraws an open join code.
 
 ### POST /Zooid/Connections/Join
 
-Joins another server with its join code, or asks again for a join that waits. It calls `POST /Zooid/Connect/Join` on the server the code names. **Allow private network address** in the body lets the code's address be a loopback, LAN, or WireGuard address.
+Joins another server with its join code. A join that waits is kept and tried again every 5 minutes until it connects or the code runs out. It calls `POST /Zooid/Connect/Join` on the server the code names. **Allow private network address** in the body lets the code's address be a loopback, LAN, or WireGuard address.
 
 ```json
 { "Code": "zooid1.…", "AllowPrivateNetwork": false }
@@ -991,13 +991,31 @@ Joins another server with its join code, or asks again for a join that waits. It
 
 | Status | Meaning |
 | :--- | :--- |
-| `200` | The outcome. `Status` is `200` when connected, `202` while the other admin decides, and `403` with the reason when refused |
+| `200` | The outcome. `Status` is `200` when connected, `202` while the other admin decides, `503` when the other server cannot be reached, and `403` with the reason when refused |
+
+### POST /Zooid/Connections/Outgoing/{serverId}/Retry
+
+Tries again at once a join this server started. `serverId` is the ID of the server whose code it used.
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | The outcome, as for `Join` |
+| `404` | No join waits on that server |
+
+### DELETE /Zooid/Connections/Outgoing/{serverId}
+
+Stops a join this server started.
+
+| Status | Meaning |
+| :--- | :--- |
+| `204` | Stopped |
+| `404` | No join waits on that server |
 
 ### POST /Zooid/Connections/Pending/{kind}/{serverId}/Accept?introducerId={id}
 
 Accepts a join or an introduction waiting on this server. `kind` is `Join`, `IntroduceAsk`, or `Introduction`. `introducerId` names the server that asked, for an `IntroduceAsk`.
 
-* Accepting a `Join` adds the connection. The join finishes the next time that server asks.
+* Accepting a `Join` adds the connection. The join finishes the next time that server asks, within 5 minutes.
 * Agreeing to an `IntroduceAsk` signs a ticket and sends it to the introducer through `POST /Zooid/Connect/Ticket`.
 * Accepting an `Introduction` joins the introduced server through `POST /Zooid/Connect/TicketJoin`.
 

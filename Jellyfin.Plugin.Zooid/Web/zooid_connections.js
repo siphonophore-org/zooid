@@ -463,6 +463,49 @@ export default function (view) {
         ui.useCodePrivate = zooidModule.createCheckboxField({ label: tr('LabelAllowPrivateNetwork'), help: tr('HelpCodePrivateNetwork') });
         s.content.appendChild(ui.useCodePrivate.element);
         s.content.appendChild(actionButton(tr('ButtonJoin'), useCode).element);
+        s.content.appendChild(make('h3', 'stolon-subsection-title', null, tr('HeaderStartedJoins')));
+        s.content.appendChild(help(tr('HelpStartedJoins')));
+        ui.outgoing = zooidModule.createDataTable({
+            label: tr('HeaderStartedJoins'),
+            rowKey: 'ServerId',
+            rows: [],
+            emptyText: tr('EmptyStartedJoins'),
+            columns: [
+                { key: 'Url', label: tr('LabelServerUrl') },
+                { key: 'Fingerprint', label: tr('LabelFingerprint'), render: function (row) { return mono(row.Fingerprint); } },
+                { key: 'LastAnswer', label: tr('LabelLastAnswer') },
+                { key: 'ExpiresUnix', label: tr('LabelExpires'), render: function (row) { return shared.formatDate(new Date(row.ExpiresUnix * 1000)); } },
+                { key: 'actions', label: '', sortable: false, align: 'end', render: function (row) {
+                    return cell([
+                        rowButton('refresh', tr('ButtonTryAgain'), function () { retryJoin(row); }),
+                        rowButton('delete', tr('ButtonWithdraw'), function () { withdrawJoin(row); })
+                    ]);
+                } }
+            ]
+        });
+        s.content.appendChild(ui.outgoing.element);
+    }
+
+    // retryJoin
+    // Tries again a join this server started.
+    function retryJoin(row) {
+        apiRequest('Connections/Outgoing/' + encodeURIComponent(row.ServerId) + '/Retry', 'POST').then(function (result) {
+            reportResult('connectionsStatus', result, tr('ErrorJoin'));
+            return load();
+        }, function () {
+            shared.setStatus('connectionsStatus', tr('ErrorJoin'), true, { timeout: 10000 });
+        });
+    }
+
+    // withdrawJoin
+    // Stops a join this server started.
+    function withdrawJoin(row) {
+        apiRequest('Connections/Outgoing/' + encodeURIComponent(row.ServerId), 'DELETE').then(function () {
+            shared.setStatus('connectionsStatus', tr('ToastJoinWithdrawn'), false);
+            return reloadOverview();
+        }, function () {
+            shared.setStatus('connectionsStatus', tr('ErrorWithdrawJoin'), true, { timeout: 10000 });
+        });
     }
 
     // useCode
@@ -647,6 +690,7 @@ export default function (view) {
     function renderOverview() {
         ui.fingerprint.setValue(overview.Fingerprint || '');
         ui.codes.setRows(overview.Codes || []);
+        ui.outgoing.setRows(overview.Outgoing || []);
         renderWaiting();
         ui.connections.setRows(overview.Connections || []);
         var blocked = (overview.Blocked || []).map(function (id) { return { ServerId: id }; });

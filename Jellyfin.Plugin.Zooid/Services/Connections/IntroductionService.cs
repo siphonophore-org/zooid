@@ -296,14 +296,17 @@ public sealed class IntroductionService
             return false;
         }
 
+        // A ticket past its time is refused above, so its nonce need not be kept.
         var fresh = false;
+        var now = _time.GetUtcNow().ToUnixTimeSeconds();
         _store.Update(s =>
         {
-            if (!s.UsedTicketNonces.Contains(ticket.Nonce))
+            foreach (var gone in s.UsedTickets.Where(t => t.Value <= now).Select(t => t.Key).ToList())
             {
-                s.UsedTicketNonces.Add(ticket.Nonce);
-                fresh = true;
+                s.UsedTickets.Remove(gone);
             }
+
+            fresh = s.UsedTickets.TryAdd(ticket.Nonce, ticket.ExpiresUnix);
         });
 
         if (!fresh)
