@@ -92,15 +92,15 @@ export function mappingsToSave(rows, theirs, locals) {
         var folders = (row.LocalFolders || []).map(function (p) { return String(p).trim(); }).filter(Boolean);
         // Without their library's folders, the row keeps the folders it was saved with.
         var theirFolders = (their && their.Locations && their.Locations.length) ? their.Locations.slice() : moved ? [] : (row.SourceFolders || []).slice();
-        // Only folders their library still has stay left out. A row that leaves out every folder takes them all.
+        // Only folders their library still has stay left out. A row that leaves out every folder takes nothing.
         var excluded = moved ? [] : theirFolders.filter(function (f) { return (row.ExcludedSourceFolders || []).indexOf(f) >= 0; });
-        if (excluded.length === theirFolders.length) excluded = [];
         var taken = theirFolders.filter(function (f) { return excluded.indexOf(f) < 0; });
         mapping.IsEnabled = row.IsEnabled !== false;
         mapping.SourceLibraryName = their ? their.Name : (row.SourceLibraryName || '');
         mapping.SourceFolders = theirFolders.length ? theirFolders : null;
         mapping.ExcludedSourceFolders = excluded.length ? excluded : null;
-        mapping.SourceRootPath = taken[0] || (moved ? '' : row.SourceRootPath) || '';
+        // With their folders known, the main folder is the first one taken, and none when every folder is left out.
+        mapping.SourceRootPath = theirFolders.length ? (taken[0] || '') : (moved ? '' : row.SourceRootPath) || '';
         mapping.LocalLibraryName = local ? local.Name : (row.LocalLibraryName || '');
         mapping.LocalRootPath = folders[0] || (local && (local.Locations || [])[0]) || '';
         mapping.SplitRootPaths = folders.length > 1 ? folders.slice(1) : null;

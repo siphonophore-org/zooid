@@ -51,6 +51,21 @@ public class LibraryMappingTests
     }
 
     /// <summary>
+    /// A mapping that leaves out every folder of its library holds no file and takes no folder.
+    /// True: unticking every folder on the card takes nothing from that library.
+    /// False: leaving out every folder would take them all, the opposite of what the admin picked.
+    /// </summary>
+    [Fact]
+    public void SourceRoots_EveryFolderExcluded_TakesNothing()
+    {
+        var mapping = new LibraryMapping { SourceFolders = new() { "/src/a", "/src/b" }, ExcludedSourceFolders = new() { "/src/a", "/src/b" } };
+        mapping.SanitizeSourceFolders();
+
+        Assert.Empty(mapping.SourceRoots());
+        Assert.False(mapping.HoldsSourcePath("/src/a/Film/f.mkv"));
+    }
+
+    /// <summary>
     /// Learning the library's folders takes a folder the source added, keeps a left out one out, and moves the main folder to the first taken.
     /// True: a folder added to the source library later is synced without the admin saving the mapping.
     /// False: a new folder would stay out until the editor was saved again.

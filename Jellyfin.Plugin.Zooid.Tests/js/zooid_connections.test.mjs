@@ -582,8 +582,8 @@ test('mappingsToSave leaves out the unticked folders their library still has, ta
     assert.equal(saved.SplitRootPaths, null);
     rows[0].ExcludedSourceFolders = ['/srv/a1', '/srv/a2', '/srv/a3'];
     var all = mod.mappingsToSave(rows, theirs, locals)[0];
-    assert.equal(all.ExcludedSourceFolders, null, 'a card with every folder unticked takes them all');
-    assert.equal(all.SourceRootPath, '/srv/a1');
+    assert.deepEqual(all.ExcludedSourceFolders, ['/srv/a1', '/srv/a2', '/srv/a3'], 'a card with every folder unticked takes nothing');
+    assert.equal(all.SourceRootPath, '');
     rows[0].ExcludedSourceFolders = ['/srv/a1'];
     var unknown = mod.mappingsToSave(rows, [], locals)[0];
     assert.deepEqual(unknown.SourceFolders, ['/srv/a1', '/srv/a2'], 'a library missing from their list keeps its saved folders');
