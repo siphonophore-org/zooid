@@ -351,11 +351,6 @@ div:not(.zooid-form-row) + .zooid-form-row {
 .zooid-queue-peer-card .zooid-health-value.zooid-paused { color: var(--stolon-error); }
 .zooid-queue-peer-card .zooid-queue-peer-reason { font-size: 0.8em; opacity: 0.75; margin-top: 4px; }
 
-/* zooid-error */
-/* A table's detail text that names a failure */
-/* Example: <span class="zooid-item-path zooid-error">The server refused the change</span> */
-.stolon-table-cell .zooid-item-path.zooid-error { color: var(--stolon-error); }
-
 /* zooid-kept-bulk-button */
 /* Bulk action button with an icon before its label. */
 /* Example: <button class="raised zooid-kept-bulk-button"><span class="material-icons">link</span><span>Turn back into links</span></button> */

@@ -125,17 +125,13 @@ export function createQueueModule(ctx) {
                             image: function (row) { return self._image(row); },
                             render: function (row) {
                                 var esc = ZooidShared.escapeHtml;
-                                var title = esc(row.Title || '') + (row.Subtitle ? ' · ' + esc(row.Subtitle) : '');
-                                return '<div class="stolon-table-item-info"><div class="stolon-table-item-title">' + title + '</div>' +
-                                    '<div class="stolon-table-item-sub">' + esc(self.subLine(row)) + '</div></div>';
-                            }
-                        },
-                        {
-                            key: 'Kind',
-                            type: 'custom',
-                            render: function (row) {
-                                return ZooidShared.badge(QueueModule._kindColor(row.Kind), QueueModule._kindLabelTitle(row.Kind)) +
-                                    (row.Recorded === false ? ' ' + ZooidShared.badge('gray', t.tr('BadgeProvider')) : '');
+                                var title = (row.Title || '') + (row.Subtitle ? ' · ' + row.Subtitle : '');
+                                var meta = self.metaLine(row);
+                                return '<div class="zooid-item-info">' +
+                                    '<div class="zooid-item-name" title="' + esc(title) + '">' + esc(title) + '</div>' +
+                                    '<div class="zooid-item-path">' + esc(self.subLine(row)) + '</div>' +
+                                    (meta.error ? '<div class="zooid-item-error" title="' + esc(meta.text) + '">' + esc(meta.text) + '</div>' : '') +
+                                    '</div>';
                             }
                         },
                         {
@@ -144,7 +140,9 @@ export function createQueueModule(ctx) {
                             className: 'zooid-details-cell',
                             render: function (row) {
                                 var meta = self.metaLine(row);
-                                return meta.text ? '<span class="zooid-item-path' + (meta.error ? ' zooid-error' : '') + '">' + ZooidShared.escapeHtml(meta.text) + '</span>' : '';
+                                return ZooidShared.badge(QueueModule._kindColor(row.Kind), QueueModule._kindLabelTitle(row.Kind)) +
+                                    (row.Recorded === false ? ' ' + ZooidShared.badge('gray', t.tr('BadgeProvider')) : '') +
+                                    (meta.text && !meta.error ? ' <span class="zooid-item-path">' + ZooidShared.escapeHtml(meta.text) + '</span>' : '');
                             }
                         },
                         { key: 'Status', type: 'status' }
@@ -302,9 +300,9 @@ export function createQueueModule(ctx) {
             if (row.Status === 'Gathering') return { text: t.format('QueueMetaGathering', QueueModule._ago(row.At), QueueModule._countdown(row.DueAt)), error: false };
             if (row.Status === 'Failed') return { text: row.LastError || t.tr('QueueMetaRejected'), error: true };
             if (row.Parked) return { text: row.LastError || t.tr('QueueMetaParked'), error: false };
+            if (row.Status === 'Sent') return { text: t.format('QueueMetaAccepted', QueueModule._ago(row.At)), error: false };
             if (row.Attempts > 0 && row.Status === 'Pending') return { text: t.format('QueueMetaRetryNext', row.LastError || t.tr('QueueMetaRetrying'), row.Attempts, QueueModule._time(row.NextAttempt)), error: true };
             if (row.Attempts > 0) return { text: t.format('QueueMetaAttempt', row.LastError || t.tr('QueueMetaRetrying'), row.Attempts), error: true };
-            if (row.Status === 'Sent') return { text: t.format('QueueMetaAccepted', QueueModule._ago(row.At)), error: false };
             if (row.Status === 'Pending') return { text: t.tr('QueueMetaWaiting'), error: false };
             return { text: QueueModule._ago(row.At), error: false };
         },

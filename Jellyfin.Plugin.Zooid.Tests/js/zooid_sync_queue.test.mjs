@@ -165,7 +165,7 @@ test('the detail of a row is its failure while it failed or retries, and when it
     assert.deepEqual(queue.metaLine({ Status: 'Received', Attempts: 1 }), { text: 'Retrying, attempt 1', error: true });
     assert.deepEqual(queue.metaLine({ Status: 'Pending', Attempts: 0 }), { text: 'Waiting for delivery', error: false });
     assert.equal(queue.metaLine({ Status: 'Gathering', At: '2026-01-10T11:59:30Z', DueAt: '2026-01-10T12:00:45Z' }).text, 'Edited 30s ago, sends in 45s');
-    assert.equal(queue.metaLine({ Status: 'Sent', At: '2026-01-10T11:50:00Z' }).text, 'Accepted 10m ago');
+    assert.deepEqual(queue.metaLine({ Status: 'Sent', Attempts: 1, At: '2026-01-10T11:50:00Z' }), { text: 'Accepted 10m ago', error: false });
     assert.equal(queue.metaLine({ Status: 'Received', Parked: true }).text, 'Waiting for the item to arrive here');
     assert.equal(queue.metaLine({ Status: 'Received', Parked: true, LastError: 'waits for the film' }).text, 'waits for the film');
 });
@@ -178,7 +178,7 @@ test('the cells of the table escape what the other server sent', function () {
     assert.equal(html.indexOf('<b>'), -1);
     assert.equal(html.indexOf('<i>'), -1);
     assert.equal(html.indexOf('<script>'), -1);
-    assert.match(html, /zooid-error/);
+    assert.match(html, /zooid-item-error/);
     assert.match(html, /Provider/);
 });
 
