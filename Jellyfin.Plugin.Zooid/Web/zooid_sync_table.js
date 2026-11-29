@@ -1,6 +1,8 @@
 // zooid_sync_table.js
 // The table kit every sync type tool is built from. Loaded by zooid_sync_page.js once the shared module is in.
 
+import { createCompareTable } from './configurationpage?name=zooid_shared.js';
+
 // createSyncTableKit
 // Builds the factory every sync type tool is built from, plus the row, health, and value helpers the views share.
 //
@@ -15,7 +17,8 @@
 //
 // Output
 // [object]: A handle with createSyncTableModule, openSyncView, renderRowInfo, renderChangeBadges,
-// setHealthLastSync, setHealthCount, parseJsonSafe, formatImageDisplay, showObjectVersion, and statusName.
+// setHealthLastSync, setHealthCount, parseJsonSafe, formatImageDisplay, showObjectVersion, statusName,
+// compareRow, and drawCompare.
 export function createSyncTableKit(ctx) {
     'use strict';
 
@@ -394,7 +397,7 @@ export function createSyncTableKit(ctx) {
     // One image type as shown in a comparison cell. A size the server did not send shows as a count of
     // images, since "1 (0 B)" would read as an empty image when the image is fine.
     function formatImageDisplay(size, count) {
-        if (count === 0) return '-';
+        if (count === 0) return '';
         if (!size) {
             return ZooidShared.t.plural(count, 'ImageCountOne', 'ImageCountMany');
         }
@@ -461,6 +464,52 @@ export function createSyncTableKit(ctx) {
         });
     }
 
+    // compareRow
+    // One row of a sidecar's comparison: a property's value on the source, here, and after a sync, which takes the
+    // source's.
+    //
+    // Inputs
+    // key [string]: The row's key, unique in its table.
+    // label [string]: The property's name.
+    // source [string]: The value on the source, or empty for none.
+    // local [string]: The value here, or empty for none.
+    //
+    // Output
+    // [object]: The row, as createCompareTable takes it.
+    function compareRow(key, label, source, local) {
+        return { key: key, label: label, values: { source: source || '', local: local || '', after: source || '' } };
+    }
+
+    // drawCompare
+    // Draws a sidecar's comparison of the source and this server into its holder, in place of the last one.
+    //
+    // Inputs
+    // holder [HTMLElement]: The element the table goes in.
+    // entries [object[]]: Rows from compareRow, { section } headings, and { note } lines.
+    // sourceName [string]: The source server's name, over its column.
+    // localName [string]: This server's name, over its column.
+    //
+    // Output
+    // [object]: The table handle, or null without a holder.
+    function drawCompare(holder, entries, sourceName, localName) {
+        if (!holder) return null;
+        if (holder.zooidCompare) holder.zooidCompare.destroy();
+        holder.textContent = '';
+        var table = createCompareTable({
+            rows: entries,
+            columns: [
+                { key: 'source', label: sourceName },
+                { key: 'local', label: localName },
+                { key: 'after', label: ZooidShared.t.tr('ColumnAfterSync') }
+            ],
+            propertyHeader: ZooidShared.t.tr('ColumnProperty'),
+            emptyText: ZooidShared.t.tr('EmptyNoSyncCategories')
+        });
+        holder.zooidCompare = table;
+        holder.appendChild(table.element);
+        return table;
+    }
+
     return {
         createSyncTableModule: createSyncTableModule,
         openSyncView: openSyncView,
@@ -471,6 +520,8 @@ export function createSyncTableKit(ctx) {
         parseJsonSafe: parseJsonSafe,
         formatImageDisplay: formatImageDisplay,
         showObjectVersion: showObjectVersion,
-        statusName: statusName
+        statusName: statusName,
+        compareRow: compareRow,
+        drawCompare: drawCompare
     };
 }

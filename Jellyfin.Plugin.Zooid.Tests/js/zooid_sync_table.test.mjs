@@ -59,8 +59,8 @@ test('parseJsonSafe parses JSON and gives null for text that is not JSON', funct
     assert.equal(kit.parseJsonSafe(42), null);
 });
 
-test('formatImageDisplay shows a dash for no images and a count when the size is unknown', function () {
-    assert.equal(kit.formatImageDisplay(0, 0), '-');
+test('formatImageDisplay shows nothing for no images and a count when the size is unknown', function () {
+    assert.equal(kit.formatImageDisplay(0, 0), '');
     assert.equal(kit.formatImageDisplay(0, 1), '1 image');
     assert.equal(kit.formatImageDisplay(null, 3), '3 images');
 });

@@ -488,7 +488,6 @@ These pieces are still built by hand in this plugin while Stolon has a component
 | Hand built today | Replace with |
 | :--- | :--- |
 | `.zooid-health-card` | `stolon-cards` or `createStatCard` |
-| `.zooid-compare-table` | `createCompareTable` |
 | `.zooid-form-table` | `stolon-static-table` |
 
 ## Checklist

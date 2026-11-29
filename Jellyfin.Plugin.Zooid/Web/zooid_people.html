@@ -95,19 +95,7 @@
                             <div id="peopleSyncModalChangesSummary" class="zooid-modal-changes-summary"></div>
 
                             <!-- Comparison table -->
-                            <div class="zooid-modal-table-container">
-                                <table class="zooid-compare-table">
-                                    <thead>
-                                        <tr>
-                                            <th class="zooid-compare-table-property" data-str="ColumnProperty">Property</th>
-                                            <th id="peopleSyncModalSourceHeader" class="zooid-compare-table-server" data-str="LabelSource">Source</th>
-                                            <th id="peopleSyncModalLocalHeader" class="zooid-compare-table-server" data-str="ServerLocal">Local</th>
-                                            <th class="zooid-compare-table-merged" data-str="ColumnAfterSync">After sync</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody id="peopleSyncModalTableBody"></tbody>
-                                </table>
-                            </div>
+                            <div id="peopleSyncModalCompare"></div>
                         </div>
                         <div class="stolon-sidecar-shelf">
                             <button is="emby-button" type="button" id="btnPeopleSyncModalIgnore" class="raised stolon-button stolon-secondary stolon-modal-button">

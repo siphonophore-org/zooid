@@ -1,6 +1,6 @@
 // zooid_sync_people.test.mjs
-// Tests for zooid_sync_people.js: how a person's field is written as plain text, and the rows the detail
-// modal builds.
+// Tests for zooid_sync_people.js: how a person's field is written as plain text, and the comparison the detail
+// sidecar draws.
 
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,46 +18,45 @@ beforeEach(async function () {
     module = mod.createPeopleSyncTableModule(env.ctx, env.kit);
 });
 
-test('_formatFieldValue writes plain text and does not escape it, since the cells use textContent', function () {
-    assert.equal(module._formatFieldValue('Tom & Jerry', {}), 'Tom & Jerry');
-    assert.equal(module._formatFieldValue(null, {}), '-');
-    assert.equal(module._formatFieldValue(true, {}), 'Yes');
-    assert.equal(module._formatFieldValue(false, {}), 'No');
-    assert.equal(module._formatFieldValue([], {}), '-');
-    assert.equal(module._formatFieldValue(['a', 'b'], {}), 'a, b');
-    assert.equal(module._formatFieldValue({ a: 1 }, {}), '{"a":1}');
+// values
+// The values of the compared rows, by row key.
+function values(entries) {
+    var out = {};
+    entries.forEach(function (e) { if (e.values) out[e.key] = e.values; });
+    return out;
+}
+
+test('valueText writes plain text, a date as its day, a list in name order, Yes and No, and nothing for none', function () {
+    assert.equal(module.valueText('Tom & Jerry <3', {}), 'Tom & Jerry <3');
+    assert.equal(module.valueText('1970-01-02T00:00:00Z', { isDate: true }), '1970-01-02');
+    assert.equal(module.valueText('not a date', { isDate: true }), 'not a date');
+    assert.equal(module.valueText(['b', 'a'], {}), 'a, b');
+    assert.equal(module.valueText(true, {}), 'Yes');
+    assert.equal(module.valueText(null, {}), '');
 });
 
-test('_formatFieldValue cuts a long overview with an ellipsis and keeps a bad date as it came', function () {
-    assert.equal(module._formatFieldValue('x'.repeat(250), { truncate: true }), 'x'.repeat(200) + '…');
-    assert.equal(module._formatFieldValue('not a date', { isDate: true }), 'not a date');
-    assert.equal(module._formatFieldValue('2020-05-04T12:00:00Z', { isDate: true }), new Date('2020-05-04T12:00:00Z').toLocaleDateString());
+test('compareEntries has the fields, tags, and provider ids, then the images, with a note on each change', function () {
+    var entries = module.compareEntries({
+        SourceMetadataValue: JSON.stringify({ Name: 'Ann', Tags: ['b', 'a'], ProviderIds: { Tmdb: '1' } }),
+        LocalMetadataValue: JSON.stringify({ Name: 'Ann B', Tags: ['a', 'b'] }),
+        SourceImagesValue: JSON.stringify({ Primary: [{ Size: 2048 }] }),
+        HasMetadataChanges: true,
+        MetadataChangesDetail: 'Name',
+        HasImagesChanges: true,
+        ImagesChangesDetail: 'Primary'
+    });
+    assert.deepEqual(entries.filter(function (e) { return e.section; }).map(function (e) { return e.section; }), ['Metadata', 'Images']);
+    var rows = values(entries);
+    assert.deepEqual(rows['field-Name'], { source: 'Ann', local: 'Ann B', after: 'Ann' });
+    assert.equal(rows['field-Tags'].source, rows['field-Tags'].local);
+    assert.deepEqual(rows['provider-Tmdb'], { source: '1', local: '', after: '1' });
+    assert.deepEqual(rows['image-Primary'], { source: '2 KB', local: '', after: '2 KB' });
+    assert.equal(entries.filter(function (e) { return e.note; }).length, 2);
 });
 
-test('_addComparisonRow fills four cells and marks a changed row', function () {
-    var rows = [];
-    var tbody = { appendChild: function (row) { rows.push(row); } };
-    module._addComparisonRow(tbody, 'Name', 'Ann', 'Anne', true);
-    module._addComparisonRow(tbody, 'Born', '', null, false);
-    assert.equal(rows[0].className, 'zooid-modal-changed-row');
-    assert.deepEqual(rows[0].children.map(function (c) { return c.textContent; }), ['Name', 'Ann', 'Anne', 'Ann']);
-    assert.deepEqual(rows[1].children.map(function (c) { return c.textContent; }), ['Born', '-', '-', '-']);
-    assert.equal(rows[1].className, '');
-});
-
-test('_addChangeDetailRow adds a note row, and nothing when there is no reason', function () {
-    var rows = [];
-    var tbody = { appendChild: function (row) { rows.push(row); } };
-    module._addChangeDetailRow(tbody, '');
-    assert.equal(rows.length, 0);
-    module._addChangeDetailRow(tbody, 'Overview differs');
-    assert.equal(rows[0].children[0].textContent, 'Changed: Overview differs');
-});
-
-test('_addSectionHeader adds a header row that spans every column', function () {
-    var rows = [];
-    module._addSectionHeader({ appendChild: function (row) { rows.push(row); } }, 'Images');
-    assert.equal(rows[0].className, 'zooid-modal-section-header');
-    assert.equal(rows[0].children[0].colSpan, 4);
-    assert.equal(rows[0].children[0].textContent, 'Images');
+test('compareEntries says when neither side has images', function () {
+    var entries = module.compareEntries({});
+    var after = entries.slice(entries.findIndex(function (e) { return e.section === 'Images'; }) + 1);
+    assert.equal(after.length, 1);
+    assert.ok(after[0].note);
 });

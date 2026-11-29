@@ -156,98 +156,13 @@ export function createPeopleSyncTableModule(ctx, kit) {
                     var sourceServerName = ZooidShared.serverNameFor(self.currentConfig, detail.ServerKey);
                     var localServerName = ZooidShared.localServerName || t.tr('ServerLocal');
                     view.querySelector('#peopleSyncModalServerMapping').textContent = sourceServerName + ' \u2192 ' + localServerName;
-                    view.querySelector('#peopleSyncModalSourceHeader').textContent = sourceServerName;
-                    view.querySelector('#peopleSyncModalLocalHeader').textContent = localServerName;
 
                     var summaryHtml = '';
                     summaryHtml += ZooidShared.badge(detail.HasMetadataChanges ? 'orange' : 'green', t.format(detail.HasMetadataChanges ? 'BadgeCategoryChanges' : 'BadgeCategorySynced', t.tr('LabelMetadata')));
                     summaryHtml += ZooidShared.badge(detail.HasImagesChanges ? 'orange' : 'green', t.format(detail.HasImagesChanges ? 'BadgeCategoryChanges' : 'BadgeCategorySynced', t.tr('Images')));
                     view.querySelector('#peopleSyncModalChangesSummary').innerHTML = summaryHtml;
 
-                    var tbody = view.querySelector('#peopleSyncModalTableBody');
-                    tbody.innerHTML = '';
-
-                    var sourceMetadata = parseJsonSafe(detail.SourceMetadataValue) || {};
-                    var localMetadata = parseJsonSafe(detail.LocalMetadataValue) || {};
-
-                    self._addSectionHeader(tbody, t.tr('LabelMetadata'));
-
-                    var metadataFields = [
-                        { key: 'Name', label: t.tr('Name') },
-                        { key: 'OriginalTitle', label: t.tr('LabelOriginalTitle') },
-                        { key: 'ForcedSortName', label: t.tr('FieldForcedSortName') },
-                        { key: 'Overview', label: t.tr('Overview'), truncate: true },
-                        { key: 'PremiereDate', label: t.tr('LabelBirthDate'), isDate: true },
-                        { key: 'EndDate', label: t.tr('LabelDeathDate'), isDate: true },
-                        { key: 'ProductionYear', label: t.tr('LabelYear') },
-                        { key: 'LockData', label: t.tr('FieldLockItem') },
-                        { key: 'LockedFields', label: t.tr('FieldLockedFields') }
-                    ];
-
-                    metadataFields.forEach(function(field) {
-                        var sv = sourceMetadata[field.key];
-                        var lv = localMetadata[field.key];
-                        var sourceDisplay = self._formatFieldValue(sv, field);
-                        var localDisplay = self._formatFieldValue(lv, field);
-                        var isChanged = sourceDisplay !== localDisplay;
-                        self._addComparisonRow(tbody, field.label, sourceDisplay, localDisplay, isChanged);
-                    });
-
-                    var sourceTags = Array.isArray(sourceMetadata.Tags) ? sourceMetadata.Tags : [];
-                    var localTags = Array.isArray(localMetadata.Tags) ? localMetadata.Tags : [];
-                    var tagsChanged = JSON.stringify(sourceTags.slice().sort()) !== JSON.stringify(localTags.slice().sort());
-                    // The comparison cells are filled with textContent, so the values go in unescaped.
-                    self._addComparisonRow(tbody, t.tr('Tags'),
-                        sourceTags.length > 0 ? sourceTags.join(', ') : '-',
-                        localTags.length > 0 ? localTags.join(', ') : '-',
-                        tagsChanged);
-
-                    var sourceProviders = sourceMetadata.ProviderIds || {};
-                    var localProviders = localMetadata.ProviderIds || {};
-                    var allKeys = Object.keys(sourceProviders).concat(Object.keys(localProviders));
-                    var uniqueKeys = [];
-                    allKeys.forEach(function(k) { if (uniqueKeys.indexOf(k) === -1) uniqueKeys.push(k); });
-                    uniqueKeys.sort();
-
-                    if (uniqueKeys.length > 0) {
-                        uniqueKeys.forEach(function(key) {
-                            var sv = sourceProviders[key] != null ? String(sourceProviders[key]) : '-';
-                            var lv = localProviders[key] != null ? String(localProviders[key]) : '-';
-                            self._addComparisonRow(tbody, key, sv, lv, sv !== lv);
-                        });
-                    } else {
-                        self._addComparisonRow(tbody, t.tr('FieldProviderIds'), '-', '-', false);
-                    }
-
-                    if (detail.HasMetadataChanges) {
-                        self._addChangeDetailRow(tbody, detail.MetadataChangesDetail);
-                    }
-
-                    self._addSectionHeader(tbody, t.tr('Images'));
-
-                    var sourceImages = parseJsonSafe(detail.SourceImagesValue);
-                    var localImages = parseJsonSafe(detail.LocalImagesValue);
-                    if (sourceImages) {
-                        Object.keys(sourceImages).forEach(function(imageType) {
-                            var sourceList = sourceImages[imageType] || [];
-                            var localList = (localImages && localImages[imageType]) || [];
-                            var sourceSize = sourceList.reduce(function(sum, img) { return sum + (img.Size || 0); }, 0);
-                            var localSize = localList.reduce(function(sum, img) { return sum + (img.Size || 0); }, 0);
-                            var sizeChanged = sourceList.length !== localList.length || (sourceSize > 0 && localSize > 0 && sourceSize !== localSize);
-                            // The same formatter as the Metadata modal, so a size the server did not send shows
-                            // as a count of images rather than as zero bytes, which would read as an empty image.
-                            self._addComparisonRow(tbody, imageType,
-                                formatImageDisplay(sourceSize, sourceList.length),
-                                formatImageDisplay(localSize, localList.length),
-                                sizeChanged);
-                        });
-                    } else {
-                        self._addComparisonRow(tbody, t.tr('Images'), '-', localImages ? t.tr('ImagePresent') : '-', false);
-                    }
-
-                    if (detail.HasImagesChanges) {
-                        self._addChangeDetailRow(tbody, detail.ImagesChangesDetail);
-                    }
+                    kit.drawCompare(view.querySelector('#peopleSyncModalCompare'), self.compareEntries(detail), sourceServerName, localServerName);
 
                     self._sidecar.open();
                 }).catch(function(err) {
@@ -257,74 +172,71 @@ export function createPeopleSyncTableModule(ctx, kit) {
                 });
             },
 
-            // Same role as the metadata modal's buildChangeDetailRow, DOM-style.
-            _addChangeDetailRow: function(tbody, text) {
-                if (!text) return;
-                var row = document.createElement('tr');
-                var cell = document.createElement('td');
-                cell.colSpan = 4;
-                cell.classList.add('zooid-note-cell');
-                cell.textContent = t.format('NoteChanged', text);
-                row.appendChild(cell);
-                tbody.appendChild(row);
+            // compareEntries
+            // The rows of the comparison: the person's fields, tags, and provider IDs, then the images, each with a
+            // note on why it has changes when the rows alone do not show it.
+            //
+            // Inputs
+            // detail [object]: The row's details.
+            //
+            // Output
+            // [object[]]: The entries, as drawCompare takes them.
+            compareEntries: function(detail) {
+                var self = this;
+                var source = parseJsonSafe(detail.SourceMetadataValue) || {};
+                var local = parseJsonSafe(detail.LocalMetadataValue) || {};
+                var entries = [{ section: t.tr('LabelMetadata') }];
+                [
+                    { key: 'Name', label: t.tr('Name') },
+                    { key: 'OriginalTitle', label: t.tr('LabelOriginalTitle') },
+                    { key: 'ForcedSortName', label: t.tr('FieldForcedSortName') },
+                    { key: 'Overview', label: t.tr('Overview') },
+                    { key: 'PremiereDate', label: t.tr('LabelBirthDate'), isDate: true },
+                    { key: 'EndDate', label: t.tr('LabelDeathDate'), isDate: true },
+                    { key: 'ProductionYear', label: t.tr('LabelYear') },
+                    { key: 'LockData', label: t.tr('FieldLockItem') },
+                    { key: 'LockedFields', label: t.tr('FieldLockedFields') },
+                    { key: 'Tags', label: t.tr('Tags') }
+                ].forEach(function(field) {
+                    entries.push(kit.compareRow('field-' + field.key, field.label, self.valueText(source[field.key], field), self.valueText(local[field.key], field)));
+                });
+                var sourceIds = source.ProviderIds || {};
+                var localIds = local.ProviderIds || {};
+                var keys = Object.keys(sourceIds).concat(Object.keys(localIds)).filter(function(k, i, all) { return all.indexOf(k) === i; }).sort();
+                keys.forEach(function(key) {
+                    entries.push(kit.compareRow('provider-' + key, key, sourceIds[key] != null ? String(sourceIds[key]) : '', localIds[key] != null ? String(localIds[key]) : ''));
+                });
+                if (keys.length === 0) entries.push(kit.compareRow('providers', t.tr('FieldProviderIds'), '', ''));
+                if (detail.HasMetadataChanges && detail.MetadataChangesDetail) entries.push({ note: t.format('NoteChanged', detail.MetadataChangesDetail) });
+
+                entries.push({ section: t.tr('Images') });
+                var sourceImages = parseJsonSafe(detail.SourceImagesValue) || {};
+                var localImages = parseJsonSafe(detail.LocalImagesValue) || {};
+                var types = Object.keys(sourceImages).concat(Object.keys(localImages)).filter(function(k, i, all) { return all.indexOf(k) === i; }).sort();
+                var describe = function(images, type) {
+                    var list = Array.isArray(images[type]) ? images[type] : [];
+                    return formatImageDisplay(list.reduce(function(sum, img) { return sum + ((img && img.Size) || 0); }, 0), list.length);
+                };
+                types.forEach(function(type) {
+                    entries.push(kit.compareRow('image-' + type, type, describe(sourceImages, type), describe(localImages, type)));
+                });
+                if (!types.length) entries.push({ note: t.tr('EmptyNoImages') });
+                if (detail.HasImagesChanges && detail.ImagesChangesDetail) entries.push({ note: t.format('NoteChanged', detail.ImagesChangesDetail) });
+                return entries;
             },
 
-            _addSectionHeader: function(tbody, title) {
-                var row = document.createElement('tr');
-                row.className = 'zooid-modal-section-header';
-                var cell = document.createElement('td');
-                cell.colSpan = 4;
-                cell.textContent = title;
-                row.appendChild(cell);
-                tbody.appendChild(row);
-            },
-
-            // Returns plain text. The People modal writes every cell with textContent, so escaping here would
-            // show the operator HTML entity codes instead of characters such as an ampersand.
-            _formatFieldValue: function(val, field) {
-                if (val == null) return '-';
-                if (field && field.isDate && typeof val === 'string') {
-                    try {
-                        var d = new Date(val);
-                        return isNaN(d.getTime()) ? val : d.toLocaleDateString();
-                    } catch (e) { return String(val); }
+            // valueText
+            // The words of a field's value: a date, a list in name order, Yes or No, or the value, and empty for none.
+            valueText: function(value, field) {
+                if (value === null || value === undefined || value === '') return '';
+                if (field && field.isDate) {
+                    var date = new Date(value);
+                    return isNaN(date.getTime()) ? String(value) : date.toISOString().split('T')[0];
                 }
-                if (field && field.truncate && typeof val === 'string' && val.length > 200) {
-                    return val.substring(0, 200) + '…';
-                }
-                if (Array.isArray(val)) {
-                    return val.length > 0 ? val.join(', ') : '-';
-                }
-                if (typeof val === 'boolean') return val ? t.tr('Yes') : t.tr('No');
-                if (typeof val === 'object') return JSON.stringify(val);
-                return String(val);
-            },
-
-            _addComparisonRow: function(tbody, property, sourceVal, localVal, isChanged) {
-                var row = document.createElement('tr');
-                if (isChanged) row.className = 'zooid-modal-changed-row';
-
-                var propCell = document.createElement('td');
-                propCell.className = 'zooid-compare-table-property';
-                propCell.textContent = property;
-
-                var sourceCell = document.createElement('td');
-                sourceCell.className = 'zooid-compare-table-value';
-                sourceCell.textContent = sourceVal || '-';
-
-                var localCell = document.createElement('td');
-                localCell.className = 'zooid-compare-table-value';
-                localCell.textContent = localVal || '-';
-
-                var afterSyncCell = document.createElement('td');
-                afterSyncCell.className = 'zooid-compare-table-value zooid-compare-table-merged';
-                afterSyncCell.textContent = sourceVal || '-';
-
-                row.appendChild(propCell);
-                row.appendChild(sourceCell);
-                row.appendChild(localCell);
-                row.appendChild(afterSyncCell);
-                tbody.appendChild(row);
+                if (Array.isArray(value)) return value.slice().sort().join(', ');
+                if (typeof value === 'boolean') return value ? t.tr('Yes') : t.tr('No');
+                if (typeof value === 'object') return JSON.stringify(value);
+                return String(value);
             },
         }
     });

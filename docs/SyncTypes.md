@@ -35,7 +35,7 @@ A connection's Rank is its place in the **Connections** table, where 1 is the hi
 
 Each row is one item and its status, such as **Synced**, **Queued**, **Errored**, or **Ignored**. Filter the table by status. Select rows to act on them together from the toolbar. **Ignore** keeps a row from syncing, and **Queue** marks it to sync on the next run.
 
-Select a row to open its details in a sidecar that slides in from the trailing edge. Its title and close button stay at the top, and its buttons, such as **Ignore** and **Queue**, stay at the bottom. The details scroll between them. They show what was found on the source and what happens next. A Metadata or People row compares the source and this server in a table, with an **After sync** column.
+Select a row to open its details in a sidecar that slides in from the trailing edge. Its title and close button stay at the top, and its buttons, such as **Ignore** and **Queue**, stay at the bottom. The details scroll between them. They show what was found on the source and what happens next. A Metadata or People row compares the source and this server in a table, with an **After sync** column. A changed row is marked, and **Show only changes** hides the rows that match.
 
 An action that deletes something asks first, in a small dialog whose title names the action and its target. Deleting one file shows **Delete file** with the file's poster and name.
 

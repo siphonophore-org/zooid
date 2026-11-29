@@ -27,6 +27,7 @@ import {
     openEditorSidecar,
     createCheckboxList,
     createPieChart,
+    createCompareTable,
     createBarChart,
     createLineChart,
     createUsageMeter,
@@ -60,7 +61,7 @@ import {
 
 // Re-exports
 // The Stolon builders, so a page takes everything from this one module.
-export { createSaveBars, createPaginatedTable, createChoiceGroup, make, createCheckbox, createCheckboxField, createSelectField, createInputField, createPillGroup, createSubTabs, createMediaCard, createDefinitionList, openEditorSidecar, createCheckboxList, createPieChart, createBarChart, createLineChart, createUsageMeter, createRepeater, createDataTable, createCopyField, createStringList, createUserSelector, generateGuid, bindSidecar, confirmDialog, createDialogItem, openTool, createStatusCardGrid, createCollapsibleSection, createTimeline, setDotColor, setCollapsibleTile, bindTileToSwitch, createTimeRangeField, toHours, fromHours };
+export { createSaveBars, createPaginatedTable, createChoiceGroup, make, createCheckbox, createCheckboxField, createSelectField, createInputField, createPillGroup, createSubTabs, createMediaCard, createDefinitionList, openEditorSidecar, createCheckboxList, createPieChart, createCompareTable, createBarChart, createLineChart, createUsageMeter, createRepeater, createDataTable, createCopyField, createStringList, createUserSelector, generateGuid, bindSidecar, confirmDialog, createDialogItem, openTool, createStatusCardGrid, createCollapsibleSection, createTimeline, setDotColor, setCollapsibleTile, bindTileToSwitch, createTimeRangeField, toHours, fromHours };
 
 var PLUGIN_ID = 'd25d4326-c40f-450a-95d1-377254a318ac';
 

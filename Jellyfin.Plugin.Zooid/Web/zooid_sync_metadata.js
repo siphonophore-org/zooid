@@ -44,18 +44,6 @@ export function createMetadataSyncTableModule(ctx, kit) {
     var showObjectVersion = kit.showObjectVersion;
     var t = ZooidShared.t;
 
-    // sectionRow
-    // Builds the heading row of one category in the comparison table.
-    //
-    // Inputs
-    // title [string]: The category's name, in the viewer's language.
-    //
-    // Output
-    // [string]: The row's HTML.
-    function sectionRow(title) {
-        return '<tr class="zooid-modal-section-header"><td colspan="4">' + ZooidShared.escapeHtml(title) + '</td></tr>';
-    }
-
     var MetadataSyncTableModule = createSyncTableModule({
         name: 'Metadata',
         prefix: 'metadata',
@@ -181,15 +169,12 @@ export function createMetadataSyncTableModule(ctx, kit) {
                         errorSection.classList.add('stolon-hidden');
                     }
 
-                    view.querySelector('#metadataSyncModalSourceHeader').textContent = sourceServerName;
-                    view.querySelector('#metadataSyncModalLocalHeader').textContent = localServerName;
-
                     self.buildChangesSummary(item);
 
                     view.querySelector('#metadataSyncModalSourcePath').textContent = item.SourcePath || '-';
                     view.querySelector('#metadataSyncModalLocalPath').textContent = item.LocalPath || '-';
 
-                    self.buildPropertyTable(item);
+                    kit.drawCompare(view.querySelector('#metadataSyncModalCompare'), self.compareEntries(item), sourceServerName, localServerName);
 
                     self._sidecar.open();
                 }).catch(function(err) {
@@ -224,96 +209,66 @@ export function createMetadataSyncTableModule(ctx, kit) {
                 container.innerHTML = html;
             },
 
-            buildPropertyTable: function(item) {
+            // compareEntries
+            // The rows of the comparison: a section for each category that syncs, each with its rows, and a note on
+            // why a category has changes when the rows alone do not show it.
+            //
+            // Inputs
+            // item [object]: The row's details.
+            //
+            // Output
+            // [object[]]: The entries, as drawCompare takes them.
+            compareEntries: function(item) {
                 var self = this;
-                var tbody = view.querySelector('#metadataSyncModalTableBody');
                 var config = this.currentConfig || {};
-                var html = '';
-
-                var metadataEnabled = config.MetadataSyncMetadata !== false;
-                var genresEnabled = config.MetadataSyncGenres !== false;
-                var tagsEnabled = config.MetadataSyncTags !== false;
-                var studiosEnabled = config.MetadataSyncStudios !== false;
-                var peopleEnabled = config.MetadataSyncPeople === true;
-                var imagesEnabled = config.MetadataSyncImages !== false;
-                var segmentsEnabled = config.MetadataSyncSegmentProvider === true;
-
+                var entries = [];
                 var sourceMetadata = parseJsonSafe(item.SourceMetadataValue) || {};
                 var localMetadata = parseJsonSafe(item.LocalMetadataValue) || {};
-                var sourceImages = parseJsonSafe(item.SourceImagesValue);
-                var localImages = parseJsonSafe(item.LocalImagesValue);
-                var sourcePeople = parseJsonSafe(item.SourcePeopleValue);
-                var localPeople = parseJsonSafe(item.LocalPeopleValue);
-                var sourceStudios = parseJsonSafe(item.SourceStudiosValue);
-                var localStudios = parseJsonSafe(item.LocalStudiosValue);
+                var note = function(text) { if (text) entries.push({ note: t.format('NoteChanged', text) }); };
 
-                if (metadataEnabled) {
-                    html += sectionRow(t.tr('LabelMetadata'));
-                    html += self.buildCoreMetadataRows(sourceMetadata, localMetadata);
-                    if (item.HasMetadataChanges) {
-                        html += self.buildChangeDetailRow(item.MetadataChangesDetail);
-                    }
+                if (config.MetadataSyncMetadata !== false) {
+                    entries.push({ section: t.tr('LabelMetadata') });
+                    entries = entries.concat(self.coreRows(sourceMetadata, localMetadata));
+                    if (item.HasMetadataChanges) note(item.MetadataChangesDetail);
                 }
-
-                if (genresEnabled) {
-                    html += sectionRow(t.tr('Genres'));
-                    html += self.buildArrayComparisonRow(t.tr('Genres'), sourceMetadata.Genres, localMetadata.Genres);
+                if (config.MetadataSyncGenres !== false) {
+                    entries.push({ section: t.tr('Genres') });
+                    entries = entries.concat(self.listRows('genres', sourceMetadata.Genres, localMetadata.Genres));
                 }
-
-                if (tagsEnabled) {
-                    html += sectionRow(t.tr('Tags'));
-                    html += self.buildArrayComparisonRow(t.tr('Tags'), sourceMetadata.Tags, localMetadata.Tags);
+                if (config.MetadataSyncTags !== false) {
+                    entries.push({ section: t.tr('Tags') });
+                    entries = entries.concat(self.listRows('tags', sourceMetadata.Tags, localMetadata.Tags));
                 }
-
-                if (studiosEnabled) {
-                    html += sectionRow(t.tr('Studios'));
-                    html += self.buildArrayComparisonRow(t.tr('Studios'), sourceStudios, localStudios);
+                if (config.MetadataSyncStudios !== false) {
+                    entries.push({ section: t.tr('Studios') });
+                    entries = entries.concat(self.listRows('studios', parseJsonSafe(item.SourceStudiosValue), parseJsonSafe(item.LocalStudiosValue)));
                 }
-
-                if (peopleEnabled) {
-                    html += sectionRow(t.tr('People'));
-                    html += self.buildPeopleComparisonRow(sourcePeople, localPeople);
+                if (config.MetadataSyncPeople === true) {
+                    var names = function(list) { return (Array.isArray(list) ? list : []).filter(function(p) { return p && p.Name; }).map(function(p) { return p.Name; }); };
+                    entries.push({ section: t.tr('People') });
+                    entries = entries.concat(self.listRows('people', names(parseJsonSafe(item.SourcePeopleValue)), names(parseJsonSafe(item.LocalPeopleValue))));
                 }
-
-                if (imagesEnabled) {
-                    html += sectionRow(t.tr('Images'));
-                    html += self.buildImagesRows(sourceImages, localImages);
-                    if (item.HasImagesChanges) {
-                        html += self.buildChangeDetailRow(item.ImagesChangesDetail);
-                    }
+                if (config.MetadataSyncImages !== false) {
+                    entries.push({ section: t.tr('Images') });
+                    entries = entries.concat(self.imageRows(parseJsonSafe(item.SourceImagesValue), parseJsonSafe(item.LocalImagesValue)));
+                    if (item.HasImagesChanges) note(item.ImagesChangesDetail);
                 }
-
-                if (segmentsEnabled) {
-                    html += sectionRow(t.tr('HeaderMediaSegments'));
-                    html += self.buildSegmentsRows(parseJsonSafe(item.SourceSegmentsValue), parseJsonSafe(item.LocalSegmentsValue));
+                if (config.MetadataSyncSegmentProvider === true) {
+                    entries.push({ section: t.tr('HeaderMediaSegments') });
+                    entries = entries.concat(self.segmentRows(parseJsonSafe(item.SourceSegmentsValue), parseJsonSafe(item.LocalSegmentsValue)));
                 }
-
-                if (html === '') {
-                    html = '<tr><td colspan="4" class="zooid-empty-cell">' + ZooidShared.escapeHtml(t.tr('EmptyNoSyncCategories')) + '</td></tr>';
-                }
-
-                tbody.innerHTML = html;
+                return entries;
             },
 
-            // Full-width muted note naming the server-computed reason a category's
-            // badge says Changes. The visible rows aggregate (image size sums) or
-            // render a fixed field list, so without this a badge can be
-            // unexplainable from the UI.
-            buildChangeDetailRow: function(text) {
-                if (!text) return '';
-                return '<tr><td colspan="4" class="zooid-note-cell">' +
-                    ZooidShared.escapeHtml(t.format('NoteChanged', text)) + '</td></tr>';
-            },
-
-            buildCoreMetadataRows: function(source, local) {
+            // coreRows
+            // The rows of an item's own fields and its provider IDs.
+            coreRows: function(source, local) {
                 var self = this;
-                var html = '';
-
-                var metadataFields = [
+                var fields = [
                     { key: 'Name', label: t.tr('Name') },
                     { key: 'OriginalTitle', label: t.tr('LabelOriginalTitle') },
                     { key: 'ForcedSortName', label: t.tr('FieldForcedSortName') },
-                    { key: 'Overview', label: t.tr('Overview'), truncate: true },
+                    { key: 'Overview', label: t.tr('Overview') },
                     { key: 'Tagline', label: t.tr('LabelTagline') },
                     { key: 'OfficialRating', label: t.tr('OptionParentalRating') },
                     { key: 'CustomRating', label: t.tr('LabelCustomRating') },
@@ -331,308 +286,84 @@ export function createMetadataSyncTableModule(ctx, kit) {
                     { key: 'LockData', label: t.tr('FieldLockItem'), isBoolean: true },
                     { key: 'LockedFields', label: t.tr('FieldLockedFields'), isArray: true }
                 ];
-
-                metadataFields.forEach(function(field) {
-                    var sourceVal = source[field.key];
-                    var localVal = local[field.key];
-
-                    var sourceDisplay = self.formatMetadataValue(sourceVal, field);
-                    var localDisplay = self.formatMetadataValue(localVal, field);
-
-                    var isChanged = self.normalizeForComparison(sourceVal, field) !== self.normalizeForComparison(localVal, field);
-                    var rowClass = isChanged ? 'zooid-modal-changed-row' : '';
-
-                    html += '<tr class="' + rowClass + '">';
-                    html += '<td class="zooid-compare-table-property">' + ZooidShared.escapeHtml(field.label) + '</td>';
-                    html += '<td class="zooid-compare-table-value">' + sourceDisplay + '</td>';
-                    html += '<td class="zooid-compare-table-value">' + localDisplay + '</td>';
-                    html += '<td class="zooid-compare-table-value zooid-compare-table-merged">' + sourceDisplay + '</td>';
-                    html += '</tr>';
+                var rows = fields.map(function(field) {
+                    return kit.compareRow('field-' + field.key, field.label, self.valueText(source[field.key], field), self.valueText(local[field.key], field));
                 });
-
-                var sourceProviders = source.ProviderIds || {};
-                var localProviders = local.ProviderIds || {};
-                var allProviderKeys = Object.keys(sourceProviders).concat(Object.keys(localProviders));
-                var uniqueKeys = [];
-                allProviderKeys.forEach(function(k) {
-                    if (uniqueKeys.indexOf(k) === -1) uniqueKeys.push(k);
+                var sourceIds = source.ProviderIds || {};
+                var localIds = local.ProviderIds || {};
+                var keys = Object.keys(sourceIds).concat(Object.keys(localIds)).filter(function(k, i, all) { return all.indexOf(k) === i; }).sort();
+                keys.forEach(function(key) {
+                    rows.push(kit.compareRow('provider-' + key, key, sourceIds[key] != null ? String(sourceIds[key]) : '', localIds[key] != null ? String(localIds[key]) : ''));
                 });
-                uniqueKeys.sort();
-
-                uniqueKeys.forEach(function(key) {
-                    var srcVal = sourceProviders[key] != null ? String(sourceProviders[key]) : '';
-                    var lclVal = localProviders[key] != null ? String(localProviders[key]) : '';
-                    var srcDisplay = srcVal || '-';
-                    var lclDisplay = lclVal || '-';
-                    var isChanged = srcVal !== lclVal;
-                    var rowClass = isChanged ? 'zooid-modal-changed-row' : '';
-
-                    html += '<tr class="' + rowClass + '">';
-                    html += '<td class="zooid-compare-table-property">' + ZooidShared.escapeHtml(key) + '</td>';
-                    html += '<td class="zooid-compare-table-value">' + ZooidShared.escapeHtml(srcDisplay) + '</td>';
-                    html += '<td class="zooid-compare-table-value">' + ZooidShared.escapeHtml(lclDisplay) + '</td>';
-                    html += '<td class="zooid-compare-table-value zooid-compare-table-merged">' + ZooidShared.escapeHtml(srcDisplay) + '</td>';
-                    html += '</tr>';
-                });
-
-                if (uniqueKeys.length === 0) {
-                    html += '<tr>';
-                    html += '<td class="zooid-compare-table-property">' + ZooidShared.escapeHtml(t.tr('FieldProviderIds')) + '</td>';
-                    html += '<td class="zooid-compare-table-value">-</td>';
-                    html += '<td class="zooid-compare-table-value">-</td>';
-                    html += '<td class="zooid-compare-table-value zooid-compare-table-merged">-</td>';
-                    html += '</tr>';
-                }
-
-                return html;
+                if (keys.length === 0) rows.push(kit.compareRow('providers', t.tr('FieldProviderIds'), '', ''));
+                return rows;
             },
 
-            buildArrayComparisonRow: function(label, sourceArray, localArray) {
-                var html = '';
-                var sourceItems = Array.isArray(sourceArray) ? sourceArray : [];
-                var localItems = Array.isArray(localArray) ? localArray : [];
-
-                var sourceCount = sourceItems.length;
-                var localCount = localItems.length;
-
-                var countChanged = sourceCount !== localCount;
-                var countRowClass = countChanged ? 'zooid-modal-changed-row' : '';
-                html += '<tr class="' + countRowClass + '">';
-                html += '<td class="zooid-compare-table-property">' + ZooidShared.escapeHtml(t.tr('FieldCount')) + '</td>';
-                html += '<td class="zooid-compare-table-value">' + sourceCount + '</td>';
-                html += '<td class="zooid-compare-table-value">' + localCount + '</td>';
-                html += '<td class="zooid-compare-table-value zooid-compare-table-merged">' + sourceCount + '</td>';
-                html += '</tr>';
-
-                var sourceDisplay = sourceItems.length > 0 ? ZooidShared.escapeHtml(sourceItems.join(', ')) : '-';
-                var localDisplay = localItems.length > 0 ? ZooidShared.escapeHtml(localItems.join(', ')) : '-';
-
-                var sourceSorted = sourceItems.slice().sort().join(',');
-                var localSorted = localItems.slice().sort().join(',');
-                var itemsChanged = sourceSorted !== localSorted;
-                var itemsRowClass = itemsChanged ? 'zooid-modal-changed-row' : '';
-
-                html += '<tr class="' + itemsRowClass + '">';
-                html += '<td class="zooid-compare-table-property">' + ZooidShared.escapeHtml(t.tr('Items')) + '</td>';
-                html += '<td class="zooid-compare-table-value">' + sourceDisplay + '</td>';
-                html += '<td class="zooid-compare-table-value">' + localDisplay + '</td>';
-                html += '<td class="zooid-compare-table-value zooid-compare-table-merged">' + sourceDisplay + '</td>';
-                html += '</tr>';
-
-                return html;
+            // listRows
+            // The count and the names of a list, such as genres or people, each in name order.
+            listRows: function(key, sourceList, localList) {
+                var sorted = function(list) { return (Array.isArray(list) ? list : []).slice().sort(); };
+                var source = sorted(sourceList);
+                var local = sorted(localList);
+                return [
+                    kit.compareRow(key + '-count', t.tr('FieldCount'), String(source.length), String(local.length)),
+                    kit.compareRow(key + '-items', t.tr('Items'), source.join(', '), local.join(', '))
+                ];
             },
 
-            buildPeopleComparisonRow: function(sourcePeople, localPeople) {
-                var html = '';
-
-                var sourceNames = [];
-                var localNames = [];
-
-                if (Array.isArray(sourcePeople)) {
-                    sourcePeople.forEach(function(person) {
-                        if (person && person.Name) {
-                            sourceNames.push(person.Name);
-                        }
-                    });
-                }
-
-                if (Array.isArray(localPeople)) {
-                    localPeople.forEach(function(person) {
-                        if (person && person.Name) {
-                            localNames.push(person.Name);
-                        }
-                    });
-                }
-
-                var sourceCount = sourceNames.length;
-                var localCount = localNames.length;
-
-                var countChanged = sourceCount !== localCount;
-                var countRowClass = countChanged ? 'zooid-modal-changed-row' : '';
-                html += '<tr class="' + countRowClass + '">';
-                html += '<td class="zooid-compare-table-property">' + ZooidShared.escapeHtml(t.tr('FieldCount')) + '</td>';
-                html += '<td class="zooid-compare-table-value">' + sourceCount + '</td>';
-                html += '<td class="zooid-compare-table-value">' + localCount + '</td>';
-                html += '<td class="zooid-compare-table-value zooid-compare-table-merged">' + sourceCount + '</td>';
-                html += '</tr>';
-
-                var sourceDisplay = sourceNames.length > 0 ? ZooidShared.escapeHtml(sourceNames.join(', ')) : '-';
-                var localDisplay = localNames.length > 0 ? ZooidShared.escapeHtml(localNames.join(', ')) : '-';
-
-                var sourceSorted = sourceNames.slice().sort().join(',');
-                var localSorted = localNames.slice().sort().join(',');
-                var itemsChanged = sourceSorted !== localSorted;
-                var itemsRowClass = itemsChanged ? 'zooid-modal-changed-row' : '';
-
-                html += '<tr class="' + itemsRowClass + '">';
-                html += '<td class="zooid-compare-table-property">' + ZooidShared.escapeHtml(t.tr('Items')) + '</td>';
-                html += '<td class="zooid-compare-table-value">' + sourceDisplay + '</td>';
-                html += '<td class="zooid-compare-table-value">' + localDisplay + '</td>';
-                html += '<td class="zooid-compare-table-value zooid-compare-table-merged">' + sourceDisplay + '</td>';
-                html += '</tr>';
-
-                return html;
-            },
-
-            formatMetadataValue: function(value, field) {
-                if (field.isBoolean) {
-                    if (value === true) return ZooidShared.escapeHtml(t.tr('Yes'));
-                    if (value === false) return ZooidShared.escapeHtml(t.tr('No'));
-                    return '-';
-                }
-
-                if (this.isEmpty(value)) return '-';
-
-                if (field.isArray && Array.isArray(value)) {
-                    if (value.length === 0) return '-';
-                    return ZooidShared.escapeHtml(value.join(', '));
-                }
-
+            // valueText
+            // The words of a field's value: Yes or No, a date, a list, or the value, and empty for none.
+            valueText: function(value, field) {
+                if (field.isBoolean) return value === true ? t.tr('Yes') : value === false ? t.tr('No') : '';
+                if (value === null || value === undefined || value === '') return '';
+                if (Array.isArray(value)) return value.slice().sort().join(', ');
                 if (field.isDate) {
-                    return this.formatDateOnly(value);
+                    var date = new Date(value);
+                    return isNaN(date.getTime()) ? String(value) : date.toISOString().split('T')[0];
                 }
-
-                if (field.truncate && typeof value === 'string' && value.length > 100) {
-                    return ZooidShared.escapeHtml(value.substring(0, 100) + '…');
-                }
-
-                return ZooidShared.escapeHtml(String(value));
-            },
-
-            formatDateOnly: function(dateStr) {
-                if (!dateStr) return '-';
-                try {
-                    var date = new Date(dateStr);
-                    return date.toISOString().split('T')[0];
-                } catch (e) {
-                    return ZooidShared.escapeHtml(String(dateStr));
-                }
-            },
-
-            normalizeForComparison: function(value, field) {
-                if (field.isBoolean) {
-                    if (value === true) return 'true';
-                    if (value === false) return 'false';
-                    return '';
-                }
-
-                if (this.isEmpty(value)) return '';
-
-                if (field.isArray && Array.isArray(value)) {
-                    return value.slice().sort().join(',');
-                }
-
-                if (field.isDate) {
-                    try {
-                        var date = new Date(value);
-                        return date.toISOString().split('T')[0];
-                    } catch (e) {
-                        return String(value);
-                    }
-                }
-
                 return String(value);
             },
 
-            isEmpty: function(value) {
-                if (value === null || value === undefined) return true;
-                if (value === '') return true;
-                if (Array.isArray(value) && value.length === 0) return true;
-                return false;
-            },
-
-            // buildSegmentsRows
-            // Builds one row for each media segment type on either side, with the times of each segment of that type.
+            // segmentRows
+            // One row for each media segment type on either side, with the times of each segment of that type.
             //
             // Inputs
             // source [object]: The segments the pool holds for the file, with a Segments list, or null.
             // local [object]: The segments the local segment table holds, with a Segments list, or null.
             //
             // Output
-            // [string]: The rows' HTML.
-            buildSegmentsRows: function(source, local) {
-                var html = '';
+            // [object[]]: The rows, or a note when neither side has segments.
+            segmentRows: function(source, local) {
+                var listOf = function(value) { return value && Array.isArray(value.Segments) ? value.Segments : []; };
                 var timesOf = function(value, type) {
-                    var list = (value && Array.isArray(value.Segments) ? value.Segments : []).filter(function(s) { return s && s.Type === type; });
-                    return list.map(function(s) { return t.format('LibraryRoute', formatSegmentTime(s.StartTicks), formatSegmentTime(s.EndTicks)); }).join(', ');
+                    return listOf(value).filter(function(s) { return s && s.Type === type; })
+                        .map(function(s) { return t.format('LibraryRoute', formatSegmentTime(s.StartTicks), formatSegmentTime(s.EndTicks)); }).join(', ');
                 };
-
-                var types = new Set();
-                [source, local].forEach(function(value) {
-                    (value && Array.isArray(value.Segments) ? value.Segments : []).forEach(function(s) { if (s && s.Type) types.add(s.Type); });
+                var types = listOf(source).concat(listOf(local)).filter(function(s) { return s && s.Type; }).map(function(s) { return s.Type; })
+                    .filter(function(type, i, all) { return all.indexOf(type) === i; }).sort();
+                if (!types.length) return [{ note: t.tr('EmptyNoMediaSegments') }];
+                return types.map(function(type) {
+                    var row = kit.compareRow('segment-' + type, type, timesOf(source, type), timesOf(local, type));
+                    // With no segments from the source, the sync keeps what is here.
+                    if (!source) row.values.after = row.values.local;
+                    return row;
                 });
-
-                Array.from(types).sort().forEach(function(type) {
-                    var src = timesOf(source, type);
-                    var loc = timesOf(local, type);
-                    var after = source ? src : loc;
-                    html += '<tr class="' + (src !== loc && source ? 'zooid-modal-changed-row' : '') + '">';
-                    html += '<td class="zooid-compare-table-property">' + ZooidShared.escapeHtml(type) + '</td>';
-                    html += '<td class="zooid-compare-table-value">' + ZooidShared.escapeHtml(src || '-') + '</td>';
-                    html += '<td class="zooid-compare-table-value">' + ZooidShared.escapeHtml(loc || '-') + '</td>';
-                    html += '<td class="zooid-compare-table-value zooid-compare-table-merged">' + ZooidShared.escapeHtml(after || '-') + '</td>';
-                    html += '</tr>';
-                });
-
-                if (types.size === 0) {
-                    html += '<tr><td colspan="4" class="zooid-empty-cell">' + ZooidShared.escapeHtml(t.tr('EmptyNoMediaSegments')) + '</td></tr>';
-                }
-
-                return html;
             },
 
-            buildImagesRows: function(sourceImages, localImages) {
-                var html = '';
-
-                var allTypes = new Set();
-                if (sourceImages && typeof sourceImages === 'object') {
-                    Object.keys(sourceImages).forEach(function(type) { allTypes.add(type); });
-                }
-                if (localImages && typeof localImages === 'object') {
-                    Object.keys(localImages).forEach(function(type) { allTypes.add(type); });
-                }
-
-                var typesArray = Array.from(allTypes).sort();
-                typesArray.forEach(function(imageType) {
-                    var srcImgs = sourceImages && sourceImages[imageType] ? sourceImages[imageType] : [];
-                    var localImgs = localImages && localImages[imageType] ? localImages[imageType] : [];
-
-                    var srcCount = Array.isArray(srcImgs) ? srcImgs.length : 0;
-                    var localCount = Array.isArray(localImgs) ? localImgs.length : 0;
-
-                    var srcSize = 0;
-                    if (Array.isArray(srcImgs)) {
-                        srcImgs.forEach(function(img) {
-                            if (img && img.Size) srcSize += img.Size;
-                        });
-                    }
-
-                    var localSize = 0;
-                    if (Array.isArray(localImgs)) {
-                        localImgs.forEach(function(img) {
-                            if (img && img.Size) localSize += img.Size;
-                        });
-                    }
-
-                    var srcDisplay = formatImageDisplay(srcSize, srcCount);
-                    var localDisplay = formatImageDisplay(localSize, localCount);
-
-                    var isChanged = srcCount !== localCount || srcSize !== localSize;
-                    var rowClass = isChanged ? 'zooid-modal-changed-row' : '';
-
-                    html += '<tr class="' + rowClass + '">';
-                    html += '<td class="zooid-compare-table-property">' + ZooidShared.escapeHtml(imageType) + '</td>';
-                    html += '<td class="zooid-compare-table-value">' + srcDisplay + '</td>';
-                    html += '<td class="zooid-compare-table-value">' + localDisplay + '</td>';
-                    html += '<td class="zooid-compare-table-value zooid-compare-table-merged">' + srcDisplay + '</td>';
-                    html += '</tr>';
+            // imageRows
+            // One row for each image type on either side, with its count and size.
+            imageRows: function(sourceImages, localImages) {
+                var types = Object.keys(sourceImages || {}).concat(Object.keys(localImages || {}))
+                    .filter(function(type, i, all) { return all.indexOf(type) === i; }).sort();
+                if (!types.length) return [{ note: t.tr('EmptyNoImages') }];
+                var describe = function(images, type) {
+                    var list = images && Array.isArray(images[type]) ? images[type] : [];
+                    var size = list.reduce(function(sum, img) { return sum + ((img && img.Size) || 0); }, 0);
+                    return formatImageDisplay(size, list.length);
+                };
+                return types.map(function(type) {
+                    return kit.compareRow('image-' + type, type, describe(sourceImages, type), describe(localImages, type));
                 });
-
-                if (typesArray.length === 0) {
-                    html += '<tr><td colspan="4" class="zooid-empty-cell">' + ZooidShared.escapeHtml(t.tr('EmptyNoImages')) + '</td></tr>';
-                }
-
-                return html;
             },
         }
     });
