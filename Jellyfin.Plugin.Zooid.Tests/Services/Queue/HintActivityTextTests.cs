@@ -56,7 +56,7 @@ public class HintActivityTextTests
     [Fact]
     public void Changes_ReadsNaturallyForOneOrTwo()
     {
-        var one = new List<OutboundHint> { new() { Kind = HintKind.People, Key = "Jane Doe", UserName = "Jane Doe" } };
+        var one = new List<OutboundHint> { new() { Kind = HintKind.People, Key = "Jane Doe", Name = "Jane Doe" } };
         var two = new List<OutboundHint>(one) { new() { Kind = HintKind.Content, Key = "x", ItemPath = "/media/Movies/Only A (2021)/Only A (2021).mp4" } };
 
         Assert.Equal("Person Jane Doe", HintActivityLog.Changes(one));

@@ -292,7 +292,7 @@ public sealed class HintsControllerTests : IDisposable
         _harness.AddPeer(ServerMode.Push);
         _harness.LibraryStub.Answer(nameof(ILibraryManager.GetItemById), _ => new Movie { Id = ItemId, Name = "Film", ProductionYear = 2020 });
         Enqueue("peer", "a", ItemId.ToString("N"));
-        Enqueue("removed-entry", "b", itemId: null, userName: "alice");
+        Enqueue("removed-entry", "b", itemId: null, name: "alice");
         Fail(_harness.Outbound.GetAll().Single(r => r.Key == "b"));
 
         var overview = Overview();
@@ -362,9 +362,9 @@ public sealed class HintsControllerTests : IDisposable
     public void Rows_Filters_NarrowByDestinationStatusAndSearch()
     {
         _harness.AddPeer(ServerMode.Push);
-        Enqueue("peer", "a", itemId: null, userName: "alice");
-        Enqueue("peer", "b", itemId: null, userName: "bob");
-        Enqueue("other", "c", itemId: null, userName: "carol");
+        Enqueue("peer", "a", itemId: null, name: "alice");
+        Enqueue("peer", "b", itemId: null, name: "bob");
+        Enqueue("other", "c", itemId: null, name: "carol");
         Fail(_harness.Outbound.GetAll().Single(r => r.Key == "b"));
         Receive("1");
 
@@ -387,7 +387,7 @@ public sealed class HintsControllerTests : IDisposable
         _harness.AddPeer(ServerMode.Push);
         for (var i = 0; i < 5; i++)
         {
-            Enqueue("peer", "k" + i, itemId: null, userName: "u" + i);
+            Enqueue("peer", "k" + i, itemId: null, name: "u" + i);
         }
 
         var page = Rows(skip: 2, take: 2);
@@ -693,8 +693,8 @@ public sealed class HintsControllerTests : IDisposable
         return Assert.IsType<PagedResult<QueueRow>>(Assert.IsType<OkObjectResult>(controller.Rows(skip, take, search, filter, filter2).Result).Value);
     }
 
-    private void Enqueue(string peerKey, string key, string? itemId, string? userName = null)
-        => _harness.Outbound.Enqueue(new OutboundHint { PeerKey = peerKey, Kind = HintKind.Metadata, Key = key, ItemId = itemId, UserName = userName, VersionServerId = "me", VersionTimestamp = DateTime.UtcNow.AddMinutes(-1) }, "me");
+    private void Enqueue(string peerKey, string key, string? itemId, string? name = null)
+        => _harness.Outbound.Enqueue(new OutboundHint { PeerKey = peerKey, Kind = HintKind.Metadata, Key = key, ItemId = itemId, Name = name, VersionServerId = "me", VersionTimestamp = DateTime.UtcNow.AddMinutes(-1) }, "me");
 
     private void Fail(OutboundHint row) => _harness.Outbound.MarkFailed(row, "refused");
 

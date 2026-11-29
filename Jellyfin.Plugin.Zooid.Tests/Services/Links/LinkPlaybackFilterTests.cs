@@ -361,7 +361,7 @@ public sealed class LinkPlaybackFilterTests
         try
         {
             const string Cached = "0123456789abcdef0123456789abcdef";
-            var cache = new LinkCache(new FakeConfigManager(new PluginConfiguration { LinkCacheSizeGb = 1 }), folder, NullLogger<LinkCache>.Instance, () => DateTime.UtcNow);
+            var cache = new LinkCache(new FakeConfigManager(new PluginConfiguration { LinkCacheSizing = Jellyfin.Plugin.Zooid.Models.ContentSync.Configuration.LinkCacheSizing.Fixed, LinkCacheSizeGb = 1 }), folder, NullLogger<LinkCache>.Instance, () => DateTime.UtcNow);
             File.WriteAllBytes(cache.PartPathFor(Cached, ".mkv"), new byte[100]);
             Assert.True(cache.Complete(Cached, ".mkv", 100, CacheReason.Played));
             var registry = new LinkFakeRegistry().Add(new LinkEntry(LinkPath, "/media/Film.mkv", Cached, "a", 100));

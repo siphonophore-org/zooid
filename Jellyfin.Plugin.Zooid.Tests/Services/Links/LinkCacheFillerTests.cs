@@ -29,7 +29,7 @@ public sealed class LinkCacheFillerTests : IDisposable
     private const string LinkB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
     private const string LinkPath = "/media/Film.strm";
     private readonly LinkTestTable _store = new();
-    private readonly PluginConfiguration _config = new() { LinkCacheSizeGb = 1 };
+    private readonly PluginConfiguration _config = new() { LinkCacheSizing = Jellyfin.Plugin.Zooid.Models.ContentSync.Configuration.LinkCacheSizing.Fixed, LinkCacheSizeGb = 1 };
     private readonly LinkFakeRegistry _registry = new LinkFakeRegistry().Add(new LinkEntry(LinkPath, "/media/Film.mkv", LinkA, "a"));
     private readonly InterfaceStub _sessionStub;
     private readonly LinkCache _cache;
@@ -183,7 +183,7 @@ public sealed class LinkCacheFillerTests : IDisposable
     [Fact]
     public void Enqueue_CacheOff_QueuesNothing()
     {
-        _config.LinkCacheSizeGb = 0;
+        _config.LinkCacheSizing = Jellyfin.Plugin.Zooid.Models.ContentSync.Configuration.LinkCacheSizing.Off;
 
         var queued = _filler.Enqueue(LinkA, CacheReason.Played, null);
 
@@ -234,7 +234,7 @@ public sealed class LinkCacheFillerTests : IDisposable
     [Fact]
     public void Reconcile_CacheOff_DoesNothing()
     {
-        _config.LinkCacheSizeGb = 0;
+        _config.LinkCacheSizing = Jellyfin.Plugin.Zooid.Models.ContentSync.Configuration.LinkCacheSizing.Off;
         var services = new ServiceCollection().BuildServiceProvider();
         var host = TestIdentity.Create();
         var (sessions, _) = InterfaceStub.Create<ISessionManager>();

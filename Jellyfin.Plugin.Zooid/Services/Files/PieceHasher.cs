@@ -20,7 +20,6 @@ namespace Jellyfin.Plugin.Zooid.Services.Files;
 public sealed class PieceHasher : BackgroundService
 {
     private readonly PieceListStore _store;
-    private readonly TimeProvider _time;
     private readonly ILogger<PieceHasher> _logger;
     private readonly Channel<string> _queue = Channel.CreateUnbounded<string>();
     private readonly ConcurrentDictionary<string, byte> _queued = new(StringComparer.Ordinal);
@@ -29,15 +28,12 @@ public sealed class PieceHasher : BackgroundService
     /// Initializes a new instance of the <see cref="PieceHasher"/> class.
     /// </summary>
     /// <param name="store">Keeps the piece lists.</param>
-    /// <param name="time">The clock.</param>
     /// <param name="logger">Writes log entries.</param>
-    public PieceHasher(PieceListStore store, TimeProvider time, ILogger<PieceHasher> logger)
+    public PieceHasher(PieceListStore store, ILogger<PieceHasher> logger)
     {
         ArgumentNullException.ThrowIfNull(store);
-        ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(logger);
         _store = store;
-        _time = time;
         _logger = logger;
     }
 
@@ -86,7 +82,7 @@ public sealed class PieceHasher : BackgroundService
             list = await PieceList.HashAsync(stream, cancellationToken).ConfigureAwait(false);
         }
 
-        _store.Set(path, file.LastWriteTimeUtc.Ticks, list, _time.GetUtcNow().UtcDateTime);
+        _store.Set(path, file.LastWriteTimeUtc.Ticks, list);
         return list;
     }
 

@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json.Serialization;
 
 namespace Jellyfin.Plugin.Zooid.Models.Configuration;
 
@@ -28,7 +27,6 @@ public class LibraryMapping
     /// Gets or sets every folder of the library on the source that this mapping takes, the first one first. Empty or
     /// null takes only <see cref="SourceRootPath"/>. A file's path here is its path under whichever of them holds it.
     /// </summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? SourceRootPaths { get; set; }
 
     /// <summary>
@@ -63,46 +61,37 @@ public class LibraryMapping
 
     /// <summary>
     /// Gets or sets the Storage, a full Copy or a Link that streams from the source.
-    /// It is left out of JSON while it is Copy, so a mapping without links keeps the hash it always had.
     /// </summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public ContentSync.StorageMode StorageMode { get; set; } = ContentSync.StorageMode.Copy;
 
     /// <summary>
     /// Gets or sets a value indicating whether this library's links are kept out of the link cache.
     /// </summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ExcludeFromLinkCache { get; set; }
 
     /// <summary>
     /// Gets or sets the shows and films a Link library holds as permanent copies, per <see cref="Services.Links.AlwaysKeep"/>.
-    /// It is left out of JSON while empty, so a mapping that picked nothing keeps the hash it always had.
     /// </summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<FilteredItem>? PermanentItems { get; set; }
 
     /// <summary>
     /// Gets or sets more paths on this server the library is split across, after <see cref="LocalRootPath"/>. Empty means no split.
     /// </summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? SplitRootPaths { get; set; }
 
     /// <summary>
     /// Gets or sets how a split picks the path for a new title folder.
     /// </summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public ContentSync.SplitRule SplitRule { get; set; } = ContentSync.SplitRule.Balanced;
 
     /// <summary>
     /// Gets or sets which versions of a title the mapping keeps when connections offer different files.
     /// </summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public ContentSync.VersionRule VersionRule { get; set; } = ContentSync.VersionRule.HighestQuality;
 
     /// <summary>
     /// Gets or sets how many versions of a title the mapping keeps side by side. 0 keeps them as they came.
     /// </summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int VersionsPerTitle { get; set; }
 
     /// <summary>

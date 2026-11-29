@@ -13,50 +13,13 @@ public static class SyncSchema
     /// <summary>
     /// The schema version. Raise it when the schema changes, and add the step that brings the version before it forward.
     /// </summary>
-    public const int CurrentSchemaVersion = 2;
+    public const int CurrentSchemaVersion = 1;
 
     /// <summary>
     /// The oldest schema version whose code can still use a database at <see cref="CurrentSchemaVersion"/>, written into the database so an older build can tell.
     /// Raise it only when a change alters or removes something older code relies on, never for added tables, nullable or defaulted columns, or indexes.
     /// </summary>
-    public const int MinReaderVersion = 2;
-
-    /// <summary>
-    /// Brings a database forward from an older version. Version 1 belongs to the paired servers before signed connections,
-    /// whose rows name server entries that no longer exist, so its tables go and the schema starts fresh. Files on disk stay.
-    /// </summary>
-    /// <param name="connection">The open database.</param>
-    /// <param name="from">The version the database holds.</param>
-    /// <returns><c>true</c> when the database is at <see cref="CurrentSchemaVersion"/>.</returns>
-    public static bool Migrate(SqliteConnection connection, int from)
-    {
-        ArgumentNullException.ThrowIfNull(connection);
-        if (from != 1)
-        {
-            return false;
-        }
-
-        var tables = new System.Collections.Generic.List<string>();
-        using (var list = connection.CreateCommand())
-        {
-            list.CommandText = "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'";
-            using var reader = list.ExecuteReader();
-            while (reader.Read())
-            {
-                tables.Add(reader.GetString(0));
-            }
-        }
-
-        foreach (var table in tables)
-        {
-            using var drop = connection.CreateCommand();
-            drop.CommandText = "DROP TABLE IF EXISTS \"" + table.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
-            drop.ExecuteNonQuery();
-        }
-
-        Create(connection);
-        return true;
-    }
+    public const int MinReaderVersion = 1;
 
     /// <summary>
     /// Creates every table of the schema in an empty database.
@@ -218,7 +181,7 @@ public static class SyncSchema
                 Key TEXT NOT NULL,
                 ItemPath TEXT,
                 ItemId TEXT,
-                UserName TEXT,
+                Name TEXT,
                 ItemType TEXT,
                 VersionServerId TEXT NOT NULL,
                 VersionTimestamp TEXT NOT NULL,
@@ -243,7 +206,7 @@ public static class SyncSchema
                 Key TEXT NOT NULL,
                 ItemPath TEXT,
                 ItemId TEXT,
-                UserName TEXT,
+                Name TEXT,
                 ItemType TEXT,
                 VersionServerId TEXT NOT NULL,
                 VersionTimestamp TEXT NOT NULL,
@@ -301,10 +264,7 @@ public static class SyncSchema
                 Path TEXT,
                 OriginServerId TEXT
             );
-            CREATE INDEX IF NOT EXISTS idx_removed_items_at ON RemovedItems(RemovedAt);
-            CREATE TABLE IF NOT EXISTS RemovedItemsLog (StartedAt TEXT NOT NULL);
-            INSERT INTO RemovedItemsLog (StartedAt) SELECT @now WHERE NOT EXISTS (SELECT 1 FROM RemovedItemsLog);";
-        cmd.Parameters.AddWithValue("@now", Siphonophore.Stolon.UtcTime.Format(DateTime.UtcNow));
+            CREATE INDEX IF NOT EXISTS idx_removed_items_at ON RemovedItems(RemovedAt);";
         cmd.ExecuteNonQuery();
     }
 
@@ -351,7 +311,6 @@ public static class SyncSchema
                 Segments TEXT NOT NULL,
                 Size INTEGER,
                 RunTimeTicks INTEGER,
-                FetchedAt TEXT NOT NULL,
                 OriginServerId TEXT,
                 HeldTypes TEXT
             );";
@@ -381,8 +340,7 @@ public static class SyncSchema
                 Size INTEGER NOT NULL,
                 ModifiedTicks INTEGER NOT NULL,
                 FileId TEXT NOT NULL,
-                Pieces BLOB NOT NULL,
-                MadeAt TEXT NOT NULL
+                Pieces BLOB NOT NULL
             );
             CREATE INDEX IF NOT EXISTS IX_PieceLists_FileId ON PieceLists(FileId);
 
@@ -400,8 +358,6 @@ public static class SyncSchema
             CREATE TABLE IF NOT EXISTS HandDeletions (
                 LocalRoot TEXT NOT NULL,
                 TitleFolder TEXT NOT NULL,
-                FileId TEXT,
-                DeletedAt TEXT NOT NULL,
                 PRIMARY KEY(LocalRoot, TitleFolder)
             );";
         cmd.ExecuteNonQuery();

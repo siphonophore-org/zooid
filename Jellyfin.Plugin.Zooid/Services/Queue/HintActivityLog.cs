@@ -287,7 +287,7 @@ public sealed class HintActivityLog : IDisposable
     public static string Changes(IReadOnlyList<OutboundHint> rows, int shown = 5, string? language = null)
     {
         ArgumentNullException.ThrowIfNull(rows);
-        var names = rows.Select(row => Subject(row.Kind, row.ItemPath, row.UserName, row.Key, language)).Distinct(StringComparer.Ordinal).ToList();
+        var names = rows.Select(row => Subject(row.Kind, row.ItemPath, row.Name, row.Key, language)).Distinct(StringComparer.Ordinal).ToList();
         if (names.Count == 0)
         {
             return StolonTranslations.Get(TranslationKeys.ChangesWord, language);

@@ -11,7 +11,7 @@ namespace Jellyfin.Plugin.Zooid.Tests.Configuration;
 /// <summary>
 /// SanitizeValues runs inside every configuration save, including the
 /// settings page's, so it must never throw, and the XML surface must
-/// round-trip legacy elements without silently resetting user choices.
+/// round-trip every element without silently resetting user choices.
 /// </summary>
 public class PluginConfigurationTests
 {
@@ -134,11 +134,11 @@ public class PluginConfigurationTests
     /// <summary>
     /// Collection whitelist entries carry Type="BoxSet". The marker decides
     /// whether the Sync collections task mirrors them, so it must survive the
-    /// XML round-trip, and configs written before the field existed must
-    /// deserialize with a null Type, not fail.
+    /// XML round-trip, and an entry without a type must deserialize with a
+    /// null Type, not fail.
     /// </summary>
     [Fact]
-    public void FilteredItemType_RoundTripsAndToleratesLegacyXml()
+    public void FilteredItemType_RoundTripsAndToleratesAMissingType()
     {
         var config = new PluginConfiguration();
         var server = new SourceServer { Url = "http://source:8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { ServerId = "aaaabbbbccccddddeeeeffffgggghhhh", Accepted = true } };
@@ -170,38 +170,15 @@ public class PluginConfigurationTests
     }
 
     /// <summary>
-    /// Removed files is one value: the older split of Delete plus an approval mode reads as Delete
-    /// After Approval, and an approval mode alone reads as its action.
-    /// True: a server set to delete after approval before the update still asks first.
-    /// False: deletions would start without approval after the update.
-    /// </summary>
-    [Fact]
-    public void SanitizeValues_ReadsTheOldRemovedFilesSplit()
-    {
-        var split = new PluginConfiguration
-        {
-            MissingContentAction = Jellyfin.Plugin.Zooid.Models.ContentSync.Configuration.MissingContentAction.Delete,
-            DeleteMissingContentMode = ApprovalMode.RequireApproval
-        };
-        split.SanitizeValues();
-        Assert.Equal(Jellyfin.Plugin.Zooid.Models.ContentSync.Configuration.MissingContentAction.DeleteAfterApproval, split.MissingContentAction);
-        Assert.Equal(ApprovalMode.RequireApproval, split.DeletionApproval);
-
-        var modeOnly = new PluginConfiguration { MissingContentAction = null, DeleteMissingContentMode = ApprovalMode.Enabled };
-        modeOnly.SanitizeValues();
-        Assert.Equal(Jellyfin.Plugin.Zooid.Models.ContentSync.Configuration.MissingContentAction.Delete, modeOnly.MissingContentAction);
-    }
-
-    /// <summary>
-    /// A server entry with no identity, left from paired servers, is dropped, and one with an identity stays.
-    /// True: an upgrade leaves only real connections in the config.
-    /// False: old entries would linger with no way to reach them.
+    /// A saved server entry with no identity is dropped, and one with an identity stays.
+    /// True: only connections made by a join or an introduction stay in the config.
+    /// False: an entry that is not a connection would linger with no way to reach it.
     /// </summary>
     [Fact]
     public void SanitizeValues_EntryWithoutIdentity_Dropped()
     {
         var config = new PluginConfiguration();
-        config.Servers.Add(new SourceServer { Key = "old", Url = "http://old:8096" });
+        config.Servers.Add(new SourceServer { Key = "bare", Url = "http://bare:8096" });
         config.Servers.Add(new SourceServer { Key = "new", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { ServerId = "aaaabbbbccccddddeeeeffffgggghhhh", Accepted = true } });
 
         config.SanitizeValues();

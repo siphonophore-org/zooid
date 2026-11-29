@@ -64,8 +64,7 @@ public sealed class PieceListStore : QueueStoreBase
     /// <param name="path">The file's path.</param>
     /// <param name="modifiedTicks">Its modified time, in ticks.</param>
     /// <param name="list">The piece list.</param>
-    /// <param name="at">When it was made.</param>
-    public void Set(string path, long modifiedTicks, PieceList list, DateTime at)
+    public void Set(string path, long modifiedTicks, PieceList list)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(list);
@@ -73,14 +72,13 @@ public sealed class PieceListStore : QueueStoreBase
         {
             using var cmd = conn.CreateCommand();
             cmd.CommandText = @"
-                INSERT INTO PieceLists (Path, Size, ModifiedTicks, FileId, Pieces, MadeAt) VALUES (@p, @s, @m, @f, @b, @at)
-                ON CONFLICT(Path) DO UPDATE SET Size = @s, ModifiedTicks = @m, FileId = @f, Pieces = @b, MadeAt = @at";
+                INSERT INTO PieceLists (Path, Size, ModifiedTicks, FileId, Pieces) VALUES (@p, @s, @m, @f, @b)
+                ON CONFLICT(Path) DO UPDATE SET Size = @s, ModifiedTicks = @m, FileId = @f, Pieces = @b";
             Add(cmd, "@p", path);
             Add(cmd, "@s", list.Size);
             Add(cmd, "@m", modifiedTicks);
             Add(cmd, "@f", list.FileId);
             Add(cmd, "@b", list.ToBytes());
-            Add(cmd, "@at", Stamp(at));
             cmd.ExecuteNonQuery();
         });
     }

@@ -3,7 +3,7 @@ namespace Jellyfin.Plugin.Zooid.Models.ContentSync;
 /// <summary>Why a copy in a Link mapping is a copy. Stored as INTEGER in SQLite.</summary>
 public enum KeptReason
 {
-    /// <summary>Not a kept copy, or a copy from before this was recorded.</summary>
+    /// <summary>Not a kept copy.</summary>
     None = 0,
 
     /// <summary>Copied because an Always keep pick covers it. Removing the pick turns it back into a link.</summary>

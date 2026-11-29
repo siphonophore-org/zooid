@@ -450,7 +450,7 @@ public class HintsController : ControllerBase
         foreach (var row in _outbound.GetRecent(LaneRows))
         {
             var item = Guid.TryParse(row.ItemId, out var itemId) ? _libraryManager.GetItemById(itemId) : null;
-            var (title, subtitle) = DisplayOf(item, row.Kind, row.UserName);
+            var (title, subtitle) = DisplayOf(item, row.Kind, row.Name);
             rows.Add(new QueueRow
             {
                 Id = "Outbound:" + row.Id,
@@ -483,7 +483,7 @@ public class HintsController : ControllerBase
                 RowId = row.Id,
                 Status = "Received",
                 Kind = row.Kind,
-                Title = FileTitle(row.ItemPath) ?? row.UserName ?? row.Key,
+                Title = FileTitle(row.ItemPath) ?? row.Name ?? row.Key,
                 ItemType = row.ItemType,
                 OriginItemId = row.ItemId,
                 Destination = QueueRow.LocalDestination,

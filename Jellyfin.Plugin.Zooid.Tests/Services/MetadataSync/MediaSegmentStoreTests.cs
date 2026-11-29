@@ -58,7 +58,6 @@ public sealed class MediaSegmentStoreTests : IDisposable
         Assert.Equal(10, held.Segments[0].StartTicks);
         Assert.Equal(1234, held.Size);
         Assert.Equal(5678, held.RunTimeTicks);
-        Assert.Equal(At, held.FetchedAt);
         Assert.Equal("origin-id", held.OriginServerId);
         Assert.Throws<ArgumentException>(() => _store.Get(string.Empty));
     }
@@ -100,5 +99,5 @@ public sealed class MediaSegmentStoreTests : IDisposable
         });
 
     private static SourceMediaSegments Row(string localItem, params string[] types)
-        => new(localItem, "a", "source-" + localItem, types.Select(t => new PeerSegment { Type = t, StartTicks = 10, EndTicks = 20 }).ToList(), 1234, 5678, At, "origin-id");
+        => new(localItem, "a", "source-" + localItem, types.Select(t => new PeerSegment { Type = t, StartTicks = 10, EndTicks = 20 }).ToList(), 1234, 5678, "origin-id");
 }

@@ -20,9 +20,9 @@ namespace Jellyfin.Plugin.Zooid.Tests.Services.Database;
 /// </summary>
 public sealed class SyncSchemaTests : IDisposable
 {
-    // The fingerprint of every table, column, and index at schema v2. A change to the schema changes
+    // The fingerprint of every table, column, and index at schema v1. A change to the schema changes
     // it, which is the moment to raise SyncSchema.CurrentSchemaVersion and decide what older files do.
-    private const string SchemaFingerprint = "2D2FAB7DEAD070575BD6A3294A2BEE0DA140844711D32154AD2BFDE32765E8A1";
+    private const string SchemaFingerprint = "7DCC9114B37AC4415C29B92EF0CED3507E7E1C30B868BA637970F9C23195E6DA";
 
     private readonly string _dataPath;
 
@@ -60,11 +60,10 @@ public sealed class SyncSchemaTests : IDisposable
             new[]
             {
                 "HandDeletions", "InboundHints", "LinkStreamDays", "MetadataSyncItems", "MovedUserData", "ObjectVersions", "OutboundHints",
-                "PendingVersions", "PeopleSyncItems", "PieceLists", "RemovedItems", "RemovedItemsLog", "ScanRuns", "ScanWatermarks",
+                "PendingVersions", "PeopleSyncItems", "PieceLists", "RemovedItems", "ScanRuns", "ScanWatermarks",
                 "SourceMediaSegments", "SyncAttention", "SyncItems", "TitlePlacements"
             },
             tables);
-        Assert.Equal(1L, Scalar(conn, "SELECT COUNT(*) FROM RemovedItemsLog"));
     }
 
     /// <summary>
@@ -81,7 +80,6 @@ public sealed class SyncSchemaTests : IDisposable
         SyncSchema.Create(conn);
 
         Assert.Equal(first, Describe(conn));
-        Assert.Equal(1L, Scalar(conn, "SELECT COUNT(*) FROM RemovedItemsLog"));
     }
 
     /// <summary>
@@ -100,7 +98,7 @@ public sealed class SyncSchemaTests : IDisposable
             File.WriteAllText(dump, described);
         }
 
-        Assert.Equal(2, SyncSchema.CurrentSchemaVersion);
+        Assert.Equal(1, SyncSchema.CurrentSchemaVersion);
         Assert.Equal(SchemaFingerprint, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(described))));
     }
 
@@ -140,12 +138,5 @@ public sealed class SyncSchemaTests : IDisposable
         using var cmd = conn.CreateCommand();
         cmd.CommandText = sql;
         cmd.ExecuteNonQuery();
-    }
-
-    private static object? Scalar(SqliteConnection conn, string sql)
-    {
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = sql;
-        return cmd.ExecuteScalar();
     }
 }

@@ -108,7 +108,7 @@ public sealed class LocalHintPublisher
             version,
             excludePeerKey,
             _ => true,
-            () => new OutboundHint { Kind = HintKind.People, Key = name, ItemId = localPersonId.ToString("N", CultureInfo.InvariantCulture), UserName = name, Recorded = recorded },
+            () => new OutboundHint { Kind = HintKind.People, Key = name, ItemId = localPersonId.ToString("N", CultureInfo.InvariantCulture), Name = name, Recorded = recorded },
             recorded);
     }
 

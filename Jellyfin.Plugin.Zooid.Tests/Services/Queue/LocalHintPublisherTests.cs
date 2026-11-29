@@ -211,7 +211,7 @@ public sealed class LocalHintPublisherTests : IDisposable
         Assert.Equal(1, queued);
         Assert.Equal(HintKind.People, row.Kind);
         Assert.Equal(name, row.Key);
-        Assert.Equal(name, row.UserName);
+        Assert.Equal(name, row.Name);
         Assert.Equal(person.ToString("N"), row.ItemId);
         Assert.NotNull(_versions.Get(HintKind.People, HintProtocol.PeopleKey(name)));
     }

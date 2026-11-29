@@ -365,15 +365,6 @@ public class SyncDatabase : IDisposable
                         DatabaseSchema.GetMinReaderVersion(_connection));
                     return;
 
-                case SchemaAction.Migrated:
-                    _logger.LogInformation("Sync database was from before signed connections. Its rows named servers that are gone, so it started fresh at v{Version}. Files on disk stay", SyncSchema.CurrentSchemaVersion);
-                    return;
-
-                case SchemaAction.MigrationFailed:
-                    _logger.LogError("Sync database could not be brought to v{Version}. It is kept as an .older-* backup and a fresh database is started", SyncSchema.CurrentSchemaVersion);
-                    RecreateDatabase("older");
-                    return;
-
                 case SchemaAction.TooNew:
                     // Reading it would fail on every query, so it becomes a backup.
                     _logger.LogError(
@@ -382,7 +373,6 @@ public class SyncDatabase : IDisposable
                         SyncSchema.CurrentSchemaVersion);
                     RecreateDatabase("newer");
                     return;
-
             }
 
             _logger.LogDebug("Sync database initialized at {DbPath} (schema v{Version})", _dbPath, SyncSchema.CurrentSchemaVersion);
@@ -412,7 +402,7 @@ public class SyncDatabase : IDisposable
     }
 
     /// <summary>
-    /// Creates the schema in an empty database, brings an older one forward, or checks the version of one already there.
+    /// Creates the schema in an empty database, or checks the version of one already there. Version 1 has no step before it.
     /// </summary>
     private static SchemaAction OpenSchema(SqliteConnection connection)
         => DatabaseSchema.Open(
@@ -420,14 +410,14 @@ public class SyncDatabase : IDisposable
             SyncSchema.CurrentSchemaVersion,
             SyncSchema.MinReaderVersion,
             c => SyncSchema.Create((SqliteConnection)c),
-            (c, from) => SyncSchema.Migrate((SqliteConnection)c, from),
+            (_, _) => false,
             transactional: true);
 
     /// <summary>
     /// Closes the database, moves it aside as a timestamped backup with its journal, and creates a fresh one.
     /// The old file is kept because it carries Ignored rows and pending approvals, and the three newest backups for each reason stay.
     /// </summary>
-    /// <param name="reason">The word in the backup's name, <c>corrupt</c>, <c>newer</c>, or <c>older</c>.</param>
+    /// <param name="reason">The word in the backup's name, <c>corrupt</c> or <c>newer</c>.</param>
     private void RecreateDatabase(string reason)
     {
         WithReadersDrained(() =>

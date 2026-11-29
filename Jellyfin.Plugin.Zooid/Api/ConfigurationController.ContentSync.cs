@@ -270,7 +270,7 @@ public partial class ConfigurationController
         return Ok(new
         {
             cache.Enabled,
-            Sizing = _configManager.Configuration.EffectiveLinkCacheSizing.ToString(),
+            Sizing = _configManager.Configuration.LinkCacheSizing.ToString(),
             Location = cache.Root,
             Files = cache.Enabled ? cache.List().Count : 0,
             UsedBytes = used,

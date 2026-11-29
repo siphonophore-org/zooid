@@ -31,7 +31,7 @@ public class InboundHintDto
     public string? ItemType { get; set; }
 
     /// <summary>Gets or sets the person's name, for a People hint.</summary>
-    public string? UserName { get; set; }
+    public string? Name { get; set; }
 
     /// <summary>Gets or sets when the hint arrived, in UTC.</summary>
     public DateTime ReceivedAt { get; set; }
@@ -64,7 +64,7 @@ public class InboundHintDto
             ItemPath = row.ItemPath,
             ItemId = row.ItemId,
             ItemType = row.ItemType,
-            UserName = row.UserName,
+            Name = row.Name,
             ReceivedAt = row.ReceivedAt,
             Attempts = row.Attempts,
             LastError = row.LastError,

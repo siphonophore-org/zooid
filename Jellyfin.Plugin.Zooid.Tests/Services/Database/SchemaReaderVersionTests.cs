@@ -98,8 +98,8 @@ public sealed class SchemaReaderVersionTests : IDisposable
 
     /// <summary>
     /// A database already at this version without the marker gets it on the next start.
-    /// True: databases created before the marker existed are covered from now on.
-    /// False: they would be set aside by the next downgrade although nothing changed.
+    /// True: a database that lost its marker is readable by the same builds again.
+    /// False: it would be set aside by the next downgrade although nothing changed.
     /// </summary>
     [Fact]
     public void CurrentDatabaseWithoutMarker_GetsIt()

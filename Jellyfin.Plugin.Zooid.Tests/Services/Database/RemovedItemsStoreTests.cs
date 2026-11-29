@@ -12,7 +12,7 @@ using Xunit;
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Database;
 
 /// <summary>
-/// The removal record must name every item removed since a time, and must say how far back it reaches, so a server that asks from before then lists everything.
+/// The removal record must name every item removed since a time, once each.
 /// </summary>
 public sealed class RemovedItemsStoreTests : IDisposable
 {
@@ -50,7 +50,7 @@ public sealed class RemovedItemsStoreTests : IDisposable
     {
         Assert.Throws<ArgumentNullException>(() => _store.Note(null!, null, Noon));
         Assert.Throws<ArgumentException>(() => _store.Note(string.Empty, null, Noon));
-        Assert.Empty(_store.Since(DateTime.UnixEpoch, Noon).ItemIds);
+        Assert.Empty(_store.Since(DateTime.UnixEpoch));
     }
 
     /// <summary>
@@ -66,7 +66,7 @@ public sealed class RemovedItemsStoreTests : IDisposable
         _store.Note("after", null, Noon.AddHours(1));
         _store.Note("after", null, Noon.AddHours(2));
 
-        var (_, ids) = _store.Since(Noon, Noon.AddDays(1));
+        var ids = _store.Since(Noon);
 
         Assert.Equal(new[] { "after", "at" }, ids.OrderBy(i => i, StringComparer.Ordinal));
     }
@@ -81,29 +81,8 @@ public sealed class RemovedItemsStoreTests : IDisposable
     {
         _store.Note("local", null, Noon.ToLocalTime());
 
-        Assert.Single(_store.Since(Noon, Noon.AddDays(1)).ItemIds);
-        Assert.Empty(_store.Since(Noon.AddSeconds(1), Noon.AddDays(1)).ItemIds);
-    }
-
-    /// <summary>
-    /// The record covers from when it started, until that is further back than removals are kept, and then from the keep limit.
-    /// True: a peer asking from before the covered time is told to list everything.
-    /// False: a peer would trust an answer that silently misses removals older than the record.
-    /// </summary>
-    [Theory]
-    [InlineData(1, 1)]
-    [InlineData(29, 29)]
-    [InlineData(30, 30)]
-    [InlineData(31, 30)]
-    [InlineData(400, 30)]
-    public void Since_RecordAge_BoundsHowFarBackItCovers(int recordAgeDays, int expectedCoveredDaysBack)
-    {
-        _folder.Run("UPDATE RemovedItemsLog SET StartedAt = @at", ("@at", UtcTime.Format(Noon.AddDays(-recordAgeDays))));
-
-        var (coveredFrom, _) = _store.Since(DateTime.UnixEpoch, Noon);
-
-        Assert.Equal(Noon.AddDays(-expectedCoveredDaysBack), coveredFrom);
-        Assert.Equal(TimeSpan.FromDays(30), RemovedItemsStore.Kept);
+        Assert.Single(_store.Since(Noon));
+        Assert.Empty(_store.Since(Noon.AddSeconds(1)));
     }
 
     /// <summary>
@@ -121,7 +100,7 @@ public sealed class RemovedItemsStoreTests : IDisposable
 
         var copies = _store.CopiesSince(DateTime.UnixEpoch);
         var later = _store.CopiesSince(DateTime.UtcNow.AddDays(1));
-        var (_, ids) = _store.Since(DateTime.UnixEpoch, DateTime.UtcNow);
+        var ids = _store.Since(DateTime.UnixEpoch);
 
         Assert.Equal(new KeyValuePair<string, string>("/media/movies/copy.mkv", "origin-1"), Assert.Single(copies));
         Assert.Empty(later);
@@ -146,7 +125,7 @@ public sealed class RemovedItemsStoreTests : IDisposable
 
         Assert.Equal(2, forgotten);
         Assert.Equal(0, again);
-        Assert.Equal(new[] { "at", "new" }, _store.Since(DateTime.UnixEpoch, Noon.AddDays(2)).ItemIds.OrderBy(i => i, StringComparer.Ordinal));
+        Assert.Equal(new[] { "at", "new" }, _store.Since(DateTime.UnixEpoch).OrderBy(i => i, StringComparer.Ordinal));
     }
 
     /// <summary>
@@ -161,6 +140,6 @@ public sealed class RemovedItemsStoreTests : IDisposable
 
         _store.Note(Hostile, null, Noon);
 
-        Assert.Equal(Hostile, Assert.Single(_store.Since(Noon, Noon).ItemIds));
+        Assert.Equal(Hostile, Assert.Single(_store.Since(Noon)));
     }
 }

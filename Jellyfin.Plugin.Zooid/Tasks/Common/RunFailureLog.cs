@@ -50,7 +50,7 @@ internal static class RunFailureLog
                     Phase = phase,
                     Reason = reason,
                     Timestamp = now,
-                    FirstSeen = before?.FirstSeen ?? before?.Timestamp ?? now,
+                    FirstSeen = before?.FirstSeen ?? now,
                     Reported = before?.Reported ?? false
                 });
                 configManager.SaveConfiguration();
@@ -115,7 +115,7 @@ internal static class RunFailureLog
         {
             var cutoff = DateTime.UtcNow - standing;
             var due = configManager.Configuration.LastRunFailures
-                .Where(f => !f.Reported && (f.FirstSeen ?? f.Timestamp) < cutoff)
+                .Where(f => !f.Reported && f.FirstSeen < cutoff)
                 .ToList();
             if (due.Count > 0)
             {

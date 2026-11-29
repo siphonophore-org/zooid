@@ -249,10 +249,6 @@ public class SyncMissingContentTask
         }
 
         PrepareDownloads(config);
-
-        config.LastSyncStartTime = DateTime.UtcNow;
-        ConfigManager.SaveConfiguration();
-
         return true;
     }
 
@@ -840,7 +836,7 @@ public class SyncMissingContentTask
             return;
         }
 
-        _pieces?.Set(record.LocalPath, File.GetLastWriteTimeUtc(record.LocalPath).Ticks, list, DateTime.UtcNow);
+        _pieces?.Set(record.LocalPath, File.GetLastWriteTimeUtc(record.LocalPath).Ticks, list);
     }
 
     /// <summary>

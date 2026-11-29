@@ -136,8 +136,8 @@ public sealed class RefreshMetadataSyncTableTaskTests : IDisposable
         var store = new MediaSegmentStore(new FixedProvider(_database), NullLogger<MediaSegmentStore>.Instance);
         store.Save(new[]
         {
-            new SourceMediaSegments("local-film", "a", "film-on-a", Array.Empty<Jellyfin.Plugin.Zooid.Models.Peer.PeerSegment>(), null, null, DateTime.UtcNow),
-            new SourceMediaSegments("local-gone", "a", "gone", Array.Empty<Jellyfin.Plugin.Zooid.Models.Peer.PeerSegment>(), null, null, DateTime.UtcNow)
+            new SourceMediaSegments("local-film", "a", "film-on-a", Array.Empty<Jellyfin.Plugin.Zooid.Models.Peer.PeerSegment>(), null, null),
+            new SourceMediaSegments("local-gone", "a", "gone", Array.Empty<Jellyfin.Plugin.Zooid.Models.Peer.PeerSegment>(), null, null)
         });
 
         await new Probe(this, store).Finalize(Array.Empty<ScanSource>());

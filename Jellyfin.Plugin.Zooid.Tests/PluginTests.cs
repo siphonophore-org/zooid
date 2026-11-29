@@ -9,25 +9,24 @@ using Xunit;
 namespace Jellyfin.Plugin.Zooid.Tests;
 
 /// <summary>
-/// Loading the saved settings file must survive settings that were removed.
+/// Loading the saved settings file must survive an element this build does not know.
 /// </summary>
 public class PluginTests
 {
     /// <summary>
-    /// A file saved by a version that still wrote LastConnectionCheck loads, the same way Jellyfin
-    /// loads plugin configuration (a plain XmlSerializer over an XmlReader), with every other value intact.
-    /// True: removing the unused setting cannot break an upgrade.
+    /// A file holding an element this build does not know loads, the same way Jellyfin loads plugin
+    /// configuration (a plain XmlSerializer over an XmlReader), with every other value intact.
+    /// True: a file a later build wrote still opens here.
     /// False: the saved settings fail to load and the plugin starts from defaults.
     /// </summary>
     [Fact]
-    public void SavedFile_WithRemovedLastConnectionCheck_StillLoads()
+    public void SavedFile_WithUnknownElement_StillLoads()
     {
         var xml = """
             <?xml version="1.0" encoding="utf-8"?>
             <PluginConfiguration xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
               <MinimumFreeDiskSpaceGb>25</MinimumFreeDiskSpaceGb>
-              <LastConnectionCheck>2026-10-01T12:00:00Z</LastConnectionCheck>
-              <LastSyncStartTime>2026-10-02T12:00:00Z</LastSyncStartTime>
+              <UnknownSetting>2026-10-01T12:00:00Z</UnknownSetting>
               <EnableRecyclingBin>true</EnableRecyclingBin>
             </PluginConfiguration>
             """;
@@ -37,6 +36,5 @@ public class PluginTests
 
         Assert.Equal(25, config.MinimumFreeDiskSpaceGb);
         Assert.True(config.EnableRecyclingBin);
-        Assert.Equal(new DateTime(2026, 10, 2, 12, 0, 0, DateTimeKind.Utc), config.LastSyncStartTime!.Value.ToUniversalTime());
     }
 }

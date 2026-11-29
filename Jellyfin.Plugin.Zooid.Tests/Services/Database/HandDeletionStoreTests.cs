@@ -15,8 +15,6 @@ namespace Jellyfin.Plugin.Zooid.Tests.Services.Database;
 /// </summary>
 public sealed class HandDeletionStoreTests : IDisposable
 {
-    private static readonly DateTime At = new(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
-
     private readonly DatabaseTempFolder _folder = new("handdeletionstore");
     private readonly SyncDatabase _database;
 
@@ -45,13 +43,12 @@ public sealed class HandDeletionStoreTests : IDisposable
     {
         var store = new HandDeletionStore(new FixedProvider(_database), NullLogger<HandDeletionStore>.Instance);
 
-        store.Record("/m", "Dune (2021)", "1-x", At);
+        store.Record("/m", "Dune (2021)");
 
         Assert.True(store.WasDeleted("/m", "Dune (2021)/Dune.mkv"));
         Assert.Equal(1, store.Forget("/m", "Dune (2021)/Dune.mkv"));
         Assert.False(store.WasDeleted("/m", "Dune (2021)"));
     }
-
 
     /// <summary>
     /// The whole-table reads match the single lookups, so a scan can check every file from memory.
@@ -63,8 +60,8 @@ public sealed class HandDeletionStoreTests : IDisposable
     {
         var deletions = new HandDeletionStore(new FixedProvider(_database), NullLogger<HandDeletionStore>.Instance);
         var placements = new TitlePlacementStore(new FixedProvider(_database), NullLogger<TitlePlacementStore>.Instance);
-        deletions.Record("/m", "Dune (2021)", null, At);
-        deletions.Record("/m", "Arrival (2016)/a.mkv", null, At);
+        deletions.Record("/m", "Dune (2021)");
+        deletions.Record("/m", "Arrival (2016)/a.mkv");
         placements.Set("k", "Friends", "/disk2", null);
 
         var all = deletions.All();

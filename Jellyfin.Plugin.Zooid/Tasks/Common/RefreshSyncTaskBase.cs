@@ -993,21 +993,13 @@ public abstract class RefreshSyncTaskBase<TRecord, TSource, TKey> : IScheduledTa
     private string ScopeOf(ScanSource source)
     {
         var server = source.Server;
-        var extra = ScopeOfSource(source);
-        var shape = extra.Length == 0
-            ? JsonSerializer.Serialize(new
-            {
-                server.Url,
-                Libraries = server.GetEnabledLibraryMappings(),
-                Settings = ScopeSettings
-            })
-            : JsonSerializer.Serialize(new
-            {
-                server.Url,
-                Libraries = server.GetEnabledLibraryMappings(),
-                Settings = ScopeSettings,
-                Extra = extra
-            });
+        var shape = JsonSerializer.Serialize(new
+        {
+            server.Url,
+            Libraries = server.GetEnabledLibraryMappings(),
+            Settings = ScopeSettings,
+            Extra = ScopeOfSource(source)
+        });
         return HashUtilities.Sha256Hex(shape, 16).ToUpperInvariant();
     }
 

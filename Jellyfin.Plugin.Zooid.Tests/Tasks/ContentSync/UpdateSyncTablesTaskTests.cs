@@ -87,11 +87,7 @@ public sealed class UpdateSyncTablesTaskTests : IDisposable
             => PruneStaleAsync(existing, seen, new Progress<double>(), CancellationToken.None);
     }
 
-    private void Mode(MissingContentAction action, ApprovalMode deleteMode = ApprovalMode.Enabled)
-    {
-        _config.Configuration.MissingContentAction = action;
-        _config.Configuration.DeleteMissingContentMode = deleteMode;
-    }
+    private void Mode(MissingContentAction action) => _config.Configuration.MissingContentAction = action;
 
     /// <summary>Writes a tracked row, with a real local file unless <paramref name="withFile"/> is false.</summary>
     private SyncItem Track(string id, SyncStatus status = SyncStatus.Synced, string title = "Title", bool withFile = true, PendingType? pendingType = null, string library = Library, string? reason = null)
@@ -187,7 +183,7 @@ public sealed class UpdateSyncTablesTaskTests : IDisposable
     [InlineData(StorageMode.Promoting, true)]
     public void IsPruneCandidate_WithKeep_OnlyLinks(StorageMode storage, bool expected)
     {
-        Mode(MissingContentAction.Keep, ApprovalMode.Disabled);
+        Mode(MissingContentAction.Keep);
         Assert.Equal(expected, _task.PruneCandidate(new SyncItem { Status = SyncStatus.Synced, StorageMode = storage }));
     }
 
@@ -226,7 +222,7 @@ public sealed class UpdateSyncTablesTaskTests : IDisposable
     [Fact]
     public async Task Delete_RequireApproval_MarksPendingDeletion()
     {
-        Mode(MissingContentAction.Delete, ApprovalMode.RequireApproval);
+        Mode(MissingContentAction.DeleteAfterApproval);
         _task.Seen(Library, 1);
         Track("gone");
 
@@ -529,7 +525,7 @@ public sealed class UpdateSyncTablesTaskTests : IDisposable
     [Fact]
     public async Task Keep_LeavesStaleRows_AndCancelsWaitingDeletions()
     {
-        Mode(MissingContentAction.Keep, ApprovalMode.Disabled);
+        Mode(MissingContentAction.Keep);
         Track("stale");
         Track("deleting", SyncStatus.Deleting);
         Track("approval", SyncStatus.Pending, pendingType: PendingType.Deletion);
@@ -576,7 +572,7 @@ public sealed class UpdateSyncTablesTaskTests : IDisposable
     [Fact]
     public async Task Ignore_HidesATitleThatIsWhollyGone()
     {
-        Mode(MissingContentAction.Ignore, ApprovalMode.Disabled);
+        Mode(MissingContentAction.Ignore);
         _task.Seen(Library, 1);
         var a = Track("e1", title: "Show");
         Track("e2", title: "Show");
@@ -603,7 +599,7 @@ public sealed class UpdateSyncTablesTaskTests : IDisposable
     [Fact]
     public async Task Ignore_KeepsTitlesPartlyAliveOrHoldingUntrackedMedia()
     {
-        Mode(MissingContentAction.Ignore, ApprovalMode.Disabled);
+        Mode(MissingContentAction.Ignore);
         _task.Seen(Library, 1);
         Track("alive", title: "Partly");
         Track("gone", title: "Partly");
@@ -628,7 +624,7 @@ public sealed class UpdateSyncTablesTaskTests : IDisposable
     [Fact]
     public async Task Ignore_ShowsAHiddenTitleWhenAnItemReturns()
     {
-        Mode(MissingContentAction.Ignore, ApprovalMode.Disabled);
+        Mode(MissingContentAction.Ignore);
         _task.Seen(Library, 1);
         Track("e1", SyncStatus.Ignored, title: "Back", reason: SyncStateService.HiddenReason);
         Track("e2", SyncStatus.Ignored, title: "Back", reason: SyncStateService.HiddenReason);
@@ -651,7 +647,7 @@ public sealed class UpdateSyncTablesTaskTests : IDisposable
     [Fact]
     public async Task LeavingIgnore_ShowsHiddenTitles_ButNotUserIgnores()
     {
-        Mode(MissingContentAction.Keep, ApprovalMode.Disabled);
+        Mode(MissingContentAction.Keep);
         Track("hidden", SyncStatus.Ignored, title: "Hidden", reason: SyncStateService.HiddenReason);
         Track("mine", SyncStatus.Ignored, title: "Mine", reason: "I do not want this");
         var marker = Path.Combine(_localRoot, "Hidden", IgnoreFileWriter.FileName);
@@ -675,13 +671,13 @@ public sealed class UpdateSyncTablesTaskTests : IDisposable
     /// False: dead links pile up under Keep, wait for approval, or are hidden instead of removed.
     /// </summary>
     [Theory]
-    [InlineData(MissingContentAction.Keep, ApprovalMode.Disabled, SyncStatus.Synced)]
-    [InlineData(MissingContentAction.Ignore, ApprovalMode.Disabled, SyncStatus.Ignored)]
-    [InlineData(MissingContentAction.Delete, ApprovalMode.Enabled, SyncStatus.Deleting)]
-    [InlineData(MissingContentAction.DeleteAfterApproval, ApprovalMode.RequireApproval, SyncStatus.Pending)]
-    public async Task GoneLink_IsScheduledWhateverTheSetting_AndCopyFollowsIt(MissingContentAction action, ApprovalMode deleteMode, SyncStatus copyStatus)
+    [InlineData(MissingContentAction.Keep, SyncStatus.Synced)]
+    [InlineData(MissingContentAction.Ignore, SyncStatus.Ignored)]
+    [InlineData(MissingContentAction.Delete, SyncStatus.Deleting)]
+    [InlineData(MissingContentAction.DeleteAfterApproval, SyncStatus.Pending)]
+    public async Task GoneLink_IsScheduledWhateverTheSetting_AndCopyFollowsIt(MissingContentAction action, SyncStatus copyStatus)
     {
-        Mode(action, deleteMode);
+        Mode(action);
         _task.Seen(Library, 1);
         TrackLink("link", title: "Linked");
         TrackLink("promoting", title: "Promoting", storage: StorageMode.Promoting);
@@ -706,7 +702,7 @@ public sealed class UpdateSyncTablesTaskTests : IDisposable
     [Fact]
     public async Task GoneLink_WithNoFile_IsDropped()
     {
-        Mode(MissingContentAction.Keep, ApprovalMode.Disabled);
+        Mode(MissingContentAction.Keep);
         _task.Seen(Library, 1);
         File.Delete(TrackLink("link").LocalPath!);
 
@@ -722,11 +718,11 @@ public sealed class UpdateSyncTablesTaskTests : IDisposable
     /// False: a user's own .strm is deleted because a row happened to name its path.
     /// </summary>
     [Theory]
-    [InlineData(MissingContentAction.Keep, ApprovalMode.Disabled, SyncStatus.Errored, null)]
-    [InlineData(MissingContentAction.Delete, ApprovalMode.Enabled, SyncStatus.Pending, PendingType.Deletion)]
-    public async Task GoneLink_NotThisPluginsFile_FollowsTheSetting(MissingContentAction action, ApprovalMode deleteMode, SyncStatus expected, PendingType? pendingType)
+    [InlineData(MissingContentAction.Keep, SyncStatus.Errored, null)]
+    [InlineData(MissingContentAction.Delete, SyncStatus.Pending, PendingType.Deletion)]
+    public async Task GoneLink_NotThisPluginsFile_FollowsTheSetting(MissingContentAction action, SyncStatus expected, PendingType? pendingType)
     {
-        Mode(action, deleteMode);
+        Mode(action);
         _task.Seen(Library, 1);
         TrackLink("theirs", status: SyncStatus.Errored, url: "http://example.test/video.mkv");
 
@@ -745,7 +741,7 @@ public sealed class UpdateSyncTablesTaskTests : IDisposable
     [Fact]
     public async Task GoneLink_UnderMappingThatAnsweredEmpty_IsKept()
     {
-        Mode(MissingContentAction.Keep, ApprovalMode.Disabled);
+        Mode(MissingContentAction.Keep);
         TrackLink("link");
 
         await Prune();
@@ -761,7 +757,7 @@ public sealed class UpdateSyncTablesTaskTests : IDisposable
     [Fact]
     public async Task Keep_StandDown_LeavesGoneLinksScheduled()
     {
-        Mode(MissingContentAction.Keep, ApprovalMode.Disabled);
+        Mode(MissingContentAction.Keep);
         _task.Seen(Library, 1);
         TrackLink("link", status: SyncStatus.Deleting);
         Track("copy", SyncStatus.Deleting, title: "Copied");
@@ -783,7 +779,7 @@ public sealed class UpdateSyncTablesTaskTests : IDisposable
     [Fact]
     public void PendingDeletions_WithKeep_RemoveLinksAndTheirFolders_NotCopies()
     {
-        Mode(MissingContentAction.Keep, ApprovalMode.Disabled);
+        Mode(MissingContentAction.Keep);
         var bin = Path.Combine(_tempDir, "bin");
         _config.Configuration.EnableRecyclingBin = true;
         _config.Configuration.RecyclingBinPath = bin;

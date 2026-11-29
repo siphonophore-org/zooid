@@ -388,6 +388,7 @@ public sealed class ConfigurationControllerContentSyncTests : IDisposable
     public void GetLinkCache_OffOrOn_ReportsWhatItHolds(int sizeGb, bool enabled, int files, long usedBytes)
     {
         var cache = Cache(holding: CachedLink);
+        _harness.Config.Configuration.LinkCacheSizing = sizeGb > 0 ? Jellyfin.Plugin.Zooid.Models.ContentSync.Configuration.LinkCacheSizing.Fixed : Jellyfin.Plugin.Zooid.Models.ContentSync.Configuration.LinkCacheSizing.Off;
         _harness.Config.Configuration.LinkCacheSizeGb = sizeGb;
 
         var result = _harness.Configuration().GetLinkCache(cache, Filler(cache));
@@ -667,6 +668,7 @@ public sealed class ConfigurationControllerContentSyncTests : IDisposable
 
     private LinkCache Cache(string? holding = null)
     {
+        _harness.Config.Configuration.LinkCacheSizing = Jellyfin.Plugin.Zooid.Models.ContentSync.Configuration.LinkCacheSizing.Fixed;
         _harness.Config.Configuration.LinkCacheSizeGb = 1;
         var cache = new LinkCache(_harness.Config, Path.Combine(_harness.TempDir, "cache"), NullLogger<LinkCache>.Instance, () => new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
         if (holding is not null)

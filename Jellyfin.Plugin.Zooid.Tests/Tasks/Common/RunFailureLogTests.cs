@@ -83,22 +83,6 @@ public sealed class RunFailureLogTests
     }
 
     /// <summary>
-    /// A stored failure with no first seen time takes its own timestamp as the first seen time.
-    /// True: a failure saved by an older configuration keeps its real age.
-    /// False: the failure would look brand new on every run and never be raised.
-    /// </summary>
-    [Fact]
-    public void Record_PriorFailureWithoutFirstSeen_UsesItsTimestamp()
-    {
-        var config = new FakeConfigManager();
-        config.Configuration.LastRunFailures.Add(new SyncRunFailure { ModuleKey = "User", Phase = "Refresh", Timestamp = Old });
-
-        Record(config, "User", "Refresh", "again");
-
-        Assert.Equal(Old, Assert.Single(config.Configuration.LastRunFailures).FirstSeen);
-    }
-
-    /// <summary>
     /// A Refresh failure and a Sync failure of one sync type are kept side by side, as are failures of other sync types.
     /// True: fixing the scan does not hide a failing apply.
     /// False: the later phase overwrites the earlier one and half the problem disappears.
@@ -203,16 +187,16 @@ public sealed class RunFailureLogTests
     {
         var config = new FakeConfigManager();
         var standing = new SyncRunFailure { ModuleKey = "People", Phase = "Sync", Timestamp = DateTime.UtcNow, FirstSeen = Old };
-        var legacy = new SyncRunFailure { ModuleKey = "User", Phase = "Sync", Timestamp = Old };
+        var refresh = new SyncRunFailure { ModuleKey = "People", Phase = "Refresh", Timestamp = Old, FirstSeen = Old };
         config.Configuration.LastRunFailures.Add(standing);
-        config.Configuration.LastRunFailures.Add(legacy);
+        config.Configuration.LastRunFailures.Add(refresh);
 
         var first = TakeUnreported(config, TimeSpan.FromHours(1));
         var second = TakeUnreported(config, TimeSpan.FromHours(1));
 
-        Assert.Equal(new[] { standing, legacy }, first);
+        Assert.Equal(new[] { standing, refresh }, first);
         Assert.True(standing.Reported);
-        Assert.True(legacy.Reported);
+        Assert.True(refresh.Reported);
         Assert.Empty(second);
         Assert.Equal(1, config.Saves);
     }
@@ -227,7 +211,7 @@ public sealed class RunFailureLogTests
     {
         var config = new FakeConfigManager();
         var recent = new SyncRunFailure { ModuleKey = "People", Phase = "Sync", Timestamp = DateTime.UtcNow, FirstSeen = DateTime.UtcNow };
-        var told = new SyncRunFailure { ModuleKey = "User", Phase = "Sync", Timestamp = Old, FirstSeen = Old, Reported = true };
+        var told = new SyncRunFailure { ModuleKey = "People", Phase = "Refresh", Timestamp = Old, FirstSeen = Old, Reported = true };
         config.Configuration.LastRunFailures.Add(recent);
         config.Configuration.LastRunFailures.Add(told);
 

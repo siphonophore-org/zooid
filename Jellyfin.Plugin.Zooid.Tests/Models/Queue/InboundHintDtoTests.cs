@@ -21,7 +21,7 @@ public sealed class InboundHintDtoTests
         ItemPath = "/media/movies/film.mkv",
         ItemId = "item",
         ItemType = "Movie",
-        UserName = "alice",
+        Name = "alice",
         ReceivedAt = Received,
         Attempts = 3,
         LastError = "no local item",
@@ -39,7 +39,7 @@ public sealed class InboundHintDtoTests
         var dto = InboundHintDto.From(Row());
 
         Assert.Equal((12L, "origin:42", "origin", HintKind.Metadata, "item"), (dto.Id, dto.HintId, dto.OriginServerId, dto.Kind, dto.Key));
-        Assert.Equal(("/media/movies/film.mkv", "item", "Movie", "alice"), (dto.ItemPath, dto.ItemId, dto.ItemType, dto.UserName));
+        Assert.Equal(("/media/movies/film.mkv", "item", "Movie", "alice"), (dto.ItemPath, dto.ItemId, dto.ItemType, dto.Name));
         Assert.Equal((Received, 3, "no local item"), (dto.ReceivedAt, dto.Attempts, dto.LastError));
         Assert.False(dto.Recorded);
     }

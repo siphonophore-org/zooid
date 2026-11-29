@@ -40,10 +40,10 @@ public sealed class InboundHintStore : QueueStoreBase
             using var cmd = conn.CreateCommand();
             cmd.CommandText = @"
                 INSERT INTO InboundHints (
-                    HintId, OriginServerId, Kind, Key, ItemPath, ItemId, ItemType, UserName,
+                    HintId, OriginServerId, Kind, Key, ItemPath, ItemId, ItemType, Name,
                     VersionServerId, VersionTimestamp, Recorded, ReceivedAt, Attempts, NextAttempt, LastError, ParkedPath
                 ) VALUES (
-                    @hint, @origin, @kind, @key, @itemPath, @itemId, @itemType, @userName,
+                    @hint, @origin, @kind, @key, @itemPath, @itemId, @itemType, @name,
                     @versionServer, @versionAt, @recorded, @received, 0, @next, @error, @parked
                 )
                 ON CONFLICT(OriginServerId, Kind, Key) DO UPDATE SET
@@ -52,7 +52,7 @@ public sealed class InboundHintStore : QueueStoreBase
                     ItemPath = CASE WHEN @versionAt >= VersionTimestamp THEN @itemPath ELSE ItemPath END,
                     ItemId = CASE WHEN @versionAt >= VersionTimestamp THEN @itemId ELSE ItemId END,
                     ItemType = CASE WHEN @versionAt >= VersionTimestamp THEN @itemType ELSE ItemType END,
-                    UserName = CASE WHEN @versionAt >= VersionTimestamp THEN @userName ELSE UserName END,
+                    Name = CASE WHEN @versionAt >= VersionTimestamp THEN @name ELSE Name END,
                     VersionServerId = CASE WHEN @versionAt >= VersionTimestamp THEN @versionServer ELSE VersionServerId END,
                     VersionTimestamp = CASE WHEN @versionAt >= VersionTimestamp THEN @versionAt ELSE VersionTimestamp END,
                     ReceivedAt = @received,
@@ -68,7 +68,7 @@ public sealed class InboundHintStore : QueueStoreBase
             Add(cmd, "@itemPath", row.ItemPath);
             Add(cmd, "@itemId", row.ItemId);
             Add(cmd, "@itemType", row.ItemType);
-            Add(cmd, "@userName", row.UserName);
+            Add(cmd, "@name", row.Name);
             Add(cmd, "@versionServer", row.VersionServerId);
             Add(cmd, "@versionAt", Stamp(row.VersionTimestamp));
             Add(cmd, "@recorded", row.Recorded ? 1 : 0);
@@ -375,7 +375,7 @@ public sealed class InboundHintStore : QueueStoreBase
         ItemPath = Text(reader, "ItemPath"),
         ItemType = Text(reader, "ItemType"),
         ItemId = Text(reader, "ItemId"),
-        UserName = Text(reader, "UserName"),
+        Name = Text(reader, "Name"),
         VersionServerId = reader.GetString(reader.GetOrdinal("VersionServerId")),
         VersionTimestamp = Unstamp(reader.GetString(reader.GetOrdinal("VersionTimestamp"))),
         Recorded = reader.GetInt32(reader.GetOrdinal("Recorded")) != 0,

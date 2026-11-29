@@ -33,7 +33,7 @@ public class InboundHint
     public string? ItemType { get; set; }
 
     /// <summary>Gets or sets the person's name, for a People hint.</summary>
-    public string? UserName { get; set; }
+    public string? Name { get; set; }
 
     /// <summary>Gets or sets the server id of the edit the hint carries.</summary>
     public string VersionServerId { get; set; } = string.Empty;
@@ -75,7 +75,7 @@ public class InboundHint
             ItemPath = hint.ItemPath,
             ItemId = hint.ItemId,
             ItemType = hint.ItemType,
-            UserName = hint.UserName,
+            Name = hint.Name,
             VersionServerId = hint.VersionServerId,
             VersionTimestamp = hint.VersionTimestamp,
             Recorded = hint.Recorded,

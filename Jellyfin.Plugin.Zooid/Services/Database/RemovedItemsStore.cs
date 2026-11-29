@@ -15,7 +15,7 @@ namespace Jellyfin.Plugin.Zooid.Services.Database;
 [PluginService(ServiceLifetime.Singleton)]
 public sealed class RemovedItemsStore : QueueStoreBase
 {
-    /// <summary>How long a removal is remembered. A server that asks from further back is told to list everything.</summary>
+    /// <summary>How long a removal is remembered. A removal from further back waits for a full scan to find it.</summary>
     public static readonly TimeSpan Kept = TimeSpan.FromDays(30);
 
     /// <summary>
@@ -48,26 +48,13 @@ public sealed class RemovedItemsStore : QueueStoreBase
     }
 
     /// <summary>
-    /// Reads the ids removed since a time, and the time the record reaches back to.
-    /// A caller asking from before that time has missed removals this cannot name.
+    /// Reads the ids removed since a time.
     /// </summary>
     /// <param name="since">Removals at or after this are returned.</param>
-    /// <param name="now">The current time.</param>
     /// <param name="inside">Whether a removed item's path may be named, or null to name every one.</param>
-    /// <returns>The time the record covers from, and the ids.</returns>
-    public (DateTime CoveredFrom, IReadOnlyList<string> ItemIds) Since(DateTime since, DateTime now, Func<string?, bool>? inside = null) => Read(conn =>
+    /// <returns>The ids, each once.</returns>
+    public IReadOnlyList<string> Since(DateTime since, Func<string?, bool>? inside = null) => Read(conn =>
     {
-        var started = now;
-        using (var start = conn.CreateCommand())
-        {
-            start.CommandText = "SELECT StartedAt FROM RemovedItemsLog LIMIT 1";
-            if (start.ExecuteScalar() is string text)
-            {
-                started = Unstamp(text);
-            }
-        }
-
-        var covered = started > now - Kept ? started : now - Kept;
         var ids = new HashSet<string>(StringComparer.Ordinal);
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT ItemId, Path FROM RemovedItems WHERE RemovedAt >= @since AND ItemId <> ''";
@@ -81,7 +68,7 @@ public sealed class RemovedItemsStore : QueueStoreBase
             }
         }
 
-        return (covered, (IReadOnlyList<string>)ids.ToList());
+        return (IReadOnlyList<string>)ids.ToList();
     });
 
     /// <summary>

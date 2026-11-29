@@ -362,7 +362,7 @@ public sealed class SegmentPoolSimulationTests
             if (worth is not null)
             {
                 // The row goes through JSON both ways, as the Metadata table and the segment table keep it.
-                Row = MediaSegmentsValue.FromJson(worth.ToJson())!.ToRow(Id, DateTime.UnixEpoch);
+                Row = MediaSegmentsValue.FromJson(worth.ToJson())!.ToRow(Id);
             }
 
             RunProvider();

@@ -549,7 +549,7 @@ public partial class PeerController
     /// </summary>
     /// <param name="since">The time to answer from, in UTC.</param>
     /// <param name="removed">Holds the record of removed items.</param>
-    /// <returns>The ids removed since, and how far back the record reaches.</returns>
+    /// <returns>The ids removed since.</returns>
     [HttpGet("Changes")]
     [RequireCompatibleProtocol]
     [ProducesResponseType(StatusCodes.Status200OK)]
@@ -565,8 +565,8 @@ public partial class PeerController
 
         from = from.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(from, DateTimeKind.Utc) : from.ToUniversalTime();
         var roots = OfferedRoots(libraryManager);
-        var (covered, ids) = removed.Since(from, DateTime.UtcNow, path => path is not null && roots.Any(root => path.StartsWith(root, StringComparison.OrdinalIgnoreCase)));
-        return Ok(new PeerChangesResponse { CoveredFrom = covered, TooOld = from < covered, RemovedItemIds = ids.ToList() });
+        var ids = removed.Since(from, path => path is not null && roots.Any(root => path.StartsWith(root, StringComparison.OrdinalIgnoreCase)));
+        return Ok(new PeerChangesResponse { RemovedItemIds = ids.ToList() });
     }
 
     /// <summary>

@@ -192,8 +192,8 @@ def rows(api, tag):
 # --------------------------------------------------------------------------------------------------
 
 CONTENT = dict(EnableContentSync=True, DownloadNewContentMode="Enabled", ReplaceExistingContentMode="Enabled",
-               MissingContentAction="Delete", DeleteMissingContentMode="Enabled", RemoveEmptyFoldersOnDelete=True,
-               MinimumFreeDiskSpaceGb=0, LinkCacheSizeGb=0, FullScanIntervalHours=24, EnableRecyclingBin=False)
+               MissingContentAction="Delete", RemoveEmptyFoldersOnDelete=True,
+               MinimumFreeDiskSpaceGb=0, LinkCacheSizing="Off", LinkCacheSizeGb=0, FullScanIntervalHours=24, EnableRecyclingBin=False)
 
 
 def configure(creds, apis, shape, storage, hints):

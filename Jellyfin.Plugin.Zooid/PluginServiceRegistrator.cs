@@ -43,7 +43,6 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddHostedService(sp => sp.GetRequiredService<Services.Queue.OutboundHintWorker>());
         serviceCollection.AddHostedService(sp => sp.GetRequiredService<Services.Queue.InboundHintWorker>());
         serviceCollection.AddHostedService(sp => sp.GetRequiredService<Services.Queue.LocalChangeObserver>());
-        serviceCollection.AddHostedService<Tasks.HiddenTaskScheduleCleaner>();
         serviceCollection.AddHostedService(sp => sp.GetRequiredService<Services.Queue.QueueMaintenanceService>());
         serviceCollection.AddHostedService(sp => sp.GetRequiredService<Services.Files.PieceHasher>());
         serviceCollection.AddHostedService(sp => sp.GetRequiredService<Services.ContentSync.HandDeletionObserver>());

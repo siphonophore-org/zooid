@@ -113,7 +113,7 @@ public sealed class ZooidContentControllerTests : IDisposable
         using (var stream = File.OpenRead(_file))
         {
             var list = await Jellyfin.Plugin.Zooid.Services.Files.PieceList.HashAsync(stream, System.Threading.CancellationToken.None);
-            new PieceListStore(_harness.Provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PieceListStore>.Instance).Set(_file, info.LastWriteTimeUtc.Ticks, list, DateTime.UtcNow);
+            new PieceListStore(_harness.Provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PieceListStore>.Instance).Set(_file, info.LastWriteTimeUtc.Ticks, list);
         }
 
         var controller = Controller();
@@ -253,7 +253,7 @@ public sealed class ZooidContentControllerTests : IDisposable
     private ZooidContentController Controller(string? signedBy = ControllerTestHarness.PeerId)
     {
         var catalog = new CatalogService(_harness.Library, InterfaceStub.Create<IDtoService>().Proxy, _harness.UserManager, _harness.Config);
-        var hasher = new Jellyfin.Plugin.Zooid.Services.Files.PieceHasher(new PieceListStore(_harness.Provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PieceListStore>.Instance), TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<Jellyfin.Plugin.Zooid.Services.Files.PieceHasher>.Instance);
+        var hasher = new Jellyfin.Plugin.Zooid.Services.Files.PieceHasher(new PieceListStore(_harness.Provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<PieceListStore>.Instance), Microsoft.Extensions.Logging.Abstractions.NullLogger<Jellyfin.Plugin.Zooid.Services.Files.PieceHasher>.Instance);
         return _harness.Signed(new ZooidContentController(_harness.Library, catalog, hasher, _harness.Identity, TimeProvider.System), signedBy);
     }
 }

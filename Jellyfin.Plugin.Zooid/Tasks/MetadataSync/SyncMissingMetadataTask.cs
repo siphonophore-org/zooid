@@ -294,7 +294,7 @@ public class SyncMissingMetadataTask : SyncQueueTaskBase<MetadataSyncItem, (stri
                 try
                 {
                     var value = MediaSegmentsValue.FromJson(record.Segments.Source) ?? throw new ReasonException(TranslationKeys.ApplySegmentsUnread);
-                    _segments!.Save(new[] { value.ToRow(record.LocalItemId!, DateTime.UtcNow) });
+                    _segments!.Save(new[] { value.ToRow(record.LocalItemId!) });
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {

@@ -31,7 +31,7 @@ public sealed class LinkCacheTests : IDisposable
     private const string C = "cccccccccccccccccccccccccccccccc";
 
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "zooid-cache-" + Guid.NewGuid().ToString("N"));
-    private readonly PluginConfiguration _config = new() { LinkCacheSizeGb = 1, LinkCacheRetentionDays = 0 };
+    private readonly PluginConfiguration _config = new() { LinkCacheSizing = LinkCacheSizing.Fixed, LinkCacheSizeGb = 1, LinkCacheRetentionDays = 0 };
     private DateTime _now = new(2026, 11, 10, 12, 0, 0, DateTimeKind.Utc);
 
     public void Dispose()
@@ -78,14 +78,14 @@ public sealed class LinkCacheTests : IDisposable
         var reopened = Cache();
         Assert.NotNull(reopened.PathFor(A));
 
-        _config.LinkCacheSizeGb = 0;
+        _config.LinkCacheSizing = LinkCacheSizing.Off;
         Assert.Null(reopened.PathFor(A));
     }
 
     /// <summary>
     /// The cache's limit follows its size setting: a fixed amount, all the room on its disk, or a
     /// share of that room. The room is what the cache holds plus what is free, less the free space kept.
-    /// True: each choice holds the cache to what it says, and an older configuration keeps its meaning.
+    /// True: each choice holds the cache to what it says, and a fixed cache with no amount uses the room there is.
     /// False: a cache set to use the disk would stay off, or one set to a share would fill the disk.
     /// </summary>
     [Fact]
@@ -97,9 +97,8 @@ public sealed class LinkCacheTests : IDisposable
         _config.MinimumFreeDiskSpaceGb = 10;
         Put(cache, A, 100);
 
-        // Saved before the setting existed: a size is a fixed amount, and no size is off.
         Assert.Equal(Gb, cache.LimitBytes());
-        _config.LinkCacheSizeGb = 0;
+        _config.LinkCacheSizing = LinkCacheSizing.Off;
         Assert.False(cache.Enabled);
         Assert.Equal(0, cache.LimitBytes());
 
@@ -115,8 +114,9 @@ public sealed class LinkCacheTests : IDisposable
         _config.LinkCacheSizeGb = 5;
         Assert.Equal(5 * Gb, cache.LimitBytes());
 
-        // On with no amount given uses the room there is.
         _config.LinkCacheSizeGb = 0;
+        _config.SanitizeValues();
+        Assert.Equal(LinkCacheSizing.All, _config.LinkCacheSizing);
         Assert.True(cache.Enabled);
         Assert.Equal((90 * Gb) + 100, cache.LimitBytes());
 
@@ -566,7 +566,7 @@ public sealed class LinkCacheTests : IDisposable
         Assert.NotNull(cache.PathFor(B));
 
         File.WriteAllBytes(copy, new byte[300]);
-        _config.LinkCacheSizeGb = 0;
+        _config.LinkCacheSizing = LinkCacheSizing.Off;
         Assert.False(cache.Adopt(C, copy, 300));
         Assert.True(File.Exists(copy));
     }

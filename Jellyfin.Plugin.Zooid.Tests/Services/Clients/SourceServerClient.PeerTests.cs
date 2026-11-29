@@ -476,7 +476,7 @@ public sealed class SourceServerClientPeerTests
     [InlineData(500, false, true)]
     public async Task GetPeerChangesAsync_Answer_IsParsedNullOrThrown(int status, bool expectNull, bool expectThrow)
     {
-        var server = new ClientStubServer().OnStatus("/Zooid/Peer/Changes", (HttpStatusCode)status, status == 200 ? "{\"TooOld\":true,\"RemovedItemIds\":[\"a\",\"b\"]}" : null);
+        var server = new ClientStubServer().OnStatus("/Zooid/Peer/Changes", (HttpStatusCode)status, status == 200 ? "{\"RemovedItemIds\":[\"a\",\"b\"]}" : null);
         using var client = server.Client();
         var since = new DateTime(2026, 5, 6, 7, 8, 9, DateTimeKind.Utc);
 
@@ -492,8 +492,7 @@ public sealed class SourceServerClientPeerTests
         Assert.Equal("?since=2026-05-06T07:08:09.0000000Z", Assert.Single(server.Seen).Query);
         if (!expectNull)
         {
-            Assert.True(changes!.TooOld);
-            Assert.Equal(new[] { "a", "b" }, changes.RemovedItemIds);
+            Assert.Equal(new[] { "a", "b" }, changes!.RemovedItemIds);
         }
     }
 

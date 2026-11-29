@@ -322,7 +322,7 @@ Takes a batch of hints from a connection this server lists as Pull or Sync, and 
       "ItemPath": "/media/Movies/Only A (2021)/Only A (2021).mp4",
       "ItemId": "9c1e0f4a2b7d4e8f9a3b5c6d7e8f9a0b",
       "ItemType": "Movie",
-      "UserName": null,
+      "Name": null,
       "VersionServerId": "k7q2m4xwz5r3b6n2c4d5e6f7g2h3j4k5",
       "VersionTimestamp": "2026-10-03T19:30:47.0000000Z",
       "Recorded": true
@@ -335,6 +335,7 @@ Takes a batch of hints from a connection this server lists as Pull or Sync, and 
 * `OriginServerId` and `VersionServerId` must both be the sender, since a hint is never passed on.
 * `Kind` is `Metadata`, `People`, or `Content`. `Key` is the sender's key for the object, which is the item ID for metadata and content and the person's name for people.
 * `ItemPath` is what the receiver maps through its library mappings for the sender. `ItemType` is the item's Jellyfin type, or `Removed` for a file that left the library.
+* `Name` is the person's name on a People hint, and null on every other kind.
 * `Recorded` is `true` for an edit made by hand and `false` for a provider's work, such as a poster a scan fetched.
 
 The answer holds one result per hint, in request order.
@@ -422,7 +423,7 @@ Lists the hints the caller sent this server that this server still holds, and th
       "ItemPath": "/media/Movies/Only A (2021)/Only A (2021).mp4",
       "ItemId": "9c1e0f4a2b7d4e8f9a3b5c6d7e8f9a0b",
       "ItemType": "Movie",
-      "UserName": null,
+      "Name": null,
       "ReceivedAt": "2026-10-03T19:31:02.0000000Z",
       "Attempts": 0,
       "LastError": null,
@@ -722,13 +723,11 @@ Lists the IDs of media files that left this server's library since a UTC time, s
 
 ```json
 {
-  "CoveredFrom": "2026-09-26T00:00:00.0000000Z",
-  "TooOld": false,
   "RemovedItemIds": ["5b2a7c9e1d3f4a6b8c0d2e4f6a8b0c1d"]
 }
 ```
 
-`CoveredFrom` is how far back the record reaches. `TooOld` is `true` when `since` lies before it, and the caller then needs a full listing to find every removal.
+A removal is kept for 30 days. The caller's full scan finds any removal the answer does not name.
 
 | Status | Meaning |
 | :--- | :--- |

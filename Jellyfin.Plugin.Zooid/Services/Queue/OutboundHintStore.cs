@@ -42,10 +42,10 @@ public sealed class OutboundHintStore : QueueStoreBase
             using var cmd = conn.CreateCommand();
             cmd.CommandText = @"
                 INSERT INTO OutboundHints (
-                    HintId, PeerKey, Kind, Key, ItemPath, ItemId, ItemType, UserName,
+                    HintId, PeerKey, Kind, Key, ItemPath, ItemId, ItemType, Name,
                     VersionServerId, VersionTimestamp, Recorded, State, Attempts, NextAttempt, SentAt, LastError, CreatedAt
                 ) VALUES (
-                    @hint, @peer, @kind, @key, @itemPath, @itemId, @itemType, @userName,
+                    @hint, @peer, @kind, @key, @itemPath, @itemId, @itemType, @name,
                     @versionServer, @versionAt, @recorded, 0, 0, @now, NULL, NULL, @now
                 )
                 ON CONFLICT(PeerKey, Kind, Key) DO UPDATE SET
@@ -56,7 +56,7 @@ public sealed class OutboundHintStore : QueueStoreBase
                     ItemPath = @itemPath,
                     ItemId = @itemId,
                     ItemType = @itemType,
-                    UserName = @userName,
+                    Name = @name,
                     State = 0,
                     Attempts = 0,
                     NextAttempt = @now,
@@ -70,7 +70,7 @@ public sealed class OutboundHintStore : QueueStoreBase
             Add(cmd, "@itemPath", row.ItemPath);
             Add(cmd, "@itemId", row.ItemId);
             Add(cmd, "@itemType", row.ItemType);
-            Add(cmd, "@userName", row.UserName);
+            Add(cmd, "@name", row.Name);
             Add(cmd, "@versionServer", row.VersionServerId);
             Add(cmd, "@versionAt", Stamp(row.VersionTimestamp));
             Add(cmd, "@recorded", row.Recorded ? 1 : 0);
@@ -469,7 +469,7 @@ public sealed class OutboundHintStore : QueueStoreBase
         ItemPath = Text(reader, "ItemPath"),
         ItemType = Text(reader, "ItemType"),
         ItemId = Text(reader, "ItemId"),
-        UserName = Text(reader, "UserName"),
+        Name = Text(reader, "Name"),
         VersionServerId = reader.GetString(reader.GetOrdinal("VersionServerId")),
         VersionTimestamp = Unstamp(reader.GetString(reader.GetOrdinal("VersionTimestamp"))),
         Recorded = reader.GetInt32(reader.GetOrdinal("Recorded")) != 0,

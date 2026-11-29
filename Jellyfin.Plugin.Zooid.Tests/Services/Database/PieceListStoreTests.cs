@@ -15,8 +15,6 @@ namespace Jellyfin.Plugin.Zooid.Tests.Services.Database;
 /// </summary>
 public sealed class PieceListStoreTests : IDisposable
 {
-    private static readonly DateTime At = new(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
-
     private readonly DatabaseTempFolder _folder = new("pieceliststore");
     private readonly SyncDatabase _database;
 
@@ -46,7 +44,7 @@ public sealed class PieceListStoreTests : IDisposable
         var store = new PieceListStore(new FixedProvider(_database), NullLogger<PieceListStore>.Instance);
         var list = await PieceList.HashAsync(new MemoryStream(new byte[10]), CancellationToken.None);
 
-        store.Set("/a.mkv", 5, list, At);
+        store.Set("/a.mkv", 5, list);
 
         Assert.Equal(list.FileId, store.Get("/a.mkv", 10, 5)?.FileId);
         Assert.Null(store.Get("/a.mkv", 10, 6));

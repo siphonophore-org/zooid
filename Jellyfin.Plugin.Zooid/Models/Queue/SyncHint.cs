@@ -30,7 +30,7 @@ public class SyncHint
     public string? ItemType { get; set; }
 
     /// <summary>Gets or sets the person's name, for a People hint.</summary>
-    public string? UserName { get; set; }
+    public string? Name { get; set; }
 
     /// <summary>Gets or sets the server id of the edit this hint carries. See <see cref="ObjectVersion"/>.</summary>
     public string VersionServerId { get; set; } = string.Empty;

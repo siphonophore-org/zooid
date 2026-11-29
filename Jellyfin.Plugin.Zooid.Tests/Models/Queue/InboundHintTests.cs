@@ -21,7 +21,7 @@ public sealed class InboundHintTests
         ItemPath = "/media/movies/film.mkv",
         ItemId = "item",
         ItemType = "Movie",
-        UserName = "alice",
+        Name = "alice",
         VersionServerId = "editor",
         VersionTimestamp = Edited,
         Recorded = false
@@ -39,7 +39,7 @@ public sealed class InboundHintTests
 
         Assert.Equal(("origin:42", "origin", HintKind.Metadata, "item"), (row.HintId, row.OriginServerId, row.Kind, row.Key));
         Assert.Equal(("/media/movies/film.mkv", "item", "Movie"), (row.ItemPath, row.ItemId, row.ItemType));
-        Assert.Equal("alice", row.UserName);
+        Assert.Equal("alice", row.Name);
         Assert.Equal(("editor", Edited), (row.VersionServerId, row.VersionTimestamp));
         Assert.False(row.Recorded);
     }
@@ -77,7 +77,7 @@ public sealed class InboundHintTests
         Assert.Null(row.ItemPath);
         Assert.Null(row.ItemId);
         Assert.Null(row.ItemType);
-        Assert.Null(row.UserName);
+        Assert.Null(row.Name);
         Assert.True(row.Recorded);
     }
 

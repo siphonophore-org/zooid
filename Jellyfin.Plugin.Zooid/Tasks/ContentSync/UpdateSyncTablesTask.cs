@@ -1406,7 +1406,7 @@ public class UpdateSyncTablesTask
             && record.Status != SyncStatus.Ignored
             && record.Status != SyncStatus.Deleting
             && !(record.Status == SyncStatus.Pending && record.PendingType == PendingType.Deletion)
-            && (record.StorageMode.IsLink() || ConfigManager.Configuration.EffectiveMissingContentAction != MissingContentAction.Keep);
+            && (record.StorageMode.IsLink() || ConfigManager.Configuration.MissingContentAction != MissingContentAction.Keep);
     }
 
     /// <summary>
@@ -1524,7 +1524,7 @@ public class UpdateSyncTablesTask
         ArgumentNullException.ThrowIfNull(row);
         var config = ConfigManager.Configuration;
         var manager = (ContentSyncTableManager)Manager;
-        switch (config.EffectiveMissingContentAction)
+        switch (config.MissingContentAction)
         {
             case MissingContentAction.Keep:
                 return ReasonText.Of(TranslationKeys.SettleKept);
@@ -1608,7 +1608,7 @@ public class UpdateSyncTablesTask
 
     /// <inheritdoc />
     protected override bool PruneGuardApplies =>
-        ConfigManager.Configuration.EffectiveMissingContentAction != MissingContentAction.Keep
+        ConfigManager.Configuration.MissingContentAction != MissingContentAction.Keep
         || ConfigManager.Configuration.GetEnabledLibraryMappings().Any(m => m.StorageMode == StorageMode.Link);
 
     /// <summary>
@@ -1629,7 +1629,7 @@ public class UpdateSyncTablesTask
         ArgumentNullException.ThrowIfNull(progress);
 
         var deleteMode = ConfigManager.Configuration.DeletionApproval;
-        var action = ConfigManager.Configuration.EffectiveMissingContentAction;
+        var action = ConfigManager.Configuration.MissingContentAction;
         var deletes = ConfigManager.Configuration.DeletesMissing;
         var hide = action == MissingContentAction.Ignore;
         var typedManager = (ContentSyncTableManager)Manager;

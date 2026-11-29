@@ -8,8 +8,8 @@ using Xunit;
 namespace Jellyfin.Plugin.Zooid.Tests.Models.Configuration;
 
 /// <summary>
-/// The server list replaces the single source. A configuration written by an older version must land in
-/// the list, the list order must be the scan priority, and the legacy elements must never be written again.
+/// The server list order must be the scan priority, only enabled and configured servers scan, and a row
+/// finds the server it came from.
 /// </summary>
 public class SourceServerConfigurationTests
 {

@@ -201,7 +201,7 @@ public sealed class PeerSegmentProviderTests : IDisposable
     public void SameFile_KnownValues_Decide(long? sourceSize, long? sourceRunTime, bool link, bool same)
     {
         var item = new Movie { Path = link ? "/local/movies/film.strm" : "/local/movies/film.mkv", RunTimeTicks = RunTime, Size = Size, IsShortcut = link };
-        var held = new SourceMediaSegments("x", "a", "y", Array.Empty<PeerSegment>(), sourceSize, sourceRunTime, DateTime.UtcNow);
+        var held = new SourceMediaSegments("x", "a", "y", Array.Empty<PeerSegment>(), sourceSize, sourceRunTime);
 
         Assert.Equal(same, PeerSegmentProvider.SameFile(item, held));
     }
@@ -412,7 +412,7 @@ public sealed class PeerSegmentProviderTests : IDisposable
     }
 
     private void Keep(long size, long runTime, params PeerSegment[] segments)
-        => _store.Save(new[] { new SourceMediaSegments(LocalId.ToString("N"), "a", "source-item", segments, size, runTime, DateTime.UtcNow) });
+        => _store.Save(new[] { new SourceMediaSegments(LocalId.ToString("N"), "a", "source-item", segments, size, runTime) });
 
     private static MediaSegmentGenerationRequest Request() => new() { ItemId = LocalId, ExistingSegments = Existing() };
 

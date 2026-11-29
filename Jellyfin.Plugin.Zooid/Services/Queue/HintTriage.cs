@@ -109,7 +109,7 @@ public sealed class HintTriage
             || hint.ItemPath?.Length > MaxPathLength
             || hint.ItemId?.Length > MaxIdLength
             || hint.ItemType?.Length > MaxIdLength
-            || hint.UserName?.Length > MaxIdLength
+            || hint.Name?.Length > MaxIdLength
             || hint.OriginServerId?.Length > MaxIdLength
             || hint.VersionServerId?.Length > MaxIdLength;
 

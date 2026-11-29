@@ -84,7 +84,7 @@ public sealed class OutboundHintStoreTests : IDisposable
             ItemPath = "/local/movies/a.mkv",
             ItemId = "item",
             ItemType = "Movie",
-            UserName = "viewer",
+            Name = "viewer",
             VersionServerId = "me",
             VersionTimestamp = Edited,
             Recorded = false
@@ -101,7 +101,7 @@ public sealed class OutboundHintStoreTests : IDisposable
         Assert.Equal("/local/movies/a.mkv", stored.ItemPath);
         Assert.Equal("item", stored.ItemId);
         Assert.Equal("Movie", stored.ItemType);
-        Assert.Equal("viewer", stored.UserName);
+        Assert.Equal("viewer", stored.Name);
         Assert.Equal("me", stored.VersionServerId);
         Assert.Equal(Edited, stored.VersionTimestamp);
         Assert.False(stored.Recorded);

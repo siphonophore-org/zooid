@@ -11,7 +11,7 @@ public sealed class SyncRunFailure
     /// Gets or sets when this failure was first recorded for its sync type and phase.
     /// A run that fails again keeps it, so it says how long the failing has lasted.
     /// </summary>
-    public DateTime? FirstSeen { get; set; }
+    public DateTime FirstSeen { get; set; }
 
     /// <summary>Gets or sets a value indicating whether the administrator has been told about this failure.</summary>
     public bool Reported { get; set; }

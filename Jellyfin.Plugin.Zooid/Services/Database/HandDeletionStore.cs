@@ -28,9 +28,7 @@ public sealed class HandDeletionStore : QueueStoreBase
     /// </summary>
     /// <param name="localRoot">The path it was under.</param>
     /// <param name="titleFolder">The title folder's name for a whole title, or the file's path under the root.</param>
-    /// <param name="fileId">The File ID of the deleted file, or null.</param>
-    /// <param name="at">When it was deleted.</param>
-    public void Record(string localRoot, string titleFolder, string? fileId, DateTime at)
+    public void Record(string localRoot, string titleFolder)
     {
         ArgumentNullException.ThrowIfNull(localRoot);
         ArgumentNullException.ThrowIfNull(titleFolder);
@@ -38,12 +36,10 @@ public sealed class HandDeletionStore : QueueStoreBase
         {
             using var cmd = conn.CreateCommand();
             cmd.CommandText = @"
-                INSERT INTO HandDeletions (LocalRoot, TitleFolder, FileId, DeletedAt) VALUES (@r, @t, @f, @at)
-                ON CONFLICT(LocalRoot, TitleFolder) DO UPDATE SET FileId = @f, DeletedAt = @at";
+                INSERT INTO HandDeletions (LocalRoot, TitleFolder) VALUES (@r, @t)
+                ON CONFLICT(LocalRoot, TitleFolder) DO NOTHING";
             Add(cmd, "@r", localRoot);
             Add(cmd, "@t", titleFolder);
-            Add(cmd, "@f", fileId);
-            Add(cmd, "@at", Stamp(at));
             cmd.ExecuteNonQuery();
         });
     }

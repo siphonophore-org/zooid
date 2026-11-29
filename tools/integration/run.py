@@ -546,6 +546,9 @@ def configure_server(creds, api, local, order, modes=None, **flags):
         "PlaysAsUserId": creds["servers"][local]["userId"],
     })
     config.update(flags)
+    # A cache size alone sets a fixed cache, or turns the cache off at 0.
+    if "LinkCacheSizeGb" in flags and "LinkCacheSizing" not in flags:
+        config["LinkCacheSizing"] = "Fixed" if flags["LinkCacheSizeGb"] > 0 else "Off"
     save_plugin_config(api, config)
     stored = plugin_config(api)
     assert [name_of(creds, s) for s in stored["Servers"]][:len(order)] == list(order), "connection order did not persist"
@@ -555,7 +558,7 @@ def configure_local(creds, api, order, **flags):
     """Sets local to pull content from the given servers in rank order."""
     configure_server(creds, api, "local", order, {n: "Pull" for n in order}, **{
         "EnableContentSync": True, "DownloadNewContentMode": "Enabled", "ReplaceExistingContentMode": "Enabled",
-        "DeleteMissingContentMode": "Disabled", "MinimumFreeDiskSpaceGb": 0, **flags})
+        "MinimumFreeDiskSpaceGb": 0, **flags})
 
 
 def reset_connections(creds, api, name):
@@ -836,7 +839,7 @@ def scenario_content_hints(creds, apis):
     """A file that appears on a source is downloaded by local on a hint."""
     configure_server(creds, apis["local"], "local", ["source-a", "source-b"], {"source-a": "Sync", "source-b": "Sync"},
                      EnableContentSync=True, DownloadNewContentMode="Enabled", ReplaceExistingContentMode="Enabled",
-                     DeleteMissingContentMode="Disabled", MinimumFreeDiskSpaceGb=0)
+                     MinimumFreeDiskSpaceGb=0)
     configure_server(creds, apis["source-a"], "source-a", ["local"], {"local": "Sync"})
     configure_server(creds, apis["source-b"], "source-b", ["local"], {"local": "Sync"})
     names = ["source-a", "source-b", "local"]
@@ -1288,11 +1291,10 @@ def scenario_removed_files_ignore(creds, apis):
     run_task(local, "ZooidDownloadContent")
     expect(os.path.exists(os.path.join(copy, file_name)), "local downloaded the film")
 
-    def set_action(action, delete_mode):
-        """Sets the Removed files action and its delete mode."""
+    def set_action(action):
+        """Sets the Removed files action."""
         config = plugin_config(local)
         config["MissingContentAction"] = action
-        config["DeleteMissingContentMode"] = delete_mode
         config["FullScanIntervalHours"] = 0
         save_plugin_config(local, config)
 
@@ -1301,7 +1303,7 @@ def scenario_removed_files_ignore(creds, apis):
         shutil.rmtree(source, ignore_errors=True)
         rescan_until(a, "Movie", "Hidden Title", False, "source-a no longer lists the film")
 
-    set_action("Ignore", "Disabled")
+    set_action("Ignore")
     remove_from_source()
     run_task(local, "ZooidUpdateTables")
     expect(os.path.exists(marker) and os.path.getsize(marker) == 0, "Ignore writes an empty .ignore in the title folder")
@@ -1319,27 +1321,27 @@ def scenario_removed_files_ignore(creds, apis):
     remove_from_source()
     run_task(local, "ZooidUpdateTables")
     expect(os.path.exists(marker), "the title is hidden again once it is gone")
-    set_action("Keep", "Disabled")
+    set_action("Keep")
     run_task(local, "ZooidUpdateTables")
     expect(not os.path.exists(marker), "switching to Keep shows the title again")
     expect((row() or {}).get("Status") == "Synced", "Keep leaves the row Synced")
 
     with open(marker, "w", encoding="utf-8") as f:
         f.write("*.nfo\n")
-    set_action("Ignore", "Disabled")
+    set_action("Ignore")
     run_task(local, "ZooidUpdateTables")
     with open(marker, encoding="utf-8") as f:
         expect(f.read() == "*.nfo\n", "a .ignore the user wrote is left as it is")
     expect((row() or {}).get("Status") == "Synced", "a title with the user's own .ignore is not marked hidden")
-    set_action("Keep", "Disabled")
+    set_action("Keep")
     run_task(local, "ZooidUpdateTables")
     expect(os.path.exists(marker), "showing titles never removes the user's .ignore")
     os.remove(marker)
 
-    set_action("Delete", "Enabled")
+    set_action("Delete")
     run_task(local, "ZooidUpdateTables")
     expect((row() or {}).get("Status") == "Deleting", "Delete marks the gone film for deletion")
-    set_action("Ignore", "Disabled")
+    set_action("Ignore")
     run_task(local, "ZooidUpdateTables")
     expect((row() or {}).get("Status") != "Deleting", "switching to Ignore cancels the waiting deletion")
     run_task(local, "ZooidDownloadContent")
@@ -1361,7 +1363,7 @@ def scenario_removed_files_ignore(creds, apis):
         shutil.move(parked, episode)
         rescan_until(b, "Episode", "S01E02", True, "the second episode is back on source-b")
 
-    set_action("Keep", "Disabled")
+    set_action("Keep")
     run_task(local, "ZooidUpdateTables")
     expect(not os.path.exists(marker), "leaving Ignore shows the title again")
     shutil.rmtree(copy, ignore_errors=True)
@@ -1615,7 +1617,7 @@ class LinkedFilm:
         self.source_folder = os.path.join(STATE, "media", "source-a", "Movies", self.title)
         self.link = os.path.join(self.folder, f"{self.title}.strm")
         self.seconds, self.size = seconds, size
-        self.local_flags = dict(dict(FullScanIntervalHours=0, MissingContentAction="Keep", DeleteMissingContentMode="Disabled"), **(local_flags or {}))
+        self.local_flags = dict(dict(FullScanIntervalHours=0, MissingContentAction="Keep"), **(local_flags or {}))
 
     def setup(self, write=True):
         """Prepares the source and local, and writes the link when asked."""
@@ -1667,7 +1669,7 @@ class LinkedFilm:
         rescan_until(self.a, "Movie", self.needle, False, f"source-a no longer lists {self.needle}")
         self.local.post("/Library/Refresh", None, expect=204)
         # Back to the pool's own defaults, so no scenario's settings carry into the next.
-        configure_local(self.creds, self.local, ["source-a", "source-b"], FullScanIntervalHours=24, MissingContentAction=None)
+        configure_local(self.creds, self.local, ["source-a", "source-b"], FullScanIntervalHours=24, MissingContentAction="Keep")
         run_task(self.local, "ZooidUpdateTables")
 
 
@@ -1697,7 +1699,7 @@ def scenario_depot(creds, apis):
         set_linking(a, "source-b", True)
         set_entry(a, "local", ReaderRating="Low")
         configure_server(creds, b, "source-b", ["source-a"], {"source-a": "Pull"},
-                         EnableContentSync=True, DownloadNewContentMode="Enabled", DeleteMissingContentMode="Disabled", MinimumFreeDiskSpaceGb=0,
+                         EnableContentSync=True, DownloadNewContentMode="Enabled", MinimumFreeDiskSpaceGb=0,
                          Role="Depot", LinkCacheSizeGb=1, PoolSharePercent=100, HoldersPerTitle=1)
         a_movies = creds["servers"]["source-a"]["libraries"]["Movies"]
         set_entry(b, "source-a", LibraryMappings=[{
@@ -2133,6 +2135,7 @@ def scenario_link_cache_rules(creds, apis):
         mapping = next(m for e in config["Servers"] if e["Name"] == "source-b" for m in e["LibraryMappings"] if m["SourceLibraryName"] == "Shows")
         mapping["PermanentItems"] = []
         mapping["ExcludeFromLinkCache"] = False
+        config["LinkCacheSizing"] = "Fixed"
         config["LinkCacheSizeGb"] = 1
         save_plugin_config(local, config)
         run_task(local, "ZooidUpdateTables")
@@ -2168,7 +2171,7 @@ def scenario_link_cache_rules(creds, apis):
         b.post("/Library/Refresh", None, expect=204)
         wait_until(lambda: len(episodes(b)) == 0, 150, "source-b no longer lists the show")
         local.post("/Library/Refresh", None, expect=204)
-        configure_local(creds, local, ["source-a", "source-b"], FullScanIntervalHours=24, MissingContentAction=None, LinkCacheSizeGb=0)
+        configure_local(creds, local, ["source-a", "source-b"], FullScanIntervalHours=24, MissingContentAction="Keep", LinkCacheSizeGb=0)
         run_task(local, "ZooidUpdateTables")
 
 
@@ -2232,7 +2235,7 @@ def scenario_link_speed(creds, apis):
         shutil.rmtree(folder, ignore_errors=True)
         rescan_until(a, "Movie", needle, False, "source-a no longer lists the film")
         local.post("/Library/Refresh", None, expect=204)
-        configure_local(creds, local, ["source-a", "source-b"], FullScanIntervalHours=24, MissingContentAction=None)
+        configure_local(creds, local, ["source-a", "source-b"], FullScanIntervalHours=24, MissingContentAction="Keep")
         run_task(local, "ZooidUpdateTables")
 
 
@@ -2319,7 +2322,7 @@ def scenario_link_versions(creds, apis):
         a.post("/Library/Refresh", None, expect=204)
         wait_until(lambda: not listed(a), 150, "source-a no longer lists the film")
         local.post("/Library/Refresh", None, expect=204)
-        configure_local(creds, local, ["source-a", "source-b"], FullScanIntervalHours=24, MissingContentAction=None)
+        configure_local(creds, local, ["source-a", "source-b"], FullScanIntervalHours=24, MissingContentAction="Keep")
         run_task(local, "ZooidUpdateTables")
 
 
@@ -2351,7 +2354,7 @@ def scenario_link_hints(creds, apis):
         configure_server(creds, a, "source-a", ["local"], {"local": "Sync"})
         configure_server(creds, local, "local", ["source-a"], {"source-a": "Sync"},
                          EnableContentSync=True, DownloadNewContentMode="Enabled", ReplaceExistingContentMode="Enabled",
-                         DeleteMissingContentMode="Disabled", LinkCacheSizeGb=0,
+                         LinkCacheSizeGb=0,
                          # A reserve no disk meets: links need no space, so a hint still writes them.
                          MinimumFreeDiskSpaceGb=100000)
         set_storage(local, "source-a", "Movies", "Link")
@@ -2452,7 +2455,7 @@ def scenario_file_changes(creds, apis, storage):
         configure_server(creds, a, "source-a", ["local"], {"local": "Sync"})
         configure_server(creds, local, "local", ["source-a"], {"source-a": "Sync"},
                          EnableContentSync=True, DownloadNewContentMode="Enabled", ReplaceExistingContentMode="Enabled",
-                         DeleteMissingContentMode="Enabled", MissingContentAction="Delete", RemoveEmptyFoldersOnDelete=True, LinkCacheSizeGb=0, MinimumFreeDiskSpaceGb=0)
+                         MissingContentAction="Delete", RemoveEmptyFoldersOnDelete=True, LinkCacheSizeGb=0, MinimumFreeDiskSpaceGb=0)
         set_storage(local, "source-a", "Movies", storage)
         if link:
             set_linking(a, "local", True)
@@ -2534,7 +2537,7 @@ def scenario_file_changes(creds, apis, storage):
         a.post("/Library/Refresh", None, expect=204)
         wait_until(lambda: not find_item(a, "Movie", f"Change R {tag}"), 150, "source-a no longer lists the changed films")
         local.post("/Library/Refresh", None, expect=204)
-        configure_local(creds, local, ["source-a", "source-b"], MissingContentAction=None)
+        configure_local(creds, local, ["source-a", "source-b"], MissingContentAction="Keep")
         run_task(local, "ZooidUpdateTables")
 
 
@@ -2579,7 +2582,7 @@ def scenario_link_hints_pool(creds, apis):
             set_linking(api, "local", True)
         configure_server(creds, local, "local", ["source-a", "source-b"], {"source-a": "Sync", "source-b": "Sync"},
                          EnableContentSync=True, DownloadNewContentMode="Enabled", ReplaceExistingContentMode="Enabled",
-                         DeleteMissingContentMode="Disabled", MinimumFreeDiskSpaceGb=0, LinkCacheSizeGb=0)
+                         MinimumFreeDiskSpaceGb=0, LinkCacheSizeGb=0)
         for server, library in (("source-a", "Movies"), ("source-b", "Movies"), ("source-b", "Shows")):
             set_storage(local, server, library, "Link")
         keys = {e["Name"]: e["Key"] for e in plugin_config(local)["Servers"]}
@@ -2652,12 +2655,12 @@ def scenario_link_not_reshared(creds, apis):
         # Local sends changes to source-b, so a link that went out as a file would show as a content hint.
         configure_server(creds, local, "local", ["source-a", "source-b"], {"source-a": "Pull", "source-b": "Sync"},
                          EnableContentSync=True, DownloadNewContentMode="Enabled", ReplaceExistingContentMode="Enabled",
-                         DeleteMissingContentMode="Disabled", MinimumFreeDiskSpaceGb=0, LinkCacheSizeGb=0)
+                         MinimumFreeDiskSpaceGb=0, LinkCacheSizeGb=0)
         set_storage(local, "source-a", "Movies", "Link")
         set_linking(local, "source-b", True)
         configure_server(creds, b, "source-b", ["local"], {"local": "Sync"},
                          EnableContentSync=True, DownloadNewContentMode="Enabled", ReplaceExistingContentMode="Enabled",
-                         DeleteMissingContentMode="Disabled", MinimumFreeDiskSpaceGb=0, LinkCacheSizeGb=0)
+                         MinimumFreeDiskSpaceGb=0, LinkCacheSizeGb=0)
 
         source_folder = make_film("source-a", title)
         rescan_until(a, "Movie", needle, True, "source-a lists the film local links")
@@ -2849,7 +2852,7 @@ def scenario_link_rename(creds, apis):
 
 def scenario_link_deleted(creds, apis):
     """A film removed from the source takes its link with it when deletions are on."""
-    film = LinkedFilm(creds, apis, local_flags=dict(DeleteMissingContentMode="Enabled", MissingContentAction="Delete")).setup()
+    film = LinkedFilm(creds, apis, local_flags=dict(MissingContentAction="Delete")).setup()
     try:
         shutil.rmtree(film.source_folder, ignore_errors=True)
         rescan_until(film.a, "Movie", film.needle, False, "source-a no longer lists the film")
@@ -3445,7 +3448,7 @@ def scenario_chaos_scale(creds, apis):
         memory_before = memory()
         configure_server(creds, a, "source-a", ["local"], {"local": "Pull"})
         set_linking(a, "local", True)
-        configure_local(creds, local, ["source-a"], FullScanIntervalHours=0, MissingContentAction="Keep", DeleteMissingContentMode="Disabled")
+        configure_local(creds, local, ["source-a"], FullScanIntervalHours=0, MissingContentAction="Keep")
         set_storage(local, "source-a", "Movies", "Link")
         started = time.time()
         run_task(local, "ZooidUpdateTables", timeout=900)
@@ -3480,7 +3483,7 @@ def scenario_chaos_scale(creds, apis):
         a.post("/Library/Refresh", None, expect=204)
         local.post("/Library/Refresh", None, expect=204)
         wait_until(lambda: listed(a) == 0, 600, "source-a no longer lists the bulk films")
-        configure_local(creds, local, ["source-a", "source-b"], FullScanIntervalHours=24, MissingContentAction=None)
+        configure_local(creds, local, ["source-a", "source-b"], FullScanIntervalHours=24, MissingContentAction="Keep")
         run_task(local, "ZooidUpdateTables", timeout=900)
 
 
@@ -3507,7 +3510,7 @@ def scenario_link_embedded_subtitles(creds, apis):
         rescan_until(a, "Movie", needle, True, "source-a lists the MKV")
         configure_server(creds, a, "source-a", ["local"], {"local": "Pull"})
         set_linking(a, "local", True)
-        configure_local(creds, local, ["source-a"], FullScanIntervalHours=0, MissingContentAction="Keep", DeleteMissingContentMode="Disabled", IncludeCompanionFiles=True)
+        configure_local(creds, local, ["source-a"], FullScanIntervalHours=0, MissingContentAction="Keep", IncludeCompanionFiles=True)
         set_storage(local, "source-a", "Movies", "Link")
         run_task(local, "ZooidUpdateTables")
         run_task(local, "ZooidDownloadContent")
@@ -3553,7 +3556,7 @@ def scenario_link_embedded_subtitles(creds, apis):
         shutil.rmtree(local_folder, ignore_errors=True)
         rescan_until(a, "Movie", needle, False, "source-a no longer lists the MKV")
         local.post("/Library/Refresh", None, expect=204)
-        configure_local(creds, local, ["source-a", "source-b"], FullScanIntervalHours=24, MissingContentAction=None)
+        configure_local(creds, local, ["source-a", "source-b"], FullScanIntervalHours=24, MissingContentAction="Keep")
         run_task(local, "ZooidUpdateTables")
 
 # --------------------------------------------------------------------------------------------------

@@ -138,7 +138,7 @@ public sealed class MediaSegmentsValueTests
         var value = Answer("a", "a-id", 2).Answer;
         var original = MediaSegmentsValue.Choose(new[] { ("a", (string?)"a-id", "x", value) }, ThisServer)!;
 
-        var fromRow = MediaSegmentsValue.FromRow(original.ToRow("local", System.DateTime.UtcNow))!;
+        var fromRow = MediaSegmentsValue.FromRow(original.ToRow("local"))!;
         var fromJson = MediaSegmentsValue.FromJson(original.ToJson())!;
 
         Assert.Equal(original.ToJson(), fromRow.ToJson());

@@ -37,7 +37,7 @@ public sealed class HandDeletionObserverTests : IDisposable
             Identity = new ConnectionIdentity { ServerId = "a", Accepted = true },
             LibraryMappings = { new LibraryMapping { SourceRootPath = "/src", LocalRootPath = "/nowhere-zooid/films", StorageMode = StorageMode.Copy } },
         });
-        _observer = new HandDeletionObserver(InterfaceStub.Create<ILibraryManager>().Proxy, new FakeConfigManager(config), _store, new ManualTimeProvider(), NullLogger<HandDeletionObserver>.Instance);
+        _observer = new HandDeletionObserver(InterfaceStub.Create<ILibraryManager>().Proxy, new FakeConfigManager(config), _store, NullLogger<HandDeletionObserver>.Instance);
     }
 
     /// <inheritdoc />

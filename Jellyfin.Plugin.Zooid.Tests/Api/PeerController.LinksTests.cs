@@ -607,12 +607,12 @@ public sealed class PeerControllerLinksTests : IDisposable
     }
 
     /// <summary>
-    /// The removed items since a time are listed, only from libraries offered to the caller, and a time before the record began is marked too old.
-    /// True: a peer learns which of its copies' sources left, knows when it must do a full check, and hears nothing of other libraries.
-    /// False: a peer would keep copies of removed files, trust a record that does not reach back far enough, or learn of libraries it is not offered.
+    /// The removed items since a time are listed, only from libraries offered to the caller.
+    /// True: a peer learns which of its copies' sources left, and hears nothing of other libraries.
+    /// False: a peer would keep copies of removed files, or learn of libraries it is not offered.
     /// </summary>
     [Fact]
-    public void Changes_RemovedSinceATime_AreListedAndAnOldTimeIsMarked()
+    public void Changes_RemovedSinceATime_AreListedFromOfferedLibraries()
     {
         var now = DateTime.UtcNow;
         _harness.Removed.Note("old", "/m/Old.mkv", now.AddDays(-3));
@@ -627,8 +627,7 @@ public sealed class PeerControllerLinksTests : IDisposable
 
         Assert.Equal(new[] { "recent" }, recent.RemovedItemIds);
         Assert.Equal(new[] { "old", "recent" }, all.RemovedItemIds.OrderBy(i => i, StringComparer.Ordinal).ToArray());
-        Assert.True(all.TooOld);
-        Assert.Equal((false, 0), (future.TooOld, future.RemovedItemIds.Count));
+        Assert.Empty(future.RemovedItemIds);
     }
 
     /// <summary>

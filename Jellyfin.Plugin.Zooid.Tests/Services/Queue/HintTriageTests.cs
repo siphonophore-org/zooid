@@ -81,7 +81,7 @@ public sealed class HintTriageTests : IDisposable
     [InlineData("ItemPath", HintTriage.MaxPathLength + 1)]
     [InlineData("ItemId", HintTriage.MaxIdLength + 1)]
     [InlineData("ItemType", HintTriage.MaxIdLength + 1)]
-    [InlineData("UserName", HintTriage.MaxIdLength + 1)]
+    [InlineData("Name", HintTriage.MaxIdLength + 1)]
     [InlineData("OriginServerId", HintTriage.MaxIdLength + 1)]
     [InlineData("VersionServerId", HintTriage.MaxIdLength + 1)]
     public void Assess_FieldLongerThanStored_IsInvalid(string field, int length)

@@ -198,7 +198,7 @@ public sealed class ScanSourcesTests
 
     /// <summary>
     /// A row with no key belongs to the first configured source, even when that server did not connect and another did.
-    /// True: an old row is never applied against a lower ranked server because the first was down.
+    /// True: a row with no key is never applied against a lower ranked server because the first was down.
     /// False: the row would be applied with another server's item ids.
     /// </summary>
     [Theory]

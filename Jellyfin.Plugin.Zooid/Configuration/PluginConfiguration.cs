@@ -68,9 +68,9 @@ public class PluginConfiguration : BasePluginConfiguration
     public int LinkMaxStreamsTotal { get; set; }
 
     /// <summary>
-    /// Gets or sets how the link cache is sized. Unset, the cache is off at a size of 0 and fixed at <see cref="LinkCacheSizeGb"/> otherwise.
+    /// Gets or sets how the link cache is sized.
     /// </summary>
-    public LinkCacheSizing? LinkCacheSizing { get; set; }
+    public LinkCacheSizing LinkCacheSizing { get; set; } = Models.ContentSync.Configuration.LinkCacheSizing.Off;
 
     /// <summary>
     /// The most disk the link cache may use, in gigabytes, when it is held to a fixed amount. At 0 a
@@ -81,19 +81,10 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>The share of the room on the cache's disk the cache may use, when it is held to a share.</summary>
     public int LinkCachePercent { get; set; } = 50;
 
-    /// <summary>Gets how the cache is sized, with an unset choice read from the size and a fixed size of 0 read as all the room.</summary>
-    [System.Xml.Serialization.XmlIgnore]
-    [System.Text.Json.Serialization.JsonIgnore]
-    public LinkCacheSizing EffectiveLinkCacheSizing => (LinkCacheSizing ?? (LinkCacheSizeGb > 0 ? Models.ContentSync.Configuration.LinkCacheSizing.Fixed : Models.ContentSync.Configuration.LinkCacheSizing.Off)) switch
-    {
-        Models.ContentSync.Configuration.LinkCacheSizing.Fixed when LinkCacheSizeGb <= 0 => Models.ContentSync.Configuration.LinkCacheSizing.All,
-        var sizing => sizing
-    };
-
     /// <summary>Gets a value indicating whether the link cache is on.</summary>
     [System.Xml.Serialization.XmlIgnore]
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool LinkCacheOn => EffectiveLinkCacheSizing != Models.ContentSync.Configuration.LinkCacheSizing.Off;
+    public bool LinkCacheOn => LinkCacheSizing != Models.ContentSync.Configuration.LinkCacheSizing.Off;
 
     /// <summary>
     /// Where cached files are kept. Empty keeps them under Jellyfin's cache folder.
@@ -124,7 +115,7 @@ public class PluginConfiguration : BasePluginConfiguration
     public long GetLinkCacheLimitBytes(long usedBytes, long freeBytes)
     {
         var room = Math.Max(0, usedBytes) + Math.Max(0, freeBytes - (Math.Max(0, MinimumFreeDiskSpaceGb) * ByteSize.Gigabyte));
-        return EffectiveLinkCacheSizing switch
+        return LinkCacheSizing switch
         {
             Models.ContentSync.Configuration.LinkCacheSizing.Off => 0,
             Models.ContentSync.Configuration.LinkCacheSizing.Fixed => LinkCacheSizeGb * ByteSize.Gigabyte,
@@ -234,35 +225,13 @@ public class PluginConfiguration : BasePluginConfiguration
     /// </summary>
     public ApprovalMode ReplaceExistingContentMode { get; set; } = ApprovalMode.Enabled;
 
-    /// <summary>
-    /// Controls how missing content (items on this server that do not exist on the source) is handled.
-    /// </summary>
-    public ApprovalMode DeleteMissingContentMode { get; set; } = ApprovalMode.Disabled;
-
-    /// <summary>Gets or sets what happens to a local file once its item is gone from the source. Null reads the value from <see cref="DeleteMissingContentMode"/>.</summary>
-    public MissingContentAction? MissingContentAction { get; set; }
-
-    /// <summary>Gets what happens to a removed file, read from <see cref="DeleteMissingContentMode"/> when no action is set.</summary>
-    [XmlIgnore]
-    [JsonIgnore]
-    public MissingContentAction EffectiveMissingContentAction
-        => MissingContentAction switch
-        {
-            null => DeleteMissingContentMode switch
-            {
-                ApprovalMode.Disabled => Models.ContentSync.Configuration.MissingContentAction.Keep,
-                ApprovalMode.RequireApproval => Models.ContentSync.Configuration.MissingContentAction.DeleteAfterApproval,
-                _ => Models.ContentSync.Configuration.MissingContentAction.Delete
-            },
-            Models.ContentSync.Configuration.MissingContentAction.Delete when DeleteMissingContentMode == ApprovalMode.RequireApproval
-                => Models.ContentSync.Configuration.MissingContentAction.DeleteAfterApproval,
-            { } action => action
-        };
+    /// <summary>Gets or sets what happens to a local file once its item is gone from the source.</summary>
+    public MissingContentAction MissingContentAction { get; set; } = Models.ContentSync.Configuration.MissingContentAction.Keep;
 
     /// <summary>
-    /// Gets how a deletion of a removed file is approved, from <see cref="EffectiveMissingContentAction"/>.
+    /// Gets how a deletion of a removed file is approved, from <see cref="MissingContentAction"/>.
     /// </summary>
-    public ApprovalMode DeletionApproval => EffectiveMissingContentAction switch
+    public ApprovalMode DeletionApproval => MissingContentAction switch
     {
         Models.ContentSync.Configuration.MissingContentAction.Delete => ApprovalMode.Enabled,
         Models.ContentSync.Configuration.MissingContentAction.DeleteAfterApproval => ApprovalMode.RequireApproval,
@@ -301,11 +270,6 @@ public class PluginConfiguration : BasePluginConfiguration
     /// Minimum free disk space required before downloads (in GB).
     /// </summary>
     public int MinimumFreeDiskSpaceGb { get; set; } = 10;
-
-    /// <summary>
-    /// Gets or sets the time the last Content run started.
-    /// </summary>
-    public DateTime? LastSyncStartTime { get; set; }
 
     /// <summary>
     /// Gets or sets the time the last Content run ended.
@@ -505,12 +469,13 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool MirrorSyncedCollections { get; set; } = true;
 
     /// <summary>
-    /// Clamps every setting to its valid range, repairs lists a damaged file left null, and moves each server wide value onto the mappings that hold it.
+    /// Clamps every setting to its valid range, repairs lists a damaged file left null, and drops server entries that are not connections.
     /// A path that cannot be parsed is dropped, since a throw would fail every save.
     /// </summary>
     public void SanitizeValues()
     {
-        // Every connection comes from a join or an introduction, so an entry with no identity is left from paired servers and goes.
+        // Every connection comes from a join or an introduction, so a saved entry with no identity cannot be reached.
+        Servers ??= new List<SourceServer>();
         Servers.RemoveAll(s => s is null || s.Identity is null || string.IsNullOrWhiteSpace(s.Identity.ServerId));
 
         // A connection that takes the default is offered exactly the default libraries.
@@ -524,6 +489,13 @@ public class PluginConfiguration : BasePluginConfiguration
         MaxDownloadSpeed = Math.Max(0, MaxDownloadSpeed);
 
         LinkCacheSizeGb = Math.Clamp(LinkCacheSizeGb, 0, 1_000_000);
+
+        // A fixed cache with no amount given uses the room there is.
+        if (LinkCacheSizing == Models.ContentSync.Configuration.LinkCacheSizing.Fixed && LinkCacheSizeGb == 0)
+        {
+            LinkCacheSizing = Models.ContentSync.Configuration.LinkCacheSizing.All;
+        }
+
         LinkCachePercent = Math.Clamp(LinkCachePercent, 1, 100);
         LinkMaxStreamsTotal = Math.Clamp(LinkMaxStreamsTotal, 0, 1000);
         LinkCacheRetentionDays = Math.Clamp(LinkCacheRetentionDays, 0, 3650);
@@ -549,8 +521,6 @@ public class PluginConfiguration : BasePluginConfiguration
         HintRefusedRetryMinutes = Math.Clamp(HintRefusedRetryMinutes, 1, 1440);
         HintRefusedMaxRetries = Math.Clamp(HintRefusedMaxRetries, 0, 1000);
 
-        Servers ??= new List<SourceServer>();
-        Servers.RemoveAll(entry => entry is null);
         foreach (var server in Servers)
         {
             server.LinkMaxStreams = Math.Clamp(server.LinkMaxStreams, 0, 1000);
@@ -558,20 +528,8 @@ public class PluginConfiguration : BasePluginConfiguration
             server.LinkStreamSpeedMbps = Math.Clamp(server.LinkStreamSpeedMbps, 0, 100_000);
             server.LinkScheduledStreamSpeedMbps = Math.Clamp(server.LinkScheduledStreamSpeedMbps, 0, 100_000);
         }
+
         LastRunFailures ??= new List<SyncRunFailure>();
-
-        MaxDownloadSpeed = Math.Max(0, MaxDownloadSpeed);
-        ScheduledDownloadSpeed = Math.Max(0, ScheduledDownloadSpeed);
-
-        MissingContentAction = EffectiveMissingContentAction;
-        DeleteMissingContentMode = MissingContentAction switch
-        {
-            Models.ContentSync.Configuration.MissingContentAction.Delete => ApprovalMode.Enabled,
-            Models.ContentSync.Configuration.MissingContentAction.DeleteAfterApproval => ApprovalMode.RequireApproval,
-            _ => ApprovalMode.Disabled
-        };
-
-        Servers ??= new List<SourceServer>();
 
         foreach (var server in Servers)
         {

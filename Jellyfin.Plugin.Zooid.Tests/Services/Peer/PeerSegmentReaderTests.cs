@@ -112,7 +112,7 @@ public sealed class PeerSegmentReaderTests : IDisposable
     public async Task ReadAsync_Segments_NameTheirOriginOnlyWhenCopied(bool copied, string? origin)
     {
         _copied = copied;
-        _store.Save(new[] { new Jellyfin.Plugin.Zooid.Models.MetadataSync.SourceMediaSegments(FilmId.ToString("N"), "a", "x", Array.Empty<Jellyfin.Plugin.Zooid.Models.Peer.PeerSegment>(), null, null, DateTime.UtcNow, "first-id") });
+        _store.Save(new[] { new Jellyfin.Plugin.Zooid.Models.MetadataSync.SourceMediaSegments(FilmId.ToString("N"), "a", "x", Array.Empty<Jellyfin.Plugin.Zooid.Models.Peer.PeerSegment>(), null, null, "first-id") });
 
         var answer = await _reader.ReadAsync(new[] { FilmId.ToString("N") }, Everything);
 

@@ -59,10 +59,9 @@ public sealed record MediaSegmentsValue(
 
     /// <summary>Builds the row the local segment table stores for a file.</summary>
     /// <param name="localItemId">The local item's id, without dashes.</param>
-    /// <param name="at">When the row is written, in UTC.</param>
     /// <returns>The row.</returns>
-    public SourceMediaSegments ToRow(string localItemId, DateTime at)
-        => new(localItemId, ServerKey, SourceItemId, Segments, Size, RunTimeTicks, at, OriginServerId, HeldTypes);
+    public SourceMediaSegments ToRow(string localItemId)
+        => new(localItemId, ServerKey, SourceItemId, Segments, Size, RunTimeTicks, OriginServerId, HeldTypes);
 
     /// <summary>
     /// Gives the value with its overlapping segments consolidated, as the Consolidate settings ask.

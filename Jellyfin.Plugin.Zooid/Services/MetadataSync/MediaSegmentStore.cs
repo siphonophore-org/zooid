@@ -40,7 +40,7 @@ public sealed class MediaSegmentStore : QueueStoreBase
         return Read(conn =>
         {
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT LocalItemId, ServerKey, SourceItemId, Segments, Size, RunTimeTicks, FetchedAt, OriginServerId, HeldTypes FROM SourceMediaSegments WHERE LocalItemId = @id";
+            cmd.CommandText = "SELECT LocalItemId, ServerKey, SourceItemId, Segments, Size, RunTimeTicks, OriginServerId, HeldTypes FROM SourceMediaSegments WHERE LocalItemId = @id";
             Add(cmd, "@id", localItemId);
             using var reader = cmd.ExecuteReader();
             if (!reader.Read())
@@ -55,9 +55,8 @@ public sealed class MediaSegmentStore : QueueStoreBase
                 JsonSerializer.Deserialize<List<PeerSegment>>(reader.GetString(3)) ?? new List<PeerSegment>(),
                 reader.IsDBNull(4) ? null : reader.GetInt64(4),
                 reader.IsDBNull(5) ? null : reader.GetInt64(5),
-                Unstamp(reader.GetString(6)),
-                reader.IsDBNull(7) ? null : reader.GetString(7),
-                reader.IsDBNull(8) ? null : JsonSerializer.Deserialize<List<string>>(reader.GetString(8)));
+                reader.IsDBNull(6) ? null : reader.GetString(6),
+                reader.IsDBNull(7) ? null : JsonSerializer.Deserialize<List<string>>(reader.GetString(7)));
         });
     }
 
@@ -79,10 +78,10 @@ public sealed class MediaSegmentStore : QueueStoreBase
             using var cmd = conn.CreateCommand();
             cmd.Transaction = transaction;
             cmd.CommandText = @"
-                INSERT INTO SourceMediaSegments (LocalItemId, ServerKey, SourceItemId, Segments, Size, RunTimeTicks, FetchedAt, OriginServerId, HeldTypes)
-                VALUES (@local, @server, @source, @segments, @size, @runtime, @at, @origin, @held)
+                INSERT INTO SourceMediaSegments (LocalItemId, ServerKey, SourceItemId, Segments, Size, RunTimeTicks, OriginServerId, HeldTypes)
+                VALUES (@local, @server, @source, @segments, @size, @runtime, @origin, @held)
                 ON CONFLICT(LocalItemId) DO UPDATE SET ServerKey = excluded.ServerKey, SourceItemId = excluded.SourceItemId,
-                    Segments = excluded.Segments, Size = excluded.Size, RunTimeTicks = excluded.RunTimeTicks, FetchedAt = excluded.FetchedAt,
+                    Segments = excluded.Segments, Size = excluded.Size, RunTimeTicks = excluded.RunTimeTicks,
                     OriginServerId = excluded.OriginServerId, HeldTypes = excluded.HeldTypes";
             foreach (var row in rows)
             {
@@ -93,7 +92,6 @@ public sealed class MediaSegmentStore : QueueStoreBase
                 Add(cmd, "@segments", JsonSerializer.Serialize(row.Segments));
                 Add(cmd, "@size", row.Size);
                 Add(cmd, "@runtime", row.RunTimeTicks);
-                Add(cmd, "@at", Stamp(row.FetchedAt));
                 Add(cmd, "@origin", row.OriginServerId);
                 Add(cmd, "@held", row.HeldTypes is { Count: > 0 } held ? JsonSerializer.Serialize(held) : null);
                 cmd.ExecuteNonQuery();

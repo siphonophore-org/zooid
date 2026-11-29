@@ -96,7 +96,7 @@ public sealed partial class LinkCache
     public long LimitBytes()
     {
         var config = _configManager.Configuration;
-        return config.EffectiveLinkCacheSizing switch
+        return config.LinkCacheSizing switch
         {
             LinkCacheSizing.Off => 0,
             LinkCacheSizing.Fixed => config.GetLinkCacheLimitBytes(0, 0),

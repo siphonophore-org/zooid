@@ -372,10 +372,9 @@ public sealed class SyncTableManagerBaseTests : IDisposable
     // -----------------------------------------------------------------------
 
     /// <summary>
-    /// Removing a server removes exactly its rows. Rows from another server, and keyless rows written
-    /// before servers became a list, stay.
+    /// Removing a server removes exactly its rows. Rows from another server, and rows with no key, stay.
     /// True: removing one server leaves the others' tracking untouched.
-    /// False: removing one server wipes another's rows, or the legacy rows of the first server.
+    /// False: removing one server wipes another's rows, or rows that name no server.
     /// </summary>
     [Fact]
     public void DeleteByServerKey_RemovesOnlyThatServersRows()
@@ -383,12 +382,12 @@ public sealed class SyncTableManagerBaseTests : IDisposable
         Seed("a1", SyncStatus.Synced, serverKey: "server-a");
         Seed("a2", SyncStatus.Queued, serverKey: "server-a");
         Seed("b1", SyncStatus.Synced, serverKey: "server-b");
-        Seed("legacy", SyncStatus.Synced);
+        Seed("keyless", SyncStatus.Synced);
 
         var deleted = _content.DeleteByServerKey("server-a");
 
         Assert.Equal(2, deleted);
-        Assert.Equal(new[] { "b1", "legacy" }, _content.GetAllStrict().Select(r => r.SourceItemId).OrderBy(k => k));
+        Assert.Equal(new[] { "b1", "keyless" }, _content.GetAllStrict().Select(r => r.SourceItemId).OrderBy(k => k));
         Assert.Equal(0, _content.DeleteByServerKey("server-a"));
         Assert.Throws<ArgumentException>(() => _content.DeleteByServerKey(string.Empty));
     }

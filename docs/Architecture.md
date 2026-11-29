@@ -50,8 +50,7 @@ A server's `Role` is `Server` or `Depot`. A depot is a server with no users that
 * `AddPluginSecretProtector` builds Stolon's `SecretProtector` from `Plugin.SecretsName`. `IdentityStore` and `ConnectStore` encrypt their files with it.
 * `TimeProvider.System` is the clock, and `AddActivityLogger` writes to the **Activity** page.
 * `LinkPlaybackFilter` is added as an MVC filter on Jellyfin's own routes.
-* Thirteen services run in the background as hosted services. They are `LinkProbe`, `LinkPlaybackReporter`, `LinkSessionSweeper`, `LinkCacheFiller`, `OutboundHintWorker`, `InboundHintWorker`, `LocalChangeObserver`, `HiddenTaskScheduleCleaner`, `QueueMaintenanceService`, `PieceHasher`, `HandDeletionObserver`, `MovedUserDataObserver`, and `OutgoingJoinRetrier`.
-* `Tasks/HiddenTaskScheduleCleaner` removes any schedule left on a hidden task, so only the visible tasks run on a timer.
+* Twelve services run in the background as hosted services. They are `LinkProbe`, `LinkPlaybackReporter`, `LinkSessionSweeper`, `LinkCacheFiller`, `OutboundHintWorker`, `InboundHintWorker`, `LocalChangeObserver`, `QueueMaintenanceService`, `PieceHasher`, `HandDeletionObserver`, `MovedUserDataObserver`, and `OutgoingJoinRetrier`.
 * Two named `HttpClient`s reach other servers. `ZooidSource` may reach private addresses through `ConfigurationUtilities.ConnectPrivateAllowedAsync`, and `ZooidSourcePublic` may not, through `ConfigurationUtilities.ConnectPublicOnlyAsync`.
 * Both clients refuse automatic redirects, wait at most `HintProtocol.ConnectTimeout` to connect and `SourceServerClient.AnswerLimit` for an answer, and carry Stolon's `StolonRetryHandler`, `RedirectRefusingHandler`, and `ZooidSigningHandler`, in that order.
 
@@ -376,13 +375,12 @@ The media segment provider answers only while `EnableMetadataSync` and `Metadata
 
 ## Database
 
-`sync.db` lives in `<Jellyfin data>/zooid/`. `Services/Database/SyncDatabase` opens it in WAL mode with one write connection and up to `SyncDatabase.MaxReadConnections` readers, which is four. It opens the schema through Stolon's `DatabaseSchema.Open`. A database a later build wrote is used as it is when that build allows this reader. A corrupt file, a later one this build cannot read, or an older one that cannot be brought forward is set aside with Stolon's `DatabaseSchema.SetAside` as a `.corrupt-*`, `.newer-*`, or `.older-*` backup, and a fresh database is started. The three newest backups of each kind stay.
+`sync.db` lives in `<Jellyfin data>/zooid/`. `Services/Database/SyncDatabase` opens it in WAL mode with one write connection and up to `SyncDatabase.MaxReadConnections` readers, which is four. It opens the schema through Stolon's `DatabaseSchema.Open`. A database a later build wrote is used as it is when that build allows this reader. A corrupt file, or a later one this build cannot read, is set aside with Stolon's `DatabaseSchema.SetAside` as a `.corrupt-*` or `.newer-*` backup, and a fresh database is started. The three newest backups of each kind stay.
 
 `Services/Database/SyncSchema` creates every table and holds the version.
 
-* `CurrentSchemaVersion` is the schema this build writes, which is `2`.
-* `MinReaderVersion` is the oldest schema version whose code can still use the database, which is `2`. It rises only when a step alters or deletes something older code relies on.
-* `SyncSchema.Migrate` brings an older database forward. Version 1 rows name server entries from before signed connections, so a version 1 database drops every table and `SyncSchema.Create` makes them again. Files on disk stay.
+* `CurrentSchemaVersion` is the schema this build writes, which is `1`.
+* `MinReaderVersion` is the oldest schema version whose code can still use the database, which is `1`. It rises only when a step alters or deletes something older code relies on.
 * A schema step raises `CurrentSchemaVersion` and adds the step that brings the version before it forward.
 
 | Table | Holds | Store |
@@ -396,7 +394,7 @@ The media segment provider answers only while `EnableMetadataSync` and `Metadata
 | `PendingVersions` | Stamps read but not yet applied | `VersionStore` |
 | `ScanWatermarks` | Where each scan of edits left off | `ScanWatermarkStore` |
 | `SyncAttention` | When each failing row first failed | `MaintenanceStore` |
-| `RemovedItems`, `RemovedItemsLog` | Media that left the library in the last 30 days | `RemovedItemsStore` |
+| `RemovedItems` | Media that left the library in the last 30 days | `RemovedItemsStore` |
 | `ScanRuns` | What each of the last 10 scans of a sync type found | `SyncStatisticsStore` |
 | `LinkStreamDays` | Link streams started for each server on each of the last 30 days | `SyncStatisticsStore` |
 | `SourceMediaSegments` | The media segments a source holds for each local file, with the size and runtime of the source's file | `MediaSegmentStore` |

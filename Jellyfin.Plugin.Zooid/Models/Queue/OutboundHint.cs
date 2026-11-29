@@ -33,7 +33,7 @@ public class OutboundHint
     public string? ItemType { get; set; }
 
     /// <summary>Gets or sets the person's name, for a People hint.</summary>
-    public string? UserName { get; set; }
+    public string? Name { get; set; }
 
     /// <summary>Gets or sets the server id of the edit the row carries.</summary>
     public string VersionServerId { get; set; } = string.Empty;
@@ -74,7 +74,7 @@ public class OutboundHint
         ItemPath = ItemPath,
         ItemId = ItemId,
         ItemType = ItemType,
-        UserName = UserName,
+        Name = Name,
         VersionServerId = VersionServerId,
         VersionTimestamp = VersionTimestamp,
         Recorded = Recorded
