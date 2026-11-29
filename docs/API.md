@@ -475,6 +475,24 @@ A caller this server does not list as Pull or Sync gets empty lists and the revi
 | :--- | :--- |
 | `200` | What this server wants |
 
+### GET /zooid/peer/vouch?serverid={id}
+
+Says whether a server is an accepted connection that is on here. A holder calls it on each source a holdings caller names, so it names this server's titles only to this server's own connections. See [GET /zooid/depot/holdings](#get-zooiddepotholdingssourcesids).
+
+* `serverId` is the server ID of the holdings caller.
+
+```json
+{ "Connected": true }
+```
+
+The answer is signed, so only a connection may ask.
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | Whether the server is a connection here |
+| `400` | `serverId` is missing. The body says "A server ID is required." |
+| `403` | The request was not signed by a connection |
+
 ### POST /zooid/peer/lookup
 
 Finds this server's item that matches a path, a name, or provider IDs. The caller's metadata provider calls it to find the same item on both servers.
@@ -912,7 +930,11 @@ Answers what this server's pool cache holds from the sources the caller is conne
 
 * `sources` lists the server IDs of the caller's connections that are on, joined by commas. Only the first 200 count. It may be left out.
 
-A title or file is named only when its source is the caller itself or one of `sources`. A title from any other source is left out of `Titles` and `Linkable`. A server that links a title is connected to its source, so every title it could plan or play is named.
+A title or file is named only when its source is the caller itself, or a source in `sources` that vouches for the caller. A source vouches when it is an accepted connection that is on here, and its [`GET /zooid/peer/vouch`](#get-zooidpeervouchserveridid) says the caller is its connection. A title from any other source is left out of `Titles` and `Linkable`. A server that links a title is connected to its source, so every title it could plan or play is named.
+
+* Only the named sources this pool cache holds titles from are asked, up to 8 at once, each for at most 10 seconds.
+* Each source's answer for the caller, yes or no, is kept for 10 minutes.
+* A source that cannot be asked counts as no for that request, and is asked again on the next.
 
 ```json
 {
@@ -1265,18 +1287,19 @@ Sends every gathered change at once, reads again what each server accepts, deliv
 
 ### POST /zooid/hints/checkpeer
 
-Asks a connection whether it answers and runs Zooid, for the health bar on the **Dashboard**. The **Dashboard** calls it for each enabled connection. It reads `GET /zooid/peer/capabilities` on that server.
+Asks a connection whether it answers, runs Zooid, and speaks a protocol this server can talk to, for the health bar on the **Dashboard**. The **Dashboard** calls it for each enabled connection. It reads `GET /zooid/peer/capabilities` on that server.
 
 ```json
 { "ServerKey": "3f0c…" }
 ```
 
 ```json
-{ "Reachable": true, "HasPlugin": true }
+{ "Reachable": true, "HasPlugin": true, "Compatible": true }
 ```
 
 * `Reachable` is false when the entry is not connected, its address is refused, or the server does not answer.
 * `HasPlugin` is false when the server answers without Zooid's routes, or its Zooid refuses the call.
+* `Compatible` is true when the server runs Zooid and its protocol overlaps this server's. See [Versioning](Versioning.md).
 
 | Status | Meaning |
 | :--- | :--- |

@@ -54,6 +54,29 @@ public sealed class SourceServerClientPeerTests
     }
 
     /// <summary>
+    /// A vouch names the server asked about, reads the source's answer, and throws on any answer that is not a success.
+    /// True: a holder learns whether the caller is the source's connection, and a failure is told apart from a no.
+    /// False: a refused or broken answer would read as a yes or a no and be kept for 10 minutes.
+    /// </summary>
+    [Fact]
+    public async Task VouchAsync_Answers_AreToldApart()
+    {
+        var yes = new ClientStubServer().OnJson(SourceServerClient.VouchPath, "{\"connected\":true}");
+        using var yesClient = yes.Client();
+        using var no = new ClientStubServer().OnJson(SourceServerClient.VouchPath, "{\"Connected\":false}").Client();
+        using var refusing = new ClientStubServer().OnStatus(SourceServerClient.VouchPath, HttpStatusCode.Forbidden).Client();
+
+        var vouched = await yesClient.VouchAsync("caller id");
+        var refused = await no.VouchAsync("caller");
+        var failure = await Assert.ThrowsAnyAsync<HttpRequestException>(() => refusing.VouchAsync("caller"));
+
+        Assert.True(vouched);
+        Assert.False(refused);
+        Assert.Equal(HttpStatusCode.Forbidden, failure.StatusCode);
+        Assert.Equal("?serverId=caller id", Assert.Single(yes.To(SourceServerClient.VouchPath)).Query);
+    }
+
+    /// <summary>
     /// Offering hints returns the status for every answer and never throws on one.
     /// True: delivery decides between done, paused, and retry from the status.
     /// False: a 503 would escape as an exception and stop the delivery loop.

@@ -103,11 +103,11 @@ public class HintsController : ControllerBase
     }
 
     /// <summary>
-    /// Asks a connected server entry whether it answers and runs Zooid.
+    /// Asks a connected server entry whether it answers, runs Zooid, and speaks a protocol this build can talk to.
     /// </summary>
     /// <param name="request">The saved entry's key.</param>
     /// <param name="cancellationToken">Cancels the call to the other server.</param>
-    /// <returns>Whether the server answered and whether Zooid is installed there.</returns>
+    /// <returns>Whether the server answered, whether Zooid is installed there, and whether its protocol is compatible.</returns>
     [HttpPost("CheckPeer")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public async Task<ActionResult<PeerCheckResult>> CheckPeer([FromBody] TestConnectionRequest request, CancellationToken cancellationToken)
@@ -137,6 +137,7 @@ public class HintsController : ControllerBase
                 var capabilities = await client.GetPeerCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
                 result.Reachable = true;
                 result.HasPlugin = capabilities is not null;
+                result.Compatible = capabilities is not null && HintProtocol.Compatible(capabilities);
             }
             catch (System.Net.Http.HttpRequestException ex) when (ex.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
             {

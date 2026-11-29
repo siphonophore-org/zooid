@@ -262,6 +262,44 @@ public sealed class PeerControllerTests : IDisposable
     }
 
     /// <summary>
+    /// A vouch says yes only for a server that is an accepted connection that is on here.
+    /// True: a holder names this server's titles only to servers this one is connected to.
+    /// False: a holder would name this server's titles to any server that claims to know it, or to one this server turned off.
+    /// </summary>
+    [Theory]
+    [InlineData("other-id", true, true, true)]
+    [InlineData(" other-id ", true, true, true)]
+    [InlineData("other-id", false, true, false)]
+    [InlineData("other-id", true, false, false)]
+    [InlineData("unknown-id", true, true, false)]
+    public void Vouch_AnswersWhetherTheServerIsAConnection(string serverId, bool enabled, bool accepted, bool expected)
+    {
+        _harness.AddPeer();
+        _harness.Config.Configuration.Servers.Add(new SourceServer { Key = "other", Name = "Other", Url = "http://127.0.0.1:8099", IsEnabled = enabled, Identity = new ConnectionIdentity { ServerId = "other-id", Accepted = accepted } });
+
+        var result = _harness.PeerRoutes().Vouch(serverId);
+
+        Assert.Equal(expected, Assert.IsType<PeerVouch>(Assert.IsType<OkObjectResult>(result.Result).Value).Connected);
+    }
+
+    /// <summary>
+    /// A vouch is refused to a request no connection signed, and needs a server ID.
+    /// True: only a connection learns which servers this one is connected to.
+    /// False: any caller could probe this server's connections one ID at a time.
+    /// </summary>
+    [Fact]
+    public void Vouch_UnsignedOrNoServerId_IsRefused()
+    {
+        _harness.AddPeer();
+
+        var unsigned = _harness.PeerRoutes(signedBy: null).Vouch(PeerId);
+        var empty = _harness.PeerRoutes().Vouch(" ");
+
+        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsAssignableFrom<Microsoft.AspNetCore.Mvc.Infrastructure.IStatusCodeActionResult>(unsigned.Result).StatusCode);
+        Assert.IsType<BadRequestObjectResult>(empty.Result);
+    }
+
+    /// <summary>
     /// A lookup that names nothing, or whose fields are too long or too many, is refused with 400.
     /// True: a malformed lookup never reaches the library.
     /// False: an oversized lookup would run an unbounded query.
@@ -467,6 +505,7 @@ public sealed class PeerControllerTests : IDisposable
     [InlineData(nameof(PeerController.Complete), "POST", "Complete", true)]
     [InlineData(nameof(PeerController.Status), "GET", "Status", true)]
     [InlineData(nameof(PeerController.Interest), "GET", "Interest", true)]
+    [InlineData(nameof(PeerController.Vouch), "GET", "Vouch", true)]
     [InlineData(nameof(PeerController.Lookup), "POST", "Lookup", true)]
     [InlineData(nameof(PeerController.Versions), "POST", "Versions", true)]
     public void Route_CarriesItsVerbPathAndProtocolCheck(string action, string verb, string template, bool checksProtocol)

@@ -65,7 +65,7 @@ public sealed class HintsControllerTests : IDisposable
 
         var result = await Check(new TestConnectionRequest { ServerKey = serverKey });
 
-        Assert.Equal((false, false), (result.Reachable, result.HasPlugin));
+        Assert.Equal((false, false, false), (result.Reachable, result.HasPlugin, result.Compatible));
         Assert.Empty(_harness.Clients.Created);
     }
 
@@ -101,7 +101,7 @@ public sealed class HintsControllerTests : IDisposable
 
         var result = await Check(Request());
 
-        Assert.Equal((false, false), (result.Reachable, result.HasPlugin));
+        Assert.Equal((false, false, false), (result.Reachable, result.HasPlugin, result.Compatible));
     }
 
     /// <summary>
@@ -117,7 +117,7 @@ public sealed class HintsControllerTests : IDisposable
 
         var result = await Check(Request());
 
-        Assert.Equal((true, false), (result.Reachable, result.HasPlugin));
+        Assert.Equal((true, false, false), (result.Reachable, result.HasPlugin, result.Compatible));
     }
 
     /// <summary>
@@ -135,13 +135,13 @@ public sealed class HintsControllerTests : IDisposable
 
         var result = await Check(Request());
 
-        Assert.Equal((true, false), (result.Reachable, result.HasPlugin));
+        Assert.Equal((true, false, false), (result.Reachable, result.HasPlugin, result.Compatible));
     }
 
     /// <summary>
-    /// A server whose Zooid answers is reachable with the plugin, after one call for its capabilities.
+    /// A server whose Zooid answers with a compatible protocol is reachable, with the plugin, and compatible, after one call for its capabilities.
     /// True: the dashboard shows the connection as healthy.
-    /// False: a working connection would show as failed.
+    /// False: a working connection would show as failed or as needing an update.
     /// </summary>
     [Fact]
     public async Task CheckPeer_ZooidAnswers_IsReachableWithThePlugin()
@@ -150,8 +150,28 @@ public sealed class HintsControllerTests : IDisposable
 
         var result = await Check(Request());
 
-        Assert.Equal((true, true), (result.Reachable, result.HasPlugin));
+        Assert.Equal((true, true, true), (result.Reachable, result.HasPlugin, result.Compatible));
         Assert.Equal(new[] { "/Zooid/Peer/Capabilities" }, _harness.PeerPaths);
+    }
+
+    /// <summary>
+    /// A server whose Zooid speaks a protocol this build cannot talk to is reachable with the plugin, but not compatible.
+    /// True: the dashboard says the connection needs an update.
+    /// False: a connection that refuses every hint would show as healthy.
+    /// </summary>
+    [Theory]
+    [InlineData(HintProtocol.MinProtocolVersion - 1, null)]
+    [InlineData(HintProtocol.ProtocolVersion + 1, HintProtocol.ProtocolVersion + 1)]
+    [InlineData(null, null)]
+    public async Task CheckPeer_ZooidIncompatible_IsReachableButNotCompatible(int? protocol, int? minProtocol)
+    {
+        _harness.AddPeer();
+        _capabilities!.ProtocolVersion = protocol;
+        _capabilities.MinProtocolVersion = minProtocol;
+
+        var result = await Check(Request());
+
+        Assert.Equal((true, true, false), (result.Reachable, result.HasPlugin, result.Compatible));
     }
 
     /// <summary>

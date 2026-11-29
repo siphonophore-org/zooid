@@ -283,6 +283,34 @@ public partial class PeerController : ControllerBase
         return Ok(peer.Pulls ? PeerInterest.For(_configManager.Configuration, peer) : new PeerInterest { Revision = "none" });
     }
 
+    /// <summary>
+    /// Says whether a server is an accepted connection that is on here, so a holder names this server's titles only to this server's connections.
+    /// </summary>
+    /// <param name="serverId">The server ID of the server the holder is asked about.</param>
+    /// <returns>Whether that server is a connection here, or 400 with no server ID.</returns>
+    [HttpGet("Vouch")]
+    [RequireCompatibleProtocol]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public ActionResult<PeerVouch> Vouch([FromQuery] string? serverId)
+    {
+        var (peer, refusal) = Caller();
+        if (peer is null)
+        {
+            return refusal!;
+        }
+
+        if (string.IsNullOrWhiteSpace(serverId))
+        {
+            return BadRequest(ReasonText.Of(TranslationKeys.PeerServerIdRequired));
+        }
+
+        var id = serverId.Trim();
+        var connected = _configManager.Configuration.Servers.Any(s => s is { IsEnabled: true, Identity.Accepted: true } && string.Equals(s.PeerId, id, StringComparison.Ordinal));
+        return Ok(new PeerVouch { Connected = connected });
+    }
+
     /// <summary>Finds the local item that matches a path, a name, or provider ids.</summary>
     /// <param name="request">The path, name, or provider IDs to match on.</param>
     /// <param name="userManager">Finds the connection's Plays as user.</param>

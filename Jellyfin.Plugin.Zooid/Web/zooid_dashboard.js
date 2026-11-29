@@ -70,18 +70,20 @@ var CONNECTION_KINDS = [
 // check [object]: What Hints/CheckPeer answered, null when the ask failed, or undefined before it is asked.
 //
 // Output
-// [string]: 'ok', 'noPlugin', 'down', 'disabled', or 'pending'.
+// [string]: 'ok', 'needsUpdate', 'noPlugin', 'down', 'disabled', or 'pending'.
 export function connectionState(server, check) {
     if (server.IsEnabled === false) return 'disabled';
     if (!server.Url) return 'down';
     if (check === undefined) return 'pending';
     if (!check || !check.Reachable) return 'down';
-    return check.HasPlugin ? 'ok' : 'noPlugin';
+    if (!check.HasPlugin) return 'noPlugin';
+    return check.Compatible ? 'ok' : 'needsUpdate';
 }
 
 // connectionsCard
 // Sums up the connections: how many are on, out of how many there are, with one bar split into servers, depots, and
-// connections that are off. The status says when a connection waits to be answered, cannot be reached, or runs no Zooid.
+// connections that are off. The status says when a connection waits to be answered, cannot be reached, runs no Zooid,
+// or needs a Zooid update.
 //
 // Inputs
 // t [object]: The strings.
@@ -108,6 +110,7 @@ export function connectionsCard(t, config, overview, checks) {
     var states = conns.map(function (server) { return connectionState(server, (checks || {})[server.Key]); });
     if (states.indexOf('down') >= 0) return Object.assign(card, { status: t.tr('DashboardHealthDown'), statusColor: 'red' });
     if (states.indexOf('noPlugin') >= 0) return Object.assign(card, { status: t.tr('DashboardHealthNoPlugin'), statusColor: 'orange' });
+    if (states.indexOf('needsUpdate') >= 0) return Object.assign(card, { status: t.tr('DashboardHealthNeedsUpdate'), statusColor: 'orange' });
     return Object.assign(card, { status: on ? t.tr('OptionEnabled') : t.tr('Off'), statusColor: on ? 'green' : 'gray' });
 }
 

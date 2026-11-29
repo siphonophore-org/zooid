@@ -1678,7 +1678,7 @@ def set_entry(api, peer, **fields):
 
 
 def scenario_depot(creds, apis):
-    """A depot fills its pool cache with a source's film, a linking server plays it from the depot byte for byte, and the depot stands in only while the source allows the play."""
+    """A depot fills its pool cache with a source's film, a linking server plays it from the depot byte for byte, the depot stands in only while the source allows the play, and it names a title only to a caller its source vouches for."""
     film = LinkedFilm(creds, apis, seconds=12, size="160x120")
     a, b, local = apis["source-a"], apis["source-b"], apis["local"]
     depot_root = "/config/depot"
@@ -1741,7 +1741,26 @@ def scenario_depot(creds, apis):
         # Holdings name titles, never paths or files the caller could not read.
         status, holdings = local.call("GET", "/Zooid/Depot/Holdings")
         expect(status == 403, f"the holdings route refuses an unsigned call, even an administrator's ({status})")
+
+        # A source vouches for each holdings caller. With source-a's entry for local off, source-a does not vouch for
+        # local, so the depot leaves the film out of local's holdings. The restart forgets the answers the depot kept.
+        def last_read():
+            """Returns when the depot last served the film."""
+            titles = b.get("/Zooid/PoolCache/Titles?take=200").get("Items") or []
+            return next((t.get("LastReadUtc") for t in titles if film.needle in (t.get("Name") or "")), None)
+        set_entry(a, "local", IsEnabled=False)
+        restart_container("source-b", b)
+        run_task(local, "ZooidPool", timeout=120)
+        set_entry(a, "local", IsEnabled=True)
+        before = last_read()
+        status, body = film.play_info()
+        expect(status == 200, f"the link plays from source-a once its entry for local is back on ({status} {body[:200]!r})")
+        status, _, got = http(local, "GET", base, timeout=120)
+        expect(status == 200 and got == data, f"the film streams whole from source-a ({status}, {len(got)} of {len(data)})")
+        time.sleep(3)
+        expect(last_read() == before, "holdings for a source the caller is not connected to come back empty, so the depot serves nothing")
     finally:
+        set_entry(a, "local", IsEnabled=True)
         configure_server(creds, b, "source-b", [], PoolSharePercent=0, LinkCacheSizeGb=0, Role="Server")
         if any(f["Name"] == "Depot" for f in b.get("/Library/VirtualFolders")):
             b.call("DELETE", "/Library/VirtualFolders?name=Depot&refreshLibrary=false")

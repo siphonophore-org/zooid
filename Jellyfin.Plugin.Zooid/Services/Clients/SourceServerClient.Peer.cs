@@ -13,10 +13,13 @@ using Jellyfin.Plugin.Zooid.Utilities;
 namespace Jellyfin.Plugin.Zooid.Services.Clients;
 
 /// <summary>
-/// Calls to a connected server's Zooid peer routes: capabilities, hints, versions, and links.
+/// Calls to a connected server's Zooid peer routes: capabilities, vouches, hints, versions, and links.
 /// </summary>
 public partial class SourceServerClient
 {
+    /// <summary>The route a source answers on whether a server is one of its connections.</summary>
+    public const string VouchPath = "/Zooid/Peer/Vouch";
+
     /// <summary>
     /// Reads peer JSON in either casing and writes enums as strings, as Jellyfin serializes them.
     /// </summary>
@@ -46,6 +49,26 @@ public partial class SourceServerClient
         }
 
         return parsed;
+    }
+
+    /// <summary>
+    /// Asks the connected server whether another server is one of its connections, so this server names its titles only to them.
+    /// </summary>
+    /// <param name="serverId">The server ID of the server to ask about.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <returns><c>true</c> when that server is an accepted connection that is on there.</returns>
+    /// <exception cref="HttpRequestException">The server refused or failed.</exception>
+    public virtual async Task<bool> VouchAsync(string serverId, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(serverId);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var (status, parsed, body) = await PeerRequestAsync<PeerVouch>(HttpMethod.Get, VouchPath + "?serverId=" + Uri.EscapeDataString(serverId), null, cancellationToken).ConfigureAwait(false);
+        if (status is < 200 or >= 300 || parsed is null)
+        {
+            throw new ReasonHttpException(TranslationKeys.PeerAnsweredTo, (System.Net.HttpStatusCode)status, status, "vouch", ReasonText.FromBody(body));
+        }
+
+        return parsed.Connected;
     }
 
     /// <summary>

@@ -101,7 +101,7 @@ Select rows for the bulk actions. **Turn back into links** makes the selected pe
 
 The **Dashboard** shows how the connections, the change queue, and each sync type stand.
 
-* The **Connections** card counts the connections that are turned on, out of all of them, and how many are depots. Its bar splits them into **Servers** in blue, **Depots** in teal, and **Off** in gray. Its status says how many joins and introductions wait on the **Connections** page, or **Cannot be reached** in red or **Answers without Zooid** in orange when a connection is down or runs no Zooid.
+* The **Connections** card counts the connections that are turned on, out of all of them, and how many are depots. Its bar splits them into **Servers** in blue, **Depots** in teal, and **Off** in gray. Its status says how many joins and introductions wait on the **Connections** page. Otherwise it says **Cannot be reached** in red when a connection is down, **Answers without Zooid** in orange when one runs no Zooid, or **Needs update** in orange when one runs a Zooid whose protocol does not overlap this server's. A connection that is down wins over the others.
 * The **Queue** card counts the changes gathering, pending, sent, received, and failed.
 * Each sync type has a card with its counts, or "Turn it on under Settings." while it is off.
 

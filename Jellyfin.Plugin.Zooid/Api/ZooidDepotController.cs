@@ -1,9 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Mime;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Depots;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
@@ -21,7 +24,7 @@ namespace Jellyfin.Plugin.Zooid.Api;
 /// <summary>
 /// The depot routes a connection reads this server's pool cache through: what it holds, and a pool file by its File ID.
 /// Only an accepted connection that is on is answered, and every pool file it reads counts against Monthly data and its stream limits here.
-/// The holdings name only titles from sources the caller is connected to.
+/// The holdings name only titles from the caller and from sources that vouch the caller is their connection.
 /// </summary>
 [ApiController]
 [AllowAnonymous]
@@ -38,6 +41,7 @@ public class ZooidDepotController : ControllerBase
     private readonly PoolAllowance _allowance;
     private readonly LinkSessions _sessions;
     private readonly TimeProvider _time;
+    private readonly SourceVouches _vouches;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ZooidDepotController"/> class.
@@ -47,13 +51,16 @@ public class ZooidDepotController : ControllerBase
     /// <param name="allowance">Counts what pool serving moves against Monthly data.</param>
     /// <param name="sessions">Counts each read against the connection's stream limits here.</param>
     /// <param name="time">The clock, which marks when a pool file was read.</param>
-    public ZooidDepotController(IPluginConfigurationManager config, LinkCache cache, PoolAllowance allowance, LinkSessions sessions, TimeProvider time)
+    /// <param name="vouches">Asks each named source whether the caller is its connection.</param>
+    public ZooidDepotController(IPluginConfigurationManager config, LinkCache cache, PoolAllowance allowance, LinkSessions sessions, TimeProvider time, SourceVouches vouches)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(cache);
         ArgumentNullException.ThrowIfNull(allowance);
         ArgumentNullException.ThrowIfNull(sessions);
         ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(vouches);
+        _vouches = vouches;
         _config = config;
         _cache = cache;
         _allowance = allowance;
@@ -63,16 +70,18 @@ public class ZooidDepotController : ControllerBase
 
     /// <summary>
     /// Answers what this server's pool cache holds: how much it may hold, and each title, with each file's source, item, and File ID.
-    /// Titles and linkable titles are named only when their source is the caller or one of the sources the caller names.
+    /// Titles and linkable titles are named only when their source is the caller, or a source the caller names that is a connection here
+    /// and vouches over a signed call that the caller is its connection.
     /// </summary>
     /// <param name="sources">The server IDs of the caller's connections, joined by commas.</param>
+    /// <param name="cancellationToken">Cancels asking the sources.</param>
     /// <returns>The holdings, 403 for a caller that is not an accepted connection, 404 with no pool cache, or 503 while its storage is offline.</returns>
     [HttpGet("Holdings")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
-    public ActionResult<PoolHoldings> Holdings([FromQuery] string? sources = null)
+    public async Task<ActionResult<PoolHoldings>> Holdings([FromQuery] string? sources = null, CancellationToken cancellationToken = default)
     {
         if (Caller() is not { } caller)
         {
@@ -89,18 +98,22 @@ public class ZooidDepotController : ControllerBase
             return StatusCode(StatusCodes.Status503ServiceUnavailable, ReasonText.Of(TranslationKeys.PoolOffline));
         }
 
-        // The holder cannot see the caller's connections, so the caller names them, and titles from any other source stay unsaid.
-        var shared = (sources ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        var entries = pool.List();
+        var linkable = pool.Linkable();
+        var held = entries.Select(e => e.FromServerId).Concat(linkable.Select(PoolTitles.SourceOf)).ToHashSet(StringComparer.Ordinal);
+
+        // The caller's list is only its claim, so each named source this pool holds from must vouch for the caller.
+        var named = (sources ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Take(MaxSources)
-            .Append(caller.PeerId)
-            .ToHashSet(StringComparer.Ordinal);
+            .Where(held.Contains);
+        var shared = new HashSet<string>(await _vouches.VouchedAsync(caller.PeerId, named, cancellationToken).ConfigureAwait(false), StringComparer.Ordinal) { caller.PeerId };
         return new PoolHoldings
         {
             PoolBytes = _cache.PoolLimitBytes(),
             ReaderRating = caller.ReaderRating,
             UsedBytes = pool.UsedBytes(),
-            Linkable = pool.Linkable().Where(id => shared.Contains(PoolTitles.SourceOf(id))).ToList(),
-            Titles = pool.List()
+            Linkable = linkable.Where(id => shared.Contains(PoolTitles.SourceOf(id))).ToList(),
+            Titles = entries
                 .Where(e => shared.Contains(e.FromServerId))
                 .GroupBy(e => e.TitleId, StringComparer.Ordinal)
                 .OrderBy(g => g.Key, StringComparer.Ordinal)

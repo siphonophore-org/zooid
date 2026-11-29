@@ -134,12 +134,31 @@ test('the connections card status turns red when a connection cannot be reached 
         { Key: 'ok', IsEnabled: true, Url: 'http://a', Identity: { Accepted: true } },
         { Key: 'bare', IsEnabled: true, Url: 'http://b', Identity: { Accepted: true } }
     ];
-    var ok = { Reachable: true, HasPlugin: true };
+    var ok = { Reachable: true, HasPlugin: true, Compatible: true };
     assert.equal(mod.connectionsCard(strings, { Servers: servers }, null, { ok: ok, bare: ok }).statusColor, 'green');
     var bare = mod.connectionsCard(strings, { Servers: servers }, null, { ok: ok, bare: { Reachable: true, HasPlugin: false } });
     assert.deepEqual([bare.status, bare.statusColor], ['DashboardHealthNoPlugin', 'orange']);
     var down = mod.connectionsCard(strings, { Servers: servers }, null, { ok: ok, bare: null });
     assert.deepEqual([down.status, down.statusColor], ['DashboardHealthDown', 'red']);
+});
+
+test('a connection whose Zooid speaks an incompatible protocol needs an update', async function () {
+    var mod = await dashboard();
+    var server = { Key: 'old', IsEnabled: true, Url: 'http://a', Identity: { Accepted: true } };
+    assert.equal(mod.connectionState(server, { Reachable: true, HasPlugin: true, Compatible: false }), 'needsUpdate');
+    assert.equal(mod.connectionState(server, { Reachable: true, HasPlugin: true, Compatible: true }), 'ok');
+    var card = mod.connectionsCard(strings, { Servers: [server] }, null, { old: { Reachable: true, HasPlugin: true, Compatible: false } });
+    assert.deepEqual([card.status, card.statusColor], ['DashboardHealthNeedsUpdate', 'orange']);
+});
+
+test('a connection that cannot be reached wins over one that needs an update', async function () {
+    var mod = await dashboard();
+    var servers = [
+        { Key: 'old', IsEnabled: true, Url: 'http://a', Identity: { Accepted: true } },
+        { Key: 'down', IsEnabled: true, Url: 'http://b', Identity: { Accepted: true } }
+    ];
+    var card = mod.connectionsCard(strings, { Servers: servers }, null, { old: { Reachable: true, HasPlugin: true, Compatible: false }, down: { Reachable: false } });
+    assert.deepEqual([card.status, card.statusColor], ['DashboardHealthDown', 'red']);
 });
 
 // relative

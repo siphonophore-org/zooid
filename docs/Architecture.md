@@ -343,6 +343,7 @@ A holder keeps whole titles in its pool cache for its connections. The classes l
 | :--- | :--- |
 | Run the pool's step of **Sync content** | `FillPoolTask`, which runs `DepotRunner` |
 | Read every connection's holdings, kept when one cannot be asked | `HoldingsBook` through `GET /zooid/depot/holdings?sources={ids}` |
+| Name a source's titles only to its own connections | `SourceVouches`, called by `ZooidDepotController.Holdings`, through `GET /zooid/peer/vouch?serverid={id}` on each named source |
 | Turn link rows into whole titles and score them | `PoolTitles`, with plays from `POST /zooid/content/plays` |
 | Plan the spread across every known holder | `DepotPlanner`, by score and weighted rendezvous hashing, with the film and series swap limits |
 | Fill one file, piece list first, then check it | `PoolFiller` through `GET /zooid/content/pieces/{itemid}` and `GET /zooid/content/file/{itemid}` |
