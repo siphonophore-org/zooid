@@ -129,7 +129,7 @@ public sealed class ConnectionsControllerTests : IDisposable
         var (a, b) = await ConnectedAsync();
         var row = a.Harness.AddContent("item", serverKey: a.EntryFor(b)!.Key);
 
-        var result = await Controller(a).Disconnect(b.ServerId, System.Threading.CancellationToken.None);
+        var result = await Controller(a).Disconnect(b.ServerId);
 
         Assert.IsType<NoContentResult>(result);
         Assert.Null(a.EntryFor(b));
@@ -149,7 +149,7 @@ public sealed class ConnectionsControllerTests : IDisposable
         var (a, b) = await ConnectedAsync();
         _network.Down.Add(b.Name);
 
-        var result = await Controller(a).Disconnect(b.ServerId, System.Threading.CancellationToken.None);
+        var result = await Controller(a).Disconnect(b.ServerId);
 
         Assert.IsType<NoContentResult>(result);
         Assert.Null(a.EntryFor(b));
@@ -166,7 +166,7 @@ public sealed class ConnectionsControllerTests : IDisposable
     {
         var a = _network.Add("a");
 
-        var result = await Controller(a).Disconnect(new string('z', 32), System.Threading.CancellationToken.None);
+        var result = await Controller(a).Disconnect(new string('z', 32));
 
         Assert.IsType<NotFoundResult>(result);
     }
@@ -181,12 +181,89 @@ public sealed class ConnectionsControllerTests : IDisposable
     {
         var (a, b) = await ConnectedAsync();
 
-        var result = await Controller(a).Block(b.ServerId, cancellationToken: System.Threading.CancellationToken.None);
+        var result = await Controller(a).Block(b.ServerId);
 
         Assert.IsType<NoContentResult>(result);
         Assert.Null(a.EntryFor(b));
         Assert.Null(b.EntryFor(a));
         Assert.Contains(b.ServerId, a.Config.Configuration.BlockedServerIds);
+    }
+
+    /// <summary>
+    /// A disconnect whose page request was dropped still ends the connection on both servers.
+    /// True: a closed dialog or a proxy timeout cannot leave the connection here.
+    /// False: the dropped request would cancel the call and skip the disconnect.
+    /// </summary>
+    [Fact]
+    public async System.Threading.Tasks.Task Disconnect_RequestAborted_StillDisconnects()
+    {
+        var (a, b) = await ConnectedAsync();
+
+        var result = await Aborted(Controller(a)).Disconnect(b.ServerId);
+
+        Assert.IsType<NoContentResult>(result);
+        Assert.Null(a.EntryFor(b));
+        Assert.Null(b.EntryFor(a));
+    }
+
+    /// <summary>
+    /// Block saves the block before it tells the other server.
+    /// True: the block holds even when the call to the other server never comes back.
+    /// False: a call that fails or hangs could leave the server unblocked.
+    /// </summary>
+    [Fact]
+    public async System.Threading.Tasks.Task Block_SavesBlockBeforeTelling()
+    {
+        var (a, b) = await ConnectedAsync();
+        bool? blockedWhenTold = null;
+        _network.Delivering = _ => blockedWhenTold = a.Config.Configuration.BlockedServerIds.Contains(b.ServerId);
+
+        await Controller(a).Block(b.ServerId);
+
+        Assert.True(blockedWhenTold);
+    }
+
+    /// <summary>
+    /// A block whose page request was dropped and whose call to the other server was cancelled still blocks and disconnects.
+    /// True: the block and the local disconnect always happen.
+    /// False: a cancelled call would leave the server connected and unblocked.
+    /// </summary>
+    [Fact]
+    public async System.Threading.Tasks.Task Block_RequestAbortedAndTellCancelled_StillBlocksAndDisconnects()
+    {
+        var (a, b) = await ConnectedAsync();
+        _network.Delivering = _ => throw new OperationCanceledException();
+
+        var result = await Aborted(Controller(a)).Block(b.ServerId);
+
+        Assert.IsType<NoContentResult>(result);
+        Assert.Null(a.EntryFor(b));
+        Assert.Contains(b.ServerId, a.Config.Configuration.BlockedServerIds);
+    }
+
+    /// <summary>
+    /// A block whose call to the other server fails still blocks and disconnects.
+    /// True: a server that is gone can still be blocked.
+    /// False: an unreachable server could never be blocked.
+    /// </summary>
+    [Fact]
+    public async System.Threading.Tasks.Task Block_PeerUnreachable_StillBlocksAndDisconnects()
+    {
+        var (a, b) = await ConnectedAsync();
+        _network.Down.Add(b.Name);
+
+        var result = await Controller(a).Block(b.ServerId);
+
+        Assert.IsType<NoContentResult>(result);
+        Assert.Null(a.EntryFor(b));
+        Assert.Contains(b.ServerId, a.Config.Configuration.BlockedServerIds);
+    }
+
+    private static ConnectionsController Aborted(ConnectionsController controller)
+    {
+        var http = new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestAborted = new System.Threading.CancellationToken(true) };
+        controller.ControllerContext = new ControllerContext { HttpContext = http };
+        return controller;
     }
 
     private async System.Threading.Tasks.Task<(ConnectNode A, ConnectNode B)> ConnectedAsync()

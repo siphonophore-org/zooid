@@ -49,6 +49,9 @@ public sealed class ConnectNetwork : IDisposable
     /// <summary>Gets or sets a value indicating whether answers are changed after they are signed, as someone in the middle would.</summary>
     public bool TamperAnswers { get; set; }
 
+    /// <summary>Gets or sets what runs as a signed call reaches a node, before the node checks it. It may throw to fail the call.</summary>
+    public Action<ConnectNode>? Delivering { get; set; }
+
     /// <summary>
     /// Adds a node.
     /// </summary>
@@ -149,6 +152,7 @@ public sealed class ConnectNetwork : IDisposable
                 return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
             }
 
+            _network.Delivering?.Invoke(node);
             var body = request.Content is null ? Array.Empty<byte>() : await request.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
             var http = new DefaultHttpContext();
             http.Request.Method = request.Method.Method;
@@ -164,7 +168,7 @@ public sealed class ConnectNetwork : IDisposable
 
             var held = new MemoryStream();
             http.Response.Body = held;
-            var action = new ActionContext(http, new RouteData(), new ActionDescriptor());
+            var action = new ActionContext(http, new RouteData(), new ActionDescriptor { EndpointMetadata = MetadataOf(request.RequestUri.AbsolutePath) });
             var executing = new ResourceExecutingContext(action, new List<IFilterMetadata>(), new List<IValueProviderFactory>());
             await node.Filter.OnResourceExecutionAsync(executing, async () =>
             {
@@ -205,6 +209,14 @@ public sealed class ConnectNetwork : IDisposable
 
             return answer;
         }
+
+        /// <summary>
+        /// Gets the attributes of the route a path names, so the filter treats the disconnect route as the plugin does.
+        /// </summary>
+        private static List<object> MetadataOf(string path) =>
+            string.Equals(path, DisconnectService.DisconnectPath, StringComparison.Ordinal)
+                ? typeof(ConnectController).GetMethod(nameof(ConnectController.Disconnect))!.GetCustomAttributes(true).ToList()
+                : new List<object>();
 
         private static async Task<HttpResponseMessage> RouteAsync(ConnectNode node, string from, string path, byte[] body, CancellationToken cancellationToken)
         {

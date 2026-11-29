@@ -145,7 +145,7 @@ A connection that joins starts as **Sync** and **Enabled**, takes the other serv
 * **Server URL** is the main address this server uses to reach that one.
 * **Allow private network address** lets the **Server URL** be a loopback or LAN address. Cloud metadata and link local ranges are always refused.
 * **Alternative URLs** are more addresses for that server, each with its own **Allow private network address**. Every call tries the **Server URL** first, then each alternative in order, and passes over an address that failed in the last minute. A write that timed out is not sent again to another address, since it may have arrived.
-* **Address lock** lists the addresses or ranges, such as `203.0.113.0/24`, that server may call this one from. A signed call from anywhere else is refused. An empty list accepts any address.
+* **Address lock** lists the addresses or ranges, such as `203.0.113.0/24`, that server may call this one from. A signed call from anywhere else is refused, except a disconnect. An empty list accepts any address.
 
 ### Library Mappings
 
@@ -160,9 +160,11 @@ When that server cannot be read, the section says "Could not read that server's 
 The **End the connection** section at the end of the editor says what each does.
 
 * **Disconnect** ends the connection on both servers, after a dialog titled **Disconnect** *server* asks first. This server tells the other one, which drops the connection too, and the two stop syncing. On each, the synced rows, queued hints, and links of that connection go. Downloaded files stay. Either server can connect again with a new join code.
-* **Block** disconnects on both servers the same way, then refuses every call and join from that server until it is unblocked.
+* **Block** saves the block first, then disconnects on both servers the same way. It refuses every call and join from that server until it is unblocked.
 
-When the other server cannot be reached or refuses within 10 seconds, the connection ends on this server only, and the server log says so. The other server keeps it, and its calls here are refused.
+When the other server cannot be reached, refuses, or does not answer within 10 seconds, the connection ends on this server only, and the server log says so. The other server keeps it, and its calls here are refused. Closing the page before the disconnect finishes still ends the connection here.
+
+The other server takes a disconnect even when it has this server turned off or outside its **Address lock**. When both servers disconnect at the same moment, each one shows the connection as ended.
 
 Either one can be undone only with a new join code or introduction.
 
@@ -187,7 +189,7 @@ Every call between two connected servers is signed, and every answer is signed b
 
 * The two servers work out a shared key from their key exchange keys. Neither ever sends it.
 * A request is signed over its method, path, query, range, body, both server IDs, a one time value, and the time.
-* A request must come from an accepted, enabled connection that is not blocked, from inside its **Address lock**.
+* A request must come from an accepted, enabled connection that is not blocked, from inside its **Address lock**. A disconnect is the one call a connection that is turned off or outside its lock may still make.
 * A request whose one time value was seen in the last ten minutes is refused, so a request cannot be replayed.
 * A request whose time is more than five minutes from this server's clock is refused with this server's signed time. The caller learns the difference and signs again, so clocks that drift still work.
 * A refused call gets `403` and no reason. The reason goes to the server log.

@@ -7,6 +7,7 @@ namespace Jellyfin.Plugin.Zooid.Services.Connections;
 
 /// <summary>
 /// Checks a request another server signed: that it is addressed here, from an accepted connection, unchanged, fresh, and not a repeat.
+/// A call that ends the caller's connection skips only the turned off and address lock checks.
 /// </summary>
 [PluginService(ServiceLifetime.Singleton)]
 public sealed class RequestVerifier
@@ -48,8 +49,9 @@ public sealed class RequestVerifier
     /// <param name="parts">The request's signed parts, as received.</param>
     /// <param name="signature">The signature header.</param>
     /// <param name="remote">The address the request came from, or null when unknown.</param>
+    /// <param name="endsConnection">Whether the route only ends the caller's connection, so a turned off or address locked caller still passes.</param>
     /// <returns>The outcome.</returns>
-    public RequestCheck Check(SignedRequestParts parts, string? signature, IPAddress? remote)
+    public RequestCheck Check(SignedRequestParts parts, string? signature, IPAddress? remote, bool endsConnection = false)
     {
         ArgumentNullException.ThrowIfNull(parts);
         if (!ServerIds.WellFormed(parts.From) || string.IsNullOrEmpty(parts.Nonce) || parts.Nonce.Length > 64)
@@ -73,12 +75,13 @@ public sealed class RequestVerifier
             return RequestCheck.Refuse(403, "the sender is not an accepted connection");
         }
 
-        if (!connection.Enabled)
+        // A caller ending its own connection must reach this server even when it is turned off or locked out here.
+        if (!connection.Enabled && !endsConnection)
         {
             return RequestCheck.Refuse(403, "the connection is turned off");
         }
 
-        if (!AddressAllowed(connection, remote))
+        if (!endsConnection && !AddressAllowed(connection, remote))
         {
             return RequestCheck.Refuse(403, "the request came from an address the connection is locked against");
         }

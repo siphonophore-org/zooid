@@ -51,12 +51,13 @@ public sealed class DisconnectService
     }
 
     /// <summary>
-    /// Tells the other server, then disconnects it here. A server that cannot be reached or refuses never stops the disconnect.
+    /// Tells the other server, then disconnects it here. A server that cannot be reached, refuses, or does not answer in time never stops the disconnect.
+    /// The call to the other server has its own limit and ignores the admin's request, so a closed page still ends the connection here.
+    /// When the other server ends it at the same moment, the connection may already be gone here, which still counts as disconnected.
     /// </summary>
     /// <param name="serverId">The other server's ID.</param>
-    /// <param name="cancellationToken">Cancels the call to the other server.</param>
     /// <returns><c>true</c> when there was a connection to disconnect.</returns>
-    public async Task<bool> DisconnectAsync(string serverId, CancellationToken cancellationToken)
+    public async Task<bool> DisconnectAsync(string serverId)
     {
         var entry = _book.Find(serverId);
         if (entry is null)
@@ -64,14 +65,10 @@ public sealed class DisconnectService
             return false;
         }
 
-        await TellAsync(entry, cancellationToken).ConfigureAwait(false);
+        await TellAsync(entry).ConfigureAwait(false);
         var gone = Forget(serverId);
-        if (gone is not null)
-        {
-            _logger.LogInformation("Disconnected {Name} ({ServerId})", FormatUtilities.SanitizeForLog(gone.DisplayName), serverId);
-        }
-
-        return gone is not null;
+        _logger.LogInformation("Disconnected {Name} ({ServerId})", FormatUtilities.SanitizeForLog((gone ?? entry).DisplayName), serverId);
+        return true;
     }
 
     /// <summary>
@@ -102,13 +99,12 @@ public sealed class DisconnectService
         return gone;
     }
 
-    private async Task TellAsync(SourceServer entry, CancellationToken cancellationToken)
+    private async Task TellAsync(SourceServer entry)
     {
         using var limit = new CancellationTokenSource(TellLimit, _time);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
         try
         {
-            using var response = await _peers.SendAsync(entry, HttpMethod.Post, DisconnectPath, null, linked.Token, idempotent: true).ConfigureAwait(false);
+            using var response = await _peers.SendAsync(entry, HttpMethod.Post, DisconnectPath, null, limit.Token, idempotent: true).ConfigureAwait(false);
             if (response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.NotFound)
             {
                 _logger.LogDebug("Told {Name} ({ServerId}) of the disconnect, which answered {Status}", FormatUtilities.SanitizeForLog(entry.DisplayName), entry.PeerId, (int)response.StatusCode);
@@ -125,7 +121,7 @@ public sealed class DisconnectService
         {
             _logger.LogWarning(ex, "Disconnected {Name} ({ServerId}) here only, since it could not be called", FormatUtilities.SanitizeForLog(entry.DisplayName), entry.PeerId);
         }
-        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException ex)
         {
             _logger.LogWarning(ex, "Disconnected {Name} ({ServerId}) here only, since it did not answer in time", FormatUtilities.SanitizeForLog(entry.DisplayName), entry.PeerId);
         }

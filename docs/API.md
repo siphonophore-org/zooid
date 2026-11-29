@@ -82,8 +82,8 @@ A signed request is checked before the route runs, in this order.
 3. `X-Zooid-To` must be this server's server ID.
 4. The sender must not be blocked. See `POST /zooid/connections/{serverid}/block`.
 5. The sender must be an accepted connection.
-6. The connection must be turned on.
-7. The caller's address must be inside the connection's address lock. An empty lock allows any address. Each entry is a single address or a network in CIDR form.
+6. The connection must be turned on, except on `POST /zooid/connect/disconnect`.
+7. The caller's address must be inside the connection's address lock, except on `POST /zooid/connect/disconnect`. An empty lock allows any address. Each entry is a single address or a network in CIDR form.
 8. The signature must match under the pair key.
 9. `X-Zooid-Time` must be within 300 seconds of this server's clock, either way. A time outside that window gets `412`.
 10. The nonce must not have been used by that sender in the last 10 minutes.
@@ -124,7 +124,7 @@ Every signed route can answer these, beside the codes its own table lists.
 
 | Status | Meaning |
 | :--- | :--- |
-| `403` | The request failed a check, or the sender is blocked, turned off, or not a connection. A turned off connection fails the signature check |
+| `403` | The request failed a check, or the sender is blocked, turned off, or not a connection. A turned off connection is refused on every route but `POST /zooid/connect/disconnect` |
 | `412` | The sender's clock is more than 300 seconds from this server's. The answer carries this server's signed time |
 | `413` | The body is larger than 16 MiB |
 | `426` | The two servers' protocols do not overlap. Peer routes other than `Capabilities` only |
@@ -281,7 +281,7 @@ Takes an introduction a connection carried to this server. The introducer calls 
 
 ### POST /zooid/connect/disconnect
 
-Ends the connection with the caller, which ended it on its side. `POST /zooid/connections/{serverid}/disconnect` and `POST /zooid/connections/{serverid}/block` on the other server call it. It is signed and takes no body. The signature names the caller. This server disconnects it as a local disconnect would, deleting its sync rows, queued hints, and links, and does not call it back.
+Ends the connection with the caller, which ended it on its side. `POST /zooid/connections/{serverid}/disconnect` and `POST /zooid/connections/{serverid}/block` on the other server call it. It is signed and takes no body. The signature names the caller. This server disconnects it as a local disconnect would, deleting its sync rows, queued hints, and links, and does not call it back. It takes a caller that is turned off here or outside its address lock, since it only removes the caller. A blocked or unknown caller, a bad signature, and a replay are still refused.
 
 | Status | Meaning |
 | :--- | :--- |
@@ -1192,7 +1192,7 @@ Introduces one connection to another. It calls `POST /zooid/connect/introduceask
 
 ### POST /zooid/connections/{serverid}/disconnect
 
-Disconnects a connection on both servers. It first calls `POST /zooid/connect/disconnect` on the other server, waiting at most 10 seconds. A server that cannot be reached or refuses is disconnected here anyway, with a warning in the server log. It then deletes every sync row, queued hint, and link that came from it, in both directions. Copies and pool files stay. A link is deleted only when it lies inside a library folder. A disconnected manager leaves this server with no manager.
+Disconnects a connection on both servers. It first calls `POST /zooid/connect/disconnect` on the other server, waiting at most 10 seconds. That call has its own limit, so a page that drops the request still ends the connection here. A server that cannot be reached, refuses, or does not answer in time is disconnected here anyway, with a warning in the server log. When the other server ends the connection during that call, the answer is still `204`. It then deletes every sync row, queued hint, and link that came from it, in both directions. Copies and pool files stay. A link is deleted only when it lies inside a library folder. A disconnected manager leaves this server with no manager.
 
 | Status | Meaning |
 | :--- | :--- |
@@ -1201,7 +1201,7 @@ Disconnects a connection on both servers. It first calls `POST /zooid/connect/di
 
 ### POST /zooid/connections/{serverid}/block?blocked={bool}
 
-Blocks a server ID, or unblocks it with `blocked=false`. Blocking first disconnects it on both servers, as `Disconnect` does, and drops anything from that server that waits here. A blocked server is refused on every signed route, on `Join`, and on `TicketJoin`.
+Blocks a server ID, or unblocks it with `blocked=false`. Blocking saves the block first, drops anything from that server that waits here, and then disconnects it on both servers, as `Disconnect` does. A call to the other server that fails or runs out of time leaves the block in place. A blocked server is refused on every signed route, on `Join`, and on `TicketJoin`.
 
 | Status | Meaning |
 | :--- | :--- |

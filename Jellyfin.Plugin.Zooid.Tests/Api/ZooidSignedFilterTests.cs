@@ -139,6 +139,157 @@ public sealed class ZooidSignedFilterTests : IDisposable
         Assert.True(caller.Signer.VerifyAnswer(ToResponse(http), known, nonce, Body(http)));
     }
 
+    /// <summary>
+    /// The route that ends a connection lets a caller through that is turned off here.
+    /// True: a server learns that a connection it turned off was ended on the other side.
+    /// False: the turned off connection would stay here after the other server dropped it.
+    /// </summary>
+    [Fact]
+    public async Task EndsConnectionRoute_TurnedOffCaller_Passes()
+    {
+        var (host, caller) = await ConnectedAsync();
+        host.Book.Find(caller.ServerId)!.IsEnabled = false;
+
+        var (ran, _) = await RunAsync(host, caller, new ZooidEndsConnectionAttribute());
+
+        Assert.True(ran);
+    }
+
+    /// <summary>
+    /// The route that ends a connection lets a caller through from outside its address lock.
+    /// True: a connection that moved address can still end itself here.
+    /// False: the connection would stay here after the other server dropped it.
+    /// </summary>
+    [Fact]
+    public async Task EndsConnectionRoute_OutsideAddressLock_Passes()
+    {
+        var (host, caller) = await ConnectedAsync();
+        host.Book.Find(caller.ServerId)!.AddressLock.Add("203.0.113.0/24");
+
+        var (ran, _) = await RunAsync(host, caller, new ZooidEndsConnectionAttribute());
+
+        Assert.True(ran);
+    }
+
+    /// <summary>
+    /// Any other route still refuses a caller that is turned off or outside its address lock.
+    /// True: turning a connection off or locking its address still stops its calls.
+    /// False: a turned off or locked out server could read from this one.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OtherRoute_TurnedOffOrLockedOut_Refused(bool locked)
+    {
+        var (host, caller) = await ConnectedAsync();
+        var entry = host.Book.Find(caller.ServerId)!;
+        if (locked)
+        {
+            entry.AddressLock.Add("203.0.113.0/24");
+        }
+        else
+        {
+            entry.IsEnabled = false;
+        }
+
+        var (ran, status) = await RunAsync(host, caller);
+
+        Assert.False(ran);
+        Assert.Equal(403, status);
+    }
+
+    /// <summary>
+    /// The route that ends a connection still refuses a blocked or unknown caller.
+    /// True: only a server that is a connection here can end one.
+    /// False: a blocked server or a stranger could reach the route.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EndsConnectionRoute_BlockedOrUnknown_Refused(bool blocked)
+    {
+        var (host, caller) = await ConnectedAsync();
+        if (blocked)
+        {
+            host.Config.Configuration.BlockedServerIds.Add(caller.ServerId);
+        }
+        else
+        {
+            host.Book.Disconnect(caller.ServerId);
+        }
+
+        var (ran, status) = await RunAsync(host, caller, new ZooidEndsConnectionAttribute());
+
+        Assert.False(ran);
+        Assert.Equal(403, status);
+    }
+
+    /// <summary>
+    /// The route that ends a connection still refuses a bad signature and a replay.
+    /// True: no one can end a connection with a forged or repeated call.
+    /// False: a captured disconnect could be sent again, or a forged one accepted.
+    /// </summary>
+    [Fact]
+    public async Task EndsConnectionRoute_BadSignatureOrReplay_Refused()
+    {
+        var (host, caller) = await ConnectedAsync();
+        host.Book.Find(caller.ServerId)!.IsEnabled = false;
+        var (http, _) = SignedContext(host, caller);
+        var forged = Copy(http);
+        forged.Request.Headers[RequestSignature.SignatureHeader] = "AAAA";
+        var marker = new ZooidEndsConnectionAttribute();
+
+        var forgedRan = await RanAsync(host, forged, marker);
+        var firstRan = await RanAsync(host, http, marker);
+        var replayRan = await RanAsync(host, Copy(http), marker);
+
+        Assert.False(forgedRan);
+        Assert.True(firstRan);
+        Assert.False(replayRan);
+    }
+
+    private async Task<(bool Ran, int? Status)> RunAsync(ConnectNode host, ConnectNode caller, params object[] metadata)
+    {
+        var (http, _) = SignedContext(host, caller);
+        var executing = Executing(http, metadata);
+        var ran = false;
+
+        await Filter(host).OnResourceExecutionAsync(executing, () =>
+        {
+            ran = true;
+            return Write(http, 204, string.Empty);
+        });
+
+        return (ran, (executing.Result as StatusCodeResult)?.StatusCode);
+    }
+
+    private static async Task<bool> RanAsync(ConnectNode host, HttpContext http, params object[] metadata)
+    {
+        var ran = false;
+        await Filter(host).OnResourceExecutionAsync(Executing(http, metadata), () =>
+        {
+            ran = true;
+            return Write(http, 204, string.Empty);
+        });
+
+        return ran;
+    }
+
+    private static DefaultHttpContext Copy(HttpContext source)
+    {
+        var http = new DefaultHttpContext();
+        http.Request.Method = source.Request.Method;
+        http.Request.Path = source.Request.Path;
+        http.Connection.RemoteIpAddress = source.Connection.RemoteIpAddress;
+        foreach (var header in source.Request.Headers)
+        {
+            http.Request.Headers[header.Key] = header.Value;
+        }
+
+        http.Response.Body = new MemoryStream();
+        return http;
+    }
+
     private async Task<(ConnectNode Host, ConnectNode Caller)> ConnectedAsync()
     {
         var host = _network.Add("host");

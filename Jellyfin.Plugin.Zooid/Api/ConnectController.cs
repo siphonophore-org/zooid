@@ -177,11 +177,13 @@ public class ConnectController : ControllerBase
 
     /// <summary>
     /// Ends the connection with the caller, which ended it on its side. This server does not call it back.
+    /// A caller turned off here or outside its address lock is still taken, since this only removes the caller.
     /// </summary>
     /// <returns>204 when disconnected, or 404 when the caller is not a connection here.</returns>
     [HttpPost("Disconnect")]
     [AllowAnonymous]
     [ZooidSigned]
+    [ZooidEndsConnection]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public ActionResult Disconnect()

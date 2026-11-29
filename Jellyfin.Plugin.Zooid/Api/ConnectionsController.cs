@@ -320,36 +320,30 @@ public class ConnectionsController : ControllerBase
 
     /// <summary>
     /// Tells the other server, then disconnects it and removes its rows, hints, and links. Copies and pool files stay.
+    /// A request the page drops still ends the connection here.
     /// </summary>
     /// <param name="serverId">The other server's ID.</param>
-    /// <param name="cancellationToken">Cancels the call to the other server.</param>
     /// <returns>204, or 404 when there is no such connection.</returns>
     [HttpPost("{serverId}/Disconnect")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult> Disconnect(string serverId, CancellationToken cancellationToken)
-        => await _disconnects.DisconnectAsync(serverId, cancellationToken).ConfigureAwait(false) ? NoContent() : NotFound();
+    public async Task<ActionResult> Disconnect(string serverId)
+        => await _disconnects.DisconnectAsync(serverId).ConfigureAwait(false) ? NoContent() : NotFound();
 
     /// <summary>
-    /// Blocks or unblocks a server ID. Blocking first disconnects it on both servers.
+    /// Blocks or unblocks a server ID. Blocking saves the block first, then disconnects it on both servers.
     /// </summary>
     /// <param name="serverId">The server ID.</param>
     /// <param name="blocked">Whether to block or unblock it.</param>
-    /// <param name="cancellationToken">Cancels the call that tells the other server.</param>
     /// <returns>204, or 400 for a malformed ID.</returns>
     [HttpPost("{serverId}/Block")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public async Task<ActionResult> Block(string serverId, [FromQuery] bool blocked = true, CancellationToken cancellationToken = default)
+    public async Task<ActionResult> Block(string serverId, [FromQuery] bool blocked = true)
     {
         if (!ServerIds.WellFormed(serverId))
         {
             return BadRequest();
-        }
-
-        if (blocked)
-        {
-            await _disconnects.DisconnectAsync(serverId, cancellationToken).ConfigureAwait(false);
         }
 
         lock (ConfigurationSaveLock.Sync)
@@ -367,6 +361,7 @@ public class ConnectionsController : ControllerBase
         if (blocked)
         {
             _store.Update(s => s.Pending.RemoveAll(p => p.ServerId == serverId));
+            await _disconnects.DisconnectAsync(serverId).ConfigureAwait(false);
         }
 
         return NoContent();
