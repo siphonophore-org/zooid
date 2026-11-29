@@ -11,8 +11,8 @@
                 <div id="syncStatus" class="stolon-status-text zooid-sync-status" role="status"></div>
 
                 <!-- Status summary cards -->
-                <div id="metadataSyncStatusSummary">
-                    <div class="stolon-cards" id="metadataStatusRow">
+                <div>
+                    <div class="stolon-cards">
                         <div class="stolon-card stolon-green" id="metadataStatusGroupSynced" title="">
                             <span class="stolon-card-count" id="metadataSyncedCount">0</span>
                             <span class="stolon-card-label" data-str="StatusSynced">Synced</span>
@@ -33,7 +33,7 @@
                 </div>
 
                 <!-- Health dashboard -->
-                <div id="metadataHealthDashboard" class="zooid-health-dashboard">
+                <div class="zooid-health-dashboard">
                     <div class="zooid-health-row">
                         <div class="zooid-health-card">
                             <span class="zooid-health-label" data-str="LabelLastSync">Last sync</span>
@@ -71,14 +71,14 @@
                     <div class="stolon-dialog-content stolon-sidecar-panel stolon-large" role="dialog" aria-modal="true" aria-labelledby="metadataSyncModalTitle">
                         <div class="stolon-sidecar-head">
                             <div class="stolon-sidecar-heading"><div class="stolon-sidecar-title-row"><h2 id="metadataSyncModalTitle" class="stolon-sidecar-title"></h2></div></div>
-                            <button type="button" id="btnMetadataSyncModalClose" class="stolon-row-btn stolon-dialog-close" title="Close" data-str-title="ButtonClose" aria-label="Close" data-str-label="ButtonClose"><span class="material-icons" aria-hidden="true">close</span></button>
+                            <button type="button" class="stolon-row-btn stolon-dialog-close" title="Close" data-str-title="ButtonClose" aria-label="Close" data-str-label="ButtonClose"><span class="material-icons" aria-hidden="true">close</span></button>
                         </div>
                         <div class="stolon-sidecar-body">
                             <div class="zooid-modal-top-row">
                                 <span id="metadataSyncModalStatusBadge" class="stolon-table-status-badge"></span>
                                 <span id="metadataSyncModalServerMapping" class="zooid-modal-server-mapping"></span>
                             </div>
-                            <div id="metadataSyncModalInfoGrid" class="zooid-modal-info-grid">
+                            <div class="zooid-modal-info-grid">
                                 <div class="zooid-modal-info-item">
                                     <div class="zooid-modal-info-label" data-str="LabelLastSync">Last sync</div>
                                     <div id="metadataSyncModalLastSync" class="zooid-modal-info-value">-</div>

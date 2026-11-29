@@ -20,7 +20,7 @@ How this plugin shows its text in the viewer's language. Stolon builds the strin
 * Keep placeholders as `{0}`, `{1}`. Never build a sentence from pieces, since word order differs by language.
 * A count takes two keys, one for exactly one and one for any other count, such as `ToastItemsIgnoredOne` and `ToastItemsIgnoredMany`.
 * Name a key in a page literally, as `tr('Key')`, so the key test sees it. A map of keys is fine when a value picks the text.
-* A key is PascalCase and says what the text is, such as `HeaderQueue`, `LabelApiKey`, `ButtonRetry`, `ToastSaved`, `ErrorServerUnreachable`.
+* A key is PascalCase and says what the text is, such as `HeaderQueue`, `LabelServerUrl`, `ButtonRetry`, `ToastSaved`, `ErrorServerUnreachable`.
 * Log lines and exception text for admins in the log stay in English and need no key.
 
 ## Add a String

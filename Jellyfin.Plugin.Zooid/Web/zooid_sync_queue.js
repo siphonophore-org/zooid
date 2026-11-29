@@ -363,8 +363,7 @@ export function createQueueModule(ctx) {
         },
 
         _what: function (kind) {
-            return keyed({ 0: 'KindWhatContent', 1: 'KindWhatMetadata', 2: 'KindWhatPeople',
-                Content: 'KindWhatContent', Metadata: 'KindWhatMetadata', People: 'KindWhatPeople' }, kind, String(kind));
+            return keyed({ Content: 'KindWhatContent', Metadata: 'KindWhatMetadata', People: 'KindWhatPeople' }, kind, String(kind));
         },
 
         _kindLabel: function (kind) {
@@ -372,12 +371,11 @@ export function createQueueModule(ctx) {
         },
 
         _kindLabelTitle: function (kind) {
-            return keyed({ 0: 'File', 1: 'LabelMetadata', 2: 'Person',
-                Content: 'File', Metadata: 'LabelMetadata', People: 'Person' }, kind, String(kind));
+            return keyed({ Content: 'File', Metadata: 'LabelMetadata', People: 'Person' }, kind, String(kind));
         },
 
         _kindColor: function (kind) {
-            return { 0: 'orange', 1: 'blue', 2: 'green', Content: 'orange', Metadata: 'blue', People: 'green' }[kind] || 'gray';
+            return { Content: 'orange', Metadata: 'blue', People: 'green' }[kind] || 'gray';
         },
 
         _ago: function (iso) {

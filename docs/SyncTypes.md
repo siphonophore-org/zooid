@@ -14,12 +14,12 @@ Content, Metadata, and People each have their own tool, **Content**, **Metadata*
 
 Two scheduled tasks do the work. Each runs every 6 hours by default, and each reads from every enabled connection whose **Direction** is **Pull** or **Sync**.
 
-* **Sync Content** scans every source for added, edited, and missing files, downloads what is queued, handles files gone from a source, then syncs collections. It does nothing while **Enable content sync** is off.
-* **Sync Information** scans and applies Metadata, then scans and applies People. It runs only the types that are on, and does nothing while both are off.
+* **Sync content** scans every source for added, edited, and missing files, downloads what is queued, handles files gone from a source, then syncs collections. It does nothing while **Enable content sync** is off.
+* **Sync information** scans and applies Metadata, then scans and applies People. It runs only the types that are on, and does nothing while both are off.
 
 A scan that fails skips the apply that follows it, and the task still runs its other steps before it shows as failed. A source that cannot be reached is skipped for that run, and the others still run.
 
-Two daily housekeeping tasks, **Empty Recycling Bin** and **Clean Temporary Directory**, tidy up after them.
+Two daily housekeeping tasks, **Empty recycling bin** and **Clean temporary folder**, tidy up after them.
 
 ## Connections and Rank
 

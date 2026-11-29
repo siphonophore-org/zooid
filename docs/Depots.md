@@ -39,11 +39,11 @@ On the holder, under **Pool cache** in **Settings > Synchronization > Content**,
 
 The count for **Monthly data (GB)** is kept in `zooid-pool-data.json` in Zooid's data folder, so a restart does not reset it. **Delete cached files** leaves the pool cache alone.
 
-Saving with **Pool share (%)** at 0, with **Cache size** at **Off**, or with another **Cache location** empties the pool cache's folder. The next **Sync Content** run sets up a fresh pool cache where the link cache is.
+Saving with **Pool share (%)** at 0, with **Cache size** at **Off**, or with another **Cache location** empties the pool cache's folder. The next **Sync content** run sets up a fresh pool cache where the link cache is.
 
 ## Which Titles Are Held
 
-Every **Sync Content** run turns this server's links into titles. A title is a title folder on the source, which holds one show or film, or the file itself when it sits right in the library. A title is named by the source's server ID and the title folder's path there, so every holder names it the same way.
+Every **Sync content** run turns this server's links into titles. A title is a title folder on the source, which holds one show or film, or the file itself when it sits right in the library. A title is named by the source's server ID and the title folder's path there, so every holder names it the same way.
 
 A link is left out when its connection is off or not set up, its library mapping is gone, or its size is not known yet.
 
@@ -89,7 +89,7 @@ Before each file, the pool cache makes room for it. It drops its own files, lowe
 
 ## How Fills Run
 
-**Fill Pool Cache** is a step of **Sync Content**. It runs after **Copy Content**, so a pool fill never holds up a copy, and only when the scan succeeded. It runs while content sync is on, and has no schedule of its own.
+**Fill pool cache** is a step of **Sync content**. It runs after **Copy content**, so a pool fill never holds up a copy, and only when the scan succeeded. It runs while content sync is on, and has no schedule of its own.
 
 1. **Holdings.** Every server asks each of its connections what its pool cache holds, through `GET /zooid/depot/holdings`. It names its connections that are on, and each holder answers only titles from those sources. A connection that cannot be asked keeps what it last answered. This runs on every server, so a play can find a holder without asking.
 2. **Tidy.** On a holder, part files cut short and files the index does not list are deleted from the pool's folder. A part file kept for **Monthly data** stays.
@@ -127,9 +127,9 @@ While it is offline, the pool cache reads as **Storage offline**, never as empty
 * Nothing is filled, dropped, or tidied.
 * `GET /zooid/depot/holdings` and every pool file answer `503`. Connections keep the holdings it last answered, and a play from it falls back to another server.
 * The **Storage** page shows "Storage offline. Plug the pool cache's drive back in to fill and serve it."
-* Each **Sync Content** run logs a warning that the pool cache's storage is offline.
+* Each **Sync content** run logs a warning that the pool cache's storage is offline.
 
-The pool cache is set up on the first **Sync Content** run after it gets a share. Until then the **Storage** page shows no warning, and the pool cache holds nothing.
+The pool cache is set up on the first **Sync content** run after it gets a share. Until then the **Storage** page shows no warning, and the pool cache holds nothing.
 
 ## Playing From a Holder
 
@@ -190,7 +190,7 @@ The **Pool cache** section shows below it while this server has a pool share. It
 
 The table says "The pool cache holds no titles yet." while it is empty.
 
-The **Space** section shows while this server or any connection has a pool cache. It lists this server first, then each connection that is on, with **Depot** and **This server** badges. **Space** shows "*n* of *m* used" for a server with a pool cache, or "No pool cache". A connection's space is what it last answered for its holdings, read on each **Sync Content** run.
+The **Statistics** page shows the pool space of this server and of each connection in its **Space** section. See [Setup](Setup.md#statistics).
 
 ## Troubleshooting
 
@@ -198,8 +198,8 @@ The **Space** section shows while this server or any connection has a pool cache
 | :--- | :--- |
 | The **Pool cache** settings do not show | Set **Cache size** to something other than **Off** |
 | The **Pool cache** section does not show on the **Storage** page | Set **Pool share (%)** above 0, and map a library as **Link** |
-| The pool cache holds no titles | Map the sources' libraries as **Link**, and wait for a **Sync Content** run. A file waits until its source has hashed it |
-| **Storage offline** on a drive that is gone for good | Set **Pool share (%)** to 0 and save, then set it again and save. The next **Sync Content** run sets up a fresh pool cache |
+| The pool cache holds no titles | Map the sources' libraries as **Link**, and wait for a **Sync content** run. A file waits until its source has hashed it |
+| **Storage offline** on a drive that is gone for good | Set **Pool share (%)** to 0 and save, then set it again and save. The next **Sync content** run sets up a fresh pool cache |
 | The copy of *file* from '*server*' does not match its piece list, so it was not taken into the pool cache | The download differs from the source's file. It is filled again on a later run |
 | Monthly data is used up, so pool fills wait until the 1st and then pick up where they stopped | Raise **Monthly data (GB)**, or wait for the 1st. The fill cut short keeps its part file and picks up from there |
 | A holder answers no titles from a source | The holder names only titles from sources this server is connected to. Connect to that source and turn the connection on |

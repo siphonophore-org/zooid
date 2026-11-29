@@ -102,8 +102,8 @@ The classes live in `Services/Connections/`. The operator routes are on `Connect
 | `OutgoingJoinRetrier` | Tries again every five minutes the joins this server started that wait on the other server's admin |
 | `IntroductionService`, `IntroductionTicket` | Introductions between two connections |
 | `ConnectStore` | Join codes, joins, and introductions still being made |
-| `ConnectionBook` | Adds, finds, and cuts connections in the plugin configuration |
-| `ConnectionRows` | Deletes what a cut connection leaves in `sync.db` |
+| `ConnectionBook` | Adds, finds, and disconnects connections in the plugin configuration |
+| `ConnectionRows` | Deletes what a disconnected connection leaves in `sync.db` |
 | `IConnectionDirectory`, `ConfigConnectionDirectory`, `ConnectionKeys` | What a request check needs to know about a connection |
 | `PairKeyCache`, `PairKeys` | The keys two connected servers share |
 | `RequestSignature`, `SignedRequestParts`, `SignedAnswerParts` | What a signature covers |
@@ -181,7 +181,7 @@ Two connected servers share a key that neither sends. `PairKeyCache` works it ou
 ### Address Lock, Block, and Manager
 
 * **Address lock** is `AddressLock`, a list of addresses and CIDR ranges. `RequestVerifier.AddressAllowed` refuses a signed call from outside it. An empty list allows any address.
-* **Block server** adds the ID to `BlockedServerIds` through `POST /zooid/connections/{serverid}/block`. It cuts the connection and drops what waits from that server. `RequestVerifier`, `JoinService.Answer`, and `IntroductionService` refuse a blocked ID.
+* **Block server** adds the ID to `BlockedServerIds` through `POST /zooid/connections/{serverid}/block`. It disconnects the connection and drops what waits from that server. `RequestVerifier`, `JoinService.Answer`, and `IntroductionService` refuse a blocked ID.
 * **Disconnect** is `POST /zooid/connections/{serverid}/disconnect`. It calls `ConnectionBook.Disconnect`, then `ConnectionRows.Forget` deletes the connection's sync rows, the hints owed to it and sent by it, and its links. Blocking a connected server does the same. Copies stay.
 * **Manager** is `ManagerServerId`. `ConnectionBook.IsManager` lets an introduction from the manager go ahead without the admin, both the ask and the introduction itself.
 
@@ -205,9 +205,9 @@ Two connected servers share a key that neither sends. `PairKeyCache` works it ou
 | `ZooidMetadataController` | `/zooid/metadata` | Signed | An item's image list and each image |
 | `ConnectController` | `/zooid/connect` | Anyone, rate limited, for `Join` and `TicketJoin`. Signed for the rest | Joins and the steps of an introduction |
 | `LinkController` | `/zooid/link` | This server only, with the link's secret | The address a `.strm` holds |
-| `ConnectionsController` | `/zooid/connections` | Administrator | Join codes, joins, outgoing joins, what waits, introductions, cut, block, and a renewed identity |
+| `ConnectionsController` | `/zooid/connections` | Administrator | Join codes, joins, outgoing joins, what waits, introductions, disconnecting, blocking, and a renewed identity |
 | `HintsController` | `/zooid/hints` | Administrator | The **Queue** page, the **Dashboard** connection checks, and stamp lookups |
-| `ConfigurationController` | `/Zooid` | Administrator, and anyone for `Translations` | Everything else the pages call |
+| `ConfigurationController` | `/zooid` | Administrator, and anyone for `Translations` | Everything else the pages call |
 
 A signed controller carries `[AllowAnonymous]`, since the signature stands in for a Jellyfin sign in. An operator route needs `[Authorize(Policy = "RequiresElevation")]`.
 
@@ -217,10 +217,10 @@ Two visible tasks run every six hours. Each runs hidden tasks in order. Each ste
 
 | Visible task | Steps |
 | :--- | :--- |
-| **Sync Content** (`SyncContentTask`) | `UpdateSyncTablesTask`, then `SyncMissingContentTask` and `FillPoolTask` when the scan succeeded, then `SyncCollectionsTask` |
-| **Sync Information** (`SyncInformationTask`) | Metadata, then People, each a scan then an apply when the scan succeeded, while that sync type is on |
+| **Sync content** (`SyncContentTask`) | `UpdateSyncTablesTask`, then `SyncMissingContentTask` and `FillPoolTask` when the scan succeeded, then `SyncCollectionsTask` |
+| **Sync information** (`SyncInformationTask`) | Metadata, then People, each a scan then an apply when the scan succeeded, while that sync type is on |
 
-**Empty Recycling Bin** (`EmptyRecyclingBinTask`) and **Clean Temporary Directory** (`CleanupTempFilesTask`) run daily. `POST /zooid/tasks/{taskkey}/run` starts a single step from a sync type's tool.
+**Empty recycling bin** (`EmptyRecyclingBinTask`) and **Clean temporary folder** (`CleanupTempFilesTask`) run daily. `POST /zooid/tasks/{taskkey}/run` starts a single step from a sync type's tool.
 
 The task bases live in `Tasks/Common/`.
 
@@ -303,7 +303,7 @@ A change travels as a hint that names the object, never the value. The receiver 
     | Kind | Handler |
     | :--- | :--- |
     | Metadata, People | `ItemHintHandler` decides with `VersionDecider` and applies through the apply task |
-    | Content | `ContentHintHandler` downloads the file through the scan and apply of **Sync Content**. A file under another id in the folder of a gone file is matched to its row by `RenameMatcher` and re-keyed, so the file moves or is replaced. Every edit of a linked file writes the link again. For a file that left the source, it moves the link to another holder with `LinkRehomer`, or deletes it |
+    | Content | `ContentHintHandler` downloads the file through the scan and apply of **Sync content**. A file under another id in the folder of a gone file is matched to its row by `RenameMatcher` and re-keyed, so the file moves or is replaced. Every edit of a linked file writes the link again. For a file that left the source, it moves the link to another holder with `LinkRehomer`, or deletes it |
 
 8. **Complete.** The receiver reports `POST /zooid/peer/complete`, and the sender deletes the row. `OutboundHintWorker` asks for `GET /zooid/peer/status` after `HintProtocol.CompletionGrace` and sends again any hint the receiver lost.
 
@@ -328,7 +328,7 @@ A link is a `.strm` holding an address on the linking server itself, `/zooid/lin
 | Show playback on the source | `LinkPlaybackReporter` through `POST /zooid/peer/playback`, then `LinkPlaybackSessions` and `LinkSessionSweeper` |
 | Control a viewer from the source | `LinkSessionController` through `POST /zooid/peer/control` |
 | Keep played links locally | `LinkCache`, `LinkCacheFiller` |
-| Check each link still streams | `LinkVerifier` through `POST /zooid/peer/links/describe`, during **Sync Content** |
+| Check each link still streams | `LinkVerifier` through `POST /zooid/peer/links/describe`, during **Sync content** |
 | Move a link to another holder | `LinkRehomer` |
 | Hold a title as a copy | `AlwaysKeep`, `KeptCopies/Unkeep` |
 
@@ -340,7 +340,7 @@ A holder keeps whole titles in its pool cache for its connections. The classes l
 
 | Step | Where |
 | :--- | :--- |
-| Run the pool's step of **Sync Content** | `FillPoolTask`, which runs `DepotRunner` |
+| Run the pool's step of **Sync content** | `FillPoolTask`, which runs `DepotRunner` |
 | Read every connection's holdings, kept when one cannot be asked | `HoldingsBook` through `GET /zooid/depot/holdings?sources={ids}` |
 | Turn link rows into whole titles and score them | `PoolTitles`, with plays from `POST /zooid/content/plays` |
 | Plan the spread across every known holder | `DepotPlanner`, by score and weighted rendezvous hashing, with the film and series swap limits |
@@ -422,7 +422,7 @@ Each tool calls these routes through `apiRequest` or a table's `endpoint`.
 | **People** | `zooid_people.html` and `zooid_sync_people.js` | `/zooid/peopleitems`, `/zooid/peopleitems/{id}`, `/zooid/peopleitems/queue`, `/zooid/peopleitems/ignore`, `/zooid/peoplestatus`, `/zooid/hints/version`, `/zooid/tasks/{taskkey}/run`, `/zooid/imageproxy` |
 | **Connections** | `zooid_connections.html` | `/zooid/connections`, `/zooid/connections/rows`, `/zooid/connections/codes`, `/zooid/connections/codes/{codeid}`, `/zooid/connections/join`, `/zooid/connections/outgoing/{serverid}`, `/zooid/connections/outgoing/{serverid}/retry`, `/zooid/connections/pending/{kind}/{serverid}/accept`, `/zooid/connections/pending/{kind}/{serverid}/reject`, `/zooid/connections/pending/{kind}/{serverid}/ignore`, `/zooid/connections/introduce`, `/zooid/connections/{serverid}/disconnect`, `/zooid/connections/{serverid}/block`, `/zooid/getsourcelibraries` |
 | **Storage** | `zooid_storage.html` | `/zooid/librarystorage`, `/zooid/items`, `/zooid/sourcelibraryitems`, `/zooid/keptcopies/unkeep`, `/zooid/linkcache`, `/zooid/linkcache/remove`, `/zooid/poolcache`, `/zooid/poolcache/titles`, `/zooid/imageproxy` |
-| **Statistics** | `zooid_statistics.html` | `/zooid/statistics` |
+| **Statistics** | `zooid_statistics.html` | `/zooid/statistics`, `/zooid/poolcache/space` |
 | **Settings** | `zooid_settings.html` | `/zooid/connections`, `/zooid/linkcache`, `/zooid/linkcache/clear` |
 | **Troubleshooting** | `zooid_troubleshooting.html` | `/zooid/tables`, `/zooid/reset/{table}`, `/zooid/connections/identity/renew` |
 

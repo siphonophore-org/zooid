@@ -31,7 +31,7 @@ The check to run on your own changes before you call them done.
 * [ ] Nothing duplicates a Stolon component, helper, or style.
 * [ ] No `stolon-` class is overridden, apart from a marked stopgap for a reported Stolon defect.
 * [ ] Every local copy the current Stolon version replaces is deleted, with its tests and styles.
-* [ ] Anything another plugin could use went to Stolon, per [code.md](code.md#move-code-into-base).
+* [ ] Anything another plugin could use went to Stolon, per [code.md](code.md#move-code-into-stolon).
 
 ## Words
 

@@ -47,7 +47,7 @@ Every string is in sentence case, mirroring Jellyfin, such as "Allow media playb
 | Badge and status chip | Pending deletion |
 | Column header | Last sync |
 | Activity log name | Items synced |
-| Description, message, placeholder sentence | Copies played and unplayed marks. |
+| Description, message, placeholder sentence | Copies the files of each mapped library. |
 
 * Write product names, services, formats, and acronyms as they are written, such as "Zooid", "URL", and "Mbps". Each one the plugin uses goes in `Localization/casing.json`, per [translations.md](translations.md#casing).
 * Write a choice by its own label inside a sentence, such as "Select Make join code" or "With Allow linking on". A one word choice such as **Pull**, **Copy**, or **Link** keeps its capital.
@@ -77,7 +77,7 @@ Pick the word on the left every time.
 | Server URL | Address, Host | The base address of a Jellyfin server |
 | Could not | Failed to, Unable to | An error message |
 
-The control names its own result. "Cut" ends a connection and leaves the server's media alone, so it is not Delete. "Delete cached files" frees disk space, so it is Delete.
+The control names its own result. "Disconnect" ends a connection and leaves the server's media alone, so it is not Delete. "Delete cached files" frees disk space, so it is Delete.
 
 ### Labels
 
@@ -90,7 +90,7 @@ The control names its own result. "Cut" ends a connection and leaves the server'
 
 A `fieldDescription` sits under every field that is not obvious from its label.
 
-* One sentence that says what the setting does, starting with a verb. "Copies played and unplayed marks."
+* One sentence that says what the setting does, starting with a verb. "Copies the files of each mapped library."
 * Add a second sentence only for the default or a consequence. "0 is no limit."
 * Describe the current behavior only. Never "now" or "no longer".
 * Never repeat the label.
@@ -113,7 +113,6 @@ A placeholder shows an example of a valid value. It is never the only place an i
 * Use `example.com` addresses and generic names only.
 * For an override that falls back to a default, show the value it falls back to. When that value is not known, write `Default`.
 * For a search box, write "Search" and the noun, with no ellipsis. `Search items`.
-* For a secret already stored, Stolon's `bindSecretField` writes "Saved, leave blank to keep". Leave it as is.
 * Never put a sentence in a placeholder. Move it to the description.
 
 ### Buttons
@@ -156,7 +155,7 @@ confirmDialog('Its mappings and synced rows go with it. Downloaded files stay.',
 });
 ```
 
-* Never repeat the title as a question, such as **Cut source-a** over "Cut this connection?". The message is one or two short sentences on the consequence, such as "The files go from this server. This cannot be undone."
+* Never repeat the title as a question, such as **Disconnect source-a** over "Disconnect this server?". The message is one or two short sentences on the consequence, such as "The files go from this server. This cannot be undone."
 * The title is in sentence case and names its target, such as **Delete 3 items** or **Reset the content sync table**. Never leave the default **Confirm**.
 * A confirm about one item shows it as the context, with `createDialogItem`, such as the poster and file name of a file to delete.
 * The confirm button repeats the action verb, such as **Remove** or **Delete**. Never **OK** or **Yes**.
@@ -488,15 +487,9 @@ These pieces are still built by hand in this plugin while Stolon has a component
 
 | Hand built today | Replace with |
 | :--- | :--- |
-| `.zooid-queue-chip` and `.zooid-storage-mode-badge` | `shared.badge` |
 | `.zooid-health-card` | `stolon-cards` or `createStatCard` |
-| `.zooid-filter-item*` rows in the Library filter picker | A table column `image` loader, or `createMediaCard` |
-| `.zooid-queue-row*` | `createFilteredList` with `createMediaCard` |
-| `.zooid-panel` and `.zooid-mapping` | `stolon-panel` |
 | `.zooid-compare-table` | `createCompareTable` |
-| `.zooid-form-table` and `.zooid-role-table` | `stolon-static-table`, or `createMatrixGrid` for the permission table |
-| `.zooid-filter-pills` | `createPillGroup` |
-| `.zooid-editor-footer` | `createSaveBar` |
+| `.zooid-form-table` | `stolon-static-table` |
 
 ## Checklist
 

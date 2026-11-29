@@ -9,7 +9,7 @@ import { createSyncContext, loadScript, flush, statusText } from './support.mjs'
 globalThis.setTimeout = function () { return 1; };
 globalThis.clearTimeout = function () {};
 
-var IDS = ['statusGroupPending', 'pendingCount', 'pendingDownloadCount', 'pendingReplacementCount', 'pendingDeletionCount', 'deletingCount', 'statusGroupPendingDownload', 'statusGroupPendingReplacement', 'statusGroupPendingDeletion', 'statusGroupDeleting', 'pendingStatusRow'];
+var IDS = ['statusGroupPending', 'pendingCount', 'deletingCount', 'statusGroupDeleting'];
 
 var env;
 var module;
@@ -69,22 +69,20 @@ test('getStatusClass gives the badge state a status maps to', function () {
 });
 
 test('updatePendingFilterVisibility shows the approval states only while their setting needs approval', function () {
-    module.updatePendingFilterVisibility({ DownloadNewContentMode: 'RequireApproval', ReplaceExistingContentMode: 'Enabled', DeleteMissingContentMode: 'Disabled' });
+    module.updatePendingFilterVisibility({ DownloadNewContentMode: 'RequireApproval', ReplaceExistingContentMode: 'Enabled', MissingContentAction: 'Keep' });
     assert.deepEqual(module.table.filterOptions, { optPendingDownload: true, optPendingReplacement: false, optPendingDeletion: false, optDeleting: false });
-    var hidden = function (id) { return env.view.querySelector('#' + id).classList.contains('stolon-hidden'); };
-    assert.equal(hidden('pendingStatusRow'), false);
 });
 
-test('updatePendingFilterVisibility shows the deletion states whenever deleting is on at all', function () {
-    module.updatePendingFilterVisibility({ DeleteMissingContentMode: 'RequireApproval' });
-    assert.equal(module.table.filterOptions.optPendingDeletion, true);
-    assert.equal(module.table.filterOptions.optDeleting, true);
-    assert.equal(env.view.querySelector('#pendingStatusRow').classList.contains('stolon-hidden'), false);
-});
-
-test('updatePendingFilterVisibility hides the whole pending row when nothing needs approval', function () {
-    module.updatePendingFilterVisibility({});
-    assert.equal(env.view.querySelector('#pendingStatusRow').classList.contains('stolon-hidden'), true);
+test('updatePendingFilterVisibility shows the deletion states whenever Removed files deletes', function () {
+    ['Delete', 'DeleteAfterApproval'].forEach(function (action) {
+        module.updatePendingFilterVisibility({ MissingContentAction: action });
+        assert.equal(module.table.filterOptions.optPendingDeletion, true, action);
+        assert.equal(module.table.filterOptions.optDeleting, true, action);
+        assert.equal(env.view.querySelector('#statusGroupDeleting').classList.contains('stolon-hidden'), false, action);
+    });
+    module.updatePendingFilterVisibility({ MissingContentAction: 'Ignore' });
+    assert.equal(module.table.filterOptions.optPendingDeletion, false);
+    assert.equal(env.view.querySelector('#statusGroupDeleting').classList.contains('stolon-hidden'), true);
 });
 
 test('the pending filters read Pending replacement and Pending deletion', async function () {

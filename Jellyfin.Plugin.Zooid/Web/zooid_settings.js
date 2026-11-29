@@ -104,8 +104,7 @@ export default function (view) {
         var takeRows = getEl('linkTakeRows');
         if (takeRows) {
             takeRows.innerHTML = ((config && config.Servers) || []).filter(function (server) {
-                var pulls = server.Mode === 'Pull' || server.Mode === 'Sync' || server.Mode === 0 || server.Mode === 2;
-                return server.IsEnabled !== false && pulls && (server.LibraryMappings || []).some(function (m) { return m.IsEnabled !== false && (m.StorageMode === 'Link' || m.StorageMode === 1); });
+                return server.IsEnabled !== false && zooidModule.pulls(server) && (server.LibraryMappings || []).some(function (m) { return m.IsEnabled !== false && zooidModule.isLink(m); });
             }).map(function (server) {
                 return '<div class="zooid-form-row" data-server-key="' + escapeHtml(server.Key) + '">' +
                     '<span class="zooid-form-label"><span>' + escapeHtml(ZooidShared.t.format('LabelLinksFromServer', ZooidShared.serverDisplayName(server))) + '</span><span class="zooid-form-hint">' + escapeHtml(ZooidShared.t.tr('HintLinksTakenAtOnce')) + '</span></span>' +
@@ -114,7 +113,7 @@ export default function (view) {
             }).join('');
         }
 
-        setValue('selLinkCacheSizing', config.LinkCacheSizing || (config.LinkCacheSizeGb > 0 ? 'Fixed' : 'Off'));
+        setValue('selLinkCacheSizing', config.LinkCacheSizing || 'Off');
         setValue('txtLinkCacheSizeGb', config.LinkCacheSizeGb || 0);
         setValue('txtLinkCachePercent', config.LinkCachePercent || 50);
         setValue('txtLinkCachePath', config.LinkCachePath || '');
@@ -302,8 +301,6 @@ export default function (view) {
             config.ReplaceExistingContentMode = getValue('selReplaceExistingContentMode', 'Enabled');
             var missing = getValue('selMissingContent', 'Keep');
             config.MissingContentAction = missing;
-            // The older field is kept matching, so an earlier value left in it is never read back.
-            config.DeleteMissingContentMode = missing === 'Delete' ? 'Enabled' : missing === 'DeleteAfterApproval' ? 'RequireApproval' : 'Disabled';
             config.EnableRecyclingBin = getChecked('chkEnableRecyclingBin');
             config.RecyclingBinPath = getValue('txtRecyclingBinPath');
             config.RecyclingBinRetentionDays = getIntValue('txtRecyclingBinRetentionDays', 7);
@@ -312,14 +309,6 @@ export default function (view) {
             config.TempDownloadPath = getValue('txtTempDownloadPath') || null;
             config.MinimumFreeDiskSpaceGb = getIntValue('txtMinFreeDiskSpace', 10);
         }).then(loadLinkCacheStatus);
-    }
-
-    // A choice is saved by name and may be read back by name or by number.
-    var PRECEDENCE = ['Newest', 'Rank'];
-
-    function choiceOf(value, names) {
-        if (typeof value === 'number') return names[value] || names[0];
-        return names.indexOf(value) >= 0 ? value : names[0];
     }
 
     function loadMetadataSettings(config) {
@@ -338,7 +327,7 @@ export default function (view) {
         setChecked('chkMetadataSyncConsolidateIntros', config.MetadataSyncConsolidateIntros === true);
         setChecked('chkMetadataSyncConsolidateOutros', config.MetadataSyncConsolidateOutros === true);
         setChecked('chkMetadataSyncConsolidateOtherSegments', config.MetadataSyncConsolidateOtherSegments === true);
-        setValue('selMetadataSyncPrecedence', choiceOf(config.MetadataSyncPrecedence, PRECEDENCE));
+        setValue('selMetadataSyncPrecedence', config.MetadataSyncPrecedence || 'Newest');
     }
 
     function saveMetadataSettings() {
@@ -366,7 +355,7 @@ export default function (view) {
         setChecked('chkEnablePeopleSync', config.EnablePeopleSync === true);
         setChecked('chkPeopleSyncImages', config.PeopleSyncImages !== false);
         setChecked('chkPeopleSyncProvider', config.PeopleSyncProvider !== false);
-        setValue('selPeopleSyncPrecedence', choiceOf(config.PeopleSyncPrecedence, PRECEDENCE));
+        setValue('selPeopleSyncPrecedence', config.PeopleSyncPrecedence || 'Newest');
     }
 
     function savePeopleSettings() {
@@ -392,7 +381,7 @@ export default function (view) {
 
         // Changes are only sent to Push and Sync servers, so their timing shows only when one exists.
         var sends = (config.Servers || []).some(function (s) {
-            return s.IsEnabled !== false && (s.Mode === 'Push' || s.Mode === 'Sync' || s.Mode === 1 || s.Mode === 2);
+            return s.IsEnabled !== false && zooidModule.pushes(s);
         });
         setVisible('hintSettings', sends);
     }
@@ -447,20 +436,7 @@ export default function (view) {
                 onChange: bar
             })
         };
-        function labeled(label, control, text) {
-            var wrap = document.createElement('div');
-            wrap.className = 'inputContainer';
-            var head = document.createElement('label');
-            head.className = 'inputLabel';
-            head.textContent = label;
-            var note = document.createElement('div');
-            note.className = 'fieldDescription';
-            note.textContent = text;
-            wrap.appendChild(head);
-            wrap.appendChild(control);
-            wrap.appendChild(note);
-            return wrap;
-        }
+        var labeled = zooidModule.labeled;
         host.appendChild(labeled(tr('LabelFingerprint'), fields.fingerprint.element, tr('HelpFingerprint')));
         host.appendChild(fields.role.element);
         host.appendChild(labeled(tr('LabelServerUrls'), fields.ownUrls.element, tr('HelpServerUrls')));
@@ -476,7 +452,7 @@ export default function (view) {
         if (!getEl('thisServerFields')) return;
         if (!thisServer) thisServer = buildThisServer();
         var tr = function (key) { return ZooidShared.t.tr(key); };
-        var role = config.Role === 1 || config.Role === 'Depot' ? 'Depot' : 'Server';
+        var role = config.Role === 'Depot' ? 'Depot' : 'Server';
         thisServer.role.setValue(role);
         thisServer.ownUrls.setValue(config.OwnUrls || []);
         thisServer.playsAs.ready.then(function () { thisServer.playsAs.setValue(config.PlaysAsUserId || ''); saveBars.clean(); });

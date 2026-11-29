@@ -24,6 +24,7 @@ The agreed name for every concept in this plugin. The UI, the docs, messages, an
 | Manager | The one connection that may introduce this server without asking. Its introductions are accepted as they arrive | `ManagerServerId` | Owner, admin |
 | Waiting | A join or introduction that waits for this server's admin to answer | `PendingConnection` | Pending, request |
 | Joining | A join this server started that waits on the other server, tried again every 5 minutes | `OutgoingJoin` | Outgoing, started join |
+| Disconnect | Ends a connection and forgets its rows, hints, and links, leaving the files | `ConnectionBook.Disconnect` | Cut, remove |
 | Block server | Refuses a server ID until it is unblocked | `BlockedServerIds` | Ban |
 | Server URL | The address this server uses to reach another, and the addresses others use for this one | `Url`, `OwnUrls` | Address, host, endpoint |
 | Alternative URLs | More addresses for a connection, tried in order after its Server URL | `AlternativeUrls` | Fallback, mirror |
@@ -79,8 +80,8 @@ The agreed name for every concept in this plugin. The UI, the docs, messages, an
 | Content | Media files | `ContentSync` | Media, files |
 | Metadata | Item details and images | `MetadataSync` | Info |
 | People | People's details and images | `PeopleSync` | Persons, cast |
-| Sync Content | The scheduled task that refreshes and downloads files | | Content task |
-| Sync Information | The scheduled task for metadata and people | | Info task |
+| Sync content | The scheduled task that refreshes and downloads files | | Content task |
+| Sync information | The scheduled task for metadata and people | | Info task |
 | Scan | A scheduled pass that compares everything with every source | Refresh | Poll, crawl |
 | Full scan | A scan that also checks each synced file on disk | | Deep scan |
 | Sync table | The table of tracked items for one sync type, on that type's tool | `ISyncTableManager` | Grid, list |
@@ -133,7 +134,7 @@ The agreed name for every concept in this plugin. The UI, the docs, messages, an
 | Allow linking | The source's switch that lets a server link its files | | Sharing |
 | Link cache | Local copies of links that were played | `LinkCache` | Cache, buffer |
 | Cached link | A link whose file is in the link cache | `Cached` | Downloaded link, local link |
-| Link check | The check during **Sync Content** that each link still streams | | Validation, health check |
+| Link check | The check during **Sync content** that each link still streams | | Validation, health check |
 | Always keep | Shows and films a Link library holds as copies | | Pin, keep local |
 | Permanent copy | A full copy held in a Link library, with the reason | `KeptCopies` | Kept copy, local override |
 | Turn back into links | Makes permanent copies links again | Unkeep | Revert, demote |
@@ -160,6 +161,7 @@ The agreed name for every concept in this plugin. The UI, the docs, messages, an
 | Activity page | Jellyfin's dashboard activity log | Activity feed, log page |
 | Server log | Jellyfin's log files | Debug log |
 | Reset | Forgets a sync table's tracking, never media | Wipe, purge |
-| Files | The **Storage** page's chart of one server's synced files as copies, links, and cached links | File stats, breakdown |
-| Usage | The **Storage** page's bar of how much of **Cache size** is used, split into the link cache and the pool cache while there is a pool share | Disk usage, capacity |
+| Usage | The **Statistics** page's chart of the synced files as copies, links, and cached links | File stats, breakdown |
+| Space | The **Statistics** page's pies of the pool space of this server and each connection | Disk usage, capacity |
+| Cache size | The **Storage** page's bar of how much of the cache is used, split into the link cache and the pool cache while there is a pool share | Disk usage |
 | Prune safety limit | The stop that refuses to remove a large share of links or rows in one run | Breaker, guard |

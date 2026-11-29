@@ -361,7 +361,6 @@ test('a Pull connection hides linking, and on a holder shows Limits with the lin
     await settle(30);
     var saved = opened.saves[opened.saves.length - 1].Servers.find(function (s) { return s.Key === 'den'; });
     assert.equal(saved.LinkMaxStreams, 2);
-    assert.equal('LinkMaxStreamsPerViewer' in saved, false);
 });
 
 test('Allow linking shows Honor remote bitrate limits and Limits while it is on, and hides them while it is off', async function () {
@@ -379,7 +378,6 @@ test('Allow linking shows Honor remote bitrate limits and Limits while it is on,
     type(allow, false);
     assert.equal(hiddenUp(honor), true);
     assert.equal(hiddenUp(streams), true);
-    assert.equal(field(loft, 'Streams per viewer'), null);
 });
 
 test('editing a connection saves its settings and its library mappings, leaving the Storage page fields alone', async function () {
@@ -547,7 +545,7 @@ test('mappingsToSave fills names and paths from the libraries, and a moved row d
     var mod = await loadScript('zooid_connections.js');
     var theirs = [{ Id: 'a', Name: 'Movies', Locations: ['/srv/a'] }, { Id: 'b', Name: 'Series', Locations: ['/srv/b'] }];
     var locals = [{ Id: 'l', Name: 'Films', Locations: ['/media/l'] }];
-    var rows = mod.mappingRows([{ SourceLibraryId: 'a', SourceRootPath: '/srv/a', LocalLibraryId: 'l', FilterMode: 'Whitelist', FilteredItems: [{ ItemId: 'x' }], PermanentItems: [{ ItemId: 'y' }], SplitRule: 1, VersionsPerTitle: 2 }]);
+    var rows = mod.mappingRows([{ SourceLibraryId: 'a', SourceRootPath: '/srv/a', LocalLibraryId: 'l', FilterMode: 'Whitelist', FilteredItems: [{ ItemId: 'x' }], PermanentItems: [{ ItemId: 'y' }], SplitRule: 'FillInOrder', VersionsPerTitle: 2 }]);
     rows[0].SourceLibraryId = 'b';
     rows[0].LocalFolders = [' /media/main ', '/media/more', ''];
     var saved = mod.mappingsToSave(rows, theirs, locals)[0];

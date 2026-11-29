@@ -1,6 +1,6 @@
 // zooid_shared.test.mjs
 // Tests for zooid_shared.js: the config readers, the request body, the config the tool app follows, the section save,
-// the thumbnail markup, and the health banner.
+// and the thumbnail loader.
 
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -56,13 +56,10 @@ test('scanServers keeps enabled Pull and Sync servers that are connected, in ord
             { Key: 'e', Url: '', Identity: { Accepted: true } },
             { Key: 'f', Url: 'http://f', Identity: { Accepted: false } },
             { Key: 'g', Url: 'http://g', Identity: { Accepted: true } },
-            { Key: 'h', Url: 'http://h', Identity: { Accepted: true }, Mode: 0 },
-            { Key: 'i', Url: 'http://i', Identity: { Accepted: true }, Mode: 1 },
-            { Key: 'j', Url: 'http://j', Identity: { Accepted: true }, Mode: 2 },
             null
         ]
     };
-    assert.deepEqual(shared.scanServers(config).map(function (s) { return s.Key; }), ['a', 'c', 'g', 'h', 'j']);
+    assert.deepEqual(shared.scanServers(config).map(function (s) { return s.Key; }), ['a', 'c', 'g']);
 });
 
 test('scanServers returns an empty list for a missing config', function () {
@@ -258,21 +255,6 @@ test('proxyImage fails its loader when the proxy answers with an error, so the p
     globalThis.ApiClient.fetch = function () { return Promise.resolve({ ok: false }); };
 
     await assert.rejects(shared.proxyImage('item-1', false, 'k')());
-});
-
-test('scheduleProxyImage hides the image and shows its placeholder when the image cannot load', async function () {
-    var img = page.dom.el('img', { id: 'pic' });
-    var placeholder = page.dom.el('div', { class: 'hidden' });
-    var holder = page.dom.el('div', {}, [img, placeholder]);
-    Object.defineProperty(img, 'nextElementSibling', { get: function () { return placeholder; } });
-    view.appendChild(holder);
-    page.dom.document.getElementById = function (id) { return view.querySelector('#' + id); };
-    globalThis.ApiClient.fetch = function () { return Promise.resolve({ ok: false }); };
-    shared.scheduleProxyImage('pic', 'item', false, 80, 'k');
-    timers.shift()();
-    await new Promise(function (resolve) { setImmediate(resolve); });
-    assert.ok(img.classList.contains('stolon-hidden'));
-    assert.equal(placeholder.classList.contains('stolon-hidden'), false);
 });
 
 test('fetchLocalServerName reads the name once and falls back to Local', async function () {

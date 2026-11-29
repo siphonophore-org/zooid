@@ -6,6 +6,10 @@
 
 import * as zooidModule from './configurationpage?name=zooid_shared.js';
 
+var idKey = zooidModule.idKey;
+var modeOf = zooidModule.modeOf;
+var isLink = zooidModule.isLink;
+
 // LIBRARY_ICONS
 // The icon for a library, by its collection type here, the way Jellyfin's own menus show it.
 export var LIBRARY_ICONS = {
@@ -19,45 +23,6 @@ export var LIBRARY_ICONS = {
     boxsets: 'collections',
     playlists: 'queue_music'
 };
-
-// idKey
-// Writes a library or item id the one way, without dashes and in lowercase, so two spellings of one id match.
-//
-// Inputs
-// id [string]: The id.
-//
-// Output
-// [string]: The id as a key.
-export function idKey(id) {
-    return String(id || '').replace(/-/g, '').toLowerCase();
-}
-
-// modeOf
-// Reads a server's Direction, stored as its name or its number.
-//
-// Inputs
-// server [object]: The server entry.
-//
-// Output
-// [string]: Pull, Push, or Sync.
-export function modeOf(server) {
-    var mode = server && server.Mode;
-    if (mode === 1 || mode === 'Push') return 'Push';
-    if (mode === 2 || mode === 'Sync') return 'Sync';
-    return 'Pull';
-}
-
-// isLink
-// Whether a library mapping keeps its files as links.
-//
-// Inputs
-// mapping [object]: The library mapping.
-//
-// Output
-// [boolean]: True for Link.
-export function isLink(mapping) {
-    return !!mapping && (mapping.StorageMode === 'Link' || mapping.StorageMode === 1);
-}
 
 // storageServers
 // The servers whose libraries are mapped here. A Push server sends files and maps no libraries.
@@ -213,7 +178,7 @@ var KEPT_TITLES = { Pick: 'HelpKeptPick', Hand: 'HelpKeptHand', Own: 'HelpKeptOw
 //   its options with the same keys.
 export function keptBadges(item) {
     var badges = [];
-    var link = item.StorageMode === 'Link' || item.StorageMode === 'Promoting';
+    var link = zooidModule.isLinkedRow(item);
     if (link && item.Cached) badges.push({ label: 'StatusCached', color: 'orange' });
     else if (link) badges.push({ label: 'StatusLinked', color: 'green' });
     else if (item.Kept) badges.push({ label: 'StatusCopied', color: 'blue', title: KEPT_TITLES[item.Kept] || 'HelpKeptUnknown' });

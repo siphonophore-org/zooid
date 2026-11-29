@@ -51,7 +51,7 @@ Map the source's libraries under **Library mappings** on its connection on the *
 * **Copy** downloads each file and follows that server, so a file it deletes is handled by **Removed files** here. This is the default.
 * **Link** writes a `.strm` that streams from any server that holds the file and allows linking.
 
-Links are written by **Sync Content** like any other file, with the same **New files** approval and the same library filter. A link has the copy's name with only the extension swapped, so `Film (2020) - 4K.mkv` on the source becomes `Film (2020) - 4K.strm`. When the source sends live changes, a file added there is linked as the change arrives, one link for each version, without waiting for a run.
+Links are written by **Sync content** like any other file, with the same **New files** approval and the same library filter. A link has the copy's name with only the extension swapped, so `Film (2020) - 4K.mkv` on the source becomes `Film (2020) - 4K.strm`. When the source sends live changes, a file added there is linked as the change arrives, one link for each version, without waiting for a run.
 
 Only video is linked, meaning movies, episodes, videos, music videos, and trailers. Audio, books, and anything else in a Link mapping is copied, since Jellyfin serves any other `.strm` as a plain file.
 
@@ -169,14 +169,14 @@ Jellyfin never probes a `.strm` during a scan. The source already holds the file
 
 The link's media info shows the size of the source's file, as the link check last recorded it, not the size of the `.strm`.
 
-When the source cannot give the media info, the file is probed through the link instead. The probe may read up to 256 MB of a file, which is far less than a film. Every **Sync Content** run gives any link still without media info the source's. A link whose file differs in size on the source is given the source's media info again on that run.
+When the source cannot give the media info, the file is probed through the link instead. The probe may read up to 256 MB of a file, which is far less than a film. Every **Sync content** run gives any link still without media info the source's. A link whose file differs in size on the source is given the source's media info again on that run.
 
 ### Trickplay and Chapter Images
 
 Jellyfin makes neither for a `.strm`. With **Take link images from the source** on, which is the default, a link takes the trickplay tiles and chapter images its source made. A source that made none has none to give.
 
 * **Trickplay** works whatever the linking server's library says. Zooid lists a link's trickplay images in the item's details itself, since Jellyfin leaves them out for a `.strm`.
-* **Chapter images** are kept only while chapter image extraction is on for the linking server's library. With it off, Jellyfin drops them on its next refresh of the item, and **Sync Content** logs a warning naming the library.
+* **Chapter images** are kept only while chapter image extraction is on for the linking server's library. With it off, Jellyfin drops them on its next refresh of the item, and **Sync content** logs a warning naming the library.
 
 ## When the Source Cannot Stream
 
@@ -255,13 +255,13 @@ In the **Content** table on the **Storage** page, **Remove from cache** drops th
 
 ### Upkeep
 
-Every **Sync Content** run drops files whose link is gone or became a copy, whose library does not cache its links, whose size differs from the source's, or that the link check found the source will not stream. It then applies retention and the size limit.
+Every **Sync content** run drops files whose link is gone or became a copy, whose library does not cache its links, whose size differs from the source's, or that the link check found the source will not stream. It then applies retention and the size limit.
 
 The cache is kept across restarts. At startup, downloads cut short and files the cache has no record of are cleared, and whole cached files are kept. Only the cache's own files are ever deleted from its folder.
 
 ## The Link Check
 
-Every **Sync Content** run asks each source about the links that stream from it. A link whose file is gone, or whose source does not allow linking, shows on the **Content** page as **Errored** with a reason starting with `Link check:`, before anyone presses play. The `.strm` stays, and the row is settled again on the first run where the source can stream the file.
+Every **Sync content** run asks each source about the links that stream from it. A link whose file is gone, or whose source does not allow linking, shows on the **Content** page as **Errored** with a reason starting with `Link check:`, before anyone presses play. The `.strm` stays, and the row is settled again on the first run where the source can stream the file.
 
 A source that cannot be reached flags nothing, since play falls back to another server and the next run checks again. The check also keeps each link's recorded size current, which is how another server's copy is recognized as the same file.
 
@@ -279,7 +279,7 @@ A source that could not be asked, or that could not read the file, has none of i
 
 A link becomes a full copy in three ways:
 
-* **Keep a copy** on the **Content** page's toolbar for the selected rows, or **Download** in a link's details. These are queued at once, whatever **New files** says. When any of them is cached, a **Sync Content** run starts at once to move it into place.
+* **Keep a copy** on the **Content** page's toolbar for the selected rows, or **Download** in a link's details. These are queued at once, whatever **New files** says. When any of them is cached, a **Sync content** run starts at once to move it into place.
 * **Always keep**, in a Link library's side panel on the **Storage** page. Picked shows and films, every version included, are full copies instead of links.
 * Setting the mapping's **Storage** back to **Copy**.
 
@@ -306,7 +306,7 @@ Every sync type that matches by path matches when one server holds `Film.mkv` an
 * **Only a viewer the source allowed can be read for.** A user is recorded when a source allows them at play, or when they press play on a cached link. A stream request on a link must come from a user who holds that permission. A subtitle or attachment request with no user, which is how players such as webOS ask, is read while a viewer is playing the link and refused otherwise. A permission nobody uses expires after two minutes, and once in use it lasts an hour after the last read.
 * **The address never reaches a client.** It is cleared from playback info and from every item response. Jellyfin's file route refuses links.
 * **Direct play streams for the viewer.** With **Stream direct play of links per user** on, which is the default, Zooid streams a direct play on Jellyfin's own route for the signed in user who pressed play. Transcodes, subtitle extraction, and the media probe read through the loopback address.
-* **A cached link follows the linking server's rules only.** Any user there who can see the item can play it, including one the source would refuse, and it plays after the source turns off **Allow linking** until the next **Sync Content** run drops the file. Turn off **Cache this library's links**, or use **Delete cached files**, where the source's rules must always apply.
+* **A cached link follows the linking server's rules only.** Any user there who can see the item can play it, including one the source would refuse, and it plays after the source turns off **Allow linking** until the next **Sync content** run drops the file. Turn off **Cache this library's links**, or use **Delete cached files**, where the source's rules must always apply.
 
 ## Troubleshooting
 
@@ -343,7 +343,7 @@ A link row that errors on the **Content** page says why:
 
 | Reason | Meaning |
 | :--- | :--- |
-| Link check: *reason* | The last **Sync Content** run found the source cannot stream the file. See [The Link Check](#the-link-check) |
+| Link check: *reason* | The last **Sync content** run found the source cannot stream the file. See [The Link Check](#the-link-check) |
 | A full copy is already at *path*, so no link is written beside it | A real file has that name |
 | Another source file would link to *path*. Two source files differ only by their extension, so only one of them can be linked | Only one of two versions that differ by extension is linked |
 | A .strm that Zooid did not write is already at *path*, so it is left alone | A `.strm` there points somewhere other than Zooid |

@@ -59,9 +59,9 @@ beforeEach(async function () {
 var DEN = { Key: 'den', Name: 'Den', Identity: { ServerId: 'd1' } };
 var LOFT = { Key: 'loft', Name: 'Loft', Identity: { ServerId: 'l1', Role: 'Depot' } };
 
-test('_what names the kind of change in words, by name or by number', function () {
+test('_what names the kind of change in words, by name', function () {
     assert.equal(queue._what('Metadata'), 'metadata');
-    assert.equal(queue._what(0), 'new file');
+    assert.equal(queue._what('Content'), 'new file');
     assert.equal(queue._what('People'), 'biography and images');
     assert.equal(queue._what('Strange'), 'Strange');
 });
@@ -69,14 +69,14 @@ test('_what names the kind of change in words, by name or by number', function (
 test('_kindLabel and _kindLabelTitle name a kind for the list and for a badge', function () {
     assert.equal(queue._kindLabel('People'), 'people');
     assert.equal(queue._kindLabel('Unknown'), 'unknown');
-    assert.equal(queue._kindLabelTitle(2), 'Person');
+    assert.equal(queue._kindLabelTitle('People'), 'Person');
     assert.equal(queue._kindLabelTitle('Content'), 'File');
     assert.equal(queue._kindLabelTitle('Other'), 'Other');
 });
 
 test('_kindColor gives each kind one badge color and gray to an unknown one', function () {
     assert.equal(queue._kindColor('Content'), 'orange');
-    assert.equal(queue._kindColor(1), 'blue');
+    assert.equal(queue._kindColor('Metadata'), 'blue');
     assert.equal(queue._kindColor('People'), 'green');
     assert.equal(queue._kindColor('Other'), 'gray');
 });
@@ -119,7 +119,7 @@ test('destinationOptions lists this server first, then every connection in rank 
     assert.deepEqual(mod.destinationOptions(null, t, String), [{ value: 'local', label: 'Local' }]);
 });
 
-test('init builds one table on the rows route, with Destination first and Status second, and reads it', async function () {
+test('init builds one table on the rows route, with Destination first and State second, and reads it', async function () {
     queue._config = { Servers: [DEN, LOFT] };
     queue.init();
     await flush();

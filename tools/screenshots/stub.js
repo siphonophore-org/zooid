@@ -333,7 +333,6 @@ function counts(list) {
     return c;
 }
 function route(path, q, method, body) {
-    if (path === 'Health') return { Ready: true };
     if (path === 'Hints/CheckPeer') {
         var peer = SERVERS.find(function (x) { return x.Key === body.ServerKey; }) || SERVERS[0];
         return { Reachable: true, HasPlugin: true, ServerName: peer.ServerName, ServerId: peer.ServerId, PluginVersion: VERSION, Incompatible: false, Accepts: ['Content', 'Metadata', 'People'], ClockSkewSeconds: 0, Headline: '' };

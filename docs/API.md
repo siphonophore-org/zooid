@@ -840,7 +840,7 @@ A connection copies files through these routes, in place of Jellyfin's own downl
 
 ### GET /zooid/content/pieces/{itemid}
 
-Serves an item's piece list, so the copy the caller downloads can be checked piece by piece. The caller's **Sync Content** calls it before it copies a file or fills it into the pool cache. A linking server calls it before it reads the file from a holder. A file not hashed yet is queued for hashing.
+Serves an item's piece list, so the copy the caller downloads can be checked piece by piece. The caller's **Sync content** calls it before it copies a file or fills it into the pool cache. A linking server calls it before it reads the file from a holder. A file not hashed yet is queued for hashing.
 
 The answer is `application/octet-stream`, the SHA-256 of each 1 MiB of the file, 32 bytes each, in order. The header `X-Zooid-File-Id` carries the File ID. The answer is signed.
 
@@ -855,7 +855,7 @@ The header `X-Zooid-Permit` carries a permit that lets the caller read this file
 
 ### GET /zooid/content/file/{itemid}
 
-Serves an item's file, with ranges, so a copy that stopped resumes where it left off. The caller's **Sync Content** calls it for a copy and for a pool fill, and `HEAD` answers the same way without the body. The answer carries an `ETag` built from the file's size and last write time, so a resume of a file that was replaced starts over. The answer is not signed.
+Serves an item's file, with ranges, so a copy that stopped resumes where it left off. The caller's **Sync content** calls it for a copy and for a pool fill, and `HEAD` answers the same way without the body. The answer carries an `ETag` built from the file's size and last write time, so a resume of a file that was replaced starts over. The answer is not signed.
 
 | Status | Meaning |
 | :--- | :--- |
@@ -866,7 +866,7 @@ Serves an item's file, with ranges, so a copy that stopped resumes where it left
 
 ### GET /zooid/content/companion/{itemid}/{streamindex}
 
-Serves an external subtitle file of an item, as it is stored beside the item's file, with ranges. The caller's **Sync Content** calls it for each subtitle of a copy. `streamIndex` is the subtitle's media stream index. The answer carries an `ETag` built from the file's size and last write time. The answer is not signed.
+Serves an external subtitle file of an item, as it is stored beside the item's file, with ranges. The caller's **Sync content** calls it for each subtitle of a copy. `streamIndex` is the subtitle's media stream index. The answer carries an `ETag` built from the file's size and last write time. The answer is not signed.
 
 | Status | Meaning |
 | :--- | :--- |
@@ -877,7 +877,7 @@ Serves an external subtitle file of an item, as it is stored beside the item's f
 
 ### POST /zooid/content/plays
 
-Answers how often each named item was played in the last 30 days, as the number of this server's users who played it. A holder's **Sync Content** calls it to score the titles it links. No user is named.
+Answers how often each named item was played in the last 30 days, as the number of this server's users who played it. A holder's **Sync content** calls it to score the titles it links. No user is named.
 
 ```json
 { "ItemIds": ["9c1e0f4a2b7d4e8f9a3b5c6d7e8f9a0b", "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e"] }
@@ -897,11 +897,11 @@ Every user of this server counts. An item is answered only when it is a file in 
 
 ## Depot Routes
 
-A connection reads a holder's pool cache through these routes. They are signed, and answer only an accepted connection that is on. Every server calls the holdings route on each of its connections in every **Sync Content** run, so a play can find a holder. See [Depots](Depots.md).
+A connection reads a holder's pool cache through these routes. They are signed, and answer only an accepted connection that is on. Every server calls the holdings route on each of its connections in every **Sync content** run, so a play can find a holder. See [Depots](Depots.md).
 
 ### GET /zooid/depot/holdings?sources={ids}
 
-Answers what this server's pool cache holds from the sources the caller is connected to. The caller's **Sync Content** calls it. A caller that cannot read it keeps what this server last answered.
+Answers what this server's pool cache holds from the sources the caller is connected to. The caller's **Sync content** calls it. A caller that cannot read it keeps what this server last answered.
 
 * `sources` lists the server IDs of the caller's connections that are on, joined by commas. Only the first 200 count. It may be left out.
 
@@ -936,7 +936,7 @@ The answer is signed.
 | :--- | :--- |
 | `200` | The holdings |
 | `403` | The caller is not an accepted connection that is on |
-| `404` | This server has no pool share, its link cache is off, or no Sync Content run has set the pool up yet |
+| `404` | This server has no pool share, its link cache is off, or no Sync content run has set the pool up yet |
 | `503` | The pool cache's storage is offline |
 
 ### GET /zooid/depot/file/{fileid}?permit={permit}&viewerid={id}
@@ -1221,9 +1221,9 @@ Returns the change queue's counts and the state of each server this one sends to
 | :--- | :--- |
 | `200` | The counts and the servers |
 
-### GET /zooid/hints/rows?skip={n}&take={n}&search={text}&filter={destination}&filter2={status}
+### GET /zooid/hints/rows?skip={n}&take={n}&search={text}&filter={destination}&filter2={state}
 
-Lists every row of the **Change queue** table, one page at a time, newest activity first: the changes still gathering, the hints owed to each server, and the hints servers sent that wait here. Each of the three lists holds its newest 500. `take` defaults to 50 and is clamped to 200. `search` matches the title, the second line, or the other server's name. `filter` names a destination: `local` for the hints applied here, or a connection's entry key. A change still gathering goes to every connection, so it shows under each one. `filter2` names a `Status`. An empty filter or `all` lists every row. The page has the shape of a list. See [Lists and Counts](#lists-and-counts).
+Lists every row of the **Queue** table, one page at a time, newest activity first: the changes still gathering, the hints owed to each server, and the hints servers sent that wait here. Each of the three lists holds its newest 500. `take` defaults to 50 and is clamped to 200. `search` matches the title, the second line, or the other server's name. `filter` names a destination: `local` for the hints applied here, or a connection's entry key. A change still gathering goes to every connection, so it shows under each one. `filter2` names a `Status`, as the **State** filter picks it. An empty filter or `all` lists every row. The page has the shape of a list. See [Lists and Counts](#lists-and-counts).
 
 ```json
 {
@@ -1703,7 +1703,7 @@ Deletes the selected rows' files from this server only, and keeps each handled r
 
 #### POST /zooid/promoteitems
 
-Turns the selected links into permanent copies kept by hand. Rows that are not links, or that are Ignored or being deleted, are skipped. A link whose whole file is in the link cache moves into place on a **Sync Content** run that starts at once, and the others download on the next run.
+Turns the selected links into permanent copies kept by hand. Rows that are not links, or that are Ignored or being deleted, are skipped. A link whose whole file is in the link cache moves into place on a **Sync content** run that starts at once, and the others download on the next run.
 
 ```json
 { "Promoted": 2, "FromCache": 1, "Skipped": 0 }
@@ -1730,7 +1730,7 @@ Counts what each library mapping of one server holds here, for the **Storage** p
 
 #### POST /zooid/keptcopies/unkeep
 
-Queues permanent copies in Link libraries to **Turn back into links**. The next **Sync Content** run does it after it checks the source still has each file, and a run starts at once.
+Queues permanent copies in Link libraries to **Turn back into links**. The next **Sync content** run does it after it checks the source still has each file, and a run starts at once.
 
 ```json
 { "Ids": [7, 8] }
@@ -1810,7 +1810,7 @@ Reports the pool cache's state for the **Storage** page.
 ```
 
 * `Enabled` is `true` while this server has a pool share and its link cache is on.
-* `SetUp` is `true` once a **Sync Content** run has set the pool cache up. It holds nothing until then.
+* `SetUp` is `true` once a **Sync content** run has set the pool cache up. It holds nothing until then.
 * `Online` is `false` until the pool cache is set up, and while its storage is offline. `UsedBytes` and `Titles` are `0` then.
 * `LimitBytes` is **Pool share (%)** of **Cache size**.
 * `MonthUsedBytes` is what pool fills and pool serving moved this month. `MonthLimitBytes` is **Monthly data (GB)**, or `0` for no limit.
@@ -1846,7 +1846,7 @@ Lists a page of the titles the pool cache holds, best scored first, for the **St
 
 #### GET /zooid/poolcache/space?skip={n}&take={n}
 
-Lists the pool space of this server and of each connection that is on, for the **Space** section of the **Storage** page. This server comes first, then the connections in rank order. A connection's space is what it last answered for its holdings, read on each **Sync Content** run. `take` defaults to 50 and is clamped to 200. The page has the shape of a list. See [Lists and Counts](#lists-and-counts).
+Lists the pool space of this server and of each connection that is on, for the **Space** section of the **Statistics** page. This server comes first, then the connections in rank order. A connection's space is what it last answered for its holdings, read on each **Sync content** run. `take` defaults to 50 and is clamped to 200. The page has the shape of a list. See [Lists and Counts](#lists-and-counts).
 
 ```json
 {

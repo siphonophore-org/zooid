@@ -2,6 +2,8 @@
 // The Content sync table and the controller that opens it. Built by zooid_sync_page.js from the
 // page context and the table kit in zooid_sync_table.js.
 
+import { isLinkedRow } from './configurationpage?name=zooid_shared.js';
+
 // createContentSyncTableModule
 // Builds the Content tool: its table, status counts, health figures, detail modal, and bulk actions.
 //
@@ -137,10 +139,10 @@ export function createContentSyncTableModule(ctx, kit) {
                     className: 'zooid-details-cell',
                     render: function(item) {
                         if (item.Status === 'Synced') {
-                            return '<span class="stolon-badge stolon-gray">' + ZooidShared.escapeHtml(t.tr('BadgeNoChanges')) + '</span>';
+                            return ZooidShared.badge('gray', t.tr('BadgeNoChanges'));
                         }
                         var size = item.SourceSizeFormatted || '';
-                        return size ? '<span class="stolon-badge stolon-purple">' + ZooidShared.escapeHtml(size) + '</span>' : '';
+                        return size ? ZooidShared.badge('purple', size) : '';
                     }
                 },
                 { key: 'Status', label: t.tr('HeaderStatus'), type: 'status' }
@@ -276,7 +278,7 @@ export function createContentSyncTableModule(ctx, kit) {
             },
 
             getDisplayStatus: function(item) {
-                var linked = item.StorageMode === 'Link' || item.StorageMode === 'Promoting';
+                var linked = isLinkedRow(item);
                 if (item.Status === 'Synced') {
                     if (!linked) return t.tr('StatusSynced');
                     return item.StorageMode === 'Promoting' ? t.tr('StatusLinkedCopyNext') : item.Cached ? t.tr('StatusLinkedCached') : t.tr('StatusLinked');
@@ -476,13 +478,13 @@ export function createContentSyncTableModule(ctx, kit) {
             updatePendingFilterVisibility: function(config) {
                 var downloadMode = config.DownloadNewContentMode || 'Enabled';
                 var replaceMode = config.ReplaceExistingContentMode || 'Enabled';
-                var deleteMode = config.DeleteMissingContentMode || 'Disabled';
+                var missing = config.MissingContentAction || 'Keep';
 
                 var showPendingDownload = downloadMode === 'RequireApproval';
                 var showPendingReplace = replaceMode === 'RequireApproval';
-                // Automatic deletion still holds some deletions for approval, so both deletion states can
-                // appear whenever deletion is on at all.
-                var showPendingDelete = deleteMode !== 'Disabled';
+                // Deleting at once still holds some deletions for approval, so both deletion states can appear
+                // whenever Removed files deletes.
+                var showPendingDelete = missing === 'Delete' || missing === 'DeleteAfterApproval';
 
                 if (this.table) {
                     this.table.setFilterOptionVisible('optPendingDownload', showPendingDownload);
@@ -492,12 +494,6 @@ export function createContentSyncTableModule(ctx, kit) {
                 }
 
                 ZooidShared.setVisible('statusGroupDeleting', showPendingDelete);
-
-                var showAnyPending = showPendingDownload || showPendingReplace || showPendingDelete;
-                var pendingRow = view.querySelector('#pendingStatusRow');
-                if (pendingRow) {
-                    pendingRow.classList.toggle('stolon-hidden', !showAnyPending);
-                }
             },
         }
     });

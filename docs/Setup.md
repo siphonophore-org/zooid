@@ -15,7 +15,7 @@ Open **Zooid** from the dashboard menu. Zooid is one page with a sidebar of tool
 | **People** | The people sync table | People sync is on |
 | **Connections** | Join codes, what waits, and each connection | Always |
 | **Storage** | What each mapped library holds, how it keeps its files, and which items it syncs | Content or metadata sync is on, and a connection set to **Pull** or **Sync** has library mappings |
-| **Statistics** | How the synced files are kept, what the last scans found, and the link streams served | A sync type is on, or a connection may link to this server |
+| **Statistics** | How the synced files are kept, the pool space, what the last scans found, and the link streams served | A sync type is on, or a connection may link to this server |
 | **Settings** | This server, bandwidth, processing, and one section for each sync type | Always |
 | **Troubleshooting** | Resets that forget Zooid's tracking, and a new identity for this server | Always |
 
@@ -79,7 +79,7 @@ Select a row to edit that library in a side panel, then select **Save**. The pan
 | **Always keep** | For a Link library, the shows and films that are full copies instead of links |
 | **Library filter** | **Filter mode** syncs everything, or only what is picked, or everything but what is picked. It applies to content and metadata. See [Content](Content.md#collection-syncing) |
 
-Below the rows, **Files** lists every file that connection syncs here, with its library, its size, and a badge for how it is kept, **Copied**, **Linked**, or **Cached** for a link whose file is in the link cache. A full copy in a Link library also shows as **Copied**, and the badge says why on hover. A file that is not synced also shows its status, and a cached link shows when it was last played. Search by name, and filter by **All**, **Copied**, **Linked**, or **Cached**. While a library links, a **Link cache** bar above the table shows how much of the cache is used. With a pool share, the bar is titled **Cache size** and splits into **Link cache** and **Pool cache**, and a **Pool cache** section lists the titles this server holds. See [Depots](Depots.md#the-storage-page).
+Below the rows, **Content** lists every file that connection syncs here, with its library, its size, and a badge for how it is kept, **Copied**, **Linked**, or **Cached** for a link whose file is in the link cache. A full copy in a Link library also shows as **Copied**, and the badge says why on hover. A file that is not synced also shows its status, and a cached link shows when it was last played. Search by name, and filter by **All**, **Copied**, **Linked**, or **Cached**. While a library links, a **Link cache** bar above the table shows how much of the cache is used. With a pool share, the bar is titled **Cache size** and splits into **Link cache** and **Pool cache**, and a **Pool cache** section lists the titles this server holds. See [Depots](Depots.md#the-storage-page).
 
 Select rows for the bulk actions. **Turn back into links** makes the selected permanent copies links again. **Remove from cache** drops the selected cached links' files from the link cache, and the links keep playing from their sources. See [Links](Links.md#turning-links-into-copies).
 
@@ -100,6 +100,8 @@ Select a card to open its tool.
 ![Statistics](screenshots/Statistics.png)
 
 **Statistics** opens with **Usage** while content sync is on. It charts how the synced files are kept here, as copies, links, and cached links. Select a part to open a callout under the chart that breaks it down by connection, with each one's count and share. Select it again to close it. Below it, the page has one section for each sync type that is on. Each charts what the last 10 scans of that sync type found.
+
+Between **Usage** and the sync types, **Space** shows while this server or any connection has a pool cache. It has a pie for this server, then one for each connection, with **This server** and **Depot** badges. Each pie splits the pool cache into **Used** and **Free**, with the share used in its middle, or says "No pool cache". A connection's space is what it last answered for its holdings, read on each **Sync content** run.
 
 | Bar | Counts |
 | :--- | :--- |

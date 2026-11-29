@@ -214,28 +214,6 @@ test('a bandwidth save that fails says so and does not claim success', async fun
     assert.ok(status.classList.contains('stolon-status-bad'));
 });
 
-// usersAnswer
-// Answers the list of this server's users with two users.
-function usersAnswer(options) {
-    if (String(options.url) !== 'Users') return Promise.resolve({});
-    return Promise.resolve([{ Id: 'u1', Name: '<i>Ann</i>' }, { Id: 'u2', Name: 'Ben' }]);
-}
-
-var SCAN = { Key: 'a', Name: 'source-a', Url: 'http://source-a:8096', Identity: { Accepted: true }, Mode: 'Pull', IsEnabled: true };
-
-test('the Content settings name no user of this server and save no user list', async function () {
-    var opened = await openPage({ config: { Servers: [SCAN] }, answer: usersAnswer });
-    await settle(20);
-    assert.equal(opened.view.querySelector('#watchedFilterUsersList'), null);
-    var saved = null;
-    globalThis.ApiClient.updatePluginConfiguration = function (id, config) { saved = config; return Promise.resolve(); };
-    saveButton(opened.view, 'contentSyncSettingsContent').click();
-    await settle(20);
-    assert.ok(saved, 'the Content section saves');
-    assert.equal('WatchedFilterUserIds' in saved, false);
-    assert.equal('SkipWatchedByAllUsers' in saved, false);
-});
-
 test('the two media segment switches show off when never saved, and the Metadata save keeps what they show', async function () {
     var opened = await openPage({
         config: { Servers: [] },

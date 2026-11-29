@@ -97,7 +97,7 @@ export function connectionsCard(t, config, overview, checks) {
     var card = { icon: 'hub', title: t.tr('TabConnections'), value: on, tool: 'connections' };
     var waiting = ((overview && overview.Pending) || []).filter(function (p) { return !p.Ignored; }).length;
     if (!conns.length && !waiting) return Object.assign(card, EMPTY_CHART, { status: t.tr('Off'), statusColor: 'gray', detail: t.tr('DashboardNoConnections') });
-    function isDepot(s) { return s.Identity.Role === 'Depot' || s.Identity.Role === 1; }
+    function isDepot(s) { return s.Identity.Role === 'Depot'; }
     var depots = conns.filter(isDepot).length;
     var kinds = conns.map(function (s) { return s.IsEnabled === false ? 'off' : isDepot(s) ? 'depot' : 'server'; });
     card.segments = CONNECTION_KINDS.map(function (part) {
@@ -241,7 +241,7 @@ export default function (view) {
         ((config && config.Servers) || []).forEach(function (server) {
             if (server.IsEnabled === false || !made.shared.isConnected(server)) return;
             var request = requestFor(server);
-            request.Mode = server.Mode === 1 ? 'Push' : server.Mode === 2 ? 'Sync' : (typeof server.Mode === 'string' ? server.Mode : 'Pull');
+            request.Mode = zooidModule.modeOf(server);
             apiRequest('Hints/CheckPeer', 'POST', request).then(function (result) {
                 checks[server.Key] = result || null;
             }, function () {

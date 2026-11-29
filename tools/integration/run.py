@@ -441,7 +441,7 @@ def upload_image(api, path, color):
 
 
 def seed_metadata(creds, apis):
-    """Gives the sources metadata, people, images, and user settings worth syncing. Safe to repeat."""
+    """Gives the sources metadata, people, and images worth syncing, and lets the viewer download. Safe to repeat."""
     a, b = apis["source-a"], apis["source-b"]
     only_a = find_item(a, "Movie", "Only A")
     if only_a and only_a.get("Overview") != ONLY_A_METADATA["Overview"]:
@@ -459,17 +459,11 @@ def seed_metadata(creds, apis):
         update_item(b, pilot, PILOT_METADATA)
     viewer_id = creds["servers"]["source-a"]["viewerId"]
     viewer = a.get(f"/Users/{viewer_id}")
-    if viewer["Configuration"].get("SubtitleMode") != "Always":
-        log("== source-a: seeding the viewer user's policy, configuration, and avatar")
+    if not viewer["Policy"].get("EnableContentDownloading"):
+        log("== source-a: letting the viewer user download")
         policy = viewer["Policy"]
-        policy["MaxActiveSessions"] = 3
         policy["EnableContentDownloading"] = True
         a.post(f"/Users/{viewer_id}/Policy", policy, expect=204)
-        config = viewer["Configuration"]
-        config["SubtitleMode"] = "Always"
-        config["AudioLanguagePreference"] = "fra"
-        a.post(f"/Users/{viewer_id}/Configuration", config, expect=204)
-        upload_image(a, f"/Users/{viewer_id}/Images/Primary", "green")
 
 
 # --------------------------------------------------------------------------------------------------
@@ -1051,23 +1045,6 @@ def scenario_pool_rank(creds, apis):
     wait_until(lambda: pool_quiet(apis), 90, "every queue drained before the ring is taken apart")
     pool_restore(creds, apis)
 
-
-def synced_count(api, server, limit=100):
-    """How many changes from a server the activity log's summaries say were synced."""
-    total = 0
-    for e in api.get(f"/System/ActivityLog/Entries?limit={limit}")["Items"]:
-        if (e.get("Type") or "") != "Zooid.HintsApplied":
-            continue
-        # "Synced 5 items from source-a (4) and source-b" names a count only beside a server that gave more than one.
-        m = re.match(r"Synced (\d+) items? from (.+)$", e.get("ShortOverview") or e.get("Overview") or "")
-        if not m:
-            continue
-        parts = [p.strip() for p in re.split(r", | and ", m.group(2))]
-        for part in parts:
-            named = re.match(r"(.+) \((\d+)\)$", part)
-            if (named.group(1) if named else part) == server:
-                total += int(named.group(2)) if named else (int(m.group(1)) if len(parts) == 1 else 1)
-    return total
 
 
 def activity(api, needle, limit=40):
@@ -1730,7 +1707,7 @@ def scenario_depot(creds, apis):
         set_entry(b, "local", ReaderRating="High")
 
         def held():
-            """Runs a Sync Content on the depot and returns whether its pool holds the film."""
+            """Runs a Sync content on the depot and returns whether its pool holds the film."""
             run_task(b, "ZooidContent", timeout=600)
             titles = b.get("/Zooid/PoolCache/Titles?take=200").get("Items") or []
             return any(film.needle in (t.get("Name") or "") for t in titles)
@@ -1740,7 +1717,7 @@ def scenario_depot(creds, apis):
         expect(summary.get("SetUp") and summary.get("Online") and summary.get("UsedBytes") == len(film.original()),
                f"the pool cache is set up, online, and holds the film's bytes ({summary})")
 
-        # local learns the depot's holdings on its own Sync Content, then plays the film from the depot.
+        # local learns the depot's holdings on its own Sync content, then plays the film from the depot.
         run_task(local, "ZooidContent", timeout=600)
         status, body = film.play_info()
         expect(status == 200, f"the link plays ({status} {body[:200]!r})")
@@ -1806,7 +1783,7 @@ def scenario_reverse_proxy(creds, apis):
         copy = os.path.join(film.folder, f"{film.title}.mp4")
 
         def copied():
-            """Runs a Sync Content and returns whether the copy arrived whole."""
+            """Runs a Sync content and returns whether the copy arrived whole."""
             run_task(local, "ZooidDownloadContent")
             return os.path.exists(copy) and open(copy, "rb").read() == data
         wait_until(copied, 180, "a copy downloads through the proxy and matches the source")
@@ -2057,7 +2034,7 @@ def scenario_link_download(creds, apis):
 
 
 def scenario_link_cache_rules(creds, apis):
-    """A stream limit per viewer holds each viewer, starting an episode caches the next one ahead, a library left out of the cache has its files dropped, a show picked to always keep becomes full copies in the library, removing the pick turns them back into links with each copy moved into the cache, and a copy kept by hand stays until it is turned back from the Storage tab."""
+    """Link streams at once holds a connection to its limit, starting an episode caches the next one ahead, a library left out of the cache has its files dropped, a show picked to always keep becomes full copies in the library, removing the pick turns them back into links with each copy moved into the cache, and a copy kept by hand stays until it is turned back from the Storage tab."""
     local, b = apis["local"], apis["source-b"]
     lu, bu = creds["servers"]["local"]["userId"], creds["servers"]["source-b"]["userId"]
     needle = f"Cache Show {uuid.uuid4().hex[:6]}"
@@ -3588,8 +3565,8 @@ def connected(api, creds, name):
     return any(c["ServerId"] == creds["servers"][name]["zooidId"] for c in overview_of(api)["Connections"])
 
 
-def cut(api, creds, name):
-    """Cuts a server's connection to a pool server and returns the status."""
+def disconnect(api, creds, name):
+    """Disconnects a server from a pool server and returns the status."""
     return api.call("POST", f"/Zooid/Connections/{creds['servers'][name]['zooidId']}/Disconnect")[0]
 
 
@@ -3603,8 +3580,8 @@ def scenario_connections_join_introduce(creds, apis):
     a, b, local = apis["source-a"], apis["source-b"], apis["local"]
     ida, idb, idl = (creds["servers"][n]["zooidId"] for n in ("source-a", "source-b", "local"))
     try:
-        expect(cut(a, creds, "source-b") == 204 and cut(b, creds, "source-a") == 204, "both sides cut the connection")
-        expect(not connected(a, creds, "source-b") and not connected(b, creds, "source-a"), "neither side lists the other once cut")
+        expect(disconnect(a, creds, "source-b") == 204 and disconnect(b, creds, "source-a") == 204, "both sides disconnect")
+        expect(not connected(a, creds, "source-b") and not connected(b, creds, "source-a"), "neither side lists the other once disconnected")
 
         # A code made to wait: the join is held until source-a's admin accepts it.
         joined = join(apis, "source-a", "source-b", accept_on_use=False)
@@ -3625,8 +3602,8 @@ def scenario_connections_join_introduce(creds, apis):
         expect(reused["Status"] != 200, f"a code another server used is refused ({reused})")
 
         # An introduction: local knows both and introduces them.
-        cut(a, creds, "source-b")
-        cut(b, creds, "source-a")
+        disconnect(a, creds, "source-b")
+        disconnect(b, creds, "source-a")
         _, introduced = local.post("/Zooid/Connections/Introduce", {"ServerId": ida, "ToServerId": idb}, expect=200)
         expect(introduced["Status"] == 200 and "asked first" in introduced["Message"], f"the introduction waits for source-a ({introduced})")
         asked = pending(a, "IntroduceAsk", idb)
@@ -3645,8 +3622,8 @@ def scenario_connections_join_introduce(creds, apis):
         connect_pool(creds, apis, POOL_NAMES)
 
 
-def scenario_connections_cut(creds, apis):
-    """A cut connection keeps the copies it made, the other side's signed calls are refused, and a new join settles the copies again without a download."""
+def scenario_connections_disconnect(creds, apis):
+    """A disconnected connection keeps the copies it made, the other side's signed calls are refused, and a new join settles the copies again without a download."""
     local, a = apis["local"], apis["source-a"]
     pool_seed(creds, apis)
     copy = os.path.join(STATE, "media", "local", "Movies", "Only A (2021)", "Only A (2021).mp4")
@@ -3655,16 +3632,16 @@ def scenario_connections_cut(creds, apis):
         run_task(local, "ZooidContent")
         before = os.path.getmtime(copy) if os.path.exists(copy) else 0
         expect(before > 0, "local holds its copy of Only A")
-        expect(cut(local, creds, "source-a") == 204, "local cuts its connection to source-a")
+        expect(disconnect(local, creds, "source-a") == 204, "local disconnects from source-a")
         expect(not connected(local, creds, "source-a") and entry_of(plugin_config(local), creds, "source-a") is None, "local no longer keeps source-a")
-        expect(cut(local, creds, "source-a") == 404, "cutting it again finds nothing")
+        expect(disconnect(local, creds, "source-a") == 404, "disconnecting again finds nothing")
         # Source-b's films are left out, so its copy of the shared film does not take the place of source-a's.
         configure_local(creds, local, ["source-b"], MissingContentAction="Delete")
         config = plugin_config(local)
         entry_of(config, creds, "source-b")["LibraryMappings"] = [m for m in entry_of(config, creds, "source-b")["LibraryMappings"] if m["SourceLibraryName"] != "Movies"]
         save_plugin_config(local, config)
         run_task(local, "ZooidContent")
-        expect(os.path.exists(copy), "a Sync Content run with Removed files set to Delete keeps the copies from the cut connection")
+        expect(os.path.exists(copy), "a Sync content run with Removed files set to Delete keeps the copies from the cut connection")
 
         configure_server(creds, a, "source-a", ["local"], {"local": "Sync"}, **INFO_FLAGS)
         key = entry_of(plugin_config(a), creds, "local")["Key"]
@@ -3868,7 +3845,7 @@ def scenario_content_source_folders(creds, apis):
 
 
 def scenario_content_hand_deletion(creds, apis):
-    """A title deleted here by hand stays away after the next Sync Content, with the reason on its row."""
+    """A title deleted here by hand stays away after the next Sync content, with the reason on its row."""
     local, b = apis["local"], apis["source-b"]
     needle = f"By Hand {uuid.uuid4().hex[:6]}"
     title = f"{needle} (2024)"
@@ -3887,7 +3864,7 @@ def scenario_content_hand_deletion(creds, apis):
         rescan_until(local, "Movie", needle, False, "local's library no longer lists the film deleted by hand")
         run_task(local, "ZooidContent")
         run_task(local, "ZooidContent")
-        expect(not os.path.exists(copy), "two Sync Content runs do not bring the title back")
+        expect(not os.path.exists(copy), "two Sync content runs do not bring the title back")
         row = content_rows(local).get(f"{title}.mp4") or {}
         expect(row.get("Status") == "Ignored" and "by hand" in (row.get("ErrorMessage") or row.get("Reason") or ""),
                f"its row is Ignored and says it was deleted by hand ({row.get('Status')}: {row.get('ErrorMessage') or row.get('Reason')})")
@@ -3943,7 +3920,7 @@ SCENARIOS = [
     ("content priority across two sources, movies and a show", scenario_content_priority),
     ("content: ranking another server first keeps the held copy", scenario_reorder_keeps_held),
     ("connections: a join code that waits, a used code, and an introduction", scenario_connections_join_introduce),
-    ("connections: a cut keeps copies and refuses signed calls", scenario_connections_cut),
+    ("connections: disconnecting keeps copies and refuses signed calls", scenario_connections_disconnect),
     ("content: a split mapping places title folders and keeps a show on one disk", scenario_content_split_mapping),
     ("content: a mapping takes several folders of their library", scenario_content_source_folders),
     ("content: a title deleted here by hand stays away", scenario_content_hand_deletion),
@@ -3965,8 +3942,8 @@ SCENARIOS = [
     ("links: media info, images, per user direct play, and the link check", scenario_link_care),
     ("links: a played link is cached and plays from the cache", scenario_link_cache),
     ("links: the Download button saves the file a link stands in for", scenario_link_download),
-    ("links: cache rules and a user's own stream limit", scenario_link_cache_rules),
-    ("links: speed limits per server and per user", scenario_link_speed),
+    ("links: cache rules and the stream limit", scenario_link_cache_rules),
+    ("links: the speed limit of a connection", scenario_link_speed),
     ("links: every version is linked, and a bitrate limit picks one", scenario_link_versions),
     ("links: a film added on the source arrives as links on a hint", scenario_link_hints),
     ("links: hints across a pool of three link episodes and respect priority", scenario_link_hints_pool),

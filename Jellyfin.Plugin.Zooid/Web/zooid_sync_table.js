@@ -113,9 +113,9 @@ export function createSyncTableKit(ctx) {
     // The orange badges for the categories that differ, or a gray one when none do.
     function renderChangeBadges(changes) {
         if (changes.length === 0) {
-            return '<span class="stolon-badge stolon-gray">' + ZooidShared.escapeHtml(ZooidShared.t.tr('BadgeNoChanges')) + '</span>';
+            return ZooidShared.badge('gray', ZooidShared.t.tr('BadgeNoChanges'));
         }
-        return changes.map(function(c) { return '<span class="stolon-badge stolon-orange">' + c + '</span>'; }).join(' ');
+        return changes.map(function(c) { return ZooidShared.badge('orange', c); }).join(' ');
     }
 
     function createSyncTableModule(spec) {
@@ -380,8 +380,8 @@ export function createSyncTableKit(ctx) {
         });
     }
 
-    // Parses a stored JSON value, or returns null when it is missing or not JSON. Some user sync values
-    // are plain strings rather than JSON, so a failed parse is expected and is not logged.
+    // Parses a stored JSON value, or returns null when it is missing or not JSON. Some metadata values are
+    // plain strings rather than JSON, so a failed parse is expected and is not logged.
     function parseJsonSafe(value) {
         if (!value || typeof value !== 'string') return null;
         try {

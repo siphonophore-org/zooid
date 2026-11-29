@@ -16,7 +16,6 @@ Test each behavior at the lowest layer that can prove it. Go up a layer only for
 | Store | SQL and schema against a real SQLite file | `dotnet test` | Seconds |
 | Controller | A route's status codes, guards, and response shape | `dotnet test` | Seconds |
 | JavaScript | Page logic, such as formatting, filters, and state | `node --test` | Seconds |
-| API integration | Every call to another server works against a real Jellyfin | `dotnet test --filter` | Minutes |
 | Pool scenario | Servers sync with each other end to end | `tools/integration/run.py` | Minutes to an hour |
 | Matrix | Every pool shape ends up holding what the main server holds after file changes | `tools/integration/matrix.py` | Hours |
 
@@ -26,7 +25,7 @@ Test each behavior at the lowest layer that can prove it. Go up a layer only for
 | A store, table, or the schema | Store |
 | A controller or route attribute | Controller |
 | A config page script | JavaScript |
-| A `SourceServerClient` call | API integration |
+| A `SourceServerClient` call | Unit, against a fake server in `Fakes/`, and a pool scenario |
 | Hints, connections, signed calls, or links | Pool scenario |
 | How content or links follow file changes | Matrix |
 
@@ -41,7 +40,6 @@ Mirror the source folders inside the test project so a missing test is easy to s
 | `Jellyfin.Plugin.Zooid/Web/zooid_shared.js` | `Jellyfin.Plugin.Zooid.Tests/js/zooid_shared.test.mjs` |
 
 * Shared fakes live in `Jellyfin.Plugin.Zooid.Tests/Fakes/`.
-* The API integration suite lives in `Jellyfin.Plugin.Zooid.Tests/ApiIntegration/`.
 
 ## C# Tests
 

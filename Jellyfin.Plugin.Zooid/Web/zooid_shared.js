@@ -15,7 +15,6 @@
 import {
     createShared as baseCreateShared,
     createPaginatedTable,
-    createSortableCardList,
     createChoiceGroup,
     make,
     createCheckbox,
@@ -39,7 +38,6 @@ import {
     createDialogItem,
     createConfigPage,
     createToolApp,
-    setToolTitle,
     refreshToolConfig,
     openTool,
     createStatusCardGrid,
@@ -62,13 +60,13 @@ import {
 
 // Re-exports
 // The Stolon builders, so a page takes everything from this one module.
-export { createSaveBars, createPaginatedTable, createSortableCardList, createChoiceGroup, make, createCheckbox, createCheckboxField, createSelectField, createInputField, createPillGroup, createSubTabs, createMediaCard, createDefinitionList, openEditorSidecar, createCheckboxList, createPieChart, createBarChart, createLineChart, createUsageMeter, createRepeater, createDataTable, createCopyField, createStringList, createUserSelector, generateGuid, bindSidecar, confirmDialog, createDialogItem, openTool, createStatusCardGrid, createCollapsibleSection, createTimeline, setDotColor, setCollapsibleTile, bindTileToSwitch, createTimeRangeField, toHours, fromHours };
+export { createSaveBars, createPaginatedTable, createChoiceGroup, make, createCheckbox, createCheckboxField, createSelectField, createInputField, createPillGroup, createSubTabs, createMediaCard, createDefinitionList, openEditorSidecar, createCheckboxList, createPieChart, createBarChart, createLineChart, createUsageMeter, createRepeater, createDataTable, createCopyField, createStringList, createUserSelector, generateGuid, bindSidecar, confirmDialog, createDialogItem, openTool, createStatusCardGrid, createCollapsibleSection, createTimeline, setDotColor, setCollapsibleTile, bindTileToSwitch, createTimeRangeField, toHours, fromHours };
 
 var PLUGIN_ID = 'd25d4326-c40f-450a-95d1-377254a318ac';
 
 // TRANSLATIONS_URL
 // The route that gives the pages their strings in the viewer's language.
-export var TRANSLATIONS_URL = 'Zooid/Translations';
+var TRANSLATIONS_URL = 'Zooid/Translations';
 
 // The strings once a page has loaded them, so the sidebar names follow the viewer's language.
 var tabStrings = null;
@@ -89,23 +87,103 @@ function anyTypeOn(config) {
 // When each tool that can be hidden shows, by tool. Each sync type's tool shows while that type is on, Storage while
 // content or metadata sync is on and a server this one pulls from has library mappings, and Statistics while
 // any sync type is on or a server may link here.
-export var TOOL_VISIBLE = {
+var TOOL_VISIBLE = {
     content: function (config) { return !!config.EnableContentSync; },
     metadata: function (config) { return !!config.EnableMetadataSync; },
     people: function (config) { return !!config.EnablePeopleSync; },
     storage: function (config) {
         if (!(config.EnableContentSync || config.EnableMetadataSync)) return false;
         return (config.Servers || []).some(function (server) {
-            var push = server && (server.Mode === 1 || server.Mode === 'Push');
-            return server && !push && (server.LibraryMappings || []).length > 0;
+            return server && pulls(server) && (server.LibraryMappings || []).length > 0;
         });
     },
     statistics: function (config) {
         return anyTypeOn(config) || (config.Servers || []).some(function (server) {
-            return server && server.IsEnabled !== false && server.AllowLinking && (server.Mode === 'Push' || server.Mode === 'Sync' || server.Mode === 1 || server.Mode === 2);
+            return server && server.IsEnabled !== false && server.AllowLinking && pushes(server);
         });
     }
 };
+
+// modeOf
+// A connection's Direction. A connection with none pulls, as the server side default.
+//
+// Inputs
+// server [object]: The connection's entry.
+//
+// Output
+// [string]: Pull, Push, or Sync.
+export function modeOf(server) {
+    var mode = server && server.Mode;
+    return mode === 'Push' || mode === 'Sync' ? mode : 'Pull';
+}
+
+// pulls
+// Whether this server pulls from a connection, which its Direction Pull or Sync says.
+export function pulls(server) {
+    return modeOf(server) !== 'Push';
+}
+
+// pushes
+// Whether this server pushes to a connection, which its Direction Push or Sync says.
+export function pushes(server) {
+    return modeOf(server) !== 'Pull';
+}
+
+// idKey
+// Writes an id the one way, without dashes and in lowercase, so two spellings of one id match.
+//
+// Inputs
+// id [string]: The id.
+//
+// Output
+// [string]: The id as a key.
+export function idKey(id) {
+    return String(id || '').replace(/-/g, '').toLowerCase();
+}
+
+// isLink
+// Whether a library mapping keeps its files as links.
+//
+// Inputs
+// mapping [object]: The library mapping.
+//
+// Output
+// [boolean]: True for Link.
+export function isLink(mapping) {
+    return !!mapping && mapping.StorageMode === 'Link';
+}
+
+// isLinkedRow
+// Whether a Content row is kept as a link, including one that becomes a copy next.
+//
+// Inputs
+// row [object]: The row.
+//
+// Output
+// [boolean]: True for Link and Promoting.
+export function isLinkedRow(row) {
+    return !!row && (row.StorageMode === 'Link' || row.StorageMode === 'Promoting');
+}
+
+// labeled
+// Wraps a control in an input container, with its label above, linked to its input, and its description below.
+//
+// Inputs
+// label [string]: The label.
+// control [HTMLElement]: The control.
+// text [string]: The description, or empty for none.
+//
+// Output
+// [HTMLElement]: The container.
+export function labeled(label, control, text) {
+    var box = make('div', 'inputContainer');
+    var input = control.querySelector('input, select');
+    if (input && !input.id) input.id = 'zooid-' + generateGuid({ compact: true });
+    box.appendChild(make('label', 'inputLabel', input ? { for: input.id } : null, label));
+    box.appendChild(control);
+    if (text) box.appendChild(make('div', 'fieldDescription', null, text));
+    return box;
+}
 
 // tabName
 // Names a sidebar entry in the viewer's language, or in English until the strings have loaded.
@@ -194,15 +272,12 @@ export function createZooidPage(view, opts) {
         onHide: pass(opts.onHide)
     });
     bag = createZooidShared(view, page.shared);
-    // Sets the heading over the tool, which is the tool's name by default.
-    bag.setPageTitle = function (text) { setToolTitle(view, text); };
     return { shared: bag, page: page };
 }
 
 // createZooidShared
 // Builds the helper bag a Zooid page uses. It is Stolon's bag for the Sync route, plus the config
-// readers, the thumbnail renderers, the save helpers, and the health banner. Loading it also checks the
-// plugin's health and shows its banner when the plugin cannot run.
+// readers, the thumbnail loader, and the save helpers.
 //
 // Inputs
 // view [HTMLElement]: The page the helpers work in.
@@ -255,51 +330,8 @@ export function createZooidShared(view, bag) {
     shared.localServerName = null;
 
     // Source images go through the plugin's ImageProxy endpoint, so the browser never calls another server.
-    // The image bytes are fetched with ApiClient, which keeps the session token in the
-    // Authorization header and out of the URL, and attached as an object URL once the row is in the DOM.
-    var thumbSeq = 0;
-
-    // scheduleProxyImage
-    // Loads a source image through the proxy into an image element that is already in the DOM, or soon
-    // will be. When the load fails, the image hides and the placeholder after it shows.
-    //
-    // Inputs
-    // imgId [string]: The id of the image element.
-    // id [string]: The item, person, or user to show.
-    // isUser [boolean]: Whether id is a user.
-    // maxHeight [number]: The tallest image to ask for, in pixels. Defaults to 80.
-    // serverKey [string]: The configured server that holds it. A row with none belongs to the first scan server.
-    shared.scheduleProxyImage = function (imgId, id, isUser, maxHeight, serverKey) {
-        var attempts = 0;
-        function tryLoad() {
-            var img = document.getElementById(imgId);
-            if (!img) {
-                // The caller inserts the rendered HTML in the same tick. Up to three deferred
-                // retries, each waiting a little longer, cover slower table renderers.
-                if (++attempts <= 3) setTimeout(tryLoad, 100 * attempts);
-                return;
-            }
-            var params = {
-                itemId: id,
-                user: isUser ? 'true' : 'false',
-                maxHeight: maxHeight || 80
-            };
-            if (serverKey) params.serverKey = serverKey;
-            var url = ApiClient.getUrl('Zooid/ImageProxy', params);
-            ApiClient.fetch({ url: url, type: 'GET' }).then(function (response) {
-                if (!response || !response.ok) throw new Error('image fetch failed');
-                return response.blob();
-            }).then(function (blob) {
-                var objectUrl = URL.createObjectURL(blob);
-                img.addEventListener('load', function () { URL.revokeObjectURL(objectUrl); }, { once: true });
-                img.src = objectUrl;
-            }).catch(function () {
-                img.classList.add('stolon-hidden');
-                if (img.nextElementSibling) img.nextElementSibling.classList.remove('stolon-hidden');
-            });
-        }
-        setTimeout(tryLoad, 0);
-    };
+    // The image bytes are fetched with ApiClient, which keeps the session token in the Authorization header and
+    // out of the URL.
 
     // proxyImage
     // Gives a table column the loader for a thumbnail that is read through this server's image proxy.
@@ -325,8 +357,7 @@ export function createZooidShared(view, bag) {
 
     // scanServers
     // Lists the connections that scan, in rank order. A connection scans when it is on, is accepted, has a
-    // Server URL, and pulls. A server with no Mode is a Pull server, matching the server side default.
-    // The mode arrives as the enum name or, from older writers, as its number, so both spellings count.
+    // Server URL, and pulls.
     //
     // Inputs
     // config [object]: The plugin configuration.
@@ -335,9 +366,7 @@ export function createZooidShared(view, bag) {
     // [object[]]: The servers that scan.
     shared.scanServers = function (config) {
         return ((config && config.Servers) || []).filter(function (s) {
-            if (!s || s.IsEnabled === false || !shared.isConnected(s)) return false;
-            var mode = s.Mode === undefined || s.Mode === null || s.Mode === '' ? 'Pull' : s.Mode;
-            return mode === 'Pull' || mode === 'Sync' || mode === 0 || mode === 2;
+            return !!s && s.IsEnabled !== false && shared.isConnected(s) && pulls(s);
         });
     };
 

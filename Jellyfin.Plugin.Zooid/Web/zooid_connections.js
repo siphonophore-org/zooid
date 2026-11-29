@@ -4,38 +4,11 @@
 
 import * as zooidModule from './configurationpage?name=zooid_shared.js';
 
-// The names of the enums the page reads and writes, in their numeric order.
-export var DIRECTIONS = ['Pull', 'Push', 'Sync'];
-export var READER_RATINGS = ['None', 'Low', 'Medium', 'High'];
+// The names of the choices the mapping cards offer, in the order they list them.
 export var SPLIT_RULES = ['Balanced', 'FillInOrder'];
 export var VERSION_RULES = ['HighestQuality', 'Smallest', 'Newest', 'Ranked', 'KeepWhatIHave'];
 
-// enumName
-// Reads an enum the config holds as its name or its number.
-//
-// Inputs
-// value [string|number]: The stored value.
-// names [string[]]: The enum's names, in numeric order.
-// fallback [string]: The name for a value that is neither.
-//
-// Output
-// [string]: The name.
-export function enumName(value, names, fallback) {
-    if (typeof value === 'number' && names[value]) return names[value];
-    return names.indexOf(value) >= 0 ? value : fallback;
-}
-
-// idKey
-// Writes an id the one way, without dashes and in lowercase, so two spellings of one id match.
-//
-// Inputs
-// id [string]: The id.
-//
-// Output
-// [string]: The id as a key.
-export function idKey(id) {
-    return String(id || '').replace(/-/g, '').toLowerCase();
-}
+var idKey = zooidModule.idKey;
 
 // connectionsOf
 // Lists the server entries this server accepted, in rank order.
@@ -83,8 +56,8 @@ export function mappingRows(mappings) {
             IsEnabled: m.IsEnabled !== false,
             LocalFolders: local,
             SourceFolders: source,
-            SplitRule: enumName(m.SplitRule, SPLIT_RULES, 'Balanced'),
-            VersionRule: enumName(m.VersionRule, VERSION_RULES, 'HighestQuality'),
+            SplitRule: m.SplitRule || 'Balanced',
+            VersionRule: m.VersionRule || 'HighestQuality',
             VersionsPerTitle: String(m.VersionsPerTitle || 0),
             StoredSourceLibraryId: m.SourceLibraryId || ''
         });
@@ -132,8 +105,8 @@ export function mappingsToSave(rows, theirs, locals) {
         mapping.LocalLibraryName = local ? local.Name : (row.LocalLibraryName || '');
         mapping.LocalRootPath = folders[0] || (local && (local.Locations || [])[0]) || '';
         mapping.SplitRootPaths = folders.length > 1 ? folders.slice(1) : null;
-        mapping.SplitRule = enumName(row.SplitRule, SPLIT_RULES, 'Balanced');
-        mapping.VersionRule = enumName(row.VersionRule, VERSION_RULES, 'HighestQuality');
+        mapping.SplitRule = row.SplitRule || 'Balanced';
+        mapping.VersionRule = row.VersionRule || 'HighestQuality';
         mapping.VersionsPerTitle = Math.min(5, Math.max(0, parseInt(row.VersionsPerTitle, 10) || 0));
         if (moved) {
             mapping.FilteredItems = [];
@@ -226,25 +199,7 @@ export default function (view) {
         return make('div', 'fieldDescription', null, text);
     }
 
-    // labeled
-    // Puts a label over a component that has none of its own, and its description under it.
-    //
-    // Inputs
-    // label [string]: The label.
-    // control [HTMLElement]: The component's element.
-    // text [string]: The description, or nothing.
-    //
-    // Output
-    // [HTMLElement]: The field.
-    function labeled(label, control, text) {
-        var box = make('div', 'inputContainer');
-        var input = control.querySelector('input, select');
-        if (input && !input.id) input.id = 'zooid-' + zooidModule.generateGuid({ compact: true });
-        box.appendChild(make('label', 'inputLabel', input ? { for: input.id } : null, label));
-        box.appendChild(control);
-        if (text) box.appendChild(help(text));
-        return box;
-    }
+    var labeled = zooidModule.labeled;
 
     // actionButton
     // Builds a button for an action in a section, with the status line it reports on beside it.
@@ -343,9 +298,7 @@ export default function (view) {
     // [boolean]: Whether this server is a holder.
     function isHolder(cfg) {
         if (!cfg || !(cfg.PoolSharePercent > 0)) return false;
-        var sizing = cfg.LinkCacheSizing;
-        if (sizing === null || sizing === undefined) return cfg.LinkCacheSizeGb > 0;
-        return sizing !== 'Off' && sizing !== 0;
+        return !!cfg.LinkCacheSizing && cfg.LinkCacheSizing !== 'Off';
     }
 
     // renderCards
@@ -786,15 +739,15 @@ export default function (view) {
                     return false;
                 });
             },
-            onDelete: function (close) { cut(server, close); },
+            onDelete: function (close) { disconnect(server, close); },
             onClose: function () { if (editor === handle) editor = null; }
         });
         editor = handle;
     }
 
     // cut
-    // Asks first, then cuts a connection. The server forgets its rows.
-    function cut(server, close) {
+    // Asks first, then disconnects a connection. The server forgets its rows.
+    function disconnect(server, close) {
         var name = shared.serverDisplayName(server);
         zooidModule.confirmDialog(tr('ConfirmDisconnectDetail'), { title: format('TitleDisconnect', name), confirmText: tr('Disconnect'), destructive: true }).then(function (confirmed) {
             if (!confirmed) return;
@@ -809,7 +762,7 @@ export default function (view) {
     }
 
     // block
-    // Asks first, then blocks a connection's server, which cuts it.
+    // Asks first, then blocks a connection's server, which disconnects it.
     function block(server, handle) {
         var name = shared.serverDisplayName(server);
         zooidModule.confirmDialog(tr('ConfirmBlockDetail'), { title: format('TitleBlock', name), confirmText: tr('ButtonBlock'), destructive: true }).then(function (confirmed) {
@@ -847,7 +800,7 @@ export default function (view) {
                 { value: 'Push', name: tr('ModePush'), text: tr('HelpModePush') },
                 { value: 'Sync', name: tr('TabSync'), text: tr('HelpModeSync') }
             ],
-            value: enumName(server.Mode, DIRECTIONS, 'Pull'),
+            value: zooidModule.modeOf(server),
             onChange: reflectDirection
         });
         general.content.appendChild(direction.element);
@@ -870,7 +823,7 @@ export default function (view) {
             label: tr('LabelReaderRating'),
             help: tr('HelpReaderRating'),
             options: [['None', 'None'], ['Low', 'RatingLow'], ['Medium', 'RatingMedium'], ['High', 'RatingHigh']].map(function (pair) { return { value: pair[0], text: tr(pair[1]) }; }),
-            value: enumName(server.ReaderRating, READER_RATINGS, 'Medium')
+            value: server.ReaderRating || 'Medium'
         });
         general.content.appendChild(rating.element);
         var playsAs = zooidModule.createUserSelector({ value: server.PlaysAsUserId || '', includeEmptyOption: true, emptyLabel: tr('Default'), fetchUsers: fetchUsers });

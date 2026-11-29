@@ -65,7 +65,7 @@ Explain what you would change, why, and what it risks. Wait for an answer before
 | `Jellyfin.Plugin.Zooid/` | The plugin source. |
 | `Jellyfin.Plugin.Zooid/Web/` | The dashboard pages, as HTML, JS, and CSS. |
 | `Jellyfin.Plugin.Zooid/Localization/` | The plugin's own strings, in `en-us.json`. |
-| `Jellyfin.Plugin.Zooid.Tests/` | Unit tests and the API integration suite. |
+| `Jellyfin.Plugin.Zooid.Tests/` | The unit, store, controller, and page tests. |
 | `tools/integration/` | The Docker pool and matrix that run real Jellyfin servers. |
 | `docs/` | The documentation site, built with MkDocs. |
 | `build.yaml` | The version, the artifacts, and the release notes. |

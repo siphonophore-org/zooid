@@ -131,14 +131,14 @@ One sentence on what the route does and who calls it.
 List settings as bullets in the order the page shows them. Start each with the label in bold and follow it with a verb.
 
 ```markdown
-* **Play count** syncs how many times each item was played.
+* **Detect updated files** downloads a file again when its size changes on the source.
 ```
 
 When a page has many settings with defaults, use a table instead.
 
 | Setting | What it does | Default |
 | :--- | :--- | :--- |
-| **Play count** | Syncs how many times each item was played | On |
+| **Detect updated files** | Downloads a file again when its size changes on the source | On |
 
 Table cells have no closing period. Keep them to one sentence.
 

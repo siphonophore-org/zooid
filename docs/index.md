@@ -13,7 +13,7 @@ Zooid runs on every server in the pool. Two servers connect with a one time join
 
 Each server decides what each connection may read. It offers chosen libraries to each connection, and the connection's reads, plays, and downloads show under one local user, its **Plays as** user. A server is a **Server**, with users that play and sync, or a **Depot**, with no users, that stores files and ships them.
 
-The reading server maps the offered libraries to its own libraries and paths, and two scheduled tasks, **Sync Content** and **Sync Information**, do the syncing. Content is matched by file path under each mapped library's root folder, so the plugin can track what to download, update, or remove. A library mapping can split a library across several paths, and picks between different versions of a title by its version rule. Every copied file is checked against the source's piece list. See [Content](Content.md).
+The reading server maps the offered libraries to its own libraries and paths, and two scheduled tasks, **Sync content** and **Sync information**, do the syncing. Content is matched by file path under each mapped library's root folder, so the plugin can track what to download, update, or remove. A library mapping can split a library across several paths, and picks between different versions of a title by its version rule. Every copied file is checked against the source's piece list. See [Content](Content.md).
 
 A connection set to **Push** or **Sync** is told about changes as they happen, such as a metadata edit, a person edit, or a file added to a library. It pulls each change once it settles, after 60 seconds by default, as set by **Send changes after (seconds)**. The scheduled tasks remain the safety net. See [Live Changes](LiveChanges.md).
 
