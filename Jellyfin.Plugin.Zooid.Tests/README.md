@@ -42,6 +42,7 @@ Each test file sits in the folder that mirrors the source file it tests, so `Jel
 | `ScriptedHandler` | An `HttpMessageHandler` that answers in sequence |
 | `InterfaceStub` | A large Jellyfin interface, recording every call |
 | `ManualTimeProvider` | A clock the test moves by hand |
+| `ActivityLogStub` | Jellyfin's activity log, read back by `ActivityFeed` |
 | `NoLinks` | A link registry in which no path is a link |
 
 ### Cross Checks

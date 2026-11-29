@@ -94,7 +94,7 @@ Write fakes by hand and share them.
 | :--- | :--- |
 | `FakeConfigManager` | The plugin configuration |
 | `FakeClientFactory` | The factory that builds a `SourceServerClient` |
-| `StubHandler` | An `HttpMessageHandler` that answers from a table |
+| `StubHandler` | An `HttpMessageHandler` that answers from a function |
 | `ScriptedHandler` | An `HttpMessageHandler` that answers in sequence |
 | `ManualTimeProvider` | The clock, moved by the test |
 | `InterfaceStub` | Any interface a test needs but does not exercise |
