@@ -4,7 +4,7 @@ This page walks through a first setup, from opening the Zooid page to the first 
 
 ## The Zooid Page
 
-Open **Zooid** from the dashboard menu. Zooid is one page with a sidebar of tools, and it opens on the **Dashboard**. The button at the top of the sidebar folds it to its icons. A tool with nothing to show is left out of the sidebar, and joins it as soon as it has something.
+Open **Zooid** from the dashboard menu. Zooid is one page with a sidebar of tools, and it opens on the **Dashboard**. The button at the top of the sidebar folds it to its icons. A tool with nothing to show is left out of the sidebar, and joins it as soon as it has something. The sidebar stays in view under Jellyfin's top bar while a tool scrolls, and scrolls on its own when the window is too short for every tool.
 
 | Tool | What it holds | Shows while |
 | :--- | :--- | :--- |
@@ -19,7 +19,7 @@ Open **Zooid** from the dashboard menu. Zooid is one page with a sidebar of tool
 | **Settings** | This server, bandwidth, processing, and one section for each sync type | Always |
 | **Troubleshooting** | Resets that forget Zooid's tracking, and a new identity for this server | Always |
 
-On a phone the sidebar is hidden. The heading over the tool becomes a title menu that lists every tool.
+On a phone the sidebar is hidden. The heading over the tool becomes a title menu that lists every tool, and it stays in view while the tool scrolls.
 
 A sync item's details open in a sidecar that slides in from the trailing edge of the page. Its header and buttons stay in place while its body scrolls. Every confirmation is a small dialog whose title names the action and its target, such as "Disconnect source-a".
 
