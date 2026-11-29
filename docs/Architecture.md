@@ -89,6 +89,8 @@ A server's `Role` is `Server` or `Depot`. A depot is a server with no users that
 
 A save from a page goes through Jellyfin's plugin configuration route to `Plugin.UpdateConfiguration`. A save from the plugin goes through `Services/Configuration/PluginConfigurationManager`, under the same `ConfigurationSaveLock`.
 
+Every save writes the file through `Services/Configuration/SettingsFile`, which writes beside the file, reads it back, and only then moves it into place. Jellyfin starts a plugin from defaults when its file does not read, and saves those over it, so a file cut short or holding a character XML cannot read would lose every connection. Kept text is saved in this file too, as a run failure's reason, so its mark is U+E000, which XML can hold.
+
 ## Connections
 
 The classes live in `Services/Connections/`. The operator routes are on `ConnectionsController`, and the routes other servers call are on `ConnectController`.

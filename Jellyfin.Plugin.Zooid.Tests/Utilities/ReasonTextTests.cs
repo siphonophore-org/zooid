@@ -119,10 +119,10 @@ public sealed class ReasonTextTests
     /// False: odd text would throw or read as a key.
     /// </summary>
     [Theory]
-    [InlineData("\u0001not json")]
-    [InlineData("\u0001[]")]
-    [InlineData("\u0001[\"has space\"]")]
-    [InlineData("\u0001[\"9Key\"]")]
+    [InlineData("\uE000not json")]
+    [InlineData("\uE000[]")]
+    [InlineData("\uE000[\"has space\"]")]
+    [InlineData("\uE000[\"9Key\"]")]
     public void Read_Malformed_ReadsAsItIs(string text)
     {
         Assert.Equal(text, ReasonText.English(text));
@@ -141,4 +141,18 @@ public sealed class ReasonTextTests
         Assert.Throws<ArgumentNullException>(() => ReasonText.Of((Exception)null!));
         Assert.Throws<ArgumentNullException>(() => ReasonText.Join(null!));
     }
+
+    /// <summary>
+    /// Kept text holds only characters XML can hold, nested values and lists included.
+    /// True: a reason kept in the settings file reads back at the next start.
+    /// False: the file does not read and Jellyfin starts the plugin from defaults.
+    /// </summary>
+    [Fact]
+    public void Of_IsValidXml()
+    {
+        var kept = ReasonText.Join(new[] { ReasonText.Of("RunNoServerReachable"), ReasonText.Of("LinkNotAllowedFor", ReasonText.Of("ReasonNoDetail")) });
+
+        Assert.Equal(kept, System.Xml.XmlConvert.VerifyXmlChars(kept));
+    }
+
 }

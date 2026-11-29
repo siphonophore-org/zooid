@@ -25,6 +25,9 @@ public sealed class Plugin : PluginBase<Plugin, PluginConfiguration>
     /// </summary>
     public const string SecretsName = "Jellyfin.Plugin.Zooid";
 
+    // Set before the base constructor runs, which saves the settings.
+    private readonly object _fileLock = new();
+
     private readonly ILogger<Plugin> _logger;
 
     /// <summary>
@@ -98,6 +101,19 @@ public sealed class Plugin : PluginBase<Plugin, PluginConfiguration>
         lock (Services.Configuration.ConfigurationSaveLock.Sync)
         {
             base.UpdateConfiguration(configuration);
+        }
+    }
+
+    /// <summary>
+    /// Writes the settings file whole or not at all, so a save cut short or unreadable never costs the saved settings.
+    /// </summary>
+    /// <param name="config">The settings to save.</param>
+    public override void SaveConfiguration(PluginConfiguration config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        lock (_fileLock)
+        {
+            Services.Configuration.SettingsFile.Save(XmlSerializer, config, ConfigurationFilePath);
         }
     }
 

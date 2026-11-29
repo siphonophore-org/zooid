@@ -105,7 +105,7 @@ Write fakes by hand and share them.
 
 * Keep each fake in `Fakes/`, one per file, with a header comment like any other class.
 * Never copy a fake into a test file. Extend the shared one.
-* A fake records what it was asked so the test can assert on it.
+* A fake records what it was asked so the test can assert on it. A handler the code calls in parallel records under a lock, since a plain `List` can lose an entry.
 
 ```bash
 dotnet test

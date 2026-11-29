@@ -42,7 +42,13 @@ public sealed class VouchCollectorTests : IDisposable
         _handler = new StubHandler(request =>
         {
             var host = request.RequestUri!.Host;
-            _asked.Add(host);
+
+            // Sources are asked in parallel.
+            lock (_asked)
+            {
+                _asked.Add(host);
+            }
+
             Assert.Equal(SourceServerClient.VouchPath, request.RequestUri.AbsolutePath);
             return _answers.TryGetValue(host, out var answer) ? answer() : new HttpResponseMessage(HttpStatusCode.NotFound);
         });

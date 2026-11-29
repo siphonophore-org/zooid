@@ -15,8 +15,9 @@ namespace Jellyfin.Plugin.Zooid.Utilities;
 /// </summary>
 public static class ReasonText
 {
-    // Marks kept text as a key and its values, written as a JSON array after the mark.
-    private const char Mark = '\u0001';
+    // Marks kept text as a key and its values, written as a JSON array after the mark. It is a private use
+    // character, which XML can hold, since kept text is saved in the settings file as well as the database.
+    private const char Mark = '';
 
     // The key of several reasons kept together, which reads as each of them in turn.
     private const string ListKey = "ReasonList";

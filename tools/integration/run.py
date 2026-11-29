@@ -1064,6 +1064,36 @@ def restart_container(name, api):
     time.sleep(6)
 
 
+def scenario_restart_keeps_failed_scan(creds, apis):
+    """A restart after a scan that could reach no server keeps every connection and the failure the scan recorded."""
+    api = apis["source-b"]
+    configure_server(creds, api, "source-b", ["local", "source-a"], EnableContentSync=True)
+    config = plugin_config(api)
+    before = sorted(n for n in (name_of(creds, s) for s in config.get("Servers", [])) if n)
+    urls = {s["Key"]: s["Url"] for s in config["Servers"]}
+    for entry in config["Servers"]:
+        entry["Url"] = "http://" + entry["Url"].split("//", 1)[1].split(":", 1)[0] + ":1"
+    save_plugin_config(api, config)
+    try:
+        run_task(api, "ZooidUpdateTables")
+        failures = plugin_config(api).get("LastRunFailures", [])
+        expect(any(f.get("Reason", "").startswith("\ue000") for f in failures), f"the scan records why it failed as text read in each language ({failures[:1]})")
+    finally:
+        config = plugin_config(api)
+        for entry in config["Servers"]:
+            entry["Url"] = urls.get(entry["Key"], entry["Url"])
+        save_plugin_config(api, config)
+
+    restart_container("source-b", api)
+    after = plugin_config(api)
+    expect(sorted(n for n in (name_of(creds, s) for s in after.get("Servers", [])) if n) == before, f"source-b keeps every connection across the restart ({before})")
+    expect(after.get("LastRunFailures"), "the failure it recorded is still there")
+    run_task(api, "ZooidUpdateTables")
+    key = entry_of(plugin_config(apis["local"]), creds, "source-b")["Key"]
+    check = apis["local"].post("/Zooid/Hints/CheckPeer", {"ServerKey": key}, expect=200)[1]
+    expect(check.get("Reachable") and check.get("Compatible"), f"local still reaches source-b after its restart ({check})")
+
+
 def scenario_peer_endpoint_auth(creds, apis):
     """Operator routes sit behind Jellyfin's own authentication and need an administrator, while peer routes take only a call signed by a connected server, whatever token it carries."""
     local = apis["local"]
@@ -3990,6 +4020,7 @@ SCENARIOS = [
     ("links: hostile requests are refused", scenario_link_hostile),
     ("links: a source that is down", scenario_link_source_down),
     ("links: restarts keep links working", scenario_link_restarts),
+    ("connections: a restart after a failed scan keeps every connection", scenario_restart_keeps_failed_scan),
     ("links: a rename on the source moves the link", scenario_link_rename),
     ("links: a removed film takes its link", scenario_link_deleted),
     ("links: two files differing only by extension", scenario_link_collision),
