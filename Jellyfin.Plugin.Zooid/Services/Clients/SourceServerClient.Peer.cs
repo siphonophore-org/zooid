@@ -17,7 +17,7 @@ namespace Jellyfin.Plugin.Zooid.Services.Clients;
 /// </summary>
 public partial class SourceServerClient
 {
-    /// <summary>The route a source answers on whether a server is one of its connections.</summary>
+    /// <summary>The route a source gives a connection its vouch on.</summary>
     public const string VouchPath = "/Zooid/Peer/Vouch";
 
     /// <summary>
@@ -52,23 +52,21 @@ public partial class SourceServerClient
     }
 
     /// <summary>
-    /// Asks the connected server whether another server is one of its connections, so this server names its titles only to them.
+    /// Asks the connected server for its vouch that this server is its connection, which this server shows holders to read that server's titles.
     /// </summary>
-    /// <param name="serverId">The server ID of the server to ask about.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
-    /// <returns><c>true</c> when that server is an accepted connection that is on there.</returns>
-    /// <exception cref="HttpRequestException">The server refused or failed.</exception>
-    public virtual async Task<bool> VouchAsync(string serverId, CancellationToken cancellationToken = default)
+    /// <returns>The vouch, as the server gave it.</returns>
+    /// <exception cref="HttpRequestException">The server refused, failed, or gave no vouch.</exception>
+    public virtual async Task<string> GetVouchAsync(CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrEmpty(serverId);
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var (status, parsed, body) = await PeerRequestAsync<PeerVouch>(HttpMethod.Get, VouchPath + "?serverId=" + Uri.EscapeDataString(serverId), null, cancellationToken).ConfigureAwait(false);
-        if (status is < 200 or >= 300 || parsed is null)
+        var (status, parsed, body) = await PeerRequestAsync<PeerVouch>(HttpMethod.Get, VouchPath, null, cancellationToken).ConfigureAwait(false);
+        if (status is < 200 or >= 300 || string.IsNullOrEmpty(parsed?.Vouch))
         {
             throw new ReasonHttpException(TranslationKeys.PeerAnsweredTo, (System.Net.HttpStatusCode)status, status, "vouch", ReasonText.FromBody(body));
         }
 
-        return parsed.Connected;
+        return parsed.Vouch;
     }
 
     /// <summary>

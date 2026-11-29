@@ -113,7 +113,7 @@ public sealed class ConfigurationControllerPoolTests : IDisposable
         var handler = new StubHandler(request => request.RequestUri!.Host == "depot"
             ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new PoolHoldings { PoolBytes = 500, UsedBytes = 120 }), Encoding.UTF8, "application/json") }
             : new HttpResponseMessage(HttpStatusCode.NotFound));
-        var book = new HoldingsBook(_harness.Config, new LinkStubClientFactory(handler), NullLogger<HoldingsBook>.Instance);
+        var book = new HoldingsBook(_harness.Config, new LinkStubClientFactory(handler), new VouchCollector(_harness.Config, new LinkStubClientFactory(handler), _harness.Identity, TimeProvider.System, NullLogger<VouchCollector>.Instance), NullLogger<HoldingsBook>.Instance);
         await book.RefreshAsync(CancellationToken.None);
 
         var page = Assert.IsType<Siphonophore.Stolon.PagedResult<PoolSpaceRow>>(_harness.Configuration().GetPoolSpace(_cache, book, _harness.Identity, _harness.Host).Value);

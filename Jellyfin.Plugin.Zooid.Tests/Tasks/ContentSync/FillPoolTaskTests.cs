@@ -33,12 +33,12 @@ public sealed class FillPoolTaskTests : IDisposable
         var cache = new LinkCache(_harness.Config, Path.Combine(_harness.TempDir, LinkCache.DefaultFolder), NullLogger<LinkCache>.Instance, () => DateTime.UtcNow);
         var allowance = new PoolAllowance(Path.Combine(_harness.TempDir, PoolAllowance.FileName), _harness.Config, time, NullLogger<PoolAllowance>.Instance);
         var filler = new PoolFiller(_harness.Config, clients, cache, allowance, new LinkSessions(), time, NullLogger<PoolFiller>.Instance);
-        var runner = new DepotRunner(_harness.Config, _harness.Content, clients, cache, new HoldingsBook(_harness.Config, clients, NullLogger<HoldingsBook>.Instance), filler, _harness.Identity, time, NullLogger<DepotRunner>.Instance);
+        var runner = new DepotRunner(_harness.Config, _harness.Content, clients, cache, new HoldingsBook(_harness.Config, clients, new VouchCollector(_harness.Config, clients, _harness.Identity, TimeProvider.System, NullLogger<VouchCollector>.Instance), NullLogger<HoldingsBook>.Instance), filler, _harness.Identity, time, NullLogger<DepotRunner>.Instance);
         return new FillPoolTask(_harness.Config, runner);
     }
 
     /// <summary>
-    /// With content sync on the step reads the connections' holdings, and with it off it asks nobody.
+    /// With content sync on the step gathers its source's vouch and reads the connections' holdings, and with it off it asks nobody.
     /// True: the pool runs as part of Sync content and stays quiet while content sync is off.
     /// False: a server with content sync off would still call its connections.
     /// </summary>
@@ -52,7 +52,7 @@ public sealed class FillPoolTaskTests : IDisposable
 
         await Task().ExecuteAsync(new TaskProgress(), CancellationToken.None);
 
-        Assert.Equal(on ? 1 : 0, _handler.Requests.Count);
+        Assert.Equal(on ? 2 : 0, _handler.Requests.Count);
     }
 
     /// <summary>

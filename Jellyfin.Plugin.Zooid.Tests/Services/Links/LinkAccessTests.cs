@@ -275,7 +275,7 @@ public sealed class LinkAccessTests
         var factory = new LinkStubClientFactory(handler);
         var access = Access(factory, new LinkHealth(), source, holder);
         var config = new FakeConfigManager(new PluginConfiguration { Servers = { source, holder } });
-        var book = new Jellyfin.Plugin.Zooid.Services.Depots.HoldingsBook(config, factory, NullLogger<Jellyfin.Plugin.Zooid.Services.Depots.HoldingsBook>.Instance);
+        var book = new Jellyfin.Plugin.Zooid.Services.Depots.HoldingsBook(config, factory, new Jellyfin.Plugin.Zooid.Services.Depots.VouchCollector(config, factory, TestIdentity.Create(), TimeProvider.System, NullLogger<Jellyfin.Plugin.Zooid.Services.Depots.VouchCollector>.Instance), NullLogger<Jellyfin.Plugin.Zooid.Services.Depots.HoldingsBook>.Instance);
         await book.RefreshAsync(CancellationToken.None);
         access.Holdings = book;
         return (access, handler);

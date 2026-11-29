@@ -1,10 +1,10 @@
 namespace Jellyfin.Plugin.Zooid.Models.Peer;
 
 /// <summary>
-/// A source's answer to whether a server is one of its connections, so a holder names that source's titles only to the source's own connections.
+/// A source's signed vouch that the server asking is its connection, which that server shows a holder to read the source's titles.
 /// </summary>
 public class PeerVouch
 {
-    /// <summary>Gets or sets a value indicating whether the server is an accepted connection that is on.</summary>
-    public bool Connected { get; set; }
+    /// <summary>Gets or sets the vouch, as text.</summary>
+    public string Vouch { get; set; } = string.Empty;
 }

@@ -475,23 +475,20 @@ A caller this server does not list as Pull or Sync gets empty lists and the revi
 | :--- | :--- |
 | `200` | What this server wants |
 
-### GET /zooid/peer/vouch?serverid={id}
+### GET /zooid/peer/vouch
 
-Says whether a server is an accepted connection that is on here. A holder calls it on each source a holdings caller names, so it names this server's titles only to this server's own connections. See [GET /zooid/depot/holdings](#get-zooiddepotholdingssourcesids).
-
-* `serverId` is the server ID of the holdings caller.
+Gives the caller a vouch that it is an accepted connection that is on here. The caller shows it to holders in [POST /zooid/depot/holdings](#post-zooiddepotholdings), so they name this server's titles only to this server's own connections. A vouch is only ever about the caller, so the route tells nobody which other servers this one is connected to.
 
 ```json
-{ "Connected": true }
+{ "Vouch": "1793534400.Xq3vN8…" }
 ```
 
-The answer is signed, so only a connection may ask.
+The vouch is `{expires}.{signature}`. `expires` is a Unix time in seconds, one hour from the answer. `signature` is this server's signature, in base64url, over `zooid/vouch/1`, this server's ID, the caller's ID, and `expires`, each on its own line. The caller keeps it until 10 minutes before it runs out, then asks again. The answer is signed.
 
 | Status | Meaning |
 | :--- | :--- |
-| `200` | Whether the server is a connection here |
-| `400` | `serverId` is missing. The body says "A server ID is required." |
-| `403` | The request was not signed by a connection |
+| `200` | The vouch |
+| `403` | The request was not signed by an accepted connection that is on |
 
 ### POST /zooid/peer/lookup
 
@@ -924,17 +921,21 @@ Every user of this server counts. An item is answered only when it is a file in 
 
 A connection reads a holder's pool cache through these routes. They are signed, and answer only an accepted connection that is on. Every server calls the holdings route on each of its connections in every **Sync content** run, so a play can find a holder. See [Depots](Depots.md).
 
-### GET /zooid/depot/holdings?sources={ids}
+### POST /zooid/depot/holdings
 
-Answers what this server's pool cache holds from the sources the caller is connected to. The caller's **Sync content** calls it. A caller that cannot read it keeps what this server last answered.
+Answers what this server's pool cache holds from the caller and from the sources that vouch for the caller. The caller's **Sync content** calls it. A caller that cannot read it keeps what this server last answered.
 
-* `sources` lists the server IDs of the caller's connections that are on, joined by commas. Only the first 200 count. It may be left out.
+```json
+{
+  "Vouches": [
+    { "ServerId": "k7q2m4xwz5r3b6n2c4d5e6f7g2h3j4k5", "Vouch": "1793534400.Xq3vN8…" }
+  ]
+}
+```
 
-A title or file is named only when its source is the caller itself, or a source in `sources` that vouches for the caller. A source vouches when it is an accepted connection that is on here, and its [`GET /zooid/peer/vouch`](#get-zooidpeervouchserveridid) says the caller is its connection. A title from any other source is left out of `Titles` and `Linkable`. A server that links a title is connected to its source, so every title it could plan or play is named.
+* `Vouches` holds one vouch from each source the caller pulls content from, as that source gave it through [GET /zooid/peer/vouch](#get-zooidpeervouch). Only the first 200 count, and the body may be at most 256 KB. The body may be left out.
 
-* Only the named sources this pool cache holds titles from are asked, up to 8 at once, each for at most 10 seconds.
-* Each source's answer for the caller, yes or no, is kept for 10 minutes.
-* A source that cannot be asked counts as no for that request, and is asked again on the next.
+A title or file is named only when its source is the caller itself, or a source whose vouch holds. A vouch holds when its source is an accepted connection that is on here, the signature checks with that source's signing key, it is about the caller, and it has not run out. A title from any other source is left out of `Titles` and `Linkable`. This server calls no source to answer. A server that links a title pulls from its source, so every title it could plan or play is named.
 
 ```json
 {
@@ -965,6 +966,7 @@ The answer is signed.
 | :--- | :--- |
 | `200` | The holdings |
 | `403` | The caller is not an accepted connection that is on |
+| `413` | The body is larger than 256 KB |
 | `404` | This server has no pool share, its link cache is off, or no Sync content run has set the pool up yet |
 | `503` | The pool cache's storage is offline |
 

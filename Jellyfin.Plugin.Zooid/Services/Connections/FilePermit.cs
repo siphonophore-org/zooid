@@ -55,9 +55,7 @@ public static class FilePermit
             return false;
         }
 
-        var signature = permit![(dot + 1)..].Replace('-', '+').Replace('_', '/');
-        signature = signature.PadRight(signature.Length + ((4 - (signature.Length % 4)) % 4), '=');
-        return IdentityKeys.Verify(issuerSigningKey, Text(issuerId, forServerId, fileId, expires), signature);
+        return IdentityKeys.Verify(issuerSigningKey, Text(issuerId, forServerId, fileId, expires), RequestSignature.FromBase64Url(permit![(dot + 1)..]));
     }
 
     private static byte[] Text(string issuerId, string forServerId, string fileId, long expires) =>

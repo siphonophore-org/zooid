@@ -146,4 +146,16 @@ public static class RequestSignature
     /// <returns>The text.</returns>
     public static string Base64Url(ReadOnlySpan<byte> data) =>
         Convert.ToBase64String(data).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    /// <summary>
+    /// Turns base64url text with no padding back into padded base64.
+    /// </summary>
+    /// <param name="text">The base64url text.</param>
+    /// <returns>The same bytes as base64.</returns>
+    public static string FromBase64Url(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var base64 = text.Replace('-', '+').Replace('_', '/');
+        return base64.PadRight(base64.Length + ((4 - (base64.Length % 4)) % 4), '=');
+    }
 }

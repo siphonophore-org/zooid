@@ -1,3 +1,5 @@
+using System;
+using System.Linq;
 using Jellyfin.Plugin.Zooid.Services.Connections;
 using Xunit;
 
@@ -88,5 +90,26 @@ public class RequestSignatureTests
     public void Verify_Missing_Fails()
     {
         Assert.False(RequestSignature.Verify(Key, "x", null));
+    }
+
+    /// <summary>
+    /// Base64url text with no padding turns back into the base64 of the same bytes, for every length.
+    /// True: a signature carried in a URL can be checked.
+    /// False: a permit or vouch whose signature needs padding would never pass.
+    /// </summary>
+    /// <param name="length">How many bytes are encoded.</param>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(64)]
+    public void FromBase64Url_RoundTrips(int length)
+    {
+        var bytes = Enumerable.Range(0, length).Select(i => (byte)(250 - i)).ToArray();
+
+        var back = RequestSignature.FromBase64Url(RequestSignature.Base64Url(bytes));
+
+        Assert.Equal(bytes, Convert.FromBase64String(back));
     }
 }

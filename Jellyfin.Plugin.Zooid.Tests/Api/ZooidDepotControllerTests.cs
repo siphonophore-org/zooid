@@ -27,7 +27,7 @@ namespace Jellyfin.Plugin.Zooid.Tests.Api;
 
 /// <summary>
 /// The depot routes answer only accepted connections that are on, report the pool cache as it is, name a source's titles
-/// only when that source vouches for the caller, and serve a pool file with ranges and a validator, counted against
+/// only when the caller shows that source's signed vouch, and serve a pool file with ranges and a validator, counted against
 /// Monthly data and the connection's stream limits here.
 /// </summary>
 public sealed class ZooidDepotControllerTests : IDisposable
@@ -42,8 +42,6 @@ public sealed class ZooidDepotControllerTests : IDisposable
     private readonly SourceServer _peer;
     private readonly ServerIdentity _source = TestIdentity.Create().Get();
     private readonly string _sourceId;
-    private readonly SourceVouches _vouches;
-    private Func<HttpResponseMessage> _vouch = () => ControllerTestHarness.Json("{\"Connected\":true}");
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ZooidDepotControllerTests"/> class, with a connected peer and an online pool that holds one file.
@@ -65,18 +63,25 @@ public sealed class ZooidDepotControllerTests : IDisposable
         File.WriteAllBytes(pool.PartPathFor(FileId), new byte[] { 1, 2, 3, 4, 5 });
         Assert.True(pool.Complete(new PoolEntry { FileId = FileId, TitleId = "SRC|/films/A", FromServerId = _sourceId, SourceItemId = "item1", Size = 5, Extension = ".mkv", FilledUtc = DateTime.UtcNow }));
         _allowance = new PoolAllowance(Path.Combine(_harness.TempDir, PoolAllowance.FileName), _harness.Config, _time, NullLogger<PoolAllowance>.Instance);
-        _vouches = new SourceVouches(_harness.Config, _harness.Clients, _time, NullLogger<SourceVouches>.Instance);
-        _harness.Peer = request => request.RequestUri!.AbsolutePath == SourceServerClient.VouchPath ? _vouch() : new HttpResponseMessage(HttpStatusCode.NotFound);
+        _harness.Peer = _ => new HttpResponseMessage(HttpStatusCode.NotFound);
     }
 
     /// <inheritdoc />
     public void Dispose() => _harness.Dispose();
 
     private ZooidDepotController Controller(string? signedBy = ControllerTestHarness.PeerId)
-        => _harness.Signed(new ZooidDepotController(_harness.Config, _cache, _allowance, _sessions, _time, _vouches), signedBy);
+        => _harness.Signed(new ZooidDepotController(_harness.Config, _cache, _allowance, _sessions, _time), signedBy);
 
     private string Permit(string? forServerId = ControllerTestHarness.PeerId, string fileId = FileId)
         => FilePermit.Make(_source, forServerId!, fileId, _time.GetUtcNow());
+
+    private HoldingsVouch Vouch(ServerIdentity? issuer = null, string about = ControllerTestHarness.PeerId, DateTimeOffset? at = null)
+    {
+        issuer ??= _source;
+        return new HoldingsVouch { ServerId = PublicIdentity.Of(issuer).ServerId, Vouch = ConnectionVouch.Make(issuer, about, at ?? _time.GetUtcNow()) };
+    }
+
+    private static HoldingsRequest With(params HoldingsVouch[] vouches) => new() { Vouches = vouches.ToList() };
 
     private static int Status(IActionResult result) => Assert.IsAssignableFrom<IStatusCodeActionResult>(result).StatusCode ?? 200;
 
@@ -86,9 +91,9 @@ public sealed class ZooidDepotControllerTests : IDisposable
     /// False: other depots would plan blind, or a linking server could not match a link to a held file.
     /// </summary>
     [Fact]
-    public async Task Holdings_AnswersThePool()
+    public void Holdings_AnswersThePool()
     {
-        var holdings = (await Controller().Holdings(_sourceId)).Value!;
+        var holdings = Controller().Holdings(With(Vouch())).Value!;
 
         Assert.Equal(512L * 1024 * 1024, holdings.PoolBytes);
         Assert.Equal(ReaderRating.High, holdings.ReaderRating);
@@ -99,71 +104,83 @@ public sealed class ZooidDepotControllerTests : IDisposable
     }
 
     /// <summary>
-    /// A title from a source the caller does not name is left out, with its linkable entry, and the caller's own titles and
-    /// titles from a named source that vouches are kept. Only the named source this pool holds from is asked. The pool's size, use, and rating stay whole.
-    /// True: a connection learns only what is held from servers it is connected to.
+    /// A title from a source the caller shows no vouch for is left out, with its linkable entry, and the caller's own titles and
+    /// titles from a source whose vouch holds are kept. No source is called. The pool's size, use, and rating stay whole.
+    /// True: a connection learns only what is held from servers it is connected to, and the holder asks nobody to find out.
     /// False: every connection would see what the holder keeps from servers it has never met, or a linking server could not find its holder.
     /// </summary>
     [Fact]
-    public async Task Holdings_OnlyTitlesFromSharedSources()
+    public void Holdings_OnlyTitlesFromVouchedSources()
     {
         var pool = _cache.Pool()!;
         Fill(pool, "6-own", "PEER|/films/Own", ControllerTestHarness.PeerId, 6);
         Fill(pool, "7-far", "FAR|/films/Far", "FARAWAY", 7);
         pool.SetLinkable(new[] { "SRC|/films/A", "FAR|/films/Far", ControllerTestHarness.PeerId + "|/films/Own", _sourceId + "|/films/B" });
 
-        var unnamed = (await Controller().Holdings()).Value!;
-        var named = (await Controller().Holdings(" " + _sourceId + ",,OTHER")).Value!;
+        var unvouched = Controller().Holdings().Value!;
+        var vouched = Controller().Holdings(With(Vouch(), new HoldingsVouch { ServerId = "FARAWAY", Vouch = "junk" })).Value!;
 
-        Assert.Equal(new[] { "PEER|/films/Own" }, unnamed.Titles.Select(t => t.TitleId));
-        Assert.Equal(new[] { ControllerTestHarness.PeerId + "|/films/Own" }, unnamed.Linkable);
-        Assert.Equal(new[] { "PEER|/films/Own", "SRC|/films/A" }, named.Titles.Select(t => t.TitleId));
-        Assert.Equal(new[] { ControllerTestHarness.PeerId + "|/films/Own", _sourceId + "|/films/B" }.Order(StringComparer.Ordinal), named.Linkable.Order(StringComparer.Ordinal));
-        Assert.Equal((pool.UsedBytes(), 18L), (named.UsedBytes, unnamed.UsedBytes));
-        Assert.Equal(unnamed.PoolBytes, named.PoolBytes);
-        Assert.Equal(ReaderRating.High, unnamed.ReaderRating);
-        Assert.Equal(new[] { SourceServerClient.VouchPath }, _harness.PeerPaths);
+        Assert.Equal(new[] { "PEER|/films/Own" }, unvouched.Titles.Select(t => t.TitleId));
+        Assert.Equal(new[] { ControllerTestHarness.PeerId + "|/films/Own" }, unvouched.Linkable);
+        Assert.Equal(new[] { "PEER|/films/Own", "SRC|/films/A" }, vouched.Titles.Select(t => t.TitleId));
+        Assert.Equal(new[] { ControllerTestHarness.PeerId + "|/films/Own", _sourceId + "|/films/B" }.Order(StringComparer.Ordinal), vouched.Linkable.Order(StringComparer.Ordinal));
+        Assert.Equal((pool.UsedBytes(), 18L), (vouched.UsedBytes, unvouched.UsedBytes));
+        Assert.Equal(unvouched.PoolBytes, vouched.PoolBytes);
+        Assert.Equal(ReaderRating.High, unvouched.ReaderRating);
+        Assert.Empty(_harness.PeerPaths);
     }
 
     /// <summary>
-    /// A named source that says the caller is not its connection, or that cannot be asked, has its titles left out, and the caller's own stay.
-    /// True: a caller that names a server it is not connected to learns nothing held from it.
-    /// False: any connection could list what the holder keeps from any server by naming its ID.
+    /// A vouch signed by another key, about another server, past its hour, or from a source that is not a connection here, or one turned off here, does not hold.
+    /// The caller's own titles stay.
+    /// True: a caller cannot borrow, forge, or keep a vouch, and a source the holder does not trust cannot vouch.
+    /// False: any connection could list what the holder keeps from any server.
     /// </summary>
+    /// <param name="kind">The way the vouch fails.</param>
     [Theory]
-    [InlineData(HttpStatusCode.OK)]
-    [InlineData(HttpStatusCode.Forbidden)]
-    [InlineData(HttpStatusCode.InternalServerError)]
-    public async Task Holdings_UnvouchedSource_IsLeftOut(HttpStatusCode status)
+    [InlineData("signer")]
+    [InlineData("subject")]
+    [InlineData("expired")]
+    [InlineData("off")]
+    public void Holdings_VouchThatDoesNotHold_IsLeftOut(string kind)
     {
         var pool = _cache.Pool()!;
         Fill(pool, "6-own", "PEER|/films/Own", ControllerTestHarness.PeerId, 6);
         pool.SetLinkable(new[] { _sourceId + "|/films/A" });
-        _vouch = () => status == HttpStatusCode.OK ? ControllerTestHarness.Json("{\"Connected\":false}") : new HttpResponseMessage(status);
+        var vouch = kind switch
+        {
+            "signer" => new HoldingsVouch { ServerId = _sourceId, Vouch = ConnectionVouch.Make(TestIdentity.Create().Get(), ControllerTestHarness.PeerId, _time.GetUtcNow()) },
+            "subject" => Vouch(about: "someone else"),
+            "expired" => Vouch(at: _time.GetUtcNow() - ConnectionVouch.Lifetime - TimeSpan.FromSeconds(1)),
+            _ => Vouch()
+        };
+        if (kind == "off")
+        {
+            _harness.Config.Configuration.Servers.Single(s => s.Key == "source").IsEnabled = false;
+        }
 
-        var holdings = (await Controller().Holdings(_sourceId)).Value!;
+        var holdings = Controller().Holdings(With(vouch)).Value!;
 
         Assert.Equal(new[] { "PEER|/films/Own" }, holdings.Titles.Select(t => t.TitleId));
         Assert.Empty(holdings.Linkable);
-        Assert.Equal(new[] { SourceServerClient.VouchPath }, _harness.PeerPaths);
     }
 
     /// <summary>
-    /// A named source that is not a connection here, or one turned off here, has its titles left out without being asked.
-    /// True: the holder asks only servers it is connected to, and only over a signed call.
-    /// False: a caller could make the holder call a server it does not know, or trust one it turned off.
+    /// A request with good and bad vouches names titles only from the sources whose vouch holds, and a source that is not a connection here is left out even with a well signed vouch.
+    /// True: one bad vouch only hides its own source, and the holder trusts only keys it knows.
+    /// False: a server the holder never met could vouch for a caller, or one bad vouch would hide everything.
     /// </summary>
     [Fact]
-    public async Task Holdings_SourceNotAConnectionHere_IsLeftOutWithoutAsking()
+    public void Holdings_MixedVouches_OnlyTheGoodOnesCount()
     {
+        var far = TestIdentity.Create().Get();
+        var farId = PublicIdentity.Of(far).ServerId;
         var pool = _cache.Pool()!;
-        Fill(pool, "7-far", "FAR|/films/Far", "FARAWAY", 7);
-        _harness.Config.Configuration.Servers.Single(s => s.Key == "source").IsEnabled = false;
+        Fill(pool, "7-far", "FAR|/films/Far", farId, 7);
 
-        var holdings = (await Controller().Holdings(_sourceId + ",FARAWAY")).Value!;
+        var holdings = Controller().Holdings(With(Vouch(about: "someone else"), Vouch(far), Vouch(), null!)).Value!;
 
-        Assert.Empty(holdings.Titles);
-        Assert.Empty(_harness.PeerPaths);
+        Assert.Equal(new[] { "SRC|/films/A" }, holdings.Titles.Select(t => t.TitleId));
     }
 
     private static void Fill(PoolStore pool, string fileId, string titleId, string sourceId, int size)
@@ -178,18 +195,18 @@ public sealed class ZooidDepotControllerTests : IDisposable
     /// False: anyone could list the pool, or a pulled drive would tell others the pool dropped everything.
     /// </summary>
     [Fact]
-    public async Task Holdings_RefusesAndReportsState()
+    public void Holdings_RefusesAndReportsState()
     {
-        Assert.Equal(403, Status((await Controller(signedBy: null).Holdings()).Result!));
+        Assert.Equal(403, Status(Controller(signedBy: null).Holdings().Result!));
         _peer.IsEnabled = false;
-        Assert.Equal(403, Status((await Controller().Holdings()).Result!));
+        Assert.Equal(403, Status(Controller().Holdings().Result!));
         _peer.IsEnabled = true;
 
         _harness.Config.Configuration.PoolMarker = "other";
-        Assert.Equal(503, Status((await Controller().Holdings()).Result!));
+        Assert.Equal(503, Status(Controller().Holdings().Result!));
 
         _harness.Config.Configuration.PoolSharePercent = 0;
-        Assert.IsType<NotFoundResult>((await Controller().Holdings()).Result);
+        Assert.IsType<NotFoundResult>(Controller().Holdings().Result);
     }
 
     /// <summary>
@@ -295,6 +312,6 @@ public sealed class ZooidDepotControllerTests : IDisposable
         Assert.NotNull(controller.GetCustomAttribute<AllowAnonymousAttribute>());
         Assert.Equal("Zooid/Depot", controller.GetCustomAttribute<RouteAttribute>()!.Template);
         Assert.NotNull(ControllerRouteAssert.Route(controller, nameof(ZooidDepotController.PoolFile), "GET,HEAD", "File/{fileId}").GetCustomAttribute<ZooidStreamAttribute>());
-        Assert.Null(ControllerRouteAssert.Route(controller, nameof(ZooidDepotController.Holdings), "GET", "Holdings").GetCustomAttribute<ZooidStreamAttribute>());
+        Assert.Null(ControllerRouteAssert.Route(controller, nameof(ZooidDepotController.Holdings), "POST", "Holdings").GetCustomAttribute<ZooidStreamAttribute>());
     }
 }

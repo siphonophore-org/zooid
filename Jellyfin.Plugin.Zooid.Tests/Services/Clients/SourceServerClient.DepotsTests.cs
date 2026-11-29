@@ -34,6 +34,32 @@ public sealed class SourceServerClientDepotsTests
     }
 
     /// <summary>
+    /// Holdings are asked with a POST whose body carries each vouch once, with empty ones dropped and no more than the holder reads.
+    /// True: a holder gets every vouch it can check, and a long list never makes the request refused.
+    /// False: a holder would see no vouches and leave out every source's titles, or refuse an oversized request.
+    /// </summary>
+    [Fact]
+    public async Task GetHoldingsAsync_PostsTheVouches()
+    {
+        var server = new ClientStubServer().OnJson(SourceServerClient.HoldingsPath, "{\"PoolBytes\":1}");
+        using var client = server.Client();
+        var vouches = Enumerable.Range(0, Jellyfin.Plugin.Zooid.Api.ZooidDepotController.MaxSources + 5).Select(i => new HoldingsVouch { ServerId = "S" + i, Vouch = "v" + i })
+            .Prepend(new HoldingsVouch { ServerId = "S0", Vouch = "again" })
+            .Prepend(new HoldingsVouch { ServerId = "EMPTY", Vouch = string.Empty })
+            .ToList();
+
+        await client.GetHoldingsAsync(vouches);
+
+        var seen = Assert.Single(server.To(SourceServerClient.HoldingsPath));
+        var sent = System.Text.Json.JsonSerializer.Deserialize<HoldingsRequest>(seen.Body)!;
+        Assert.Equal(HttpMethod.Post, seen.Method);
+        Assert.Equal(string.Empty, seen.Query);
+        Assert.Equal(Jellyfin.Plugin.Zooid.Api.ZooidDepotController.MaxSources, sent.Vouches.Count);
+        Assert.Equal(("S0", "again"), (sent.Vouches[0].ServerId, sent.Vouches[0].Vouch));
+        Assert.DoesNotContain(sent.Vouches, v => v.ServerId == "EMPTY");
+    }
+
+    /// <summary>
     /// Any other refusal throws with its status, so a holder that is down keeps its last holdings.
     /// True: a brief outage does not make a holder vanish.
     /// False: a 503 would read as a pool that holds nothing.

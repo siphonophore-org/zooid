@@ -16,6 +16,7 @@ using Jellyfin.Plugin.Zooid.Services.Links;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Siphonophore.Stolon;
 using Jellyfin.Plugin.Zooid.Utilities;
 
@@ -24,7 +25,7 @@ namespace Jellyfin.Plugin.Zooid.Api;
 /// <summary>
 /// The depot routes a connection reads this server's pool cache through: what it holds, and a pool file by its File ID.
 /// Only an accepted connection that is on is answered, and every pool file it reads counts against Monthly data and its stream limits here.
-/// The holdings name only titles from the caller and from sources that vouch the caller is their connection.
+/// The holdings name only titles from the caller and from sources whose signed vouch says the caller is their connection.
 /// </summary>
 [ApiController]
 [AllowAnonymous]
@@ -33,15 +34,17 @@ namespace Jellyfin.Plugin.Zooid.Api;
 [Produces(MediaTypeNames.Application.Json)]
 public class ZooidDepotController : ControllerBase
 {
-    /// <summary>The most sources one holdings request may name, so the request line stays under the server's 8 KB limit.</summary>
+    /// <summary>The most vouches one holdings request may carry. Any past it are ignored.</summary>
     public const int MaxSources = 200;
+
+    /// <summary>The largest holdings request body read, which fits <see cref="MaxSources"/> vouches with room to spare.</summary>
+    public const long MaxRequestBytes = 256 * 1024;
 
     private readonly IPluginConfigurationManager _config;
     private readonly LinkCache _cache;
     private readonly PoolAllowance _allowance;
     private readonly LinkSessions _sessions;
     private readonly TimeProvider _time;
-    private readonly SourceVouches _vouches;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ZooidDepotController"/> class.
@@ -50,17 +53,14 @@ public class ZooidDepotController : ControllerBase
     /// <param name="cache">Gives the pool cache and its size.</param>
     /// <param name="allowance">Counts what pool serving moves against Monthly data.</param>
     /// <param name="sessions">Counts each read against the connection's stream limits here.</param>
-    /// <param name="time">The clock, which marks when a pool file was read.</param>
-    /// <param name="vouches">Asks each named source whether the caller is its connection.</param>
-    public ZooidDepotController(IPluginConfigurationManager config, LinkCache cache, PoolAllowance allowance, LinkSessions sessions, TimeProvider time, SourceVouches vouches)
+    /// <param name="time">The clock, which marks when a pool file was read and ends each vouch.</param>
+    public ZooidDepotController(IPluginConfigurationManager config, LinkCache cache, PoolAllowance allowance, LinkSessions sessions, TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(cache);
         ArgumentNullException.ThrowIfNull(allowance);
         ArgumentNullException.ThrowIfNull(sessions);
         ArgumentNullException.ThrowIfNull(time);
-        ArgumentNullException.ThrowIfNull(vouches);
-        _vouches = vouches;
         _config = config;
         _cache = cache;
         _allowance = allowance;
@@ -70,18 +70,18 @@ public class ZooidDepotController : ControllerBase
 
     /// <summary>
     /// Answers what this server's pool cache holds: how much it may hold, and each title, with each file's source, item, and File ID.
-    /// Titles and linkable titles are named only when their source is the caller, or a source the caller names that is a connection here
-    /// and vouches over a signed call that the caller is its connection.
+    /// Titles and linkable titles are named only when their source is the caller, or a source that is a connection here
+    /// and whose vouch in the request it signed says the caller is its connection.
     /// </summary>
-    /// <param name="sources">The server IDs of the caller's connections, joined by commas.</param>
-    /// <param name="cancellationToken">Cancels asking the sources.</param>
+    /// <param name="request">The caller's vouches, one for each source.</param>
     /// <returns>The holdings, 403 for a caller that is not an accepted connection, 404 with no pool cache, or 503 while its storage is offline.</returns>
-    [HttpGet("Holdings")]
+    [HttpPost("Holdings")]
+    [RequestSizeLimit(MaxRequestBytes)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
-    public async Task<ActionResult<PoolHoldings>> Holdings([FromQuery] string? sources = null, CancellationToken cancellationToken = default)
+    public ActionResult<PoolHoldings> Holdings([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] HoldingsRequest? request = null)
     {
         if (Caller() is not { } caller)
         {
@@ -101,12 +101,8 @@ public class ZooidDepotController : ControllerBase
         var entries = pool.List();
         var linkable = pool.Linkable();
         var held = entries.Select(e => e.FromServerId).Concat(linkable.Select(PoolTitles.SourceOf)).ToHashSet(StringComparer.Ordinal);
-
-        // The caller's list is only its claim, so each named source this pool holds from must vouch for the caller.
-        var named = (sources ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Take(MaxSources)
-            .Where(held.Contains);
-        var shared = new HashSet<string>(await _vouches.VouchedAsync(caller.PeerId, named, cancellationToken).ConfigureAwait(false), StringComparer.Ordinal) { caller.PeerId };
+        var shared = Vouched(caller.PeerId, request?.Vouches, held);
+        shared.Add(caller.PeerId);
         return new PoolHoldings
         {
             PoolBytes = _cache.PoolLimitBytes(),
@@ -213,6 +209,36 @@ public class ZooidDepotController : ControllerBase
     {
         ArgumentNullException.ThrowIfNull(fileId);
         return new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(fileId)).AsSpan(0, 16));
+    }
+
+    /// <summary>
+    /// Picks the sources whose vouch holds for a caller: signed by that source's key, about the caller, and not run out.
+    /// A source counts only when it is an accepted connection that is on here, since only then is its key known and trusted.
+    /// </summary>
+    /// <param name="callerId">The caller's server ID.</param>
+    /// <param name="vouches">The vouches the caller sent.</param>
+    /// <param name="held">The sources this pool holds titles from. A vouch from any other source is not checked.</param>
+    /// <returns>The server IDs of the sources that vouch for the caller.</returns>
+    private HashSet<string> Vouched(string callerId, IEnumerable<HoldingsVouch>? vouches, HashSet<string> held)
+    {
+        var now = _time.GetUtcNow();
+        var servers = _config.Configuration.Servers;
+        var vouched = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var vouch in (vouches ?? Enumerable.Empty<HoldingsVouch>()).Take(MaxSources))
+        {
+            if (vouch is null || string.IsNullOrEmpty(vouch.ServerId) || !held.Contains(vouch.ServerId) || vouched.Contains(vouch.ServerId))
+            {
+                continue;
+            }
+
+            var source = servers.FirstOrDefault(s => s is { IsEnabled: true, Identity.Accepted: true } && string.Equals(s.PeerId, vouch.ServerId, StringComparison.Ordinal));
+            if (ConnectionVouch.Check(vouch.Vouch, vouch.ServerId, source?.Identity?.SigningPublicKey, callerId, now))
+            {
+                vouched.Add(vouch.ServerId);
+            }
+        }
+
+        return vouched;
     }
 
     /// <summary>The calling connection's entry, when it is accepted and on.</summary>

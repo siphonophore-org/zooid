@@ -152,6 +152,7 @@ The agreed name for every concept in this plugin. The UI, the docs, messages, an
 | Pool fill | Copying a source's file into the pool cache, checked against its piece list | `PoolFiller` | Seed, prefetch |
 | Holdings | What a holder's pool cache holds, as it answers its connections | `PoolHoldings` | Inventory |
 | Permit | A source's signed word, given with a piece list, that one connection may read one file from a holder | `FilePermit` | Token, ticket, grant |
+| Vouch | A source's signed word, good for one hour and given only to the connection it is about, that the connection is its own, so holders name that source's titles to it | `ConnectionVouch`, `VouchCollector` | Token, ticket, pass |
 | Storage offline | The pool cache's marker file is missing or does not match, as when its drive is gone, so it neither fills, drops, nor serves | `PoolStore.IsOnline` | Unmounted, empty |
 
 ## Housekeeping

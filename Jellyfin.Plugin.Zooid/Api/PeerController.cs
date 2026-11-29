@@ -284,31 +284,30 @@ public partial class PeerController : ControllerBase
     }
 
     /// <summary>
-    /// Says whether a server is an accepted connection that is on here, so a holder names this server's titles only to this server's connections.
+    /// Gives the calling connection a vouch, signed with this server's key, that it is an accepted connection that is on here.
+    /// The vouch is only ever about the caller, so it tells nobody which other servers this one is connected to.
     /// </summary>
-    /// <param name="serverId">The server ID of the server the holder is asked about.</param>
-    /// <returns>Whether that server is a connection here, or 400 with no server ID.</returns>
+    /// <param name="time">The clock, which starts the vouch's hour.</param>
+    /// <returns>The vouch, or 403 for a caller that is not an accepted connection that is on.</returns>
     [HttpGet("Vouch")]
     [RequireCompatibleProtocol]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    public ActionResult<PeerVouch> Vouch([FromQuery] string? serverId)
+    public ActionResult<PeerVouch> Vouch([FromServices] TimeProvider time)
     {
+        ArgumentNullException.ThrowIfNull(time);
         var (peer, refusal) = Caller();
         if (peer is null)
         {
             return refusal!;
         }
 
-        if (string.IsNullOrWhiteSpace(serverId))
+        if (peer is not { IsEnabled: true, Identity.Accepted: true } || peer.PeerId.Length == 0)
         {
-            return BadRequest(ReasonText.Of(TranslationKeys.PeerServerIdRequired));
+            return StatusCode(StatusCodes.Status403Forbidden);
         }
 
-        var id = serverId.Trim();
-        var connected = _configManager.Configuration.Servers.Any(s => s is { IsEnabled: true, Identity.Accepted: true } && string.Equals(s.PeerId, id, StringComparison.Ordinal));
-        return Ok(new PeerVouch { Connected = connected });
+        return Ok(new PeerVouch { Vouch = ConnectionVouch.Make(_identity.Get(), peer.PeerId, time.GetUtcNow()) });
     }
 
     /// <summary>Finds the local item that matches a path, a name, or provider ids.</summary>

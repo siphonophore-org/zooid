@@ -25,18 +25,24 @@ public partial class SourceServerClient
     public const string PlaysPath = "/Zooid/Content/Plays";
 
     /// <summary>
-    /// Reads what the connected server's pool cache holds from the sources this server is connected to.
+    /// Reads what the connected server's pool cache holds from this server and from the sources that vouched for this server.
     /// </summary>
-    /// <param name="sources">The server IDs of this server's connections, whose titles the holder answers. Titles from other sources are left out.</param>
+    /// <param name="vouches">One vouch from each source whose titles the holder may name. Only the first <see cref="Api.ZooidDepotController.MaxSources"/> are sent, and titles from other sources are left out.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The holdings, or null when the server keeps no pool cache.</returns>
     /// <exception cref="HttpRequestException">The server refused or failed.</exception>
-    public virtual async Task<PoolHoldings?> GetHoldingsAsync(IEnumerable<string>? sources = null, CancellationToken cancellationToken = default)
+    public virtual async Task<PoolHoldings?> GetHoldingsAsync(IEnumerable<HoldingsVouch>? vouches = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var ids = (sources ?? Enumerable.Empty<string>()).Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).Take(Api.ZooidDepotController.MaxSources).Select(Uri.EscapeDataString).ToList();
-        var path = ids.Count == 0 ? HoldingsPath : HoldingsPath + "?sources=" + string.Join(",", ids);
-        var (status, parsed, body) = await PeerRequestAsync<PoolHoldings>(HttpMethod.Get, path, null, cancellationToken).ConfigureAwait(false);
+        var request = new HoldingsRequest
+        {
+            Vouches = (vouches ?? Enumerable.Empty<HoldingsVouch>())
+                .Where(v => !string.IsNullOrEmpty(v.ServerId) && !string.IsNullOrEmpty(v.Vouch))
+                .DistinctBy(v => v.ServerId, StringComparer.Ordinal)
+                .Take(Api.ZooidDepotController.MaxSources)
+                .ToList()
+        };
+        var (status, parsed, body) = await PeerRequestAsync<PoolHoldings>(HttpMethod.Post, HoldingsPath, request, cancellationToken).ConfigureAwait(false);
 
         // Only a missing route or pool says the server holds nothing.
         if (status == 404)

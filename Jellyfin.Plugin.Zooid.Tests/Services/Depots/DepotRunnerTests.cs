@@ -50,7 +50,7 @@ public sealed class DepotRunnerTests : IDisposable
         });
         var clients = new LinkStubClientFactory(_handler);
         _cache = new LinkCache(_harness.Config, Path.Combine(_harness.TempDir, "cache", LinkCache.DefaultFolder), NullLogger<LinkCache>.Instance, () => DateTime.UtcNow);
-        _holdings = new HoldingsBook(_harness.Config, clients, NullLogger<HoldingsBook>.Instance);
+        _holdings = new HoldingsBook(_harness.Config, clients, new VouchCollector(_harness.Config, clients, _harness.Identity, TimeProvider.System, NullLogger<VouchCollector>.Instance), NullLogger<HoldingsBook>.Instance);
     }
 
     /// <inheritdoc />
@@ -131,7 +131,7 @@ public sealed class DepotRunnerTests : IDisposable
 
         await Runner().RunAsync(new TaskProgress(), CancellationToken.None);
 
-        Assert.Contains(_handler.Requests, r => r.Path.StartsWith("/Zooid/Depot/Holdings?sources=", StringComparison.Ordinal));
+        Assert.Contains(_handler.Requests, r => r.Path == Jellyfin.Plugin.Zooid.Services.Clients.SourceServerClient.HoldingsPath);
         Assert.DoesNotContain(_handler.Requests, r => r.Path.StartsWith("/Zooid/Content/File/", StringComparison.Ordinal));
         Assert.Empty(_harness.Config.Configuration.PoolMarker);
     }

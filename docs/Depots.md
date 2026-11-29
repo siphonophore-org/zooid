@@ -91,7 +91,7 @@ Before each file, the pool cache makes room for it. It drops its own files, lowe
 
 **Fill pool cache** is a step of **Sync content**. It runs after **Copy content**, so a pool fill never holds up a copy, and only when the scan succeeded. It runs while content sync is on, and has no schedule of its own.
 
-1. **Holdings.** Every server asks each of its connections what its pool cache holds, through `GET /zooid/depot/holdings`. It names its connections that are on, and each holder answers only titles from those sources that vouch for it. A connection that cannot be asked keeps what it last answered. This runs on every server, so a play can find a holder without asking.
+1. **Holdings.** Every server asks each of its connections what its pool cache holds, through `POST /zooid/depot/holdings`. It sends a vouch from each source it pulls content from, and each holder answers only titles from this server and from those sources. A connection that cannot be asked keeps what it last answered. This runs on every server, so a play can find a holder without asking.
 2. **Tidy.** On a holder, part files cut short and files the index does not list are deleted from the pool's folder. A part file kept for **Monthly data** stays.
 3. **Plan.** The holder scores its titles and plans the spread.
 4. **Drops.** The titles the plan gives up are dropped.
@@ -125,7 +125,7 @@ A marker file, `zooid-pool.id`, ties the pool cache's folder to its drive. Its v
 While it is offline, the pool cache reads as **Storage offline**, never as empty.
 
 * Nothing is filled, dropped, or tidied.
-* `GET /zooid/depot/holdings` and every pool file answer `503`. Connections keep the holdings it last answered, and a play from it falls back to another server.
+* `POST /zooid/depot/holdings` and every pool file answer `503`. Connections keep the holdings it last answered, and a play from it falls back to another server.
 * The **Storage** page shows "Storage offline. Plug the pool cache's drive back in to fill and serve it."
 * Each **Sync content** run logs a warning that the pool cache's storage is offline.
 
@@ -175,9 +175,10 @@ These limits apply whether or not **Allow linking** is on. On a holder, the **Li
 * **The holder checks the permit with the source's key.** A permit for another connection, another file, or one that ran out is refused with `403`. A holder must be connected to the source to check its permits, which it is since it filled the file from there.
 * **The holder's own offered libraries do not matter.** A connection reads a pool file with the source's permit, whatever the holder offers it.
 * **The source decides every play.** A holder stands in only when the link's own server allows that play for that viewer. So **Allow linking**, **Honor remote bitrate limits**, and the source's per-user rules hold for a play from a holder too. The source is asked even when this server already takes all the streams it can from it.
-* **Holdings name only shared sources.** `GET /zooid/depot/holdings` answers any accepted connection that is on. It names only titles whose source is the caller, or a source the caller names that vouches for it, each by its source's server ID and title folder path.
-* **Each source vouches for the caller.** The caller's list of sources is only its claim. The holder keeps a named source only when that source is one of the holder's own connections, and says over a signed call that the caller is one of its connections. A caller that names a server it is not connected to learns nothing held from it.
-* **Answers are kept for 10 minutes.** A source's answer, yes or no, is kept for 10 minutes for each caller. A source that cannot be asked counts as no for that request, so its titles are left out until it answers. A source that turns a caller off stops vouching for it within 10 minutes.
+* **Holdings name only shared sources.** `POST /zooid/depot/holdings` answers any accepted connection that is on. It names only titles whose source is the caller, or a source whose vouch the caller sends, each by its source's server ID and title folder path.
+* **Each source vouches for the caller.** A vouch is a source's signed word, good for one hour, that the caller is its accepted connection that is on. A source gives a vouch only to the connection it is about, so nobody can ask a source who else it is connected to.
+* **The holder checks each vouch itself.** A vouch counts only when its source is one of the holder's own connections that is on, it is signed with that source's signing key, it is about the caller, and it has not run out. The holder calls no source, so a source that is down holds up nothing. A caller that names a server it is not connected to learns nothing held from it.
+* **Vouches are kept until 10 minutes before they run out.** The caller asks each source it pulls content from for a new vouch when the one it has is that close to its end. A source that cannot be reached then gives no vouch, so its titles are left out until it answers. A source that disconnects a caller or turns it off gives it no new vouch, so the caller loses that source's titles within the hour.
 
 ## The Storage Page
 
@@ -204,7 +205,7 @@ The **Statistics** page shows the pool space of this server and of each connecti
 | **Storage offline** on a drive that is gone for good | Set **Pool share (%)** to 0 and save, then set it again and save. The next **Sync content** run sets up a fresh pool cache |
 | The copy of *file* from '*server*' does not match its piece list, so it was not taken into the pool cache | The download differs from the source's file. It is filled again on a later run |
 | Monthly data is used up, so pool fills wait until the 1st and then pick up where they stopped | Raise **Monthly data (GB)**, or wait for the 1st. The fill cut short keeps its part file and picks up from there |
-| A holder answers no titles from a source | The holder names only titles from sources that vouch for this server. Connect to that source, with the connection on at both ends. The holder must be connected to that source too, and the source must answer it |
+| A holder answers no titles from a source | The holder names only titles from sources that vouch for this server. Connect to that source as **Pull** or **Sync** with **Content** on, and keep the connection on at both ends. The source must be reachable from this server, and the holder must be connected to that source too |
 | Fills take a long time | Fills wait while this server streams to another server. Raise **Pool fill speed (Mbps)** or the download speed |
 | '*server*' sent a piece of *file* that does not match its source's piece list, so another server sends the rest | That holder's copy is damaged. It serves nothing more of that play |
 | A holder is never used for a play | Check that the link's own server can be reached, since it vouches for every piece. Check that the source's **Plays as** user for this server may download |

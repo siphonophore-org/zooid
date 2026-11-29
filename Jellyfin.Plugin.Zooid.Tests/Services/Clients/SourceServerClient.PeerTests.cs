@@ -54,26 +54,25 @@ public sealed class SourceServerClientPeerTests
     }
 
     /// <summary>
-    /// A vouch names the server asked about, reads the source's answer, and throws on any answer that is not a success.
-    /// True: a holder learns whether the caller is the source's connection, and a failure is told apart from a no.
-    /// False: a refused or broken answer would read as a yes or a no and be kept for 10 minutes.
+    /// A vouch is asked for with no parameters and read from the answer, and a refusal or an answer with no vouch throws.
+    /// True: a caller only ever asks about itself, and a failure gives no vouch.
+    /// False: the route would name another server, or an empty answer would be sent to holders as a vouch.
     /// </summary>
     [Fact]
-    public async Task VouchAsync_Answers_AreToldApart()
+    public async Task GetVouchAsync_ReadsTheVouch_ThrowsOtherwise()
     {
-        var yes = new ClientStubServer().OnJson(SourceServerClient.VouchPath, "{\"connected\":true}");
-        using var yesClient = yes.Client();
-        using var no = new ClientStubServer().OnJson(SourceServerClient.VouchPath, "{\"Connected\":false}").Client();
+        var good = new ClientStubServer().OnJson(SourceServerClient.VouchPath, "{\"vouch\":\"123.abc\"}");
+        using var goodClient = good.Client();
+        using var empty = new ClientStubServer().OnJson(SourceServerClient.VouchPath, "{\"Vouch\":\"\"}").Client();
         using var refusing = new ClientStubServer().OnStatus(SourceServerClient.VouchPath, HttpStatusCode.Forbidden).Client();
 
-        var vouched = await yesClient.VouchAsync("caller id");
-        var refused = await no.VouchAsync("caller");
-        var failure = await Assert.ThrowsAnyAsync<HttpRequestException>(() => refusing.VouchAsync("caller"));
+        var vouch = await goodClient.GetVouchAsync();
+        await Assert.ThrowsAnyAsync<HttpRequestException>(() => empty.GetVouchAsync());
+        var failure = await Assert.ThrowsAnyAsync<HttpRequestException>(() => refusing.GetVouchAsync());
 
-        Assert.True(vouched);
-        Assert.False(refused);
+        Assert.Equal("123.abc", vouch);
         Assert.Equal(HttpStatusCode.Forbidden, failure.StatusCode);
-        Assert.Equal("?serverId=caller id", Assert.Single(yes.To(SourceServerClient.VouchPath)).Query);
+        Assert.Equal(string.Empty, Assert.Single(good.To(SourceServerClient.VouchPath)).Query);
     }
 
     /// <summary>

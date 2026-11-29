@@ -16,13 +16,14 @@ namespace Jellyfin.Plugin.Zooid.Services.Depots;
 
 /// <summary>
 /// Keeps what each connection's pool cache holds, read again every Sync content run, so a play can find a holder of its file without asking.
-/// Each holder is told this server's connections and answers only titles from those sources. A connection that could not be asked keeps what it last answered.
+/// Each holder is sent a vouch from each source this server pulls content from, and answers only titles from this server and those sources. A connection that could not be asked keeps what it last answered.
 /// </summary>
 [PluginService(ServiceLifetime.Singleton)]
 public sealed class HoldingsBook
 {
     private readonly IPluginConfigurationManager _config;
     private readonly ISourceServerClientFactory _clients;
+    private readonly VouchCollector _vouches;
     private readonly ILogger<HoldingsBook> _logger;
     private readonly object _lock = new();
     private Dictionary<string, PoolHoldings> _byServer = new(StringComparer.Ordinal);
@@ -33,14 +34,17 @@ public sealed class HoldingsBook
     /// </summary>
     /// <param name="config">Lists the connections.</param>
     /// <param name="clients">Builds a client for each connection.</param>
+    /// <param name="vouches">Gathers the vouches each holdings request carries.</param>
     /// <param name="logger">Writes log entries.</param>
-    public HoldingsBook(IPluginConfigurationManager config, ISourceServerClientFactory clients, ILogger<HoldingsBook> logger)
+    public HoldingsBook(IPluginConfigurationManager config, ISourceServerClientFactory clients, VouchCollector vouches, ILogger<HoldingsBook> logger)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(clients);
+        ArgumentNullException.ThrowIfNull(vouches);
         ArgumentNullException.ThrowIfNull(logger);
         _config = config;
         _clients = clients;
+        _vouches = vouches;
         _logger = logger;
     }
 
@@ -52,8 +56,10 @@ public sealed class HoldingsBook
     public async Task RefreshAsync(CancellationToken cancellationToken)
     {
         var servers = _config.Configuration.Servers.Where(s => s is { IsEnabled: true, IsConfigured: true } && s.PeerId.Length > 0).ToList();
-        var sources = servers.Select(s => s.PeerId).ToList();
-        var answers = await Task.WhenAll(servers.Select(s => AskAsync(s, sources, cancellationToken))).ConfigureAwait(false);
+        var vouches = await _vouches.GatherAsync(cancellationToken).ConfigureAwait(false);
+
+        // A holder needs no vouch from itself, so its own is left out of what it is sent.
+        var answers = await Task.WhenAll(servers.Select(s => AskAsync(s, vouches.Where(v => !string.Equals(v.ServerId, s.PeerId, StringComparison.Ordinal)).ToList(), cancellationToken))).ConfigureAwait(false);
         lock (_lock)
         {
             var next = new Dictionary<string, PoolHoldings>(StringComparer.Ordinal);
@@ -152,13 +158,13 @@ public sealed class HoldingsBook
         _byItem = byItem;
     }
 
-    /// <summary>Asks one connection for its titles from this server's sources, and says whether it answered.</summary>
-    private async Task<(bool Answered, PoolHoldings? Holdings)> AskAsync(SourceServer server, IReadOnlyList<string> sources, CancellationToken cancellationToken)
+    /// <summary>Asks one connection for its titles from the sources that vouched for this server, and says whether it answered.</summary>
+    private async Task<(bool Answered, PoolHoldings? Holdings)> AskAsync(SourceServer server, IReadOnlyList<HoldingsVouch> vouches, CancellationToken cancellationToken)
     {
         try
         {
             using var client = _clients.Create(server);
-            return (true, await client.GetHoldingsAsync(sources, cancellationToken).ConfigureAwait(false));
+            return (true, await client.GetHoldingsAsync(vouches, cancellationToken).ConfigureAwait(false));
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {

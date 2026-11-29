@@ -1678,7 +1678,7 @@ def set_entry(api, peer, **fields):
 
 
 def scenario_depot(creds, apis):
-    """A depot fills its pool cache with a source's film, a linking server plays it from the depot byte for byte, the depot stands in only while the source allows the play, and it names a title only to a caller its source vouches for."""
+    """A depot fills its pool cache with a source's film, a linking server plays it from the depot byte for byte, the depot stands in only while the source allows the play, and it names a title only to a caller that shows its source's vouch."""
     film = LinkedFilm(creds, apis, seconds=12, size="160x120")
     a, b, local = apis["source-a"], apis["source-b"], apis["local"]
     depot_root = "/config/depot"
@@ -1739,17 +1739,20 @@ def scenario_depot(creds, apis):
         set_linking(a, "local", True)
 
         # Holdings name titles, never paths or files the caller could not read.
-        status, holdings = local.call("GET", "/Zooid/Depot/Holdings")
+        status, holdings = local.call("POST", "/Zooid/Depot/Holdings", {"Vouches": []})
         expect(status == 403, f"the holdings route refuses an unsigned call, even an administrator's ({status})")
+        status, _ = a.call("GET", "/Zooid/Peer/Vouch")
+        expect(status == 403, f"the vouch route refuses an unsigned call, even an administrator's ({status})")
 
-        # A source vouches for each holdings caller. With source-a's entry for local off, source-a does not vouch for
-        # local, so the depot leaves the film out of local's holdings. The restart forgets the answers the depot kept.
+        # local shows the depot source-a's vouch with each holdings request. With source-a's entry for local off,
+        # source-a gives local no vouch, so the depot leaves the film out of local's holdings. The restart makes local
+        # drop the vouch it kept and ask source-a for a new one.
         def last_read():
             """Returns when the depot last served the film."""
             titles = b.get("/Zooid/PoolCache/Titles?take=200").get("Items") or []
             return next((t.get("LastReadUtc") for t in titles if film.needle in (t.get("Name") or "")), None)
         set_entry(a, "local", IsEnabled=False)
-        restart_container("source-b", b)
+        restart_container("local", local)
         run_task(local, "ZooidPool", timeout=120)
         set_entry(a, "local", IsEnabled=True)
         before = last_read()
@@ -1758,7 +1761,13 @@ def scenario_depot(creds, apis):
         status, _, got = http(local, "GET", base, timeout=120)
         expect(status == 200 and got == data, f"the film streams whole from source-a ({status}, {len(got)} of {len(data)})")
         time.sleep(3)
-        expect(last_read() == before, "holdings for a source the caller is not connected to come back empty, so the depot serves nothing")
+        expect(last_read() == before, "with no vouch from source-a, the depot's holdings for local leave out source-a's film, so the depot serves nothing")
+
+        # With the entry back on, local's next run gets a new vouch, and the depot names the film and serves it again.
+        run_task(local, "ZooidPool", timeout=120)
+        status, _, got = http(local, "GET", base, timeout=120)
+        expect(status == 200 and got == data, f"the film streams whole once more ({status}, {len(got)} of {len(data)})")
+        wait_until(lambda: last_read() != before, 30, "the depot serves the film again once source-a vouches for local")
     finally:
         set_entry(a, "local", IsEnabled=True)
         configure_server(creds, b, "source-b", [], PoolSharePercent=0, LinkCacheSizeGb=0, Role="Server")

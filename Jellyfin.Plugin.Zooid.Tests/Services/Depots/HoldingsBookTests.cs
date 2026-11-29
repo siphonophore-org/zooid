@@ -8,7 +8,11 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
+using Jellyfin.Plugin.Zooid.Models.Connections;
 using Jellyfin.Plugin.Zooid.Models.Depots;
+using Jellyfin.Plugin.Zooid.Models.Peer;
+using Jellyfin.Plugin.Zooid.Services.Clients;
+using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Services.Depots;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -17,15 +21,18 @@ using Xunit;
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Depots;
 
 /// <summary>
-/// The holdings book must keep each connection's last answer, forget a connection that holds nothing, and find holders of a file by its source, item, and size.
+/// The holdings book must send each holder the vouches of this server's sources, keep each connection's last answer, forget a connection that holds nothing, and find holders of a file by its source, item, and size.
 /// </summary>
 public sealed class HoldingsBookTests : IDisposable
 {
     private const string FileId = "100-abc";
 
     private readonly FakeConfigManager _config = new();
+    private readonly ManualTimeProvider _time = new();
+    private readonly IdentityStore _self = TestIdentity.Create();
+    private readonly Dictionary<string, ServerIdentity> _identities = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Func<HttpResponseMessage>> _answers = new(StringComparer.Ordinal);
-    private readonly List<Uri> _asked = new();
+    private readonly List<(string Host, HoldingsRequest Request)> _asked = new();
     private readonly StubHandler _handler;
 
     /// <summary>
@@ -35,24 +42,45 @@ public sealed class HoldingsBookTests : IDisposable
     {
         _handler = new StubHandler(request =>
         {
-            _asked.Add(request.RequestUri!);
-            return _answers.TryGetValue(request.RequestUri!.Host, out var answer) ? answer() : new HttpResponseMessage(HttpStatusCode.NotFound);
+            var host = request.RequestUri!.Host;
+            if (request.RequestUri.AbsolutePath == SourceServerClient.VouchPath)
+            {
+                return Json(new PeerVouch { Vouch = ConnectionVouch.Make(_identities[host], _self.ServerId(), _time.GetUtcNow()) });
+            }
+
+            _asked.Add((host, JsonSerializer.Deserialize<HoldingsRequest>(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult())!));
+            return _answers.TryGetValue(host, out var answer) ? answer() : new HttpResponseMessage(HttpStatusCode.NotFound);
         });
-        _config.Configuration.Servers.Add(Server("depot", "DEPOT"));
-        _config.Configuration.Servers.Add(Server("home", "HOME"));
+        _config.Configuration.Servers.Add(Server("depot"));
+        _config.Configuration.Servers.Add(Server("home"));
     }
 
     /// <inheritdoc />
     public void Dispose() => _handler.Dispose();
 
-    private static SourceServer Server(string key, string id) => new() { Key = key, Url = "http://" + key, Identity = new ConnectionIdentity { ServerId = id, Accepted = true } };
-
-    private static HttpResponseMessage Holdings(params HeldFile[] files) => new(HttpStatusCode.OK)
+    private SourceServer Server(string key)
     {
-        Content = new StringContent(JsonSerializer.Serialize(new PoolHoldings { PoolBytes = 500, ReaderRating = ReaderRating.High, Titles = { new HeldTitle { TitleId = "SRC|/films/A", Files = files.ToList() } } }), Encoding.UTF8, "application/json")
+        var identity = TestIdentity.Create().Get();
+        _identities[key] = identity;
+        var id = PublicIdentity.Of(identity);
+        return new() { Key = key, Url = "http://" + key, Identity = new ConnectionIdentity { ServerId = id.ServerId, SigningPublicKey = id.SigningPublicKey, Accepted = true } };
+    }
+
+    private string Id(string key) => PublicIdentity.Of(_identities[key]).ServerId;
+
+    private static HttpResponseMessage Json(object value) => new(HttpStatusCode.OK)
+    {
+        Content = new StringContent(JsonSerializer.Serialize(value), Encoding.UTF8, "application/json")
     };
 
-    private HoldingsBook Book() => new(_config, new LinkStubClientFactory(_handler), NullLogger<HoldingsBook>.Instance);
+    private static HttpResponseMessage Holdings(params HeldFile[] files)
+        => Json(new PoolHoldings { PoolBytes = 500, ReaderRating = ReaderRating.High, Titles = { new HeldTitle { TitleId = "SRC|/films/A", Files = files.ToList() } } });
+
+    private HoldingsBook Book()
+    {
+        var clients = new LinkStubClientFactory(_handler);
+        return new(_config, clients, new VouchCollector(_config, clients, _self, _time, NullLogger<VouchCollector>.Instance), NullLogger<HoldingsBook>.Instance);
+    }
 
     /// <summary>
     /// A holder of a file is found by its source, item, and size, with the File ID it holds and how it rates this server.
@@ -72,23 +100,27 @@ public sealed class HoldingsBookTests : IDisposable
         Assert.Empty(book.Holders("SRC", "item1", 99));
         Assert.Empty(book.Holders("OTHER", "item1", 100));
         Assert.Empty(book.Holders("SRC", "item1", 0));
-        Assert.Equal(new[] { "DEPOT" }, book.All().Keys);
+        Assert.Equal(new[] { Id("depot") }, book.All().Keys);
     }
 
     /// <summary>
-    /// Each holder is asked with the server IDs of every connection that is on, so it can answer titles from those sources.
-    /// True: a holder tells this server what it holds from the sources this server links from.
-    /// False: a holder would answer nothing of what this server links, or every title it holds from anyone.
+    /// Each connection that is on is asked, with the vouch of every other source this server pulls from, and never its own.
+    /// True: a holder can check which sources' titles it may tell this server about.
+    /// False: a holder would answer nothing of what this server links, or be asked with a vouch it has no use for.
     /// </summary>
     [Fact]
-    public async Task RefreshAsync_NamesThisServersSources()
+    public async Task RefreshAsync_SendsTheSourcesVouches()
     {
         _config.Configuration.Servers.Add(new SourceServer { Key = "off", Url = "http://off", IsEnabled = false, Identity = new ConnectionIdentity { ServerId = "OFF", Accepted = true } });
 
         await Book().RefreshAsync(CancellationToken.None);
 
-        Assert.Equal(new[] { "depot", "home" }, _asked.Select(u => u.Host).Order(StringComparer.Ordinal));
-        Assert.All(_asked, u => Assert.Equal("?sources=DEPOT,HOME", u.Query));
+        Assert.Equal(new[] { "depot", "home" }, _asked.Select(a => a.Host).Order(StringComparer.Ordinal));
+        var toDepot = Assert.Single(_asked.Single(a => a.Host == "depot").Request.Vouches);
+        var toHome = Assert.Single(_asked.Single(a => a.Host == "home").Request.Vouches);
+        Assert.Equal(Id("home"), toDepot.ServerId);
+        Assert.Equal(Id("depot"), toHome.ServerId);
+        Assert.True(ConnectionVouch.Check(toDepot.Vouch, Id("home"), PublicIdentity.Of(_identities["home"]).SigningPublicKey, _self.ServerId(), _time.GetUtcNow()));
     }
 
     /// <summary>

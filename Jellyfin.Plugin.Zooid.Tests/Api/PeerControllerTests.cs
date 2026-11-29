@@ -262,41 +262,41 @@ public sealed class PeerControllerTests : IDisposable
     }
 
     /// <summary>
-    /// A vouch says yes only for a server that is an accepted connection that is on here.
-    /// True: a holder names this server's titles only to servers this one is connected to.
-    /// False: a holder would name this server's titles to any server that claims to know it, or to one this server turned off.
+    /// A vouch is about the connection that asked, signed with this server's key, and holds for its hour.
+    /// True: a holder can check that the caller is this server's connection without asking this server.
+    /// False: a vouch could be shown for another server, forged, or not checked at all.
     /// </summary>
-    [Theory]
-    [InlineData("other-id", true, true, true)]
-    [InlineData(" other-id ", true, true, true)]
-    [InlineData("other-id", false, true, false)]
-    [InlineData("other-id", true, false, false)]
-    [InlineData("unknown-id", true, true, false)]
-    public void Vouch_AnswersWhetherTheServerIsAConnection(string serverId, bool enabled, bool accepted, bool expected)
+    [Fact]
+    public void Vouch_IsAboutTheCallerOnly()
     {
         _harness.AddPeer();
-        _harness.Config.Configuration.Servers.Add(new SourceServer { Key = "other", Name = "Other", Url = "http://127.0.0.1:8099", IsEnabled = enabled, Identity = new ConnectionIdentity { ServerId = "other-id", Accepted = accepted } });
+        var time = new ManualTimeProvider();
+        var self = Jellyfin.Plugin.Zooid.Services.Connections.PublicIdentity.Of(_harness.Identity.Get());
 
-        var result = _harness.PeerRoutes().Vouch(serverId);
+        var vouch = Assert.IsType<PeerVouch>(Assert.IsType<OkObjectResult>(_harness.PeerRoutes().Vouch(time).Result).Value).Vouch;
 
-        Assert.Equal(expected, Assert.IsType<PeerVouch>(Assert.IsType<OkObjectResult>(result.Result).Value).Connected);
+        Assert.True(Jellyfin.Plugin.Zooid.Services.Connections.ConnectionVouch.Check(vouch, self.ServerId, self.SigningPublicKey, PeerId, time.GetUtcNow()));
+        Assert.False(Jellyfin.Plugin.Zooid.Services.Connections.ConnectionVouch.Check(vouch, self.ServerId, self.SigningPublicKey, "other-id", time.GetUtcNow()));
+        Assert.Equal(time.GetUtcNow() + Jellyfin.Plugin.Zooid.Services.Connections.ConnectionVouch.Lifetime, Jellyfin.Plugin.Zooid.Services.Connections.ConnectionVouch.ExpiresOf(vouch));
     }
 
     /// <summary>
-    /// A vouch is refused to a request no connection signed, and needs a server ID.
-    /// True: only a connection learns which servers this one is connected to.
-    /// False: any caller could probe this server's connections one ID at a time.
+    /// A vouch is refused to a request no connection signed, and to a connection turned off here.
+    /// True: only a connection that is on can show holders this server's word.
+    /// False: anyone, or a connection this server cut off, could read what holders keep from this server.
     /// </summary>
     [Fact]
-    public void Vouch_UnsignedOrNoServerId_IsRefused()
+    public void Vouch_UnsignedOrOff_IsRefused()
     {
-        _harness.AddPeer();
+        var peer = _harness.AddPeer();
+        var time = new ManualTimeProvider();
 
-        var unsigned = _harness.PeerRoutes(signedBy: null).Vouch(PeerId);
-        var empty = _harness.PeerRoutes().Vouch(" ");
+        var unsigned = _harness.PeerRoutes(signedBy: null).Vouch(time);
+        peer.IsEnabled = false;
+        var off = _harness.PeerRoutes().Vouch(time);
 
         Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsAssignableFrom<Microsoft.AspNetCore.Mvc.Infrastructure.IStatusCodeActionResult>(unsigned.Result).StatusCode);
-        Assert.IsType<BadRequestObjectResult>(empty.Result);
+        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsAssignableFrom<Microsoft.AspNetCore.Mvc.Infrastructure.IStatusCodeActionResult>(off.Result).StatusCode);
     }
 
     /// <summary>
