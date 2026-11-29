@@ -322,8 +322,8 @@ When no server allows a play, the player shows `This item streams from another s
 | the account you play as on the source may not download media | Turn on downloads for the **Plays as** user on the source |
 | the file's bitrate is above the *n* Mbps the source allows your account | Raise the **Plays as** user's remote bitrate limit on the source, or turn off **Honor remote bitrate limits** |
 | the source allows *n* link streams at once and all are in use | Wait, or raise **Link streams at once** on the source |
-| this server is already streaming *n* link(s), the most it streams at once | Wait, or raise **All servers** on the linking server |
-| this server is already streaming *n* link(s) from *server*, the most it takes from it | Wait, or raise **From** *server* on the linking server |
+| This server is already streaming *n* links, the most it streams at once. | Wait, or raise **All servers** on the linking server |
+| This server is already streaming *n* links from *server*, the most it takes from it. | Wait, or raise **From** *server* on the linking server |
 | the file is no longer on the source | The link moves to another server that holds the file, or is deleted |
 | the item is a link on the source, not a file | The source holds a link too. A link is never streamed from another link |
 | *server* could not be reached | The source is down or unreachable from the linking server |

@@ -111,7 +111,7 @@ Files Zooid deletes itself, such as under **Removed files** or with **Delete loc
 
 ## Collection Syncing
 
-Each library mapping has a **Library filter** on the **Storage** page. Its **Filter mode** is **Allow all**, **Whitelist**, or **Blacklist**, and a list picks **Files**, **Collections**, or **Playlists**. It applies to content and metadata alike.
+Each library mapping has a **Library filter** on the **Storage** page. Its **Filter mode** is **Allow All**, **Whitelist**, or **Blacklist**, and a list picks **Files**, **Collections**, or **Playlists**. It applies to content and metadata alike.
 
 A source collection can be used as a sync list. On the **Storage** page, select a library, set its **Filter mode** to **Whitelist**, select **Collections**, select the collection, and select **Save**. Then:
 

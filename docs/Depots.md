@@ -148,7 +148,7 @@ A holder is never used for a download, for the media probe, for a request with n
 
 ### Every Piece Is Checked
 
-A holder is not trusted with the bytes. The source vouches for them.
+A holder is not trusted with the bytes. Each piece is checked against the source's piece list.
 
 1. The linking server reads the file's piece list and a permit from the link's own server. It keeps them for 10 minutes, so one play reads them once.
 2. It asks the holder for the whole 1 MiB pieces that cover the range the player wants.
@@ -208,7 +208,7 @@ The **Statistics** page shows the pool space of this server and of each connecti
 | A holder answers no titles from a source | The holder names only titles from sources that vouch for this server. Connect to that source as **Pull** or **Sync** with **Content** on, and keep the connection on at both ends. The source must be reachable from this server, and the holder must be connected to that source too |
 | Fills take a long time | Fills wait while this server streams to another server. Raise **Pool fill speed (Mbps)** or the download speed |
 | '*server*' sent a piece of *file* that does not match its source's piece list, so another server sends the rest | That holder's copy is damaged. It serves nothing more of that play |
-| A holder is never used for a play | Check that the link's own server can be reached, since it vouches for every piece. Check that the source's **Plays as** user for this server may download |
+| A holder is never used for a play | Check that the link's own server can be reached, since its piece list checks every piece. Check that the source's **Plays as** user for this server may download |
 | A play from a holder is refused with the holder's stream limit | Raise **Link streams at once** on the holder's connection for this server |
 
 ## Limitations

@@ -190,9 +190,10 @@ class Api:
             try:
                 status, info = self.call("GET", "/System/Info/Public")
                 if status == 200 and info:
-                    # Startup finishes a few seconds after the public endpoint first answers.
-                    time.sleep(6)
-                    return info
+                    # The public route answers while startup runs, and other routes answer 503 until it ends.
+                    branding, _ = self.call("GET", "/Branding/Configuration")
+                    if branding == 200:
+                        return info
             except (urllib.error.URLError, ConnectionError, TimeoutError, OSError):
                 pass
             time.sleep(2)

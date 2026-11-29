@@ -3,7 +3,7 @@
 Releases use a four part version, `JJ.JJ.F.B`. It matches the supported Jellyfin version, followed by the plugin's own feature and bug count.
 
 ```
-12.4.1.0
+12.4.0.0
 └┬─┘ │ └ 0 = Plugin bug release within that feature
  │   └─── 0 = Plugin feature release
  └──────── 12.4 = Jellyfin version this build is released for
@@ -15,7 +15,7 @@ Releases use a four part version, `JJ.JJ.F.B`. It matches the supported Jellyfin
 | `F` | A release adds a feature or changes behavior | `B` starts at 0 |
 | `B` | A release only fixes bugs | Nothing else changes |
 
-Zooid 12.4.1.0 is the first release. It needs Jellyfin 12.4.
+Zooid needs Jellyfin 12.4.
 
 ## Stable Releases
 
@@ -33,7 +33,7 @@ The unstable channel, `https://repo.siphonophore.org/unstable`, lists only test 
 
 Each release carries three numbers besides its version.
 
-| Number | 12.4.1.5 | What it decides |
+| Number | 12.4.2.0 | What it decides |
 | :--- | :--- | :--- |
 | Protocol | 1, oldest 1 | Which connections this one exchanges signed calls, live changes, and conflict checks with |
 | Database schema | 2 | The layout of `zooid/sync.db` in the Jellyfin data folder |
@@ -50,6 +50,8 @@ When the protocols do not overlap, the peer routes answer `426`, and changes for
 ## The Database
 
 Zooid's database notes its schema and the oldest schema that can read it. A build that finds a database from a newer schema uses it unchanged when its own schema is at or above that minimum reader. Otherwise it keeps the file as a `.newer-*` backup and starts a fresh database.
+
+A database at schema 1 is emptied and set up again at the current schema, since its rows name servers that have no signed connection. Files on disk stay. A database that cannot be set up again is kept as an `.older-*` backup, and a fresh one is started.
 
 ## Links and Other Servers
 

@@ -19,7 +19,7 @@ The agreed name for every concept in this plugin. The UI, the docs, messages, an
 | Peer | A connected server, in the API docs and code, not the UI | `Peer*` | Partner, remote |
 | Server ID | A hash of a server's signing key, so it cannot be claimed without the key | `ServerId`, `PeerId` | Jellyfin ID |
 | Fingerprint | The short form of a server ID admins compare | `ServerIds.Fingerprint` | Code, hash |
-| Join code | A one-time code that starts a connection | `JoinCode` | Invite, token |
+| Join code | A one time code that starts a connection | `JoinCode` | Invite, token |
 | Introduction | A connection offering a friend a connection to another, which both must accept | `IntroductionTicket` | Referral |
 | Manager | The one connection that may introduce this server without asking. Its introductions are accepted as they arrive | `ManagerServerId` | Owner, admin |
 | Waiting | A join or introduction that waits for this server's admin to answer | `PendingConnection` | Pending, request |
@@ -59,7 +59,7 @@ The agreed name for every concept in this plugin. The UI, the docs, messages, an
 | Versions per title | How many versions a mapping keeps side by side, or **As they came** | `VersionsPerTitle` | Keep both |
 | Storage | How a library mapping keeps its files, as **Copy** or **Link** | | Mode, sync type |
 | Copy | A full file downloaded to this server | | Download, local file |
-| Library filter | **Allow all**, a **Whitelist**, or a **Blacklist** of files, collections, and playlists | `LibraryFilterMode` | Rule, include list |
+| Library filter | **Allow All**, a **Whitelist**, or a **Blacklist** of files, collections, and playlists | `LibraryFilterMode` | Rule, include list |
 | Whitelist | A library filter mode that keeps only what it names | `LibraryFilterMode.Whitelist` | Allow list |
 
 ## Files
@@ -119,7 +119,7 @@ The agreed name for every concept in this plugin. The UI, the docs, messages, an
 | Send changes after | How long an item must go untouched before its hint goes out | | Debounce, delay |
 | Gathering | A change waiting out **Send changes after** | | Collecting, buffering |
 | Sent | A hint the peer accepted, waiting for it to finish | `OutboundState.Sent` | Delivered |
-| Failed | A hint the peer refused as malformed. It is not retried | `OutboundState.Failed` | Rejected, dead |
+| Failed | A hint the peer refused as malformed, or one that ran out of **Max tries**. It is not retried | `OutboundState.Failed` | Rejected, dead |
 | Held | A change kept back for the scheduled scan because it keeps coming back | Loop breaker | Throttled, blocked |
 | Paused | A server left alone for a while because it cannot take changes | | Suspended, backed off |
 | Echo | A change sent back to the server it came from | | Loop, bounce |

@@ -52,6 +52,50 @@ public sealed class SyncDatabaseTests : IDisposable
     }
 
     /// <summary>
+    /// A database from before signed connections starts fresh at the current schema, with every table, and none of its old rows or tables.
+    /// True: upgrading from paired servers leaves a working database, so Sync Content runs.
+    /// False: the new tables would be missing and every scan would fail, or rows naming gone servers would linger.
+    /// </summary>
+    [Fact]
+    public void Constructor_VersionOneDatabase_StartsFresh()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_folder.DatabaseFile)!);
+        using (var old = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={_folder.DatabaseFile};Pooling=False"))
+        {
+            old.Open();
+            using var cmd = old.CreateCommand();
+            cmd.CommandText = "CREATE TABLE HistorySyncItems (Id INTEGER PRIMARY KEY); CREATE TABLE SyncItems (Id INTEGER PRIMARY KEY, ServerKey TEXT); INSERT INTO SyncItems (ServerKey) VALUES ('old');";
+            cmd.ExecuteNonQuery();
+            Siphonophore.Stolon.DatabaseSchema.Stamp(old, 1, 1);
+        }
+
+        using (new SyncDatabase(NullLogger<SyncDatabase>.Instance, _folder.DataPath))
+        {
+        }
+
+        using var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={_folder.DatabaseFile};Mode=ReadOnly;Pooling=False");
+        conn.Open();
+        Assert.Equal(SyncSchema.CurrentSchemaVersion, Siphonophore.Stolon.DatabaseSchema.GetVersion(conn));
+        using var tables = conn.CreateCommand();
+        tables.CommandText = "SELECT name FROM sqlite_master WHERE type = 'table'";
+        var names = new System.Collections.Generic.List<string>();
+        using (var reader = tables.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                names.Add(reader.GetString(0));
+            }
+        }
+
+        Assert.Contains("HandDeletions", names);
+        Assert.Contains("SyncItems", names);
+        Assert.DoesNotContain("HistorySyncItems", names);
+        using var count = conn.CreateCommand();
+        count.CommandText = "SELECT COUNT(*) FROM SyncItems";
+        Assert.Equal(0L, (long)count.ExecuteScalar()!);
+    }
+
+    /// <summary>
     /// A data folder whose path holds a semicolon, a quote, and a space still opens.
     /// True: the path is passed to SQLite as one value.
     /// False: such a folder would break the connection string apart, and the plugin could not start there.

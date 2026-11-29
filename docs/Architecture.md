@@ -197,11 +197,11 @@ Two connected servers share a key that neither sends. `PairKeyCache` works it ou
 
 `Services/Queue/HintProtocol` sets `ProtocolVersion` and `MinProtocolVersion`, which are both `1`. Every signed request carries them in its headers, and a Peer request also carries the plugin version in `X-Zooid-Version`. `RequireCompatibleProtocolAttribute` answers `426` when the two servers do not overlap or the caller sends no protocol. It is on every peer route but `GET /zooid/peer/capabilities`, which reports the server ID, the protocol, the sync types this server accepts, and `Link` when it offers links. `OutboundHintWorker` reads it every `HintProtocol.CapabilityRefresh` and pauses a server whose protocol does not overlap.
 
-### Api
+### API
 
 | Controller | Route | Caller | Serves |
 | :--- | :--- | :--- | :--- |
-| `PeerController` | `/zooid/peer` | Signed | Capabilities, hints, completion, status, interest, lookups, media segments, stamps |
+| `PeerController` | `/zooid/peer` | Signed | Capabilities, hints, completion, status, interest, lookups, vouches, media segments, stamps |
 | `PeerController.Links` | `/zooid/peer` | Signed | Streams, stream checks, playback reports, remote control, link details, link images, this server's links, removals, copies |
 | `ZooidCatalogController` | `/zooid/catalog` | Signed | The offered libraries and a page of their items |
 | `ZooidContentController` | `/zooid/content` | Signed | Piece lists with their permits, files with ranges, subtitle files, and recent plays |
@@ -383,12 +383,12 @@ The media segment provider answers only while `EnableMetadataSync` and `Metadata
 
 ## Database
 
-`sync.db` lives in `<Jellyfin data>/zooid/`. `Services/Database/SyncDatabase` opens it in WAL mode with one write connection and up to `SyncDatabase.MaxReadConnections` readers, which is four. It opens the schema through Stolon's `DatabaseSchema.Open`. A database a later build wrote is used as it is when that build allows this reader. A corrupt file, or a later one this build cannot read, is set aside with Stolon's `DatabaseSchema.SetAside` as a `.corrupt-*` or `.newer-*` backup, and a fresh database is started. The three newest backups of each kind stay.
+`sync.db` lives in `<Jellyfin data>/zooid/`. `Services/Database/SyncDatabase` opens it in WAL mode with one write connection and up to `SyncDatabase.MaxReadConnections` readers, which is four. It opens the schema through Stolon's `DatabaseSchema.Open`. A database at schema 1 has its tables dropped and created again by `SyncSchema.Migrate`. A database a later build wrote is used as it is when that build allows this reader. A corrupt file, or a later one this build cannot read, is set aside with Stolon's `DatabaseSchema.SetAside` as a `.corrupt-*`, `.newer-*`, or `.older-*` backup, the last when schema 1 cannot be set up again, and a fresh database is started. The three newest backups of each kind stay.
 
 `Services/Database/SyncSchema` creates every table and holds the version.
 
-* `CurrentSchemaVersion` is the schema this build writes, which is `1`.
-* `MinReaderVersion` is the oldest schema version whose code can still use the database, which is `1`. It rises only when a step alters or deletes something older code relies on.
+* `CurrentSchemaVersion` is the schema this build writes, which is `2`.
+* `MinReaderVersion` is the oldest schema version whose code can still use the database, which is `2`. It rises only when a step alters or deletes something older code relies on.
 * A schema step raises `CurrentSchemaVersion` and adds the step that brings the version before it forward.
 
 | Table | Holds | Store |

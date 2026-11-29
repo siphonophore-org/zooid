@@ -20,7 +20,7 @@ A change gathers only when some **Push** or **Sync** connection maps its path an
 
 ## Delivery
 
-* Hints go out up to 100 to a request. A connection that accepts them holds them as **Sent** until it reports them finished.
+* Hints go out up to 100 to a request, and a connection takes up to 500 in one. A connection that accepts them holds them as **Sent** until it reports them finished.
 * A **Sent** hint the connection has not finished after ten minutes is checked against that server's queue, at most every five minutes. A hint the server lost is sent again.
 * A connection that does not answer, or answers with an error, gets its hints again after **First wait** in the **No answer** column of **Change retries**, 30 seconds by default. Each further try doubles the wait, up to **Longest wait**, 60 minutes by default. After **Max tries** the hint is **Failed**. The default of 0 retries forever.
 * A connection that refuses a request as malformed marks its hints **Failed** at once, and they are not retried.
@@ -44,9 +44,9 @@ A change gathers only when some **Push** or **Sync** connection maps its path an
 
 The **Queue** tool lists the changes moving between servers in one table. Outbound rows wait for a **Push** or **Sync** connection to finish them, and inbound rows wait to be applied here. Each change is one row for its whole life, and the newest activity comes first. The page reads the table again every 8 seconds, and each kind of row lists its latest 500.
 
-* Each row shows its state. **Gathering** waits out **Send changes after (seconds)**. **Pending** waits to be sent, **Sent** waits for the other server to finish it, and **Received** waits to be applied here. **Failed** was refused as malformed or ran out of tries.
+* Each row shows its state. **Gathering** waits out **Send changes after (seconds)**. **Pending** waits to be sent, **Sent** waits for the other server to finish it, and **Received** waits to be applied here. **Failed** was refused as malformed or ran out of **Max tries**.
 * The cards above the table count each state.
-* A card for each **Push** or **Sync** connection shows when changes last went out, or "Paused until" a time, with what that server applies and the last reason a delivery did not go through.
+* A card for each **Push** or **Sync** connection shows when changes last went out, or "Paused, resumes" a time, with what that server applies and the last reason a delivery did not go through.
 * **Destination** filters the table by where a change goes. **Local** lists the changes that wait to be applied here, and each connection, server or depot, lists the changes owed to it. A change still gathering goes to every connection, so it shows under each one.
 * **State** filters the table by state, and the search finds a title or a server.
 * **Run now** sends every gathering change at once, delivers what is due, and applies what was received.
@@ -72,7 +72,7 @@ A server's own events are written as they happen:
 
 | Name | Overview |
 | :--- | :--- |
-| Changes paused | Paused 4 changes to source-a until 3:00 PM because Zooid is not installed on the peer |
+| Changes paused | Paused 4 changes to source-a until 3:00 PM because Zooid is not installed on the other server. |
 | Changes rejected | Marked 2 changes failed, since source-a rejected the request as malformed |
 | Changes resent | Resent 3 changes that source-a lost before finishing |
 | Items failed for a day | 3 file items have failed on every run for a day and are still being retried. Filter each sync type's table by Errored to see each one |
@@ -88,8 +88,8 @@ A paused connection is left alone, and its changes wait. The pause lasts **First
 
 | Reason | What to do |
 | :--- | :--- |
-| the peer refused this server's connection. Check that the connection is accepted there | On the other server, accept the connection, turn it on, and check its **Address lock** |
-| Zooid is not installed on the peer | Install Zooid on the other server |
+| The other server refused this server's connection. Check that the connection is accepted there. | On the other server, accept the connection, turn it on, and check its **Address lock** |
+| Zooid is not installed on the other server. | Install Zooid on the other server |
 | the connection's direction or types there do not take these changes | On the other server, set the connection's **Direction** to **Pull** or **Sync** |
 | its address cannot be used | Correct the connection's **Server URL** |
 | Zooid *version* on the peer speaks protocol *n* (oldest *n*) and Zooid *version* on this server speaks *n* (oldest *n*). Update *the peer* so the two overlap | Update the server the reason names, the peer or this server. See [Versioning](Versioning.md) |

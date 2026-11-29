@@ -63,7 +63,7 @@ Open **Settings**, turn on each sync type you want, and select **Save** on that 
 
 | Section | What it holds |
 | :--- | :--- |
-| **This server** | **Fingerprint**, **Role**, **Server URLs**, **Plays as**, and **Manager**. See [This Server](Connections.md#this-server) |
+| **This server** | **Fingerprint**, **Role**, **Server URLs**, **Plays as**, **Default offered libraries**, and **Manager**. See [This Server](Connections.md#this-server) |
 | **Bandwidth** | **Downloads**, the speed limit shared by every download to this server, in Mbps, where 0 is no limit. With **Scheduled speed** on, the **Scheduled** speed applies during the set **Hours**. Each connection sets its own link speeds |
 | **Processing** | **Send changes after (seconds)**, **Change retries**, **Failed item retries**, **Refresh parallelism**, **Full scan every (hours)**, and **Deep image verification** |
 | **Synchronization** | One section for each sync type, **Content**, **Metadata**, and **People**. Each has its own switch and its options |
