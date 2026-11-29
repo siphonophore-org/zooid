@@ -248,37 +248,13 @@ public sealed class MetadataSyncTableManagerTests : IDisposable
     }
 
     /// <summary>
-    /// A page below 1 reads as the first page, and a page size outside 1 to 200 is pulled into that range.
-    /// True: a bad request still gets a sane page.
-    /// False: a page of 0 would give a negative offset, and a huge page size would load the whole table.
-    /// </summary>
-    [Theory]
-    [InlineData(0, 2, 2)]
-    [InlineData(1, -1, 1)]
-    [InlineData(1, 5000, 3)]
-    [InlineData(2, 2, 1)]
-    [InlineData(9, 2, 0)]
-    public void Paginate_OutOfRangeRequest_IsPulledIntoRange(int page, int pageSize, int expectedRows)
-    {
-        Add("lib", "1");
-        Add("lib", "2");
-        Add("lib", "3");
-
-        var result = _table.Paginate(new PaginationRequest { Page = page, PageSize = pageSize });
-
-        Assert.Equal(expectedRows, result.Items.Count);
-        Assert.Equal(3, result.TotalCount);
-    }
-
-    /// <summary>
-    /// A missing row or request is refused.
+    /// A missing row is refused.
     /// True: the caller fails at once with the argument named.
     /// False: a null would surface as an error from inside the SQL builder.
     /// </summary>
     [Fact]
-    public void UpsertAndPaginate_NullArgument_Throw()
+    public void Upsert_NullRecord_Throws()
     {
         Assert.Throws<ArgumentNullException>(() => _table.Upsert(null!));
-        Assert.Throws<ArgumentNullException>(() => _table.Paginate(null!));
     }
 }

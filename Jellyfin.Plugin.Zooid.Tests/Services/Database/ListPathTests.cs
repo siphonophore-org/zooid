@@ -111,7 +111,7 @@ public sealed class ListPathTests : IDisposable
             Assert.Single(contentItems);
 
             var people = new PeopleSyncTableManager(provider, NullLogger<PeopleSyncTableManager>.Instance);
-            var peoplePage = people.Paginate(new PaginationRequest { Page = 1, PageSize = 50 });
+            var peoplePage = people.SearchPaginated(null, null, 0, 50);
             Assert.Equal(1, peoplePage.TotalCount);
         }
     }

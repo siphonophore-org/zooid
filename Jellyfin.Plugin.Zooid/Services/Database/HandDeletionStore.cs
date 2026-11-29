@@ -38,8 +38,8 @@ public sealed class HandDeletionStore : QueueStoreBase
             cmd.CommandText = @"
                 INSERT INTO HandDeletions (LocalRoot, TitleFolder) VALUES (@r, @t)
                 ON CONFLICT(LocalRoot, TitleFolder) DO NOTHING";
-            Add(cmd, "@r", localRoot);
-            Add(cmd, "@t", titleFolder);
+            SqlValues.Add(cmd, "@r", localRoot);
+            SqlValues.Add(cmd, "@t", titleFolder);
             cmd.ExecuteNonQuery();
         });
     }
@@ -92,9 +92,9 @@ public sealed class HandDeletionStore : QueueStoreBase
         {
             using var cmd = conn.CreateCommand();
             cmd.CommandText = "DELETE FROM HandDeletions WHERE LocalRoot = @r AND (TitleFolder = @k OR TitleFolder = @t)";
-            Add(cmd, "@r", localRoot);
-            Add(cmd, "@k", key);
-            Add(cmd, "@t", title);
+            SqlValues.Add(cmd, "@r", localRoot);
+            SqlValues.Add(cmd, "@k", key);
+            SqlValues.Add(cmd, "@t", title);
             return cmd.ExecuteNonQuery();
         });
     }

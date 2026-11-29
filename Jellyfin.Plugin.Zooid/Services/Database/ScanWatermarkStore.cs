@@ -36,11 +36,11 @@ public sealed class ScanWatermarkStore : QueueStoreBase
         {
             using var cmd = conn.CreateCommand();
             cmd.CommandText = "SELECT ScopeHash, ListedFrom, FullAt FROM ScanWatermarks WHERE TaskKey = @task AND ServerKey = @server";
-            Add(cmd, "@task", taskKey);
-            Add(cmd, "@server", serverKey);
+            SqlValues.Add(cmd, "@task", taskKey);
+            SqlValues.Add(cmd, "@server", serverKey);
             using var reader = cmd.ExecuteReader();
             return reader.Read()
-                ? new ScanWatermark(reader.GetString(0), Unstamp(reader.GetString(1)), Unstamp(reader.GetString(2)))
+                ? new ScanWatermark(reader.GetString(0), SqlValues.ParseTime(reader.GetString(1)), SqlValues.ParseTime(reader.GetString(2)))
                 : null;
         });
     }
@@ -62,11 +62,11 @@ public sealed class ScanWatermarkStore : QueueStoreBase
             cmd.CommandText = @"
                 INSERT INTO ScanWatermarks (TaskKey, ServerKey, ScopeHash, ListedFrom, FullAt) VALUES (@task, @server, @scope, @from, @full)
                 ON CONFLICT(TaskKey, ServerKey) DO UPDATE SET ScopeHash = @scope, ListedFrom = @from, FullAt = @full";
-            Add(cmd, "@task", taskKey);
-            Add(cmd, "@server", serverKey);
-            Add(cmd, "@scope", watermark.ScopeHash);
-            Add(cmd, "@from", Stamp(watermark.ListedFrom));
-            Add(cmd, "@full", Stamp(watermark.FullAt));
+            SqlValues.Add(cmd, "@task", taskKey);
+            SqlValues.Add(cmd, "@server", serverKey);
+            SqlValues.Add(cmd, "@scope", watermark.ScopeHash);
+            SqlValues.Add(cmd, "@from", SqlValues.FormatTime(watermark.ListedFrom));
+            SqlValues.Add(cmd, "@full", SqlValues.FormatTime(watermark.FullAt));
             cmd.ExecuteNonQuery();
         });
     }
@@ -82,7 +82,7 @@ public sealed class ScanWatermarkStore : QueueStoreBase
         cmd.CommandText = taskKey is null ? "DELETE FROM ScanWatermarks" : "DELETE FROM ScanWatermarks WHERE TaskKey = @task";
         if (taskKey is not null)
         {
-            Add(cmd, "@task", taskKey);
+            SqlValues.Add(cmd, "@task", taskKey);
         }
 
         return cmd.ExecuteNonQuery();

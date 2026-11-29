@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Siphonophore.Stolon;
-using Jellyfin.Plugin.Zooid.Services.ContentSync.Tables;
 using Jellyfin.Plugin.Zooid.Services.Database;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
 using Jellyfin.Plugin.Zooid.Utilities;
@@ -86,6 +85,23 @@ public sealed class RemovedItemsStoreTests : IDisposable
     }
 
     /// <summary>
+    /// A removal with no path or no origin records nothing.
+    /// True: only removals that can be reported are kept.
+    /// False: the log would fill with rows nobody can be told about.
+    /// </summary>
+    [Theory]
+    [InlineData(null, "origin-id")]
+    [InlineData("", "origin-id")]
+    [InlineData("/local/film.mkv", null)]
+    [InlineData("/local/film.mkv", "")]
+    public void NoteCopy_MissingPathOrOrigin_RecordsNothing(string? path, string? origin)
+    {
+        _store.NoteCopy(path, origin, Noon);
+
+        Assert.Empty(_store.CopiesSince(DateTime.UnixEpoch));
+    }
+
+    /// <summary>
     /// A copy's removal, which carries a path and an origin but no item id, is listed as a copy and never as an item.
     /// True: a peer learns whose file was removed, and gets no blank id to remove.
     /// False: a removed copy would be lost, or would reach a peer as an item with an empty id.
@@ -93,9 +109,8 @@ public sealed class RemovedItemsStoreTests : IDisposable
     [Fact]
     public void CopiesSince_RemovedCopyAndRemovedItem_ListsOnlyTheCopy()
     {
-        var content = new ContentSyncTableManager(_provider, NullLogger<ContentSyncTableManager>.Instance);
-        content.NoteRemovedCopy("/media/movies/copy.mkv", "origin-1");
-        content.NoteRemovedCopy("/media/movies/own.mkv", string.Empty);
+        _store.NoteCopy("/media/movies/copy.mkv", "origin-1", DateTime.UtcNow);
+        _store.NoteCopy("/media/movies/own.mkv", string.Empty, DateTime.UtcNow);
         _store.Note("plain-item", null, DateTime.UtcNow);
 
         var copies = _store.CopiesSince(DateTime.UnixEpoch);

@@ -10,6 +10,7 @@ using Jellyfin.Plugin.Zooid.Models.ContentSync;
 using Jellyfin.Plugin.Zooid.Models.ContentSync.Configuration;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Downloads;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Tables;
+using Jellyfin.Plugin.Zooid.Services.Database;
 using Jellyfin.Plugin.Zooid.Services.Links;
 using Jellyfin.Plugin.Zooid.Utilities;
 using Siphonophore.Stolon;
@@ -580,7 +581,7 @@ public static class FileDeletionService
         PluginConfiguration config,
         ILogger logger,
         CancellationToken cancellationToken)
-        => ProcessPendingDeletions(manager, config, logger, null, cancellationToken);
+        => ProcessPendingDeletions(manager, config, logger, null, null, cancellationToken);
 
     /// <summary>
     /// Deletes the file and then the row of every item marked as Deleting, one item at a time, so a failed row delete never leaves other rows pointing at deleted files.
@@ -590,6 +591,7 @@ public static class FileDeletionService
     /// <param name="config">Supplies the Removed files, Recycling bin, and root folder settings.</param>
     /// <param name="logger">Records each deletion, refusal, and failure.</param>
     /// <param name="removedPaths">Receives each deleted file's path so the caller can refresh only the folders that changed, or null.</param>
+    /// <param name="removedItems">Records each removed copy with its origin, so peers learn whose file it was, or null.</param>
     /// <param name="cancellationToken">Stops the pass before the next item.</param>
     /// <returns>How many items were deleted and how many failed.</returns>
     public static (int Deleted, int Failed) ProcessPendingDeletions(
@@ -597,6 +599,7 @@ public static class FileDeletionService
         PluginConfiguration config,
         ILogger logger,
         ICollection<string>? removedPaths,
+        RemovedItemsStore? removedItems,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(manager);
@@ -696,7 +699,7 @@ public static class FileDeletionService
                 {
                     if (item.StorageMode == StorageMode.Copy)
                     {
-                        manager.NoteRemovedCopy(item.LocalPath, item.OriginServerId);
+                        removedItems?.NoteCopy(item.LocalPath, item.OriginServerId, DateTime.UtcNow);
                     }
 
                     manager.Delete(item.SourceItemId);

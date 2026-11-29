@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Models.Configuration;
 
@@ -142,11 +143,7 @@ public class LibraryMapping
 
     // A folder holds a path when the path starts with it and a separator, in either kind of separator and any case.
     private static bool Holds(string root, string path)
-    {
-        var r = root.Replace('\\', '/').TrimEnd('/') + "/";
-        var p = path.Replace('\\', '/');
-        return p.StartsWith(r, System.StringComparison.OrdinalIgnoreCase);
-    }
+        => PathUtilities.RelativeTo(root, path, System.StringComparison.OrdinalIgnoreCase) is not null;
 
     /// <summary>
     /// Gets every path on this server the library fills, the main one first.

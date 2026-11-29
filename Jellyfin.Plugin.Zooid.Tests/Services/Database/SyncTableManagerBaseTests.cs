@@ -9,7 +9,6 @@ using Jellyfin.Plugin.Zooid.Models.PeopleSync;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Tables;
 using Jellyfin.Plugin.Zooid.Services.Database;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
-using Siphonophore.Stolon;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -79,9 +78,6 @@ public sealed class SyncTableManagerBaseTests : IDisposable
         public override void Upsert(PeopleSyncItem record)
         {
         }
-
-        public override PagedResult<PeopleSyncItem> Paginate(PaginationRequest request)
-            => new(Array.Empty<PeopleSyncItem>(), 0, 0, 50);
     }
 
     /// <summary>

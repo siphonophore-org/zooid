@@ -41,7 +41,7 @@ public sealed class MediaSegmentStore : QueueStoreBase
         {
             using var cmd = conn.CreateCommand();
             cmd.CommandText = "SELECT LocalItemId, ServerKey, SourceItemId, Segments, Size, RunTimeTicks, OriginServerId, HeldTypes FROM SourceMediaSegments WHERE LocalItemId = @id";
-            Add(cmd, "@id", localItemId);
+            SqlValues.Add(cmd, "@id", localItemId);
             using var reader = cmd.ExecuteReader();
             if (!reader.Read())
             {
@@ -86,14 +86,14 @@ public sealed class MediaSegmentStore : QueueStoreBase
             foreach (var row in rows)
             {
                 cmd.Parameters.Clear();
-                Add(cmd, "@local", row.LocalItemId);
-                Add(cmd, "@server", row.ServerKey);
-                Add(cmd, "@source", row.SourceItemId);
-                Add(cmd, "@segments", JsonSerializer.Serialize(row.Segments));
-                Add(cmd, "@size", row.Size);
-                Add(cmd, "@runtime", row.RunTimeTicks);
-                Add(cmd, "@origin", row.OriginServerId);
-                Add(cmd, "@held", row.HeldTypes is { Count: > 0 } held ? JsonSerializer.Serialize(held) : null);
+                SqlValues.Add(cmd, "@local", row.LocalItemId);
+                SqlValues.Add(cmd, "@server", row.ServerKey);
+                SqlValues.Add(cmd, "@source", row.SourceItemId);
+                SqlValues.Add(cmd, "@segments", JsonSerializer.Serialize(row.Segments));
+                SqlValues.Add(cmd, "@size", row.Size);
+                SqlValues.Add(cmd, "@runtime", row.RunTimeTicks);
+                SqlValues.Add(cmd, "@origin", row.OriginServerId);
+                SqlValues.Add(cmd, "@held", row.HeldTypes is { Count: > 0 } held ? JsonSerializer.Serialize(held) : null);
                 cmd.ExecuteNonQuery();
             }
 
@@ -124,7 +124,7 @@ public sealed class MediaSegmentStore : QueueStoreBase
             foreach (var id in localItemIds)
             {
                 cmd.Parameters.Clear();
-                Add(cmd, "@id", id);
+                SqlValues.Add(cmd, "@id", id);
                 removed += cmd.ExecuteNonQuery();
             }
 

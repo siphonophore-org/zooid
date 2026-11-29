@@ -1,6 +1,5 @@
 #pragma warning disable CA2100 // SQL is internal and parameterized.
 using System;
-using System.Data;
 using Jellyfin.Plugin.Zooid.Services.Database;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
@@ -69,46 +68,5 @@ public abstract class QueueStoreBase
         {
             write(Database.Connection);
         }
-    }
-
-    /// <summary>Formats a UTC time the way every table stores it, as fixed width text whose order is time order.</summary>
-    /// <param name="value">The UTC time to format.</param>
-    /// <returns>The ISO 8601 text.</returns>
-    protected static string Stamp(DateTime value) => Siphonophore.Stolon.UtcTime.Format(value);
-
-    /// <summary>Parses a stored time.</summary>
-    /// <param name="value">The stored text.</param>
-    /// <returns>The UTC time.</returns>
-    protected static DateTime Unstamp(string value) => Siphonophore.Stolon.UtcTime.Parse(value);
-
-    /// <summary>Reads a nullable text column.</summary>
-    /// <param name="reader">The row to read from.</param>
-    /// <param name="column">The name of the column.</param>
-    /// <returns>The text, or null.</returns>
-    protected static string? Text(IDataRecord reader, string column)
-    {
-        ArgumentNullException.ThrowIfNull(reader);
-        var ordinal = reader.GetOrdinal(column);
-        return reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
-    }
-
-    /// <summary>Reads a nullable time column.</summary>
-    /// <param name="reader">The row to read from.</param>
-    /// <param name="column">The name of the column.</param>
-    /// <returns>The time, or null.</returns>
-    protected static DateTime? Time(IDataRecord reader, string column)
-    {
-        var text = Text(reader, column);
-        return text is null ? null : Unstamp(text);
-    }
-
-    /// <summary>Adds a parameter that may be null.</summary>
-    /// <param name="cmd">The command the parameter is added to.</param>
-    /// <param name="name">The parameter name.</param>
-    /// <param name="value">The value, or null for a database null.</param>
-    protected static void Add(SqliteCommand cmd, string name, object? value)
-    {
-        ArgumentNullException.ThrowIfNull(cmd);
-        cmd.Parameters.AddWithValue(name, value ?? DBNull.Value);
     }
 }

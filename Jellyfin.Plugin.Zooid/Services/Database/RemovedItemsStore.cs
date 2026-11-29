@@ -40,9 +40,34 @@ public sealed class RemovedItemsStore : QueueStoreBase
         {
             using var cmd = conn.CreateCommand();
             cmd.CommandText = "INSERT INTO RemovedItems (ItemId, RemovedAt, Path) VALUES (@id, @at, @path)";
-            Add(cmd, "@id", itemId);
-            Add(cmd, "@at", Stamp(when));
-            Add(cmd, "@path", path);
+            SqlValues.Add(cmd, "@id", itemId);
+            SqlValues.Add(cmd, "@at", SqlValues.FormatTime(when));
+            SqlValues.Add(cmd, "@path", path);
+            cmd.ExecuteNonQuery();
+        });
+    }
+
+    /// <summary>
+    /// Records that a copy from another server was removed, with its origin.
+    /// A removal with no path or no origin cannot be reported, so it records nothing.
+    /// </summary>
+    /// <param name="path">Where the copy sat.</param>
+    /// <param name="originServerId">The copy's origin.</param>
+    /// <param name="when">When it was removed.</param>
+    public void NoteCopy(string? path, string? originServerId, DateTime when)
+    {
+        if (string.IsNullOrEmpty(path) || string.IsNullOrEmpty(originServerId))
+        {
+            return;
+        }
+
+        Write(conn =>
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "INSERT INTO RemovedItems (ItemId, RemovedAt, Path, OriginServerId) VALUES ('', @at, @path, @origin)";
+            SqlValues.Add(cmd, "@at", SqlValues.FormatTime(when));
+            SqlValues.Add(cmd, "@path", path);
+            SqlValues.Add(cmd, "@origin", originServerId);
             cmd.ExecuteNonQuery();
         });
     }
@@ -58,7 +83,7 @@ public sealed class RemovedItemsStore : QueueStoreBase
         var ids = new HashSet<string>(StringComparer.Ordinal);
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT ItemId, Path FROM RemovedItems WHERE RemovedAt >= @since AND ItemId <> ''";
-        Add(cmd, "@since", Stamp(since));
+        SqlValues.Add(cmd, "@since", SqlValues.FormatTime(since));
         using var reader = cmd.ExecuteReader();
         while (reader.Read())
         {
@@ -82,7 +107,7 @@ public sealed class RemovedItemsStore : QueueStoreBase
         var copies = new List<KeyValuePair<string, string>>();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT Path, OriginServerId FROM RemovedItems WHERE RemovedAt >= @since AND Path IS NOT NULL AND OriginServerId IS NOT NULL AND OriginServerId <> ''";
-        Add(cmd, "@since", Stamp(since));
+        SqlValues.Add(cmd, "@since", SqlValues.FormatTime(since));
         using var reader = cmd.ExecuteReader();
         while (reader.Read())
         {
@@ -99,7 +124,7 @@ public sealed class RemovedItemsStore : QueueStoreBase
     {
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "DELETE FROM RemovedItems WHERE RemovedAt < @before";
-        Add(cmd, "@before", Stamp(before));
+        SqlValues.Add(cmd, "@before", SqlValues.FormatTime(before));
         return cmd.ExecuteNonQuery();
     });
 }

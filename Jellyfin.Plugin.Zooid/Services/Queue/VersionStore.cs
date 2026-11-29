@@ -37,15 +37,15 @@ public sealed class VersionStore : QueueStoreBase
     {
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT ServerId, Timestamp FROM ObjectVersions WHERE Kind = @kind AND Key = @key";
-        Add(cmd, "@kind", (int)kind);
-        Add(cmd, "@key", key);
+        SqlValues.Add(cmd, "@kind", (int)kind);
+        SqlValues.Add(cmd, "@key", key);
         using var reader = cmd.ExecuteReader();
         if (!reader.Read())
         {
             return null;
         }
 
-        return new ObjectVersion { Kind = kind, Key = key, ServerId = reader.GetString(0), Timestamp = Unstamp(reader.GetString(1)) };
+        return new ObjectVersion { Kind = kind, Key = key, ServerId = reader.GetString(0), Timestamp = SqlValues.ParseTime(reader.GetString(1)) };
     });
 
     /// <summary>
@@ -69,16 +69,16 @@ public sealed class VersionStore : QueueStoreBase
                 for (var i = 0; i < chunk.Count; i++)
                 {
                     names[i] = "@k" + i.ToString(CultureInfo.InvariantCulture);
-                    Add(cmd, names[i], chunk[i]);
+                    SqlValues.Add(cmd, names[i], chunk[i]);
                 }
 
                 cmd.CommandText = "SELECT Key, ServerId, Timestamp FROM ObjectVersions WHERE Kind = @kind AND Key IN (" + string.Join(",", names) + ")";
-                Add(cmd, "@kind", (int)kind);
+                SqlValues.Add(cmd, "@kind", (int)kind);
                 using var reader = cmd.ExecuteReader();
                 var rows = new List<ObjectVersion>();
                 while (reader.Read())
                 {
-                    rows.Add(new ObjectVersion { Kind = kind, Key = reader.GetString(0), ServerId = reader.GetString(1), Timestamp = Unstamp(reader.GetString(2)) });
+                    rows.Add(new ObjectVersion { Kind = kind, Key = reader.GetString(0), ServerId = reader.GetString(1), Timestamp = SqlValues.ParseTime(reader.GetString(2)) });
                 }
 
                 return rows;
@@ -105,10 +105,10 @@ public sealed class VersionStore : QueueStoreBase
                 INSERT INTO ObjectVersions (Kind, Key, ServerId, Timestamp) VALUES (@kind, @key, @server, @at)
                 ON CONFLICT(Kind, Key) DO UPDATE SET ServerId = @server, Timestamp = @at
                 WHERE @at > Timestamp OR (@at = Timestamp AND @server > ServerId)";
-            Add(cmd, "@kind", (int)version.Kind);
-            Add(cmd, "@key", version.Key);
-            Add(cmd, "@server", version.ServerId);
-            Add(cmd, "@at", Stamp(at));
+            SqlValues.Add(cmd, "@kind", (int)version.Kind);
+            SqlValues.Add(cmd, "@key", version.Key);
+            SqlValues.Add(cmd, "@server", version.ServerId);
+            SqlValues.Add(cmd, "@at", SqlValues.FormatTime(at));
             return cmd.ExecuteNonQuery() > 0;
         });
     }
@@ -128,11 +128,11 @@ public sealed class VersionStore : QueueStoreBase
             cmd.CommandText = @"
                 INSERT INTO PendingVersions (Kind, Key, ServerId, Timestamp, ReadAt) VALUES (@kind, @key, @server, @at, @now)
                 ON CONFLICT(Kind, Key) DO UPDATE SET ServerId = @server, Timestamp = @at, ReadAt = @now";
-            Add(cmd, "@kind", (int)version.Kind);
-            Add(cmd, "@key", version.Key);
-            Add(cmd, "@server", version.ServerId);
-            Add(cmd, "@at", Stamp(at));
-            Add(cmd, "@now", Stamp(DateTime.UtcNow));
+            SqlValues.Add(cmd, "@kind", (int)version.Kind);
+            SqlValues.Add(cmd, "@key", version.Key);
+            SqlValues.Add(cmd, "@server", version.ServerId);
+            SqlValues.Add(cmd, "@at", SqlValues.FormatTime(at));
+            SqlValues.Add(cmd, "@now", SqlValues.FormatTime(DateTime.UtcNow));
             cmd.ExecuteNonQuery();
         });
     }
@@ -144,8 +144,8 @@ public sealed class VersionStore : QueueStoreBase
     {
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "DELETE FROM PendingVersions WHERE Kind = @kind AND Key = @key";
-        Add(cmd, "@kind", (int)kind);
-        Add(cmd, "@key", key);
+        SqlValues.Add(cmd, "@kind", (int)kind);
+        SqlValues.Add(cmd, "@key", key);
         cmd.ExecuteNonQuery();
     });
 
@@ -161,10 +161,10 @@ public sealed class VersionStore : QueueStoreBase
         {
             using var cmd = conn.CreateCommand();
             cmd.CommandText = "SELECT ServerId, Timestamp FROM PendingVersions WHERE Kind = @kind AND Key = @key";
-            Add(cmd, "@kind", (int)kind);
-            Add(cmd, "@key", key);
+            SqlValues.Add(cmd, "@kind", (int)kind);
+            SqlValues.Add(cmd, "@key", key);
             using var reader = cmd.ExecuteReader();
-            return reader.Read() ? new ObjectVersion { Kind = kind, Key = key, ServerId = reader.GetString(0), Timestamp = Unstamp(reader.GetString(1)) } : null;
+            return reader.Read() ? new ObjectVersion { Kind = kind, Key = key, ServerId = reader.GetString(0), Timestamp = SqlValues.ParseTime(reader.GetString(1)) } : null;
         });
         if (pending is null)
         {
@@ -183,7 +183,7 @@ public sealed class VersionStore : QueueStoreBase
     {
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "DELETE FROM PendingVersions WHERE ReadAt < @before";
-        Add(cmd, "@before", Stamp(readBefore));
+        SqlValues.Add(cmd, "@before", SqlValues.FormatTime(readBefore));
         return cmd.ExecuteNonQuery();
     });
 
@@ -194,7 +194,7 @@ public sealed class VersionStore : QueueStoreBase
     {
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT Key FROM ObjectVersions WHERE Kind = @kind";
-        Add(cmd, "@kind", (int)kind);
+        SqlValues.Add(cmd, "@kind", (int)kind);
         using var reader = cmd.ExecuteReader();
         var keys = new List<string>();
         while (reader.Read())
@@ -222,8 +222,8 @@ public sealed class VersionStore : QueueStoreBase
                 using var cmd = conn.CreateCommand();
                 cmd.Transaction = transaction;
                 cmd.CommandText = "DELETE FROM ObjectVersions WHERE Kind = @kind AND Key = @key";
-                Add(cmd, "@kind", (int)kind);
-                Add(cmd, "@key", key);
+                SqlValues.Add(cmd, "@kind", (int)kind);
+                SqlValues.Add(cmd, "@key", key);
                 removed += cmd.ExecuteNonQuery();
             }
 

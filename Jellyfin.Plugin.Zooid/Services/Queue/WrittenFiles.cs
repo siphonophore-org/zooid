@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Linq;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Services.Queue;
 
@@ -45,7 +46,7 @@ public static class WrittenFiles
         }
 
         var now = DateTime.UtcNow;
-        paths[Normalize(path)] = now;
+        paths[PathUtilities.ForwardSlashes(path)] = now;
         if (paths.Count > 5000)
         {
             foreach (var old in paths.Where(p => now - p.Value > Remembered).Select(p => p.Key).ToList())
@@ -57,9 +58,6 @@ public static class WrittenFiles
 
     private static bool Seen(ConcurrentDictionary<string, DateTime> paths, string? path)
         => !string.IsNullOrEmpty(path)
-           && paths.TryGetValue(Normalize(path), out var at)
+           && paths.TryGetValue(PathUtilities.ForwardSlashes(path), out var at)
            && DateTime.UtcNow - at < Remembered;
-
-    /// <summary>Writes a path with forward slashes so both separators compare equal.</summary>
-    private static string Normalize(string path) => path.Replace('\\', '/');
 }

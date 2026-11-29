@@ -13,6 +13,7 @@ using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Cleanup;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Tables;
+using Jellyfin.Plugin.Zooid.Services.Database;
 using Jellyfin.Plugin.Zooid.Tasks.Common;
 using Jellyfin.Plugin.Zooid.Tasks.ContentSync;
 using Jellyfin.Plugin.Zooid.Utilities;
@@ -109,7 +110,7 @@ public sealed class ContentHintHandler
                     return HintApplyResult.Dropped(HintCode.SourceGone, ReasonText.Of(TranslationKeys.HintFileLeftLinkMoved, origin.DisplayName, movedTo));
                 }
 
-                FileDeletionService.ProcessPendingDeletions(_table, config, _logger, removedPaths, cancellationToken);
+                FileDeletionService.ProcessPendingDeletions(_table, config, _logger, removedPaths, _services.GetService<RemovedItemsStore>(), cancellationToken);
                 RefreshFolders(removedPaths);
                 return HintApplyResult.Dropped(HintCode.SourceGone, ReasonText.Of(TranslationKeys.HintFileLeftLinkRemoved, origin.DisplayName));
             }
@@ -123,7 +124,7 @@ public sealed class ContentHintHandler
                 var outcome = ActivatorUtilities.CreateInstance<UpdateSyncTablesTask>(_services).SettleGoneCopy(held);
                 if (held.Status == SyncStatus.Deleting)
                 {
-                    FileDeletionService.ProcessPendingDeletions(_table, config, _logger, removedPaths, cancellationToken);
+                    FileDeletionService.ProcessPendingDeletions(_table, config, _logger, removedPaths, _services.GetService<RemovedItemsStore>(), cancellationToken);
                 }
 
                 RefreshFolders(removedPaths.Append(held.LocalPath));

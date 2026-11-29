@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Jellyfin.Plugin.Zooid.Models.ContentSync;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Services.ContentSync;
 
@@ -16,8 +17,6 @@ public static class PathPlacement
 
     /// <summary>How long a folder that moved must wait before it may move again.</summary>
     public static readonly TimeSpan MoveCooldown = TimeSpan.FromDays(30);
-
-    private static readonly System.Buffers.SearchValues<char> Separators = System.Buffers.SearchValues.Create("/\\");
 
     /// <summary>
     /// Picks the path for a new title folder.
@@ -85,14 +84,8 @@ public static class PathPlacement
     {
         ArgumentNullException.ThrowIfNull(mappedRoot);
         ArgumentNullException.ThrowIfNull(filePath);
-        var root = mappedRoot.TrimEnd('/', '\\');
-        if (filePath.Length <= root.Length + 1 || !filePath.StartsWith(root, StringComparison.Ordinal) || (filePath[root.Length] != '/' && filePath[root.Length] != '\\'))
-        {
-            return null;
-        }
-
-        var rest = filePath[(root.Length + 1)..];
-        var cut = rest.AsSpan().IndexOfAny(Separators);
-        return cut <= 0 ? null : rest[..cut];
+        var rest = PathUtilities.RelativeTo(mappedRoot, filePath, StringComparison.Ordinal);
+        var cut = rest?.IndexOf('/', StringComparison.Ordinal) ?? -1;
+        return cut <= 0 ? null : rest![..cut];
     }
 }

@@ -403,7 +403,7 @@ The media segment provider answers only while `EnableMetadataSync` and `Metadata
 | `MovedUserData` | Each user's watch state for files whose title folder moved | `MovedUserDataStore` |
 | `HandDeletions` | Files and titles a user deleted here by hand | `HandDeletionStore` |
 
-The three sync table managers extend `SyncTableManagerBase`, and every other store extends `QueueStoreBase`. Both write under the database's one write lock, and neither opens the database until it is first used.
+The three sync table managers extend `SyncTableManagerBase`, and every other store extends `QueueStoreBase`. Both write under the database's one write lock, and neither opens the database until it is first used. Both read and bind column values through `SqlValues`, which stores every time as UTC round trip text.
 
 ## Config Pages
 

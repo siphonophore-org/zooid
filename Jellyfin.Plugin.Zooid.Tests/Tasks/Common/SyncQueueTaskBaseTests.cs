@@ -9,7 +9,6 @@ using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Database;
 using Jellyfin.Plugin.Zooid.Tasks.Common;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
-using Siphonophore.Stolon;
 using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -88,9 +87,6 @@ public class SyncQueueTaskBaseTests
         public void UpdateStatusByKey(string key, SyncStatus status, string? reason = null)
         {
         }
-
-        public PagedResult<TestRecord> Paginate(PaginationRequest request)
-            => new(Array.Empty<TestRecord>(), 0, 0, 50);
     }
 
     private sealed class TestableQueueTask : SyncQueueTaskBase<TestRecord, string>

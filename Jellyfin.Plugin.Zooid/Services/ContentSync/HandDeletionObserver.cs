@@ -8,6 +8,7 @@ using Jellyfin.Plugin.Zooid.Models.ContentSync;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Database;
 using Jellyfin.Plugin.Zooid.Services.Queue;
+using Jellyfin.Plugin.Zooid.Utilities;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using Microsoft.Extensions.DependencyInjection;
@@ -58,13 +59,7 @@ public sealed class HandDeletionObserver : IHostedService
     {
         ArgumentNullException.ThrowIfNull(root);
         ArgumentNullException.ThrowIfNull(path);
-        var trimmed = root.TrimEnd('/', '\\');
-        if (path.Length <= trimmed.Length + 1 || !path.StartsWith(trimmed, StringComparison.OrdinalIgnoreCase) || (path[trimmed.Length] != '/' && path[trimmed.Length] != '\\'))
-        {
-            return null;
-        }
-
-        return path[(trimmed.Length + 1)..].Replace('\\', '/');
+        return PathUtilities.RelativeTo(root, path, StringComparison.OrdinalIgnoreCase) is { Length: > 0 } key ? key : null;
     }
 
     /// <inheritdoc />

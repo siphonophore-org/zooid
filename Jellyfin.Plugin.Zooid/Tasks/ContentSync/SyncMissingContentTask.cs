@@ -77,6 +77,7 @@ public class SyncMissingContentTask
     /// <param name="paths">Reads the room on each path of a split, or null when splits never move.</param>
     /// <param name="placements">Says where each title of a split is, or null when splits never move.</param>
     /// <param name="mover">Moves a title folder that no longer fits, or null when splits never move.</param>
+    /// <param name="removedItems">Records each removed copy with its origin, or null.</param>
     public SyncMissingContentTask(
         ILogger<SyncMissingContentTask> logger,
         ILibraryManager libraryManager,
@@ -92,10 +93,12 @@ public class SyncMissingContentTask
         PieceListStore? pieces = null,
         MappingPaths? paths = null,
         TitlePlacementStore? placements = null,
-        FolderMover? mover = null)
+        FolderMover? mover = null,
+        RemovedItemsStore? removedItems = null)
         : base(logger, manager, clientFactory, configManager)
     {
         _linkCache = linkCache;
+        _removedItems = removedItems;
         _pieces = pieces;
         _paths = paths;
         _placements = placements;
@@ -116,6 +119,7 @@ public class SyncMissingContentTask
     private readonly MappingPaths? _paths;
     private readonly TitlePlacementStore? _placements;
     private readonly FolderMover? _mover;
+    private readonly RemovedItemsStore? _removedItems;
     private readonly ConcurrentDictionary<string, byte> _movedToToday = new(StringComparer.Ordinal);
 
     /// <inheritdoc />
@@ -187,7 +191,7 @@ public class SyncMissingContentTask
         // The waiting removals may free the disk, so they run before giving up.
         if (!DiskSpaceService.HasSufficientSpace(config, out _) && !OnlyLinksQueued())
         {
-            var (freed, _) = FileDeletionService.ProcessPendingDeletions(TypedManager, config, Logger, new List<string>(), cancellationToken);
+            var (freed, _) = FileDeletionService.ProcessPendingDeletions(TypedManager, config, Logger, new List<string>(), _removedItems, cancellationToken);
             Interlocked.Add(ref _deletedCount, freed);
         }
 
@@ -676,7 +680,7 @@ public class SyncMissingContentTask
         // What an interrupted replacement set aside goes back first.
         ReplacementRecovery.Restore(record.LocalPath, Logger);
 
-        if (DownloadService.ShouldSkipDownload(record, 0, out var skipReason))
+        if (FileValidationService.ShouldSkipDownload(record, 0, out var skipReason))
         {
             Logger.LogDebug("Skipped: {FileName} ({Size}) - {Reason}", FormatUtilities.SanitizeForLog(fileName), fileSize, FormatUtilities.SanitizeForLog(skipReason, 300));
             Interlocked.Increment(ref _successCount);
@@ -893,7 +897,7 @@ public class SyncMissingContentTask
 
         // Runs even when nothing was queued, so an approved deletion is picked up.
         var removed = new List<string>();
-        var (deleted, _) = FileDeletionService.ProcessPendingDeletions(TypedManager, config, Logger, removed, cancellationToken);
+        var (deleted, _) = FileDeletionService.ProcessPendingDeletions(TypedManager, config, Logger, removed, _removedItems, cancellationToken);
         foreach (var path in removed)
         {
             _changedFiles.Enqueue(path);

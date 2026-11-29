@@ -37,9 +37,9 @@ public sealed class PieceListStore : QueueStoreBase
         {
             using var cmd = conn.CreateCommand();
             cmd.CommandText = "SELECT FileId, Pieces FROM PieceLists WHERE Path = @p AND Size = @s AND ModifiedTicks = @m";
-            Add(cmd, "@p", path);
-            Add(cmd, "@s", size);
-            Add(cmd, "@m", modifiedTicks);
+            SqlValues.Add(cmd, "@p", path);
+            SqlValues.Add(cmd, "@s", size);
+            SqlValues.Add(cmd, "@m", modifiedTicks);
             using var reader = cmd.ExecuteReader();
             return reader.Read() ? PieceList.FromBytes(size, (byte[])reader.GetValue(1), reader.GetString(0)) : null;
         });
@@ -61,11 +61,11 @@ public sealed class PieceListStore : QueueStoreBase
             cmd.CommandText = @"
                 INSERT INTO PieceLists (Path, Size, ModifiedTicks, FileId, Pieces) VALUES (@p, @s, @m, @f, @b)
                 ON CONFLICT(Path) DO UPDATE SET Size = @s, ModifiedTicks = @m, FileId = @f, Pieces = @b";
-            Add(cmd, "@p", path);
-            Add(cmd, "@s", list.Size);
-            Add(cmd, "@m", modifiedTicks);
-            Add(cmd, "@f", list.FileId);
-            Add(cmd, "@b", list.ToBytes());
+            SqlValues.Add(cmd, "@p", path);
+            SqlValues.Add(cmd, "@s", list.Size);
+            SqlValues.Add(cmd, "@m", modifiedTicks);
+            SqlValues.Add(cmd, "@f", list.FileId);
+            SqlValues.Add(cmd, "@b", list.ToBytes());
             cmd.ExecuteNonQuery();
         });
     }
@@ -78,7 +78,7 @@ public sealed class PieceListStore : QueueStoreBase
     {
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "DELETE FROM PieceLists WHERE Path = @p";
-        Add(cmd, "@p", path);
+        SqlValues.Add(cmd, "@p", path);
         cmd.ExecuteNonQuery();
     });
 }

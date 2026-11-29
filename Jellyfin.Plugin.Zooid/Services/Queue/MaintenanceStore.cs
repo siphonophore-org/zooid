@@ -53,15 +53,15 @@ public sealed class MaintenanceStore : QueueStoreBase
                         UPDATE SyncAttention SET Reason = (SELECT Reason FROM {table} WHERE {table}.Id = SyncAttention.RowId)
                             WHERE TableName = '{table}' AND RowId IN (SELECT Id FROM {table} WHERE Status = 3 AND Reason IS NOT NULL);
                         DELETE FROM SyncAttention WHERE TableName = '{table}' AND RowId NOT IN (SELECT Id FROM {table} WHERE Status IN (1, 3));";
-                    Add(note, "@now", Stamp(now));
+                    SqlValues.Add(note, "@now", SqlValues.FormatTime(now));
                     note.ExecuteNonQuery();
                 }
 
                 using var read = conn.CreateCommand();
                 read.Transaction = transaction;
                 read.CommandText = "SELECT COUNT(*), MAX(Reason) FROM SyncAttention WHERE TableName = @table AND Reported = 0 AND FirstFailed < @since";
-                Add(read, "@table", table);
-                Add(read, "@since", Stamp(failingSince));
+                SqlValues.Add(read, "@table", table);
+                SqlValues.Add(read, "@since", SqlValues.FormatTime(failingSince));
                 using (var reader = read.ExecuteReader())
                 {
                     if (reader.Read() && reader.GetInt32(0) > 0)
@@ -73,8 +73,8 @@ public sealed class MaintenanceStore : QueueStoreBase
                 using var mark = conn.CreateCommand();
                 mark.Transaction = transaction;
                 mark.CommandText = "UPDATE SyncAttention SET Reported = 1 WHERE TableName = @table AND Reported = 0 AND FirstFailed < @since";
-                Add(mark, "@table", table);
-                Add(mark, "@since", Stamp(failingSince));
+                SqlValues.Add(mark, "@table", table);
+                SqlValues.Add(mark, "@since", SqlValues.FormatTime(failingSince));
                 mark.ExecuteNonQuery();
             }
 
@@ -100,7 +100,7 @@ public sealed class MaintenanceStore : QueueStoreBase
                 using var cmd = conn.CreateCommand();
                 cmd.Transaction = transaction;
                 cmd.CommandText = $"UPDATE {table} SET Status = 1, RetryCount = 0 WHERE Status = 3 AND StatusDate < @before";
-                Add(cmd, "@before", Stamp(erroredBefore));
+                SqlValues.Add(cmd, "@before", SqlValues.FormatTime(erroredBefore));
                 requeued += cmd.ExecuteNonQuery();
             }
 

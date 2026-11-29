@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using Jellyfin.Plugin.Zooid.Models.Common;
-using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Services.Database;
 
@@ -147,11 +146,4 @@ public interface ISyncTableManager<TRecord, TKey>
     /// <param name="status">The new status.</param>
     /// <param name="reason">The reason, for a status that carries one.</param>
     void UpdateStatusByKey(TKey key, SyncStatus status, string? reason = null);
-
-    /// <summary>
-    /// Returns one page of records with optional filtering, search, and sort.
-    /// </summary>
-    /// <param name="request">The page, filter, search, and sort asked for.</param>
-    /// <returns>The page.</returns>
-    PagedResult<TRecord> Paginate(PaginationRequest request);
 }

@@ -575,8 +575,8 @@ public sealed class PeerControllerLinksTests : IDisposable
         _harness.AddContent("copy", change: r => (r.LocalPath, r.OriginServerId) = ("/m/Copy.mkv", "origin-1"));
         _harness.AddContent("own", change: r => r.LocalPath = "/m/Own.mkv");
         _harness.AddContent("link", change: r => (r.StorageMode, r.LocalPath, r.OriginServerId) = (StorageMode.Link, "/m/Link.strm", "origin-1"));
-        _harness.Content.NoteRemovedCopy("/m/Removed.mkv", "origin-2");
-        _harness.Content.NoteRemovedCopy("/m/COPY.mkv", "origin-9");
+        _harness.Removed.NoteCopy("/m/Removed.mkv", "origin-2", DateTime.UtcNow);
+        _harness.Removed.NoteCopy("/m/COPY.mkv", "origin-9", DateTime.UtcNow);
 
         var result = _harness.PeerRoutes().Copies(_harness.Content, _harness.UserManager, _harness.Library);
 
@@ -596,7 +596,7 @@ public sealed class PeerControllerLinksTests : IDisposable
     {
         _harness.AddContent("link", change: r => (r.StorageMode, r.LocalPath) = (StorageMode.Link, "/m/Film.strm"));
         _harness.AddContent("copy", change: r => (r.LocalPath, r.OriginServerId) = ("/m/Copy.mkv", "origin-1"));
-        _harness.Content.NoteRemovedCopy("/m/Removed.mkv", "origin-2");
+        _harness.Removed.NoteCopy("/m/Removed.mkv", "origin-2", DateTime.UtcNow);
         var controller = ScopedRoutes();
 
         var links = controller.Links(_harness.Content, _harness.UserManager, _harness.Library);

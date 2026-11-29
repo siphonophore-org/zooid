@@ -46,12 +46,12 @@ public sealed class SyncStatisticsStore : QueueStoreBase
             cmd.CommandText = @"
                 INSERT INTO ScanRuns (Module, FinishedAt, Added, Updated, Removed) VALUES (@module, @at, @added, @updated, @removed);
                 DELETE FROM ScanRuns WHERE Module = @module AND Id NOT IN (SELECT Id FROM ScanRuns WHERE Module = @module ORDER BY Id DESC LIMIT @keep)";
-            Add(cmd, "@module", module);
-            Add(cmd, "@at", Stamp(run.FinishedAt));
-            Add(cmd, "@added", run.Added);
-            Add(cmd, "@updated", run.Updated);
-            Add(cmd, "@removed", run.Removed);
-            Add(cmd, "@keep", RunsKept);
+            SqlValues.Add(cmd, "@module", module);
+            SqlValues.Add(cmd, "@at", SqlValues.FormatTime(run.FinishedAt));
+            SqlValues.Add(cmd, "@added", run.Added);
+            SqlValues.Add(cmd, "@updated", run.Updated);
+            SqlValues.Add(cmd, "@removed", run.Removed);
+            SqlValues.Add(cmd, "@keep", RunsKept);
             cmd.ExecuteNonQuery();
         });
     }
@@ -68,13 +68,13 @@ public sealed class SyncStatisticsStore : QueueStoreBase
         {
             using var cmd = conn.CreateCommand();
             cmd.CommandText = "SELECT FinishedAt, Added, Updated, Removed FROM (SELECT * FROM ScanRuns WHERE Module = @module ORDER BY Id DESC LIMIT @keep) ORDER BY Id";
-            Add(cmd, "@module", module);
-            Add(cmd, "@keep", RunsKept);
+            SqlValues.Add(cmd, "@module", module);
+            SqlValues.Add(cmd, "@keep", RunsKept);
             var runs = new List<ScanRun>();
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
             {
-                runs.Add(new ScanRun(Unstamp(reader.GetString(0)), reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3)));
+                runs.Add(new ScanRun(SqlValues.ParseTime(reader.GetString(0)), reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3)));
             }
 
             return runs;
@@ -95,9 +95,9 @@ public sealed class SyncStatisticsStore : QueueStoreBase
             cmd.CommandText = @"
                 INSERT INTO LinkStreamDays (Day, ServerKey, Streams) VALUES (@day, @server, 1) ON CONFLICT(Day, ServerKey) DO UPDATE SET Streams = Streams + 1;
                 DELETE FROM LinkStreamDays WHERE Day < @oldest";
-            Add(cmd, "@day", DayText(day));
-            Add(cmd, "@server", serverKey);
-            Add(cmd, "@oldest", DayText(day.AddDays(1 - DaysKept)));
+            SqlValues.Add(cmd, "@day", DayText(day));
+            SqlValues.Add(cmd, "@server", serverKey);
+            SqlValues.Add(cmd, "@oldest", DayText(day.AddDays(1 - DaysKept)));
             cmd.ExecuteNonQuery();
         });
     }
@@ -137,8 +137,8 @@ public sealed class SyncStatisticsStore : QueueStoreBase
         {
             using var cmd = conn.CreateCommand();
             cmd.CommandText = "SELECT Day, ServerKey, Streams FROM LinkStreamDays WHERE Day >= @oldest AND Day <= @today";
-            Add(cmd, "@oldest", DayText(days[0]));
-            Add(cmd, "@today", DayText(today));
+            SqlValues.Add(cmd, "@oldest", DayText(days[0]));
+            SqlValues.Add(cmd, "@today", DayText(today));
             var byServer = new Dictionary<string, int[]>(StringComparer.OrdinalIgnoreCase);
             using var reader = cmd.ExecuteReader();
             while (reader.Read())

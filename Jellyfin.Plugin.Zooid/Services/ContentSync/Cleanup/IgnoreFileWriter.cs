@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Services.ContentSync.Cleanup;
 
@@ -24,26 +25,20 @@ public static class IgnoreFileWriter
             return null;
         }
 
-        var root = localRoot.Replace('\\', '/').TrimEnd('/');
+        var root = PathUtilities.ForwardSlashes(localRoot).TrimEnd('/');
         if (root.Length == 0 || (root.Length == 2 && root[1] == ':'))
         {
             return null;
         }
 
-        var path = localPath.Replace('\\', '/');
-        if (!path.StartsWith(root + "/", StringComparison.OrdinalIgnoreCase))
-        {
-            return null;
-        }
-
-        var relative = path[(root.Length + 1)..];
-        var slash = relative.IndexOf('/', StringComparison.Ordinal);
+        var relative = PathUtilities.RelativeTo(localRoot, localPath, StringComparison.OrdinalIgnoreCase);
+        var slash = relative?.IndexOf('/', StringComparison.Ordinal) ?? -1;
         if (slash <= 0)
         {
             return null;
         }
 
-        return Path.Combine(localRoot.TrimEnd('/', '\\'), relative[..slash]);
+        return Path.Combine(localRoot.TrimEnd('/', '\\'), relative![..slash]);
     }
 
     /// <summary>

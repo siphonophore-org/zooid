@@ -798,7 +798,7 @@ public class SyncMissingMetadataTask : SyncQueueTaskBase<MetadataSyncItem, (stri
         }
 
         var newStudios = studiosList.ToArray();
-        if (ArraysEqualOrdinal(localItem.Studios, newStudios))
+        if (MetadataFieldWriter.ArraysEqualOrdinal(localItem.Studios, newStudios))
         {
             return false;
         }
@@ -893,19 +893,6 @@ public class SyncMissingMetadataTask : SyncQueueTaskBase<MetadataSyncItem, (stri
             "Season" or "MusicAlbum" or "BoxSet" => 1,
             _ => 2
         };
-    }
-
-    private static bool ArraysEqualOrdinal(string[]? a, string[]? b)
-    {
-        var aArr = a ?? Array.Empty<string>();
-        var bArr = b ?? Array.Empty<string>();
-        if (aArr.Length != bArr.Length) return false;
-        for (var i = 0; i < aArr.Length; i++)
-        {
-            if (!string.Equals(aArr[i], bArr[i], StringComparison.Ordinal)) return false;
-        }
-
-        return true;
     }
 
     /// <summary>An item applied in memory and waiting to be saved, with what failed so far and the people hold its save ends.</summary>

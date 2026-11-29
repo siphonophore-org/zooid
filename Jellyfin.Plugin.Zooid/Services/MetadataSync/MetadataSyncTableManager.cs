@@ -73,14 +73,14 @@ public sealed class MetadataSyncTableManager
             LocalLibraryId = reader.GetString(reader.GetOrdinal("LocalLibraryId")),
             SourceItemId = reader.GetString(reader.GetOrdinal("SourceItemId")),
             Status = (SyncStatus)reader.GetInt32(reader.GetOrdinal("Status")),
-            StatusDate = ReadDateTime(reader, "StatusDate")
+            StatusDate = SqlValues.ReadRequiredTimeOrMin(reader, "StatusDate")
         };
 
-        item.LocalItemId = ReadNullableString(reader, "LocalItemId");
-        item.ItemName = ReadNullableString(reader, "ItemName");
-        item.SourcePath = ReadNullableString(reader, "SourcePath");
-        item.LocalPath = ReadNullableString(reader, "LocalPath");
-        item.ItemType = ReadNullableString(reader, "ItemType");
+        item.LocalItemId = SqlValues.ReadText(reader, "LocalItemId");
+        item.ItemName = SqlValues.ReadText(reader, "ItemName");
+        item.SourcePath = SqlValues.ReadText(reader, "SourcePath");
+        item.LocalPath = SqlValues.ReadText(reader, "LocalPath");
+        item.ItemType = SqlValues.ReadText(reader, "ItemType");
 
         var isFolderOrd = reader.GetOrdinal("IsFolder");
         if (!reader.IsDBNull(isFolderOrd))
@@ -88,35 +88,35 @@ public sealed class MetadataSyncTableManager
             item.IsFolder = reader.GetInt32(isFolderOrd) != 0;
         }
 
-        item.Metadata.Source = ReadNullableString(reader, "SourceMetadataValue");
-        item.Metadata.Local = ReadNullableString(reader, "LocalMetadataValue");
-        item.Metadata.SourceHash = ReadNullableString(reader, "SourceMetadataHash");
-        item.Metadata.SyncedHash = ReadNullableString(reader, "SyncedMetadataHash");
+        item.Metadata.Source = SqlValues.ReadText(reader, "SourceMetadataValue");
+        item.Metadata.Local = SqlValues.ReadText(reader, "LocalMetadataValue");
+        item.Metadata.SourceHash = SqlValues.ReadText(reader, "SourceMetadataHash");
+        item.Metadata.SyncedHash = SqlValues.ReadText(reader, "SyncedMetadataHash");
 
-        item.Images.Source = ReadNullableString(reader, "SourceImagesValue");
-        item.Images.Local = ReadNullableString(reader, "LocalImagesValue");
-        item.Images.SourceHash = ReadNullableString(reader, "SourceImagesHash");
-        item.Images.SyncedHash = ReadNullableString(reader, "SyncedImagesHash");
+        item.Images.Source = SqlValues.ReadText(reader, "SourceImagesValue");
+        item.Images.Local = SqlValues.ReadText(reader, "LocalImagesValue");
+        item.Images.SourceHash = SqlValues.ReadText(reader, "SourceImagesHash");
+        item.Images.SyncedHash = SqlValues.ReadText(reader, "SyncedImagesHash");
 
-        item.People.Source = ReadNullableString(reader, "SourcePeopleValue");
-        item.People.Local = ReadNullableString(reader, "LocalPeopleValue");
-        item.People.SourceHash = ReadNullableString(reader, "SourcePeopleHash");
-        item.People.SyncedHash = ReadNullableString(reader, "SyncedPeopleHash");
+        item.People.Source = SqlValues.ReadText(reader, "SourcePeopleValue");
+        item.People.Local = SqlValues.ReadText(reader, "LocalPeopleValue");
+        item.People.SourceHash = SqlValues.ReadText(reader, "SourcePeopleHash");
+        item.People.SyncedHash = SqlValues.ReadText(reader, "SyncedPeopleHash");
 
-        item.Studios.Source = ReadNullableString(reader, "SourceStudiosValue");
-        item.Studios.Local = ReadNullableString(reader, "LocalStudiosValue");
-        item.Studios.SourceHash = ReadNullableString(reader, "SourceStudiosHash");
-        item.Studios.SyncedHash = ReadNullableString(reader, "SyncedStudiosHash");
+        item.Studios.Source = SqlValues.ReadText(reader, "SourceStudiosValue");
+        item.Studios.Local = SqlValues.ReadText(reader, "LocalStudiosValue");
+        item.Studios.SourceHash = SqlValues.ReadText(reader, "SourceStudiosHash");
+        item.Studios.SyncedHash = SqlValues.ReadText(reader, "SyncedStudiosHash");
 
-        item.Segments.Source = ReadNullableString(reader, "SourceSegmentsValue");
-        item.Segments.Local = ReadNullableString(reader, "LocalSegmentsValue");
-        item.Segments.SourceHash = ReadNullableString(reader, "SourceSegmentsHash");
-        item.Segments.SyncedHash = ReadNullableString(reader, "SyncedSegmentsHash");
+        item.Segments.Source = SqlValues.ReadText(reader, "SourceSegmentsValue");
+        item.Segments.Local = SqlValues.ReadText(reader, "LocalSegmentsValue");
+        item.Segments.SourceHash = SqlValues.ReadText(reader, "SourceSegmentsHash");
+        item.Segments.SyncedHash = SqlValues.ReadText(reader, "SyncedSegmentsHash");
 
-        item.LastSyncTime = ReadNullableDateTime(reader, "LastSyncTime");
-        item.Reason = ReadNullableString(reader, "Reason");
-        item.RetryCount = ReadNullableInt32(reader, "RetryCount") ?? 0;
-        item.ServerKey = ReadNullableString(reader, "ServerKey");
+        item.LastSyncTime = SqlValues.ReadTimeOrMin(reader, "LastSyncTime");
+        item.Reason = SqlValues.ReadText(reader, "Reason");
+        item.RetryCount = SqlValues.ReadInt32(reader, "RetryCount") ?? 0;
+        item.ServerKey = SqlValues.ReadText(reader, "ServerKey");
         return item;
     }
 
@@ -258,17 +258,6 @@ public sealed class MetadataSyncTableManager
             return (items, totalCount);
         },
         fallback: (Array.Empty<MetadataSyncItem>(), 0));
-
-    /// <inheritdoc />
-    public override PagedResult<MetadataSyncItem> Paginate(PaginationRequest request)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        var page = Math.Max(1, request.Page);
-        var pageSize = Math.Clamp(request.PageSize, 1, 200);
-        var skip = (page - 1) * pageSize;
-        var (items, total) = SearchMetadataSyncItemsPaginated(request.SearchTerm, request.StatusFilter, sourceLibraryId: null, skip, pageSize);
-        return new PagedResult<MetadataSyncItem>((IReadOnlyList<MetadataSyncItem>)items, total, skip, pageSize);
-    }
 
     /// <summary>
     /// Sets the status of many rows by id in one transaction, and reports the ids that matched no row.

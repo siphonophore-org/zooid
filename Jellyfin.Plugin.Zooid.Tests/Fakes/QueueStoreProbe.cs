@@ -1,5 +1,4 @@
 using System;
-using System.Data;
 using Jellyfin.Plugin.Zooid.Services.Database;
 using Jellyfin.Plugin.Zooid.Services.Queue;
 using Microsoft.Data.Sqlite;
@@ -40,32 +39,4 @@ public sealed class QueueStoreProbe : QueueStoreBase
     /// <summary>Runs a write through the base.</summary>
     /// <param name="write">The statements to run.</param>
     public void RunWrite(Action<SqliteConnection> write) => Write(write);
-
-    /// <summary>Formats a time through the base.</summary>
-    /// <param name="value">The time to format.</param>
-    /// <returns>The stored text.</returns>
-    public static string StampOf(DateTime value) => Stamp(value);
-
-    /// <summary>Parses a stored time through the base.</summary>
-    /// <param name="value">The stored text.</param>
-    /// <returns>The time.</returns>
-    public static DateTime UnstampOf(string value) => Unstamp(value);
-
-    /// <summary>Reads a nullable text column through the base.</summary>
-    /// <param name="reader">The row to read from.</param>
-    /// <param name="column">The column name.</param>
-    /// <returns>The text, or null.</returns>
-    public static string? TextOf(IDataRecord reader, string column) => Text(reader, column);
-
-    /// <summary>Reads a nullable time column through the base.</summary>
-    /// <param name="reader">The row to read from.</param>
-    /// <param name="column">The column name.</param>
-    /// <returns>The time, or null.</returns>
-    public static DateTime? TimeOf(IDataRecord reader, string column) => Time(reader, column);
-
-    /// <summary>Adds a parameter through the base.</summary>
-    /// <param name="cmd">The command the parameter is added to.</param>
-    /// <param name="name">The parameter name.</param>
-    /// <param name="value">The value, or null.</param>
-    public static void AddTo(SqliteCommand cmd, string name, object? value) => Add(cmd, name, value);
 }

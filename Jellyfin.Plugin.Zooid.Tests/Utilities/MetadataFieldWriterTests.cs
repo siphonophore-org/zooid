@@ -369,4 +369,22 @@ public sealed class MetadataFieldWriterTests
         Assert.Equal(expectedCount, studios.Length);
         Assert.Equal(expectedCount == 0 ? Array.Empty<string>() : new[] { "B", "A" }, studios);
     }
+
+    /// <summary>
+    /// Two arrays match only with the same strings in the same order and case, and null reads as empty.
+    /// True: a genre, tag, or studio list is written only when it really changed.
+    /// False: a reordered or recased list would be skipped, or an unchanged one written on every run.
+    /// </summary>
+    [Theory]
+    [InlineData(new[] { "A", "B" }, new[] { "A", "B" }, true)]
+    [InlineData(new[] { "A", "B" }, new[] { "B", "A" }, false)]
+    [InlineData(new[] { "A" }, new[] { "a" }, false)]
+    [InlineData(new[] { "A" }, new[] { "A", "B" }, false)]
+    [InlineData(null, new string[0], true)]
+    [InlineData(null, null, true)]
+    [InlineData(null, new[] { "A" }, false)]
+    public void ArraysEqualOrdinal_TwoArrays_MatchOnlyWhenEqualInOrder(string[]? a, string[]? b, bool expected)
+    {
+        Assert.Equal(expected, MetadataFieldWriter.ArraysEqualOrdinal(a, b));
+    }
 }

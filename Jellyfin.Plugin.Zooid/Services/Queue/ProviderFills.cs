@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Linq;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Services.Queue;
 
@@ -17,7 +18,7 @@ public static class ProviderFills
 
     /// <summary>Notes that the provider filled the item at a path.</summary>
     /// <param name="path">The item's local path.</param>
-    public static void MarkPath(string? path) => Mark(string.IsNullOrEmpty(path) ? null : "path:" + path.Replace('\\', '/'));
+    public static void MarkPath(string? path) => Mark(string.IsNullOrEmpty(path) ? null : "path:" + PathUtilities.ForwardSlashes(path));
 
     /// <summary>Notes that the provider filled a person.</summary>
     /// <param name="name">The person's name.</param>
@@ -29,7 +30,7 @@ public static class ProviderFills
     /// <param name="utcNow">The time the fill is measured against.</param>
     /// <returns><c>true</c> when it was.</returns>
     public static bool WasFilled(string? path, string? personName, DateTime utcNow)
-        => Was(string.IsNullOrEmpty(path) ? null : "path:" + path.Replace('\\', '/'), utcNow)
+        => Was(string.IsNullOrEmpty(path) ? null : "path:" + PathUtilities.ForwardSlashes(path), utcNow)
            || Was(string.IsNullOrWhiteSpace(personName) ? null : HintTriage.PersonParkKey(personName), utcNow);
 
     /// <summary>Forgets every fill.</summary>

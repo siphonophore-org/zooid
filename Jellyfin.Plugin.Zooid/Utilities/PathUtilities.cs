@@ -6,12 +6,38 @@ using Jellyfin.Plugin.Zooid.Models.Configuration;
 namespace Jellyfin.Plugin.Zooid.Utilities;
 
 /// <summary>
-/// Translates source paths to local ones and matches paths against a Library filter.
+/// Translates source paths to local ones, finds where a path sits under a folder, and matches paths against a Library filter.
 /// </summary>
 public static class PathUtilities
 {
     /// <summary>The separators of both Windows and Unix paths.</summary>
     private static readonly char[] PathSeparators = { '/', '\\' };
+
+    /// <summary>
+    /// Writes a path with forward slashes so both separators compare equal.
+    /// </summary>
+    /// <param name="path">The path to write.</param>
+    /// <returns>The path with every backslash turned into a forward slash.</returns>
+    public static string ForwardSlashes(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        return path.Replace('\\', '/');
+    }
+
+    /// <summary>
+    /// Gets the part of a path below a folder, with either separator in either string.
+    /// The path must continue past the folder with a separator, so <c>/media/Movies 4K</c> is not below <c>/media/Movies</c>.
+    /// </summary>
+    /// <param name="root">The folder the path may sit below.</param>
+    /// <param name="path">The path to place.</param>
+    /// <param name="comparison">How the folder's name is matched, which differs between a source path and a path on this server.</param>
+    /// <returns>The rest of the path after the folder and its separator, with forward slashes, or null when the path is not below the folder.</returns>
+    public static string? RelativeTo(string root, string path, StringComparison comparison)
+    {
+        var folder = ForwardSlashes(root).TrimEnd('/') + "/";
+        var normal = ForwardSlashes(path);
+        return normal.StartsWith(folder, comparison) ? normal[folder.Length..] : null;
+    }
 
     /// <summary>
     /// Maps a path on the source to the matching path under the local root folder, dropping any traversal segments.
@@ -130,8 +156,8 @@ public static class PathUtilities
 
         ArgumentNullException.ThrowIfNull(sourceRootPath);
 
-        var normalizedSourcePath = sourcePath.Replace('\\', '/').TrimEnd('/');
-        var normalizedRoot = sourceRootPath.TrimEnd(PathSeparators).Replace('\\', '/');
+        var normalizedSourcePath = ForwardSlashes(sourcePath).TrimEnd('/');
+        var normalizedRoot = ForwardSlashes(sourceRootPath.TrimEnd(PathSeparators));
 
         bool matchesAny = false;
         foreach (var fi in filteredItems)
@@ -141,7 +167,7 @@ public static class PathUtilities
                 continue;
             }
 
-            var normalizedFilterPath = fi.Path.Replace('\\', '/').TrimEnd('/');
+            var normalizedFilterPath = ForwardSlashes(fi.Path).TrimEnd('/');
 
             var fullFilterPrefix = normalizedFilterPath.StartsWith(normalizedRoot, StringComparison.OrdinalIgnoreCase)
                 ? normalizedFilterPath

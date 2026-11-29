@@ -63,10 +63,10 @@ public sealed class ContentSyncTableManager : SyncTableManagerBase<SyncItem, str
             SourceItemId = reader.GetString(reader.GetOrdinal("SourceItemId")),
             SourcePath = reader.GetString(reader.GetOrdinal("SourcePath")),
             SourceSize = reader.GetInt64(reader.GetOrdinal("SourceSize")),
-            SourceCreateDate = ReadDateTime(reader, "SourceCreateDate"),
-            LocalItemId = ReadNullableString(reader, "LocalItemId"),
-            LocalPath = ReadNullableString(reader, "LocalPath"),
-            StatusDate = ReadDateTime(reader, "StatusDate"),
+            SourceCreateDate = SqlValues.ReadRequiredTimeOrMin(reader, "SourceCreateDate"),
+            LocalItemId = SqlValues.ReadText(reader, "LocalItemId"),
+            LocalPath = SqlValues.ReadText(reader, "LocalPath"),
+            StatusDate = SqlValues.ReadRequiredTimeOrMin(reader, "StatusDate"),
             Status = (SyncStatus)reader.GetInt32(reader.GetOrdinal("Status"))
         };
 
@@ -76,14 +76,14 @@ public sealed class ContentSyncTableManager : SyncTableManagerBase<SyncItem, str
             item.PendingType = (PendingType)reader.GetInt32(pendingTypeOrd);
         }
 
-        item.LastSyncTime = ReadNullableDateTime(reader, "LastSyncTime");
-        item.Reason = ReadNullableString(reader, "Reason");
-        item.RetryCount = ReadNullableInt32(reader, "RetryCount") ?? 0;
-        item.ServerKey = ReadNullableString(reader, "ServerKey");
-        item.CompanionFiles = ReadNullableString(reader, "CompanionFiles");
-        item.StorageMode = (StorageMode)(ReadNullableInt32(reader, "StorageMode") ?? 0);
-        item.Kept = (KeptReason)(ReadNullableInt32(reader, "Kept") ?? 0);
-        item.OriginServerId = ReadNullableString(reader, "OriginServerId");
+        item.LastSyncTime = SqlValues.ReadTimeOrMin(reader, "LastSyncTime");
+        item.Reason = SqlValues.ReadText(reader, "Reason");
+        item.RetryCount = SqlValues.ReadInt32(reader, "RetryCount") ?? 0;
+        item.ServerKey = SqlValues.ReadText(reader, "ServerKey");
+        item.CompanionFiles = SqlValues.ReadText(reader, "CompanionFiles");
+        item.StorageMode = (StorageMode)(SqlValues.ReadInt32(reader, "StorageMode") ?? 0);
+        item.Kept = (KeptReason)(SqlValues.ReadInt32(reader, "Kept") ?? 0);
+        item.OriginServerId = SqlValues.ReadText(reader, "OriginServerId");
         return item;
     }
 
@@ -288,29 +288,6 @@ public sealed class ContentSyncTableManager : SyncTableManagerBase<SyncItem, str
         fallback: null);
 
     /// <summary>
-    /// Records that a copy from another server was removed, with its origin.
-    /// </summary>
-    /// <param name="path">Where the copy sat.</param>
-    /// <param name="originServerId">The copy's origin.</param>
-    public void NoteRemovedCopy(string? path, string? originServerId)
-    {
-        if (string.IsNullOrEmpty(path) || string.IsNullOrEmpty(originServerId))
-        {
-            return;
-        }
-
-        ExecuteWrite(conn =>
-        {
-            using var cmd = conn.CreateCommand();
-            cmd.CommandText = "INSERT INTO RemovedItems (ItemId, RemovedAt, Path, OriginServerId) VALUES ('', @at, @path, @origin)";
-            cmd.Parameters.AddWithValue("@at", UpsertBuilder.Time(DateTime.UtcNow));
-            cmd.Parameters.AddWithValue("@path", path);
-            cmd.Parameters.AddWithValue("@origin", originServerId);
-            cmd.ExecuteNonQuery();
-        });
-    }
-
-    /// <summary>
     /// Returns the copies that carry an origin, or null when the table cannot be read.
     /// </summary>
     /// <returns>The rows, or null.</returns>
@@ -429,17 +406,6 @@ public sealed class ContentSyncTableManager : SyncTableManagerBase<SyncItem, str
             return (ReadAll(dataCmd), totalCount);
         },
         fallback: (Array.Empty<SyncItem>(), 0));
-
-    /// <inheritdoc />
-    public override PagedResult<SyncItem> Paginate(PaginationRequest request)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        var page = Math.Max(1, request.Page);
-        var pageSize = Math.Clamp(request.PageSize, 1, 200);
-        var skip = (page - 1) * pageSize;
-        var (items, total) = SearchPaginated(request.SearchTerm, request.StatusFilter, pendingType: null, skip, pageSize);
-        return new PagedResult<SyncItem>((IReadOnlyList<SyncItem>)items, total, skip, pageSize);
-    }
 
     /// <summary>
     /// Counts each server's synced rows by how the file is kept: a full copy, a link, or a link whose file is in the link cache.

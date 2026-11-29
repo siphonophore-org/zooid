@@ -82,12 +82,12 @@ public sealed class UpsertBuilder
     /// <summary>Formats a time the way every table stores it.</summary>
     /// <param name="value">The time to store.</param>
     /// <returns>The stored text.</returns>
-    public static string Time(DateTime value) => Siphonophore.Stolon.UtcTime.Format(value);
+    public static string Time(DateTime value) => SqlValues.FormatTime(value);
 
     /// <summary>Formats a time the way every table stores it, or null.</summary>
     /// <param name="value">The time to store, or null.</param>
     /// <returns>The stored text, or null.</returns>
-    public static string? Time(DateTime? value) => value.HasValue ? Siphonophore.Stolon.UtcTime.Format(value.Value) : null;
+    public static string? Time(DateTime? value) => value.HasValue ? SqlValues.FormatTime(value.Value) : null;
 
     /// <summary>Runs the statement.</summary>
     /// <param name="connection">The connection, under the write lock.</param>

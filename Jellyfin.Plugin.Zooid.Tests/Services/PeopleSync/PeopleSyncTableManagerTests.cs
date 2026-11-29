@@ -187,34 +187,13 @@ public sealed class PeopleSyncTableManagerTests : IDisposable
     }
 
     /// <summary>
-    /// A page number turns into the matching offset, and a page below 1 reads as the first.
-    /// True: page 2 of 2 shows the third and fourth people.
-    /// False: page numbers would land on the wrong rows.
-    /// </summary>
-    [Theory]
-    [InlineData(1, new[] { "Zed", "Dave" })]
-    [InlineData(0, new[] { "Zed", "Dave" })]
-    [InlineData(2, new[] { "Carol", "Bob" })]
-    [InlineData(3, new[] { "Alice" })]
-    public void Paginate_PageNumber_ReturnsThatPage(int page, string[] expected)
-    {
-        AddFive();
-
-        var result = _table.Paginate(new PaginationRequest { Page = page, PageSize = 2 });
-
-        Assert.Equal(expected, result.Items.Select(p => p.PersonName).ToArray());
-        Assert.Equal(5, result.TotalCount);
-    }
-
-    /// <summary>
-    /// A missing row or request is refused.
+    /// A missing row is refused.
     /// True: the caller fails at once with the argument named.
     /// False: a null would surface as an error from inside the SQL builder.
     /// </summary>
     [Fact]
-    public void UpsertAndPaginate_NullArgument_Throw()
+    public void Upsert_NullRecord_Throws()
     {
         Assert.Throws<ArgumentNullException>(() => _table.Upsert(null!));
-        Assert.Throws<ArgumentNullException>(() => _table.Paginate(null!));
     }
 }

@@ -44,8 +44,8 @@ public static class AlwaysKeep
             return false;
         }
 
-        var picked = pickedPath.Replace('\\', '/');
-        var other = path.Replace('\\', '/');
+        var picked = PathUtilities.ForwardSlashes(pickedPath);
+        var other = PathUtilities.ForwardSlashes(path);
         var cut = picked.LastIndexOf('/');
         if (cut <= 0 || other.LastIndexOf('/') != cut || !other.StartsWith(picked[..(cut + 1)], StringComparison.OrdinalIgnoreCase))
         {

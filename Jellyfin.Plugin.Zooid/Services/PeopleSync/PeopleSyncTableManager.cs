@@ -43,26 +43,26 @@ public sealed class PeopleSyncTableManager : SyncTableManagerBase<PeopleSyncItem
             Id = reader.GetInt64(reader.GetOrdinal("Id")),
             PersonName = reader.GetString(reader.GetOrdinal("PersonName")),
             Status = (SyncStatus)reader.GetInt32(reader.GetOrdinal("Status")),
-            StatusDate = ReadDateTime(reader, "StatusDate")
+            StatusDate = SqlValues.ReadRequiredTimeOrMin(reader, "StatusDate")
         };
 
-        item.SourcePersonId = ReadNullableString(reader, "SourcePersonId");
-        item.LocalPersonId = ReadNullableString(reader, "LocalPersonId");
+        item.SourcePersonId = SqlValues.ReadText(reader, "SourcePersonId");
+        item.LocalPersonId = SqlValues.ReadText(reader, "LocalPersonId");
 
-        item.Metadata.Source = ReadNullableString(reader, "SourceMetadataValue");
-        item.Metadata.Local = ReadNullableString(reader, "LocalMetadataValue");
-        item.Metadata.SourceHash = ReadNullableString(reader, "SourceMetadataHash");
-        item.Metadata.SyncedHash = ReadNullableString(reader, "SyncedMetadataHash");
+        item.Metadata.Source = SqlValues.ReadText(reader, "SourceMetadataValue");
+        item.Metadata.Local = SqlValues.ReadText(reader, "LocalMetadataValue");
+        item.Metadata.SourceHash = SqlValues.ReadText(reader, "SourceMetadataHash");
+        item.Metadata.SyncedHash = SqlValues.ReadText(reader, "SyncedMetadataHash");
 
-        item.Images.Source = ReadNullableString(reader, "SourceImagesValue");
-        item.Images.Local = ReadNullableString(reader, "LocalImagesValue");
-        item.Images.SourceHash = ReadNullableString(reader, "SourceImagesHash");
-        item.Images.SyncedHash = ReadNullableString(reader, "SyncedImagesHash");
+        item.Images.Source = SqlValues.ReadText(reader, "SourceImagesValue");
+        item.Images.Local = SqlValues.ReadText(reader, "LocalImagesValue");
+        item.Images.SourceHash = SqlValues.ReadText(reader, "SourceImagesHash");
+        item.Images.SyncedHash = SqlValues.ReadText(reader, "SyncedImagesHash");
 
-        item.LastSyncTime = ReadNullableDateTime(reader, "LastSyncTime");
-        item.Reason = ReadNullableString(reader, "Reason");
-        item.RetryCount = ReadNullableInt32(reader, "RetryCount") ?? 0;
-        item.ServerKey = ReadNullableString(reader, "ServerKey");
+        item.LastSyncTime = SqlValues.ReadTimeOrMin(reader, "LastSyncTime");
+        item.Reason = SqlValues.ReadText(reader, "Reason");
+        item.RetryCount = SqlValues.ReadInt32(reader, "RetryCount") ?? 0;
+        item.ServerKey = SqlValues.ReadText(reader, "ServerKey");
         return item;
     }
 
@@ -105,15 +105,6 @@ public sealed class PeopleSyncTableManager : SyncTableManagerBase<PeopleSyncItem
             .SetUnlessNull("SyncedImagesHash", record.Images.SyncedHash)
             .SyncColumns(record);
         ExecuteWrite(upsert.Execute);
-    }
-
-    /// <inheritdoc />
-    public override PagedResult<PeopleSyncItem> Paginate(PaginationRequest request)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        var page = Math.Max(1, request.Page);
-        var pageSize = Math.Clamp(request.PageSize, 1, 200);
-        return SearchPaginated(request.SearchTerm, request.StatusFilter, (page - 1) * pageSize, pageSize);
     }
 
     /// <summary>

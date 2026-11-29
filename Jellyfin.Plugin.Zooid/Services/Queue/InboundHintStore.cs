@@ -61,21 +61,21 @@ public sealed class InboundHintStore : QueueStoreBase
                     LastError = CASE WHEN @versionAt >= VersionTimestamp THEN @error ELSE LastError END,
                     ParkedPath = CASE WHEN @versionAt >= VersionTimestamp THEN @parked ELSE ParkedPath END
                 RETURNING Id";
-            Add(cmd, "@hint", row.HintId);
-            Add(cmd, "@origin", OriginKey(row.OriginServerId));
-            Add(cmd, "@kind", (int)row.Kind);
-            Add(cmd, "@key", row.Key);
-            Add(cmd, "@itemPath", row.ItemPath);
-            Add(cmd, "@itemId", row.ItemId);
-            Add(cmd, "@itemType", row.ItemType);
-            Add(cmd, "@name", row.Name);
-            Add(cmd, "@versionServer", row.VersionServerId);
-            Add(cmd, "@versionAt", Stamp(row.VersionTimestamp));
-            Add(cmd, "@recorded", row.Recorded ? 1 : 0);
-            Add(cmd, "@received", Stamp(row.ReceivedAt));
-            Add(cmd, "@next", Stamp(row.NextAttempt < row.ReceivedAt ? row.ReceivedAt : row.NextAttempt));
-            Add(cmd, "@parked", row.ParkedPath);
-            Add(cmd, "@error", row.ParkedPath is null ? null : row.LastError);
+            SqlValues.Add(cmd, "@hint", row.HintId);
+            SqlValues.Add(cmd, "@origin", OriginKey(row.OriginServerId));
+            SqlValues.Add(cmd, "@kind", (int)row.Kind);
+            SqlValues.Add(cmd, "@key", row.Key);
+            SqlValues.Add(cmd, "@itemPath", row.ItemPath);
+            SqlValues.Add(cmd, "@itemId", row.ItemId);
+            SqlValues.Add(cmd, "@itemType", row.ItemType);
+            SqlValues.Add(cmd, "@name", row.Name);
+            SqlValues.Add(cmd, "@versionServer", row.VersionServerId);
+            SqlValues.Add(cmd, "@versionAt", SqlValues.FormatTime(row.VersionTimestamp));
+            SqlValues.Add(cmd, "@recorded", row.Recorded ? 1 : 0);
+            SqlValues.Add(cmd, "@received", SqlValues.FormatTime(row.ReceivedAt));
+            SqlValues.Add(cmd, "@next", SqlValues.FormatTime(row.NextAttempt < row.ReceivedAt ? row.ReceivedAt : row.NextAttempt));
+            SqlValues.Add(cmd, "@parked", row.ParkedPath);
+            SqlValues.Add(cmd, "@error", row.ParkedPath is null ? null : row.LastError);
             row.Id = Convert.ToInt64(cmd.ExecuteScalar(), CultureInfo.InvariantCulture);
         });
     }
@@ -91,9 +91,9 @@ public sealed class InboundHintStore : QueueStoreBase
         cmd.CommandText = content
             ? "SELECT * FROM InboundHints WHERE NextAttempt <= @now AND Kind = @kind ORDER BY Id LIMIT @limit"
             : "SELECT * FROM InboundHints WHERE NextAttempt <= @now AND Kind <> @kind ORDER BY Id LIMIT @limit";
-        Add(cmd, "@now", Stamp(utcNow));
-        Add(cmd, "@kind", (int)HintKind.Content);
-        Add(cmd, "@limit", limit);
+        SqlValues.Add(cmd, "@now", SqlValues.FormatTime(utcNow));
+        SqlValues.Add(cmd, "@kind", (int)HintKind.Content);
+        SqlValues.Add(cmd, "@limit", limit);
         return ReadAll(cmd);
     });
 
@@ -104,7 +104,7 @@ public sealed class InboundHintStore : QueueStoreBase
     {
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT * FROM InboundHints ORDER BY Id DESC LIMIT @limit";
-        Add(cmd, "@limit", limit);
+        SqlValues.Add(cmd, "@limit", limit);
         return ReadAll(cmd);
     });
 
@@ -115,7 +115,7 @@ public sealed class InboundHintStore : QueueStoreBase
     {
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT * FROM InboundHints WHERE Id = @id";
-        Add(cmd, "@id", id);
+        SqlValues.Add(cmd, "@id", id);
         return ReadAll(cmd).FirstOrDefault();
     });
 
@@ -146,7 +146,7 @@ public sealed class InboundHintStore : QueueStoreBase
     {
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "UPDATE InboundHints SET Attempts = 0, NextAttempt = @now WHERE Attempts > 0";
-        Add(cmd, "@now", Stamp(utcNow));
+        SqlValues.Add(cmd, "@now", SqlValues.FormatTime(utcNow));
         return cmd.ExecuteNonQuery();
     });
 
@@ -157,7 +157,7 @@ public sealed class InboundHintStore : QueueStoreBase
     {
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT * FROM InboundHints WHERE OriginServerId = @origin ORDER BY Id";
-        Add(cmd, "@origin", OriginKey(originServerId));
+        SqlValues.Add(cmd, "@origin", OriginKey(originServerId));
         return ReadAll(cmd);
     });
 
@@ -168,7 +168,7 @@ public sealed class InboundHintStore : QueueStoreBase
     {
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT COUNT(*) FROM InboundHints WHERE OriginServerId = @origin AND ParkedPath IS NULL";
-        Add(cmd, "@origin", OriginKey(originServerId));
+        SqlValues.Add(cmd, "@origin", OriginKey(originServerId));
         return Convert.ToInt32(cmd.ExecuteScalar(), CultureInfo.InvariantCulture);
     });
 
@@ -183,8 +183,8 @@ public sealed class InboundHintStore : QueueStoreBase
             DELETE FROM InboundHints WHERE Id IN (
                 SELECT Id FROM InboundHints WHERE OriginServerId = @origin AND ParkedPath IS NOT NULL
                 ORDER BY ReceivedAt DESC LIMIT -1 OFFSET @keep)";
-        Add(cmd, "@origin", OriginKey(originServerId));
-        Add(cmd, "@keep", keep);
+        SqlValues.Add(cmd, "@origin", OriginKey(originServerId));
+        SqlValues.Add(cmd, "@keep", keep);
         return cmd.ExecuteNonQuery();
     });
 
@@ -195,7 +195,7 @@ public sealed class InboundHintStore : QueueStoreBase
     {
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "DELETE FROM InboundHints WHERE OriginServerId = @origin";
-        Add(cmd, "@origin", OriginKey(originServerId));
+        SqlValues.Add(cmd, "@origin", OriginKey(originServerId));
         return cmd.ExecuteNonQuery();
     });
 
@@ -214,7 +214,7 @@ public sealed class InboundHintStore : QueueStoreBase
     {
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT * FROM InboundHints ORDER BY Id LIMIT @limit";
-        Add(cmd, "@limit", limit);
+        SqlValues.Add(cmd, "@limit", limit);
         return ReadAll(cmd);
     });
 
@@ -229,8 +229,8 @@ public sealed class InboundHintStore : QueueStoreBase
     {
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "DELETE FROM InboundHints WHERE Id = @id AND VersionTimestamp <= @version";
-        Add(cmd, "@id", id);
-        Add(cmd, "@version", Stamp(appliedVersion));
+        SqlValues.Add(cmd, "@id", id);
+        SqlValues.Add(cmd, "@version", SqlValues.FormatTime(appliedVersion));
         return cmd.ExecuteNonQuery() > 0;
     });
 
@@ -241,7 +241,7 @@ public sealed class InboundHintStore : QueueStoreBase
     {
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "DELETE FROM InboundHints WHERE Id = @id";
-        Add(cmd, "@id", id);
+        SqlValues.Add(cmd, "@id", id);
         return cmd.ExecuteNonQuery() > 0;
     });
 
@@ -256,10 +256,10 @@ public sealed class InboundHintStore : QueueStoreBase
         {
             using var cmd = conn.CreateCommand();
             cmd.CommandText = "UPDATE InboundHints SET Attempts = Attempts + 1, NextAttempt = @next, LastError = @error WHERE Id = @id AND VersionTimestamp = @version";
-            Add(cmd, "@next", Stamp(nextAttempt));
-            Add(cmd, "@error", error);
-            Add(cmd, "@id", row.Id);
-            Add(cmd, "@version", Stamp(row.VersionTimestamp));
+            SqlValues.Add(cmd, "@next", SqlValues.FormatTime(nextAttempt));
+            SqlValues.Add(cmd, "@error", error);
+            SqlValues.Add(cmd, "@id", row.Id);
+            SqlValues.Add(cmd, "@version", SqlValues.FormatTime(row.VersionTimestamp));
             cmd.ExecuteNonQuery();
         });
     }
@@ -277,10 +277,10 @@ public sealed class InboundHintStore : QueueStoreBase
         {
             using var cmd = conn.CreateCommand();
             cmd.CommandText = "UPDATE InboundHints SET NextAttempt = @next, LastError = @reason WHERE Id = @id AND VersionTimestamp = @version";
-            Add(cmd, "@next", Stamp(nextAttempt));
-            Add(cmd, "@reason", reason);
-            Add(cmd, "@id", row.Id);
-            Add(cmd, "@version", Stamp(row.VersionTimestamp));
+            SqlValues.Add(cmd, "@next", SqlValues.FormatTime(nextAttempt));
+            SqlValues.Add(cmd, "@reason", reason);
+            SqlValues.Add(cmd, "@id", row.Id);
+            SqlValues.Add(cmd, "@version", SqlValues.FormatTime(row.VersionTimestamp));
             cmd.ExecuteNonQuery();
         });
     }
@@ -300,11 +300,11 @@ public sealed class InboundHintStore : QueueStoreBase
         {
             using var cmd = conn.CreateCommand();
             cmd.CommandText = "UPDATE InboundHints SET ParkedPath = @parked, NextAttempt = @next, LastError = @reason WHERE Id = @id AND VersionTimestamp = @version";
-            Add(cmd, "@parked", parkKey);
-            Add(cmd, "@next", Stamp(until));
-            Add(cmd, "@reason", reason);
-            Add(cmd, "@id", row.Id);
-            Add(cmd, "@version", Stamp(row.VersionTimestamp));
+            SqlValues.Add(cmd, "@parked", parkKey);
+            SqlValues.Add(cmd, "@next", SqlValues.FormatTime(until));
+            SqlValues.Add(cmd, "@reason", reason);
+            SqlValues.Add(cmd, "@id", row.Id);
+            SqlValues.Add(cmd, "@version", SqlValues.FormatTime(row.VersionTimestamp));
             cmd.ExecuteNonQuery();
         });
     }
@@ -320,8 +320,8 @@ public sealed class InboundHintStore : QueueStoreBase
     {
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "UPDATE InboundHints SET NextAttempt = @now WHERE ParkedPath IS NOT NULL AND NextAttempt > @latest";
-        Add(cmd, "@now", Stamp(utcNow));
-        Add(cmd, "@latest", Stamp(utcNow + window));
+        SqlValues.Add(cmd, "@now", SqlValues.FormatTime(utcNow));
+        SqlValues.Add(cmd, "@latest", SqlValues.FormatTime(utcNow + window));
         return cmd.ExecuteNonQuery();
     });
 
@@ -333,8 +333,8 @@ public sealed class InboundHintStore : QueueStoreBase
     {
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "UPDATE InboundHints SET ParkedPath = NULL, NextAttempt = @now, LastError = NULL WHERE ParkedPath = @parked COLLATE NOCASE";
-        Add(cmd, "@parked", parkKey);
-        Add(cmd, "@now", Stamp(utcNow));
+        SqlValues.Add(cmd, "@parked", parkKey);
+        SqlValues.Add(cmd, "@now", SqlValues.FormatTime(utcNow));
         return cmd.ExecuteNonQuery();
     });
 
@@ -368,17 +368,17 @@ public sealed class InboundHintStore : QueueStoreBase
         OriginServerId = reader.GetString(reader.GetOrdinal("OriginServerId")),
         Kind = (HintKind)reader.GetInt32(reader.GetOrdinal("Kind")),
         Key = reader.GetString(reader.GetOrdinal("Key")),
-        ItemPath = Text(reader, "ItemPath"),
-        ItemType = Text(reader, "ItemType"),
-        ItemId = Text(reader, "ItemId"),
-        Name = Text(reader, "Name"),
+        ItemPath = SqlValues.ReadText(reader, "ItemPath"),
+        ItemType = SqlValues.ReadText(reader, "ItemType"),
+        ItemId = SqlValues.ReadText(reader, "ItemId"),
+        Name = SqlValues.ReadText(reader, "Name"),
         VersionServerId = reader.GetString(reader.GetOrdinal("VersionServerId")),
-        VersionTimestamp = Unstamp(reader.GetString(reader.GetOrdinal("VersionTimestamp"))),
+        VersionTimestamp = SqlValues.ParseTime(reader.GetString(reader.GetOrdinal("VersionTimestamp"))),
         Recorded = reader.GetInt32(reader.GetOrdinal("Recorded")) != 0,
-        ReceivedAt = Unstamp(reader.GetString(reader.GetOrdinal("ReceivedAt"))),
+        ReceivedAt = SqlValues.ParseTime(reader.GetString(reader.GetOrdinal("ReceivedAt"))),
         Attempts = reader.GetInt32(reader.GetOrdinal("Attempts")),
-        NextAttempt = Unstamp(reader.GetString(reader.GetOrdinal("NextAttempt"))),
-        LastError = Text(reader, "LastError"),
-        ParkedPath = Text(reader, "ParkedPath")
+        NextAttempt = SqlValues.ParseTime(reader.GetString(reader.GetOrdinal("NextAttempt"))),
+        LastError = SqlValues.ReadText(reader, "LastError"),
+        ParkedPath = SqlValues.ReadText(reader, "ParkedPath")
     };
 }

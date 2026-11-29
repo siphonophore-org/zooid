@@ -63,18 +63,18 @@ public sealed class OutboundHintStore : QueueStoreBase
                     SentAt = NULL,
                     LastError = NULL
                 RETURNING Id, HintId";
-            Add(cmd, "@hint", originServerId + ":" + Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture));
-            Add(cmd, "@peer", row.PeerKey);
-            Add(cmd, "@kind", (int)row.Kind);
-            Add(cmd, "@key", row.Key);
-            Add(cmd, "@itemPath", row.ItemPath);
-            Add(cmd, "@itemId", row.ItemId);
-            Add(cmd, "@itemType", row.ItemType);
-            Add(cmd, "@name", row.Name);
-            Add(cmd, "@versionServer", row.VersionServerId);
-            Add(cmd, "@versionAt", Stamp(row.VersionTimestamp));
-            Add(cmd, "@recorded", row.Recorded ? 1 : 0);
-            Add(cmd, "@now", Stamp(DateTime.UtcNow));
+            SqlValues.Add(cmd, "@hint", originServerId + ":" + Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture));
+            SqlValues.Add(cmd, "@peer", row.PeerKey);
+            SqlValues.Add(cmd, "@kind", (int)row.Kind);
+            SqlValues.Add(cmd, "@key", row.Key);
+            SqlValues.Add(cmd, "@itemPath", row.ItemPath);
+            SqlValues.Add(cmd, "@itemId", row.ItemId);
+            SqlValues.Add(cmd, "@itemType", row.ItemType);
+            SqlValues.Add(cmd, "@name", row.Name);
+            SqlValues.Add(cmd, "@versionServer", row.VersionServerId);
+            SqlValues.Add(cmd, "@versionAt", SqlValues.FormatTime(row.VersionTimestamp));
+            SqlValues.Add(cmd, "@recorded", row.Recorded ? 1 : 0);
+            SqlValues.Add(cmd, "@now", SqlValues.FormatTime(DateTime.UtcNow));
             using var reader = cmd.ExecuteReader();
             reader.Read();
             row.Id = reader.GetInt64(0);
@@ -95,7 +95,7 @@ public sealed class OutboundHintStore : QueueStoreBase
         {
             using var count = conn.CreateCommand();
             count.CommandText = "SELECT COUNT(*) FROM OutboundHints WHERE PeerKey = @peer AND State = 0";
-            Add(count, "@peer", peerKey);
+            SqlValues.Add(count, "@peer", peerKey);
             if (Convert.ToInt32(count.ExecuteScalar(), CultureInfo.InvariantCulture) <= HintProtocol.MaxPendingPerPeer)
             {
                 return;
@@ -106,8 +106,8 @@ public sealed class OutboundHintStore : QueueStoreBase
                 DELETE FROM OutboundHints
                 WHERE PeerKey = @peer AND State = 0 AND Id NOT IN (
                     SELECT Id FROM OutboundHints WHERE PeerKey = @peer AND State = 0 ORDER BY VersionTimestamp DESC, Id DESC LIMIT @cap)";
-            Add(trim, "@peer", peerKey);
-            Add(trim, "@cap", HintProtocol.MaxPendingPerPeer);
+            SqlValues.Add(trim, "@peer", peerKey);
+            SqlValues.Add(trim, "@cap", HintProtocol.MaxPendingPerPeer);
             trimmed = trim.ExecuteNonQuery();
         });
         if (trimmed > 0)
@@ -128,7 +128,7 @@ public sealed class OutboundHintStore : QueueStoreBase
     {
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "DELETE FROM OutboundHints WHERE State <> 0 AND COALESCE(SentAt, CreatedAt) < @before";
-        Add(cmd, "@before", Stamp(before));
+        SqlValues.Add(cmd, "@before", SqlValues.FormatTime(before));
         return cmd.ExecuteNonQuery();
     });
 
@@ -141,9 +141,9 @@ public sealed class OutboundHintStore : QueueStoreBase
     {
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT * FROM OutboundHints WHERE PeerKey = @peer AND State = 0 AND NextAttempt <= @now ORDER BY Id LIMIT @limit";
-        Add(cmd, "@peer", peerKey);
-        Add(cmd, "@now", Stamp(utcNow));
-        Add(cmd, "@limit", limit);
+        SqlValues.Add(cmd, "@peer", peerKey);
+        SqlValues.Add(cmd, "@now", SqlValues.FormatTime(utcNow));
+        SqlValues.Add(cmd, "@limit", limit);
         return ReadAll(cmd);
     });
 
@@ -170,7 +170,7 @@ public sealed class OutboundHintStore : QueueStoreBase
     {
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT * FROM OutboundHints ORDER BY Id DESC LIMIT @limit";
-        Add(cmd, "@limit", limit);
+        SqlValues.Add(cmd, "@limit", limit);
         return ReadAll(cmd);
     });
 
@@ -197,9 +197,9 @@ public sealed class OutboundHintStore : QueueStoreBase
                 using var cmd = conn.CreateCommand();
                 cmd.Transaction = transaction;
                 cmd.CommandText = "UPDATE OutboundHints SET State = 1, SentAt = @now, LastError = NULL WHERE Id = @id AND State = 0 AND VersionTimestamp = @version";
-                Add(cmd, "@now", Stamp(utcNow));
-                Add(cmd, "@id", row.Id);
-                Add(cmd, "@version", Stamp(row.VersionTimestamp));
+                SqlValues.Add(cmd, "@now", SqlValues.FormatTime(utcNow));
+                SqlValues.Add(cmd, "@id", row.Id);
+                SqlValues.Add(cmd, "@version", SqlValues.FormatTime(row.VersionTimestamp));
                 cmd.ExecuteNonQuery();
             }
 
@@ -217,9 +217,9 @@ public sealed class OutboundHintStore : QueueStoreBase
         {
             using var cmd = conn.CreateCommand();
             cmd.CommandText = "UPDATE OutboundHints SET State = 2, LastError = @reason WHERE Id = @id AND VersionTimestamp = @version";
-            Add(cmd, "@reason", reason);
-            Add(cmd, "@id", row.Id);
-            Add(cmd, "@version", Stamp(row.VersionTimestamp));
+            SqlValues.Add(cmd, "@reason", reason);
+            SqlValues.Add(cmd, "@id", row.Id);
+            SqlValues.Add(cmd, "@version", SqlValues.FormatTime(row.VersionTimestamp));
             cmd.ExecuteNonQuery();
         });
     }
@@ -240,10 +240,10 @@ public sealed class OutboundHintStore : QueueStoreBase
                 using var cmd = conn.CreateCommand();
                 cmd.Transaction = transaction;
                 cmd.CommandText = "UPDATE OutboundHints SET Attempts = Attempts + 1, NextAttempt = @next, LastError = @error WHERE Id = @id AND State = 0 AND VersionTimestamp = @version";
-                Add(cmd, "@next", Stamp(nextAttempt));
-                Add(cmd, "@error", error);
-                Add(cmd, "@id", row.Id);
-                Add(cmd, "@version", Stamp(row.VersionTimestamp));
+                SqlValues.Add(cmd, "@next", SqlValues.FormatTime(nextAttempt));
+                SqlValues.Add(cmd, "@error", error);
+                SqlValues.Add(cmd, "@id", row.Id);
+                SqlValues.Add(cmd, "@version", SqlValues.FormatTime(row.VersionTimestamp));
                 cmd.ExecuteNonQuery();
             }
 
@@ -261,8 +261,8 @@ public sealed class OutboundHintStore : QueueStoreBase
         {
             using var cmd = conn.CreateCommand();
             cmd.CommandText = "DELETE FROM OutboundHints WHERE Id = @id AND VersionTimestamp = @version";
-            Add(cmd, "@id", row.Id);
-            Add(cmd, "@version", Stamp(row.VersionTimestamp));
+            SqlValues.Add(cmd, "@id", row.Id);
+            SqlValues.Add(cmd, "@version", SqlValues.FormatTime(row.VersionTimestamp));
             return cmd.ExecuteNonQuery() > 0;
         });
     }
@@ -288,9 +288,9 @@ public sealed class OutboundHintStore : QueueStoreBase
                 using var cmd = conn.CreateCommand();
                 cmd.Transaction = transaction;
                 cmd.CommandText = "DELETE FROM OutboundHints WHERE PeerKey = @peer AND HintId = @hint AND VersionTimestamp <= @version";
-                Add(cmd, "@peer", peerKey);
-                Add(cmd, "@hint", done.HintId);
-                Add(cmd, "@version", Stamp(HintProtocol.BoundVersion(done.VersionTimestamp, now)));
+                SqlValues.Add(cmd, "@peer", peerKey);
+                SqlValues.Add(cmd, "@hint", done.HintId);
+                SqlValues.Add(cmd, "@version", SqlValues.FormatTime(HintProtocol.BoundVersion(done.VersionTimestamp, now)));
                 removed += cmd.ExecuteNonQuery();
             }
 
@@ -319,8 +319,8 @@ public sealed class OutboundHintStore : QueueStoreBase
             {
                 using var cmd = conn.CreateCommand();
                 cmd.CommandText = "SELECT * FROM OutboundHints WHERE PeerKey = @peer AND HintId = @hint";
-                Add(cmd, "@peer", peerKey);
-                Add(cmd, "@hint", hintId);
+                SqlValues.Add(cmd, "@peer", peerKey);
+                SqlValues.Add(cmd, "@hint", hintId);
                 using var reader = cmd.ExecuteReader();
                 if (reader.Read())
                 {
@@ -340,8 +340,8 @@ public sealed class OutboundHintStore : QueueStoreBase
     {
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT * FROM OutboundHints WHERE PeerKey = @peer AND State = 1 AND SentAt <= @before ORDER BY Id";
-        Add(cmd, "@peer", peerKey);
-        Add(cmd, "@before", Stamp(sentBefore));
+        SqlValues.Add(cmd, "@peer", peerKey);
+        SqlValues.Add(cmd, "@before", SqlValues.FormatTime(sentBefore));
         return ReadAll(cmd);
     });
 
@@ -359,8 +359,8 @@ public sealed class OutboundHintStore : QueueStoreBase
                 using var cmd = conn.CreateCommand();
                 cmd.Transaction = transaction;
                 cmd.CommandText = "UPDATE OutboundHints SET State = 0, Attempts = 0, NextAttempt = @now, SentAt = NULL, LastError = 'peer lost the hint before completing it' WHERE Id = @id AND State = 1";
-                Add(cmd, "@now", Stamp(utcNow));
-                Add(cmd, "@id", id);
+                SqlValues.Add(cmd, "@now", SqlValues.FormatTime(utcNow));
+                SqlValues.Add(cmd, "@id", id);
                 cmd.ExecuteNonQuery();
             }
 
@@ -376,8 +376,8 @@ public sealed class OutboundHintStore : QueueStoreBase
     {
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "UPDATE OutboundHints SET NextAttempt = @now WHERE PeerKey = @peer AND State = 0 AND NextAttempt > @now";
-        Add(cmd, "@now", Stamp(utcNow));
-        Add(cmd, "@peer", peerKey);
+        SqlValues.Add(cmd, "@now", SqlValues.FormatTime(utcNow));
+        SqlValues.Add(cmd, "@peer", peerKey);
         return cmd.ExecuteNonQuery();
     });
 
@@ -388,7 +388,7 @@ public sealed class OutboundHintStore : QueueStoreBase
     {
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "DELETE FROM OutboundHints WHERE PeerKey = @peer";
-        Add(cmd, "@peer", peerKey);
+        SqlValues.Add(cmd, "@peer", peerKey);
         return cmd.ExecuteNonQuery();
     });
 
@@ -399,7 +399,7 @@ public sealed class OutboundHintStore : QueueStoreBase
     {
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "DELETE FROM OutboundHints WHERE Id = @id";
-        Add(cmd, "@id", id);
+        SqlValues.Add(cmd, "@id", id);
         return cmd.ExecuteNonQuery() > 0;
     });
 
@@ -412,7 +412,7 @@ public sealed class OutboundHintStore : QueueStoreBase
     {
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "UPDATE OutboundHints SET State = 0, Attempts = 0, NextAttempt = @now, SentAt = NULL WHERE State = 2";
-        Add(cmd, "@now", Stamp(utcNow));
+        SqlValues.Add(cmd, "@now", SqlValues.FormatTime(utcNow));
         return cmd.ExecuteNonQuery();
     });
 
@@ -462,18 +462,18 @@ public sealed class OutboundHintStore : QueueStoreBase
         PeerKey = reader.GetString(reader.GetOrdinal("PeerKey")),
         Kind = (HintKind)reader.GetInt32(reader.GetOrdinal("Kind")),
         Key = reader.GetString(reader.GetOrdinal("Key")),
-        ItemPath = Text(reader, "ItemPath"),
-        ItemType = Text(reader, "ItemType"),
-        ItemId = Text(reader, "ItemId"),
-        Name = Text(reader, "Name"),
+        ItemPath = SqlValues.ReadText(reader, "ItemPath"),
+        ItemType = SqlValues.ReadText(reader, "ItemType"),
+        ItemId = SqlValues.ReadText(reader, "ItemId"),
+        Name = SqlValues.ReadText(reader, "Name"),
         VersionServerId = reader.GetString(reader.GetOrdinal("VersionServerId")),
-        VersionTimestamp = Unstamp(reader.GetString(reader.GetOrdinal("VersionTimestamp"))),
+        VersionTimestamp = SqlValues.ParseTime(reader.GetString(reader.GetOrdinal("VersionTimestamp"))),
         Recorded = reader.GetInt32(reader.GetOrdinal("Recorded")) != 0,
         State = (OutboundState)reader.GetInt32(reader.GetOrdinal("State")),
         Attempts = reader.GetInt32(reader.GetOrdinal("Attempts")),
-        NextAttempt = Unstamp(reader.GetString(reader.GetOrdinal("NextAttempt"))),
-        SentAt = Time(reader, "SentAt"),
-        LastError = Text(reader, "LastError"),
-        CreatedAt = Unstamp(reader.GetString(reader.GetOrdinal("CreatedAt")))
+        NextAttempt = SqlValues.ParseTime(reader.GetString(reader.GetOrdinal("NextAttempt"))),
+        SentAt = SqlValues.ReadTime(reader, "SentAt"),
+        LastError = SqlValues.ReadText(reader, "LastError"),
+        CreatedAt = SqlValues.ParseTime(reader.GetString(reader.GetOrdinal("CreatedAt")))
     };
 }

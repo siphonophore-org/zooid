@@ -106,4 +106,22 @@ public sealed class RenameMatcherTests
         Assert.Null(RenameMatcher.Single(new[] { a, b }));
         Assert.Null(RenameMatcher.Single(Array.Empty<SyncItem>()));
     }
+
+    /// <summary>
+    /// The source's own ids come first, ids written in the path fill the gaps, and blank ids are left out.
+    /// True: a film the source has not identified yet still matches by the id in its folder name.
+    /// False: a new film would match nothing, or a blank id would pair it with every film missing one.
+    /// </summary>
+    [Fact]
+    public void ProviderIds_GivenAndPathIds_GivenWinAndPathFillsTheRest()
+    {
+        var item = Offered(BaseItemDto_Type.Movie, "/m/Film (2020) [imdbid-tt9] [tmdbid-55]/Film.mkv", imdb: "tt1");
+        item.ProviderIds!.AdditionalData["Tvdb"] = " ";
+
+        var ids = RenameMatcher.ProviderIds(item);
+
+        Assert.Equal("tt1", ids["imdb"]);
+        Assert.Equal("55", ids["Tmdb"]);
+        Assert.False(ids.ContainsKey("Tvdb"));
+    }
 }

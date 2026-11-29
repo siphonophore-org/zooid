@@ -511,20 +511,6 @@ public class DownloadService
     }
 
     /// <summary>
-    /// Checks whether a download can be skipped because the local file exists with a matching size.
-    /// </summary>
-    /// <param name="item">The row whose local path and source size are compared.</param>
-    /// <param name="sizeMatchToleranceBytes">How many bytes the sizes may differ by, where 0 requires them to be equal.</param>
-    /// <param name="skipReason">Why the download is skipped, or null when it is not.</param>
-    /// <returns><c>true</c> when the download should be skipped.</returns>
-    public static bool ShouldSkipDownload(SyncItem item, long sizeMatchToleranceBytes, out string? skipReason)
-    {
-        ArgumentNullException.ThrowIfNull(item);
-
-        return FileValidationService.ShouldSkipDownload(item, sizeMatchToleranceBytes, out skipReason);
-    }
-
-    /// <summary>
     /// Copies a download under a stall watchdog, so a source that stops sending cannot hold the copy forever.
     /// A stall fails with an <see cref="IOException"/>, which the retry policy retries.
     /// </summary>

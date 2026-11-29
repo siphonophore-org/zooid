@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using Jellyfin.Plugin.Zooid.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
+using Jellyfin.Plugin.Zooid.Models.ContentSync;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Downloads;
 using Xunit;
 
@@ -277,5 +278,28 @@ public sealed class FileValidationServiceTests : IDisposable
         var path = Path.Combine(_root, name);
         File.WriteAllText(path, "x");
         return path;
+    }
+
+    /// <summary>
+    /// A download is skipped only when the local file exists with the source's size.
+    /// True: a file already in place is never fetched again.
+    /// False: every run downloads files it already has, or a short file is kept as complete.
+    /// </summary>
+    [Fact]
+    public void ShouldSkipDownload_LocalFile_SkipsOnlyAMatchingSize()
+    {
+        var path = Path.Combine(_root, "film.mkv");
+        File.WriteAllText(path, "12345");
+
+        var matching = FileValidationService.ShouldSkipDownload(new SyncItem { LocalPath = path, SourceSize = 5 }, 0, out var reason);
+        var shorter = FileValidationService.ShouldSkipDownload(new SyncItem { LocalPath = path, SourceSize = 9 }, 0, out var noReason);
+        var missing = FileValidationService.ShouldSkipDownload(new SyncItem { LocalPath = Path.Combine(_root, "gone.mkv"), SourceSize = 5 }, 0, out _);
+
+        Assert.True(matching);
+        Assert.NotNull(reason);
+        Assert.False(shorter);
+        Assert.Null(noReason);
+        Assert.False(missing);
+        Assert.Throws<ArgumentNullException>(() => FileValidationService.ShouldSkipDownload(null!, 0, out _));
     }
 }

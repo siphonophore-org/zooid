@@ -361,36 +361,6 @@ public sealed class ContentSyncTableManagerTests : IDisposable
     }
 
     /// <summary>
-    /// A removed copy is recorded with its path and origin.
-    /// True: the origin can later be told its copy is gone.
-    /// False: a removed copy would leave no trace and the origin would never hear of it.
-    /// </summary>
-    [Fact]
-    public void NoteRemovedCopy_PathAndOrigin_RecordsOneRow()
-    {
-        _table.NoteRemovedCopy("/local/film.mkv", "origin-id");
-
-        Assert.Equal(1L, _db.Scalar("SELECT COUNT(*) FROM RemovedItems WHERE Path = '/local/film.mkv' AND OriginServerId = 'origin-id' AND ItemId = ''"));
-    }
-
-    /// <summary>
-    /// A removal with no path or no origin records nothing.
-    /// True: only removals that can be reported are kept.
-    /// False: the log would fill with rows nobody can be told about.
-    /// </summary>
-    [Theory]
-    [InlineData(null, "origin-id")]
-    [InlineData("", "origin-id")]
-    [InlineData("/local/film.mkv", null)]
-    [InlineData("/local/film.mkv", "")]
-    public void NoteRemovedCopy_MissingPathOrOrigin_RecordsNothing(string? path, string? origin)
-    {
-        _table.NoteRemovedCopy(path, origin);
-
-        Assert.Equal(0L, _db.Scalar("SELECT COUNT(*) FROM RemovedItems"));
-    }
-
-    /// <summary>
     /// Only copies with a local path and a named origin are returned.
     /// True: the origins told about a copy are the ones that have one.
     /// False: a link, or a copy with no origin, would be reported to a server that never sent it.
@@ -517,45 +487,21 @@ public sealed class ContentSyncTableManagerTests : IDisposable
     }
 
     /// <summary>
-    /// A page below 1 reads as the first page, and a page size outside 1 to 200 is pulled into that range.
-    /// True: a bad request still gets a sane page.
-    /// False: a page of 0 would give a negative offset, and a huge page size would load the whole table.
-    /// </summary>
-    [Theory]
-    [InlineData(0, 2, 2)]
-    [InlineData(-5, 2, 2)]
-    [InlineData(1, 0, 1)]
-    [InlineData(1, 5000, 3)]
-    [InlineData(2, 2, 1)]
-    public void Paginate_OutOfRangeRequest_IsPulledIntoRange(int page, int pageSize, int expectedRows)
-    {
-        Add("a", "/local/a.mkv");
-        Add("b", "/local/b.mkv");
-        Add("c", "/local/c.mkv");
-
-        var result = _table.Paginate(new PaginationRequest { Page = page, PageSize = pageSize });
-
-        Assert.Equal(expectedRows, result.Items.Count);
-        Assert.Equal(3, result.TotalCount);
-    }
-
-    /// <summary>
-    /// The request's status and search reach the query, and a missing request is refused.
-    /// True: the generic list path filters like the Content tool does.
+    /// Status and search narrow the rows together.
+    /// True: the Content tool's filters combine like the operator expects.
     /// False: a filtered request would return every row.
     /// </summary>
     [Fact]
-    public void Paginate_StatusAndSearch_FilterTheRows()
+    public void SearchPaginated_StatusAndSearch_FilterTheRows()
     {
         Add("a", "/local/show-a.mkv", SyncStatus.Errored);
         Add("b", "/local/show-b.mkv", SyncStatus.Synced);
         Add("c", "/local/film-c.mkv", SyncStatus.Errored);
 
-        var result = _table.Paginate(new PaginationRequest { StatusFilter = SyncStatus.Errored, SearchTerm = "show" });
+        var (items, total) = _table.SearchPaginated("show", SyncStatus.Errored);
 
-        Assert.Equal(new[] { "a" }, Ids(result.Items));
-        Assert.Equal(1, result.TotalCount);
-        Assert.Throws<ArgumentNullException>(() => _table.Paginate(null!));
+        Assert.Equal(new[] { "a" }, Ids(items));
+        Assert.Equal(1, total);
     }
 
     /// <summary>

@@ -814,4 +814,24 @@ public sealed class UpdateSyncTablesTaskTests : IDisposable
         Assert.True(File.Exists(copy.LocalPath));
         Assert.Equal(SyncStatus.Deleting, Row("copy")!.Status);
     }
+
+    /// <summary>
+    /// A deleted copy from another server is recorded with its origin in the removal record.
+    /// True: a peer still learns whose file it was after the copy is gone.
+    /// False: a removed copy leaves no trace and could be synced back to its origin.
+    /// </summary>
+    [Fact]
+    public void PendingDeletions_CopyWithAnOrigin_IsNotedAsARemovedCopy()
+    {
+        Mode(MissingContentAction.Delete);
+        var copy = Track("copy", SyncStatus.Deleting, title: "Copied");
+        copy.OriginServerId = "origin-1";
+        _manager.Upsert(copy);
+        var removed = new RemovedItemsStore(new FixedProvider(_database), NullLogger<RemovedItemsStore>.Instance);
+
+        var (deleted, _) = FileDeletionService.ProcessPendingDeletions(_manager, _config.Configuration, NullLogger.Instance, null, removed, CancellationToken.None);
+
+        Assert.Equal(1, deleted);
+        Assert.Equal(new KeyValuePair<string, string>(copy.LocalPath!, "origin-1"), Assert.Single(removed.CopiesSince(DateTime.UnixEpoch)));
+    }
 }

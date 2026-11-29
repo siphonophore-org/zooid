@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
@@ -394,5 +395,75 @@ public class PathUtilitiesTests
         Assert.Equal(
             Path.Combine("/data/library", "film.mkv"),
             PathUtilities.TranslatePath("/media/Movies/film.mkv", "/media/Movies", "/data/library"));
+    }
+
+    /// <summary>
+    /// Backslashes turn into forward slashes and nothing else changes.
+    /// True: a Windows path and a Unix path to one file compare equal.
+    /// False: a path written with backslashes is taken for a different file.
+    /// </summary>
+    [Theory]
+    [InlineData(@"C:\media\Film.mkv", "C:/media/Film.mkv")]
+    [InlineData("/media/Film.mkv", "/media/Film.mkv")]
+    [InlineData("", "")]
+    public void ForwardSlashes_EitherSeparator_GivesForwardSlashes(string path, string expected)
+    {
+        Assert.Equal(expected, PathUtilities.ForwardSlashes(path));
+    }
+
+    /// <summary>
+    /// A path below a folder gives the rest after the folder, with either separator in either string and a trailing separator on the folder ignored.
+    /// True: every caller finds the same title folder or key for one file however its paths are written.
+    /// False: a root written with a trailing slash or backslashes would miss every file below it.
+    /// </summary>
+    [Theory]
+    [InlineData("/media/Movies", "/media/Movies/Film/Film.mkv", "Film/Film.mkv")]
+    [InlineData("/media/Movies/", "/media/Movies/Film.mkv", "Film.mkv")]
+    [InlineData(@"C:\media\Movies", @"C:\media\Movies\Film\Film.mkv", "Film/Film.mkv")]
+    [InlineData(@"C:\media\Movies\", "C:/media/Movies/Film.mkv", "Film.mkv")]
+    [InlineData("/media/Movies", "/media/Movies/", "")]
+    [InlineData("", "/media/Film.mkv", "media/Film.mkv")]
+    public void RelativeTo_PathBelowFolder_GivesTheRest(string root, string path, string expected)
+    {
+        Assert.Equal(expected, PathUtilities.RelativeTo(root, path, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A path that is the folder itself, beside it, or outside it is not below it.
+    /// True: <c>/media/Movies 4K</c> is never read as a folder inside <c>/media/Movies</c>.
+    /// False: a sibling folder that shares a prefix would be handled as part of the library.
+    /// </summary>
+    [Theory]
+    [InlineData("/media/Movies", "/media/Movies")]
+    [InlineData("/media/Movies", "/media/Movies 4K/Film.mkv")]
+    [InlineData("/media/Movies", "/other/Film.mkv")]
+    public void RelativeTo_PathNotBelowFolder_IsNull(string root, string path)
+    {
+        Assert.Null(PathUtilities.RelativeTo(root, path, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The comparison decides whether the folder's case must match.
+    /// True: a caller that compares source paths exactly keeps doing so, and one that ignores case still can.
+    /// False: a folder differing only in case would be matched by a caller that must not, or missed by one that should.
+    /// </summary>
+    [Fact]
+    public void RelativeTo_DifferentCase_FollowsTheComparison()
+    {
+        Assert.Null(PathUtilities.RelativeTo("/media/movies", "/media/Movies/Film.mkv", StringComparison.Ordinal));
+        Assert.Equal("Film.mkv", PathUtilities.RelativeTo("/media/movies", "/media/Movies/Film.mkv", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// A missing path or folder is refused.
+    /// True: a caller's mistake is named at once.
+    /// False: it surfaces as a null reference inside a path comparison.
+    /// </summary>
+    [Fact]
+    public void ForwardSlashesAndRelativeTo_NullArgument_Throw()
+    {
+        Assert.Throws<ArgumentNullException>(() => PathUtilities.ForwardSlashes(null!));
+        Assert.Throws<ArgumentNullException>(() => PathUtilities.RelativeTo(null!, "/a", StringComparison.Ordinal));
+        Assert.Throws<ArgumentNullException>(() => PathUtilities.RelativeTo("/a", null!, StringComparison.Ordinal));
     }
 }

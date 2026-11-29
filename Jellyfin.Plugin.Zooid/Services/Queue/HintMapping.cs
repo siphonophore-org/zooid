@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
+using Jellyfin.Plugin.Zooid.Utilities;
 using MediaBrowser.Model.Entities;
 
 namespace Jellyfin.Plugin.Zooid.Services.Queue;
@@ -71,21 +72,17 @@ public static class HintMapping
             return false;
         }
 
-        var normalPath = Normalize(path);
-        var normalRoot = Normalize(root).TrimEnd('/');
+        var normalRoot = PathUtilities.ForwardSlashes(root).TrimEnd('/');
         if (normalRoot.Length == 0)
         {
             return false;
         }
 
-        return normalPath.Equals(normalRoot, StringComparison.OrdinalIgnoreCase)
-            || normalPath.StartsWith(normalRoot + "/", StringComparison.OrdinalIgnoreCase);
+        return PathUtilities.ForwardSlashes(path).Equals(normalRoot, StringComparison.OrdinalIgnoreCase)
+            || PathUtilities.RelativeTo(root, path, StringComparison.OrdinalIgnoreCase) is not null;
     }
 
     /// <summary>Picks the mapping with the deepest root, since mappings can overlap and the deepest is the one meant.</summary>
     private static LibraryMapping? MostSpecific(IEnumerable<LibraryMapping> matches, Func<LibraryMapping, string?> rootOf)
-        => matches.OrderByDescending(m => Normalize(rootOf(m) ?? string.Empty).TrimEnd('/').Length).FirstOrDefault();
-
-    /// <summary>Writes a path with forward slashes so both separators compare equal.</summary>
-    private static string Normalize(string path) => path.Replace(Path.DirectorySeparatorChar, '/').Replace('\\', '/');
+        => matches.OrderByDescending(m => PathUtilities.ForwardSlashes(rootOf(m) ?? string.Empty).TrimEnd('/').Length).FirstOrDefault();
 }

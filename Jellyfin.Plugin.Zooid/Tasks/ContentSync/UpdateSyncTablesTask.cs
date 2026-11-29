@@ -460,7 +460,7 @@ public class UpdateSyncTablesTask
         var dropped = new HashSet<ContentRefreshWork>();
         var films = offers
             .Where(o => o.SourceItem.Type == BaseItemDto_Type.Movie && !string.IsNullOrEmpty(o.SourceItem.Path))
-            .Select(o => (Offer: o, Key: TitleMatch.FilmKey(ProviderIds(o.SourceItem)), Folder: PathPlacement.TitleFolder(o.Mapping.SourceRootFor(o.SourceItem.Path!), o.SourceItem.Path!)))
+            .Select(o => (Offer: o, Key: TitleMatch.FilmKey(RenameMatcher.ProviderIds(o.SourceItem)), Folder: PathPlacement.TitleFolder(o.Mapping.SourceRootFor(o.SourceItem.Path!), o.SourceItem.Path!)))
             .Where(x => x.Key is not null && x.Folder is not null)
             .GroupBy(x => x.Offer.Mapping.LocalLibraryId + "|" + x.Key, StringComparer.OrdinalIgnoreCase);
         foreach (var film in films)
@@ -523,9 +523,6 @@ public class UpdateSyncTablesTask
 
         return dropped;
     }
-
-    private static Dictionary<string, string>? ProviderIds(BaseItemDto item) =>
-        item.ProviderIds?.AdditionalData.Where(p => p.Value is string).ToDictionary(p => p.Key, p => (string)p.Value, StringComparer.OrdinalIgnoreCase);
 
     private readonly LinkFiles? _linkFiles;
 
@@ -957,9 +954,7 @@ public class UpdateSyncTablesTask
         {
             var roots = offer.Mapping.SourceRoots();
             var root = offer.Mapping.SourceRootFor(offer.SourceItem.Path);
-            var path = offer.SourceItem.Path!.Replace('\\', '/');
-            var trimmed = root.Replace('\\', '/').TrimEnd('/');
-            var relative = path.StartsWith(trimmed, StringComparison.OrdinalIgnoreCase) ? path[trimmed.Length..].TrimStart('/') : path;
+            var relative = PathUtilities.RelativeTo(root, offer.SourceItem.Path!, StringComparison.OrdinalIgnoreCase)?.TrimStart('/') ?? PathUtilities.ForwardSlashes(offer.SourceItem.Path!);
             var key = offer.Source.Key + "|" + offer.Mapping.SourceLibraryId + "|" + offer.Mapping.LocalLibraryId + "|" + relative;
             var folder = roots.ToList().FindIndex(r => string.Equals(r, root, StringComparison.OrdinalIgnoreCase));
             if (!seen.TryGetValue(key, out var first))

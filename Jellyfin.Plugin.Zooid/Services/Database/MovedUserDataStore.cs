@@ -37,13 +37,13 @@ public sealed class MovedUserDataStore : QueueStoreBase
             cmd.CommandText = @"
                 INSERT OR REPLACE INTO MovedUserData (LocalPath, UserId, Played, PositionTicks, PlayCount, LastPlayed, Favorite)
                 VALUES (@p, @u, @pl, @pos, @c, @last, @fav)";
-            Add(cmd, "@p", data.LocalPath);
-            Add(cmd, "@u", data.UserId.ToString("N", CultureInfo.InvariantCulture));
-            Add(cmd, "@pl", data.Played ? 1 : 0);
-            Add(cmd, "@pos", data.PositionTicks);
-            Add(cmd, "@c", data.PlayCount);
-            Add(cmd, "@last", data.LastPlayed is { } last ? Stamp(last) : null);
-            Add(cmd, "@fav", data.Favorite ? 1 : 0);
+            SqlValues.Add(cmd, "@p", data.LocalPath);
+            SqlValues.Add(cmd, "@u", data.UserId.ToString("N", CultureInfo.InvariantCulture));
+            SqlValues.Add(cmd, "@pl", data.Played ? 1 : 0);
+            SqlValues.Add(cmd, "@pos", data.PositionTicks);
+            SqlValues.Add(cmd, "@c", data.PlayCount);
+            SqlValues.Add(cmd, "@last", data.LastPlayed is { } last ? SqlValues.FormatTime(last) : null);
+            SqlValues.Add(cmd, "@fav", data.Favorite ? 1 : 0);
             cmd.ExecuteNonQuery();
         });
     }
@@ -62,17 +62,17 @@ public sealed class MovedUserDataStore : QueueStoreBase
             using (var cmd = conn.CreateCommand())
             {
                 cmd.CommandText = "SELECT UserId, Played, PositionTicks, PlayCount, LastPlayed, Favorite FROM MovedUserData WHERE LocalPath = @p";
-                Add(cmd, "@p", localPath);
+                SqlValues.Add(cmd, "@p", localPath);
                 using var reader = cmd.ExecuteReader();
                 while (reader.Read())
                 {
-                    found.Add(new MovedUserData(localPath, Guid.Parse(reader.GetString(0)), reader.GetInt64(1) != 0, reader.GetInt64(2), reader.GetInt32(3), Time(reader, "LastPlayed"), reader.GetInt64(5) != 0));
+                    found.Add(new MovedUserData(localPath, Guid.Parse(reader.GetString(0)), reader.GetInt64(1) != 0, reader.GetInt64(2), reader.GetInt32(3), SqlValues.ReadTime(reader, "LastPlayed"), reader.GetInt64(5) != 0));
                 }
             }
 
             using var delete = conn.CreateCommand();
             delete.CommandText = "DELETE FROM MovedUserData WHERE LocalPath = @p";
-            Add(delete, "@p", localPath);
+            SqlValues.Add(delete, "@p", localPath);
             delete.ExecuteNonQuery();
             return (IReadOnlyList<MovedUserData>)found;
         });

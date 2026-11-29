@@ -197,8 +197,13 @@ public static class MetadataFieldWriter
     public static string[] ReadStudios(string? studiosJson)
         => string.IsNullOrEmpty(studiosJson) ? Array.Empty<string>() : (JsonSerializer.Deserialize<List<string>>(studiosJson) ?? new List<string>()).ToArray();
 
-    /// <summary>Compares two string arrays in order, treating null as empty.</summary>
-    private static bool ArraysEqualOrdinal(string[]? a, string[]? b)
+    /// <summary>
+    /// Compares two string arrays in order and by exact text, treating null as empty.
+    /// </summary>
+    /// <param name="a">The first array, or null.</param>
+    /// <param name="b">The second array, or null.</param>
+    /// <returns><c>true</c> when both hold the same strings in the same order.</returns>
+    public static bool ArraysEqualOrdinal(string[]? a, string[]? b)
         => (a ?? Array.Empty<string>()).SequenceEqual(b ?? Array.Empty<string>(), StringComparer.Ordinal);
 
     /// <summary>Compares two arrays in order, treating null as empty.</summary>

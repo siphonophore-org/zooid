@@ -5,7 +5,6 @@ using System.Data;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using Jellyfin.Plugin.Zooid.Models.Common;
-using Siphonophore.Stolon;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 
@@ -117,9 +116,6 @@ public abstract class SyncTableManagerBase<TRecord, TKey> : ISyncTableManager<TR
 
     /// <inheritdoc />
     public abstract void Upsert(TRecord record);
-
-    /// <inheritdoc />
-    public abstract PagedResult<TRecord> Paginate(PaginationRequest request);
 
     /// <inheritdoc />
     public TRecord? GetById(long id) => ExecuteRead(
@@ -515,125 +511,10 @@ public abstract class SyncTableManagerBase<TRecord, TKey> : ISyncTableManager<TR
     {
         ArgumentNullException.ThrowIfNull(cmd);
         cmd.Parameters.AddWithValue("@status", (int)status);
-        cmd.Parameters.AddWithValue("@statusDate", FormatTimestamp(DateTime.UtcNow));
+        cmd.Parameters.AddWithValue("@statusDate", SqlValues.FormatTime(DateTime.UtcNow));
         var effectiveReason = status == SyncStatus.Synced ? null : reason;
         cmd.Parameters.AddWithValue("@reason", (object?)effectiveReason ?? DBNull.Value);
     }
-
-    /// <summary>
-    /// Reads a nullable string column.
-    /// </summary>
-    /// <param name="reader">The reader, positioned on the row.</param>
-    /// <param name="column">The column's name.</param>
-    /// <returns>The value, or null when the column is null.</returns>
-    protected static string? ReadNullableString(IDataRecord reader, string column)
-    {
-        ArgumentNullException.ThrowIfNull(reader);
-        var ord = reader.GetOrdinal(column);
-        return reader.IsDBNull(ord) ? null : reader.GetString(ord);
-    }
-
-    /// <summary>
-    /// Reads a nullable Int64 column.
-    /// </summary>
-    /// <param name="reader">The reader, positioned on the row.</param>
-    /// <param name="column">The column's name.</param>
-    /// <returns>The value, or null when the column is null.</returns>
-    protected static long? ReadNullableInt64(IDataRecord reader, string column)
-    {
-        ArgumentNullException.ThrowIfNull(reader);
-        var ord = reader.GetOrdinal(column);
-        return reader.IsDBNull(ord) ? null : reader.GetInt64(ord);
-    }
-
-    /// <summary>
-    /// Reads a nullable Int32 column.
-    /// </summary>
-    /// <param name="reader">The reader, positioned on the row.</param>
-    /// <param name="column">The column's name.</param>
-    /// <returns>The value, or null when the column is null.</returns>
-    protected static int? ReadNullableInt32(IDataRecord reader, string column)
-    {
-        ArgumentNullException.ThrowIfNull(reader);
-        var ord = reader.GetOrdinal(column);
-        return reader.IsDBNull(ord) ? null : reader.GetInt32(ord);
-    }
-
-    /// <summary>
-    /// Reads a non-null timestamp column stored as ISO-8601 round-trip text.
-    /// </summary>
-    /// <param name="reader">The reader, positioned on the row.</param>
-    /// <param name="column">The column's name.</param>
-    /// <returns>The value.</returns>
-    protected static DateTime ReadDateTime(IDataRecord reader, string column)
-    {
-        ArgumentNullException.ThrowIfNull(reader);
-        return ParseTimestamp(reader.GetString(reader.GetOrdinal(column)));
-    }
-
-    /// <summary>
-    /// Reads a nullable timestamp column stored as ISO-8601 round-trip text.
-    /// </summary>
-    /// <param name="reader">The reader, positioned on the row.</param>
-    /// <param name="column">The column's name.</param>
-    /// <returns>The value, or null when the column is null.</returns>
-    protected static DateTime? ReadNullableDateTime(IDataRecord reader, string column)
-    {
-        ArgumentNullException.ThrowIfNull(reader);
-        var ord = reader.GetOrdinal(column);
-        return reader.IsDBNull(ord) ? null : ParseTimestamp(reader.GetString(ord));
-    }
-
-    /// <summary>
-    /// Adds a nullable parameter, mapping null to <see cref="DBNull.Value"/>.
-    /// </summary>
-    /// <param name="cmd">The command to bind onto.</param>
-    /// <param name="name">The parameter's name.</param>
-    /// <param name="value">The value to bind.</param>
-    protected static void AddNullable(SqliteCommand cmd, string name, object? value)
-    {
-        ArgumentNullException.ThrowIfNull(cmd);
-        cmd.Parameters.AddWithValue(name, value ?? DBNull.Value);
-    }
-
-    /// <summary>
-    /// Adds a timestamp parameter as ISO-8601 round-trip text.
-    /// </summary>
-    /// <param name="cmd">The command to bind onto.</param>
-    /// <param name="name">The parameter's name.</param>
-    /// <param name="value">The value to bind.</param>
-    protected static void AddTimestamp(SqliteCommand cmd, string name, DateTime value)
-    {
-        ArgumentNullException.ThrowIfNull(cmd);
-        cmd.Parameters.AddWithValue(name, FormatTimestamp(value));
-    }
-
-    /// <summary>
-    /// Adds a nullable timestamp parameter as ISO-8601 round-trip text or DBNull.
-    /// </summary>
-    /// <param name="cmd">The command to bind onto.</param>
-    /// <param name="name">The parameter's name.</param>
-    /// <param name="value">The value to bind.</param>
-    protected static void AddNullableTimestamp(SqliteCommand cmd, string name, DateTime? value)
-    {
-        ArgumentNullException.ThrowIfNull(cmd);
-        cmd.Parameters.AddWithValue(name, value.HasValue ? FormatTimestamp(value.Value) : (object)DBNull.Value);
-    }
-
-    /// <summary>
-    /// Formats a <see cref="DateTime"/> as UTC round trip text, the format of every timestamp column in this database.
-    /// </summary>
-    /// <param name="value">The time to format.</param>
-    /// <returns>The text.</returns>
-    protected static string FormatTimestamp(DateTime value) => Siphonophore.Stolon.UtcTime.Format(value);
-
-    /// <summary>
-    /// Parses a timestamp written by <see cref="FormatTimestamp"/>.
-    /// </summary>
-    /// <param name="value">The text to parse.</param>
-    /// <returns>The time, or <see cref="DateTime.MinValue"/> when the text does not parse.</returns>
-    protected static DateTime ParseTimestamp(string value)
-        => Siphonophore.Stolon.UtcTime.TryParse(value, out var dt) ? dt : DateTime.MinValue;
 
     /// <summary>
     /// Reads all rows from <paramref name="cmd"/> using <see cref="MapFromReader"/>.

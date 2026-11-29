@@ -37,10 +37,10 @@ public sealed class TitlePlacementStore : QueueStoreBase
         {
             using var cmd = conn.CreateCommand();
             cmd.CommandText = "SELECT RootPath, MovedAt FROM TitlePlacements WHERE MappingKey = @m AND TitleFolder = @t";
-            Add(cmd, "@m", mappingKey);
-            Add(cmd, "@t", titleFolder);
+            SqlValues.Add(cmd, "@m", mappingKey);
+            SqlValues.Add(cmd, "@t", titleFolder);
             using var reader = cmd.ExecuteReader();
-            return reader.Read() ? (reader.GetString(0), reader.IsDBNull(1) ? null : Unstamp(reader.GetString(1))) : null;
+            return reader.Read() ? (reader.GetString(0), reader.IsDBNull(1) ? null : SqlValues.ParseTime(reader.GetString(1))) : null;
         });
     }
 
@@ -56,7 +56,7 @@ public sealed class TitlePlacementStore : QueueStoreBase
         {
             using var cmd = conn.CreateCommand();
             cmd.CommandText = "SELECT TitleFolder, RootPath FROM TitlePlacements WHERE MappingKey = @m";
-            Add(cmd, "@m", mappingKey);
+            SqlValues.Add(cmd, "@m", mappingKey);
             var all = new Dictionary<string, string>(StringComparer.Ordinal);
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
@@ -86,10 +86,10 @@ public sealed class TitlePlacementStore : QueueStoreBase
             cmd.CommandText = @"
                 INSERT INTO TitlePlacements (MappingKey, TitleFolder, RootPath, MovedAt) VALUES (@m, @t, @r, @at)
                 ON CONFLICT(MappingKey, TitleFolder) DO UPDATE SET RootPath = @r, MovedAt = COALESCE(@at, MovedAt)";
-            Add(cmd, "@m", mappingKey);
-            Add(cmd, "@t", titleFolder);
-            Add(cmd, "@r", root);
-            Add(cmd, "@at", movedAt is { } at ? Stamp(at) : null);
+            SqlValues.Add(cmd, "@m", mappingKey);
+            SqlValues.Add(cmd, "@t", titleFolder);
+            SqlValues.Add(cmd, "@r", root);
+            SqlValues.Add(cmd, "@at", movedAt is { } at ? SqlValues.FormatTime(at) : null);
             cmd.ExecuteNonQuery();
         });
     }
@@ -103,7 +103,7 @@ public sealed class TitlePlacementStore : QueueStoreBase
     {
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "DELETE FROM TitlePlacements WHERE MappingKey = @m";
-        Add(cmd, "@m", mappingKey);
+        SqlValues.Add(cmd, "@m", mappingKey);
         return cmd.ExecuteNonQuery();
     });
 }
