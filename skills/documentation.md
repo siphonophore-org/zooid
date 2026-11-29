@@ -207,7 +207,7 @@ The kit crops out the Jellyfin header.
 
 ### Names and Placement
 
-* Save to `docs/screenshots/`, with dialogs for the Settings tab in `docs/screenshots/settings/`.
+* Save a whole page to `docs/screenshots/`, and a section, sidecar, or dialog of a page to `docs/screenshots/settings/`.
 * Name the file in Title Case after what it shows, with spaces. Add ` Phone` to the name of a phone shot.
 * Link with `%20` for spaces and alt text that names the subject. `![Page Name](screenshots/Page%20Name.png)`.
 * Place two related shots side by side in a table whose header row holds the captions.

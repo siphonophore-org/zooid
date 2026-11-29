@@ -25,6 +25,8 @@ A sync item's details open in a sidecar that slides in from the trailing edge of
 
 ## Give Each Server Its Address
 
+![This server](screenshots/settings/This%20Server.png)
+
 On each server, open **Settings > This server** and fill in **Server URLs** with the addresses other servers use to reach it, the main one first, such as `http://source-a:8096`. Select **Save** on the section's Save Bar.
 
 A join or an introduction hands these addresses to the other server, which calls this one at the first of them. A server with no **Server URLs** cannot use a join code or accept an introduction. It can make a join code only when the **Make join code** sidecar names a **Server URL**. Until it has one, the **Connections** page says "Add this server's address under Settings, This server, before you make a join code."
@@ -55,6 +57,8 @@ Every connection has a **Rank**, its place in the table. Higher ranked connectio
 
 ## Settings
 
+![Settings](screenshots/settings/Settings.png)
+
 Open **Settings**, turn on each sync type you want, and select **Save** on that section's Save Bar.
 
 | Section | What it holds |
@@ -68,9 +72,15 @@ Each sync type's page describes its options. See [Sync Types](SyncTypes.md).
 
 ## Storage
 
+| Storage | On a phone |
+| :---: | :---: |
+| ![Storage](screenshots/settings/Storage.png) | ![On a phone](screenshots/settings/Storage%20Phone.png) |
+
 Open **Storage**. With more than one connection mapping libraries, a tab for each picks the connection. With content sync on, cards at the top count its libraries, copies, links, cached links, the space its copies use, and any errored files. Below them, each enabled library mapping has a row with the icon of its library type, the library it fills, the source library, its **Storage** as a **Copy** or **Link** badge, what it holds, and anything waiting or failed. With no library mapped yet, **Map libraries** opens the **Connections** page.
 
 Select a row to edit that library in a side panel, then select **Save**. The panel shows the two libraries and their root folders above the settings. With content sync off, the page shows no cards, and the panel shows only the filter.
+
+![A library in Storage](screenshots/settings/Storage%20Library.png)
 
 | Setting | What it holds |
 | :--- | :--- |
@@ -84,6 +94,10 @@ Below the rows, **Content** lists every file that connection syncs here, with it
 Select rows for the bulk actions. **Turn back into links** makes the selected permanent copies links again. **Remove from cache** drops the selected cached links' files from the link cache, and the links keep playing from their sources. See [Links](Links.md#turning-links-into-copies).
 
 ## Dashboard
+
+| Dashboard | On a phone |
+| :---: | :---: |
+| ![Dashboard](screenshots/Dashboard.png) | ![On a phone](screenshots/Dashboard%20Phone.png) |
 
 The **Dashboard** shows how the connections, the change queue, and each sync type stand.
 
@@ -114,6 +128,8 @@ A scan of a sync type runs from its scheduled task or from **Refresh** on its to
 While a connection may link to this one, the page also charts **Link streams**. It shows how many streams this server started for each such connection on each of the last 30 days, one line for each. A film counts once however often its player seeks. See [Links](Links.md).
 
 ## Troubleshooting
+
+![Troubleshooting](screenshots/Troubleshooting.png)
 
 **Troubleshooting** holds resets that forget Zooid's tracking. Media is untouched.
 

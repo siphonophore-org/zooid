@@ -6,6 +6,8 @@ A connection carries metadata only while **Metadata** is on under **Sync types**
 
 ## Settings
 
+![Metadata settings](screenshots/settings/Metadata.png)
+
 Metadata settings live under **Settings > Synchronization > Metadata**.
 
 * **Enable metadata sync** turns metadata syncing on. It copies titles, descriptions, ratings, and images.

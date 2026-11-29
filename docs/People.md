@@ -6,6 +6,8 @@ A connection carries people only while **People** is on under **Sync types** in 
 
 ## Settings
 
+![People settings](screenshots/settings/People.png)
+
 People settings live under **Settings > Synchronization > People**.
 
 * **Enable people sync** turns people syncing on. It copies each person's biography and images, matched by name.

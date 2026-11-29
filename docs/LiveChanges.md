@@ -38,6 +38,10 @@ A change gathers only when some **Push** or **Sync** connection maps its path an
 
 ## The Queue
 
+| Queue | On a phone |
+| :---: | :---: |
+| ![Queue](screenshots/Queue.png) | ![On a phone](screenshots/Queue%20Phone.png) |
+
 The **Queue** tool lists the changes moving between servers in one table. Outbound rows wait for a **Push** or **Sync** connection to finish them, and inbound rows wait to be applied here. Each change is one row for its whole life, and the newest activity comes first. The page reads the table again every 8 seconds, and each kind of row lists its latest 500.
 
 * Each row shows its state. **Gathering** waits out **Send changes after (seconds)**. **Pending** waits to be sent, **Sent** waits for the other server to finish it, and **Received** waits to be applied here. **Failed** was refused as malformed or ran out of tries.

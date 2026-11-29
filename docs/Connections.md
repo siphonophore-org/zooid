@@ -4,7 +4,9 @@ A connection is two servers that accepted each other. Servers connect with a one
 
 The **Connections** page shows count cards for **Connections**, **Waiting**, **Joining**, **Codes**, and **Blocked**, the **Use a code** and **Make join code** buttons, and one table of every server this one knows of. The table lists the connections in rank order, then what waits here, the joins this server started, and the blocked servers, each with its state: **Connected**, **Disabled**, **Waiting**, **Ignored**, **Joining**, or **Blocked**. Search finds a server by name, address, or fingerprint, and the state filter narrows the table. The page reads the cards and the table again every 15 seconds while no sidecar is open. Select a row to open it in a sidecar. [Setup](Setup.md) walks through a first connection.
 
-![The Connections page](screenshots/Connections.png)
+| Connections | On a phone |
+| :---: | :---: |
+| ![Connections](screenshots/Connections.png) | ![On a phone](screenshots/Connections%20Phone.png) |
 
 While this server has no address of its own, the page says "Add this server's address under Settings, This server, before you make a join code."
 
@@ -74,6 +76,8 @@ A join that waits on the other server shows in the table as **Joining**, with th
 
 ## Waiting
 
+![A waiting join](screenshots/settings/Waiting.png)
+
 What waits for an answer here shows in the table as **Waiting**.
 
 | Kind | What waits |
@@ -132,6 +136,8 @@ A connection that joins starts as **Sync** and **Enabled**, takes the other serv
 
 ### Linking
 
+![Linking](screenshots/settings/Linking.png)
+
 **Linking** shows for **Push** and **Sync**. **Allow linking** lets that server stream files from here for libraries it maps as **Link**, and shows **Honor remote bitrate limits** under it. **Limits** holds **Link streams at once**, **Link speed (Mbps)**, and **Scheduled link speed (Mbps)**, and shows while linking is allowed. See [Links](Links.md#on-the-source). When this server keeps a pool cache, **Limits** shows for every connection, since it also holds for the pool files this server sends. See [Depots](Depots.md).
 
 ### Server URLs
@@ -142,6 +148,8 @@ A connection that joins starts as **Sync** and **Enabled**, takes the other serv
 * **Address lock** lists the addresses or ranges, such as `203.0.113.0/24`, that server may call this one from. A signed call from anywhere else is refused. An empty list accepts any address.
 
 ### Library Mappings
+
+![Library mappings](screenshots/settings/Library%20Mapping.png)
 
 **Library mappings** maps that server's offered libraries to libraries and paths here. Each mapping has **Their library**, **Local library**, **Their folders**, **Local folders**, **Split rule**, **Version rule**, **Versions per title**, and **Enabled**. See [Content](Content.md#how-files-match). **Storage**, **Always keep**, and the library filter are on the **Storage** page.
 
