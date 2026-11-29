@@ -45,9 +45,9 @@ public sealed class HandDeletionStoreTests : IDisposable
 
         store.Record("/m", "Dune (2021)");
 
-        Assert.True(store.WasDeleted("/m", "Dune (2021)/Dune.mkv"));
+        Assert.True(HandDeletionStore.Contains(store.All(), "/m", "Dune (2021)/Dune.mkv"));
         Assert.Equal(1, store.Forget("/m", "Dune (2021)/Dune.mkv"));
-        Assert.False(store.WasDeleted("/m", "Dune (2021)"));
+        Assert.False(HandDeletionStore.Contains(store.All(), "/m", "Dune (2021)"));
     }
 
     /// <summary>

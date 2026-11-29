@@ -114,32 +114,6 @@ public sealed class MappingPaths
     public void Forget() => _known.Clear();
 
     /// <summary>
-    /// Gets where a connection's file could sit here: its path under each of the mapping's paths, without placing anything.
-    /// </summary>
-    /// <param name="mapping">The library mapping.</param>
-    /// <param name="sourcePath">The file's path on the connection.</param>
-    /// <returns>One path for each of the mapping's paths.</returns>
-    public static IEnumerable<string> CandidatePaths(LibraryMapping mapping, string sourcePath)
-    {
-        ArgumentNullException.ThrowIfNull(mapping);
-        ArgumentNullException.ThrowIfNull(sourcePath);
-        return mapping.LocalRoots().Select(root => PathUtilities.TranslatePath(sourcePath, mapping.SourceRootFor(sourcePath), root));
-    }
-
-    /// <summary>
-    /// Gets the path a local file has on the connection, from whichever of the mapping's paths it sits under, in the
-    /// connection's separators, under the mapping's first folder there.
-    /// </summary>
-    /// <param name="mapping">The library mapping.</param>
-    /// <param name="localPath">The file's path here.</param>
-    /// <returns>The path on the connection, or null when the file is under none of the mapping's paths.</returns>
-    public static string? SourcePathFor(LibraryMapping mapping, string? localPath)
-    {
-        var paths = SourcePathsFor(mapping, localPath);
-        return paths.Count > 0 ? paths[0] : null;
-    }
-
-    /// <summary>
     /// Gets every path a local file could have on the connection: one under each folder there the mapping takes, the
     /// first folder first, in the connection's separators. A file here does not say which of them it came from.
     /// </summary>

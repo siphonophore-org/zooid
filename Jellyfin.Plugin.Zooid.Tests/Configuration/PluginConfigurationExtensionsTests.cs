@@ -35,20 +35,20 @@ public sealed class PluginConfigurationExtensionsTests
     }
 
     /// <summary>
-    /// A disabled entry, or one missing its URL or API Key, takes part in nothing.
+    /// A disabled entry, or one missing its URL or not connected, takes part in nothing.
     /// True: an entry that is off or half set up is never called.
     /// False: sync would call an entry the operator switched off or never finished.
     /// </summary>
     [Theory]
-    [InlineData(false, "http://a:8096", "key")]
-    [InlineData(true, "", "key")]
-    [InlineData(true, "http://a:8096", " ")]
-    public void Readers_DisabledOrUnconfigured_LeaveItOut(bool enabled, string url, string apiKey)
+    [InlineData(false, "http://a:8096", true)]
+    [InlineData(true, "", true)]
+    [InlineData(true, "http://a:8096", false)]
+    public void Readers_DisabledOrUnconfigured_LeaveItOut(bool enabled, string url, bool accepted)
     {
         var server = Server("a", ServerMode.Sync);
         server.IsEnabled = enabled;
         server.Url = url;
-        server.Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = !string.IsNullOrWhiteSpace(apiKey) };
+        server.Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = accepted };
         var config = With(server);
 
         Assert.Empty(config.GetPullServers());

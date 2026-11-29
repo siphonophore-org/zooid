@@ -139,11 +139,6 @@ public class MetadataSyncItemDto
     public bool HasChanges { get; set; }
 
     /// <summary>
-    /// Gets or sets a summary of the changes.
-    /// </summary>
-    public string? ChangesSummary { get; set; }
-
-    /// <summary>
     /// Gets or sets the comparator's reason the image manifests differ, such as the type and both sizes, or null when they match or on list views.
     /// The page shows size totals per type, which can match while single images differ.
     /// </summary>

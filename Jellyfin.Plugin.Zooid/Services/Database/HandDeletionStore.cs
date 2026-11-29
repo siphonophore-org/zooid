@@ -45,28 +45,6 @@ public sealed class HandDeletionStore : QueueStoreBase
     }
 
     /// <summary>
-    /// Checks whether a file, or the title it belongs to, was deleted by hand.
-    /// </summary>
-    /// <param name="localRoot">The path it would go under.</param>
-    /// <param name="key">Its path under the root, with forward slashes.</param>
-    /// <returns><c>true</c> when the file or its title folder was.</returns>
-    public bool WasDeleted(string localRoot, string key)
-    {
-        ArgumentNullException.ThrowIfNull(key);
-        var cut = key.IndexOf('/', StringComparison.Ordinal);
-        var title = cut > 0 ? key[..cut] : key;
-        return Read(conn =>
-        {
-            using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT 1 FROM HandDeletions WHERE LocalRoot = @r AND (TitleFolder = @k OR TitleFolder = @t)";
-            Add(cmd, "@r", localRoot);
-            Add(cmd, "@k", key);
-            Add(cmd, "@t", title);
-            return cmd.ExecuteScalar() is not null;
-        });
-    }
-
-    /// <summary>
     /// Reads every hand deletion at once, for a scan that checks many files.
     /// </summary>
     /// <returns>Each deletion as its root and key, joined by a bar.</returns>

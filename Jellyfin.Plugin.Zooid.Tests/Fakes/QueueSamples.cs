@@ -27,13 +27,7 @@ public static class QueueSamples
     /// <summary>The item the sample hints name on the origin.</summary>
     public static readonly Guid ItemId = Guid.Parse("11111111111111111111111111111111");
 
-    /// <summary>The mapped user on the origin.</summary>
-    public static readonly Guid UserId = Guid.Parse("22222222222222222222222222222222");
-
-    /// <summary>The mapped user on this server.</summary>
-    public static readonly Guid LocalUserId = Guid.Parse("33333333333333333333333333333333");
-
-    /// <summary>Builds a configured server entry with the sample library and user mapped.</summary>
+    /// <summary>Builds a configured server entry with the sample library mapped.</summary>
     /// <param name="key">The entry key.</param>
     /// <param name="mode">Which way the entry syncs.</param>
     /// <param name="serverId">The id the server answers to.</param>

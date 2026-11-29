@@ -21,7 +21,7 @@ using Xunit;
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Connections;
 
 /// <summary>
-/// Forgetting a cut connection removes its rows, hints, and links, and leaves every other connection's rows and every copied file alone.
+/// Forgetting a disconnected connection removes its rows, hints, and links, and leaves every other connection's rows and every copied file alone.
 /// </summary>
 public sealed class ConnectionRowsTests : IDisposable
 {

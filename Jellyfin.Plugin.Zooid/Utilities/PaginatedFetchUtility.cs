@@ -97,7 +97,7 @@ public static class PaginatedFetchUtility
         if (state.PathlessSkipped.Count > 0)
         {
             logger.LogWarning(
-                "{Count} item(s) in library {LibraryName} came back without a file path and were skipped, if this is unexpected, check that the API key has admin rights on the source",
+                "{Count} item(s) in library {LibraryName} came back without a file path and were skipped, as items with no file on the source do",
                 state.PathlessSkipped.Count, FormatUtilities.SanitizeForLog(libraryName));
         }
 
@@ -265,7 +265,7 @@ public static class PaginatedFetchUtility
                     continue;
                 }
 
-                // Jellyfin omits Path when the API Key lacks admin rights, so these are counted.
+                // An item with no file on the source has no Path, so these are counted.
                 if (string.IsNullOrEmpty(item.Path))
                 {
                     state.PathlessSkipped.Add(id);

@@ -103,7 +103,6 @@ public sealed class ListPathTests : IDisposable
             foreach (var dto in metaPage2.Select(item => item.ToDto(null, "http://src", includeBlobs: false)))
             {
                 _ = dto.HasChanges;
-                _ = dto.ChangesSummary;
             }
 
             var content = new ContentSyncTableManager(provider, NullLogger<ContentSyncTableManager>.Instance);

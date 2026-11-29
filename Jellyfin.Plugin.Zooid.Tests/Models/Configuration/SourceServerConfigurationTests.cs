@@ -13,8 +13,8 @@ namespace Jellyfin.Plugin.Zooid.Tests.Models.Configuration;
 /// </summary>
 public class SourceServerConfigurationTests
 {
-    private static SourceServer Server(string name, ServerMode mode = ServerMode.Pull, bool enabled = true, string url = "http://peer:8096", string key = "k")
-        => new() { Name = name, Url = url, Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = !string.IsNullOrWhiteSpace(key) }, Mode = mode, IsEnabled = enabled };
+    private static SourceServer Server(string name, ServerMode mode = ServerMode.Pull, bool enabled = true, string url = "http://peer:8096", bool accepted = true)
+        => new() { Name = name, Url = url, Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = accepted }, Mode = mode, IsEnabled = enabled };
 
     /// <summary>
     /// Scan servers come back in list order and only when enabled, configured, and in a scanning mode.
@@ -27,7 +27,7 @@ public class SourceServerConfigurationTests
         config.Servers.Add(Server("first"));
         config.Servers.Add(Server("send-only", ServerMode.Push));
         config.Servers.Add(Server("disabled", enabled: false));
-        config.Servers.Add(Server("no-key", key: string.Empty));
+        config.Servers.Add(Server("not-connected", accepted: false));
         config.Servers.Add(Server("both", ServerMode.Sync));
 
         var names = config.GetPullServers().Select(s => s.Name).ToList();

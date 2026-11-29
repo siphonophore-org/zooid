@@ -108,7 +108,7 @@ public sealed class ScanSourcesTests
     }
 
     /// <summary>
-    /// Only servers this one pulls from are connected, so a Push server, a disabled one, and one with no API Key are never asked.
+    /// Only servers this one pulls from are connected, so a Push server, a disabled one, and one not connected are never asked.
     /// True: a run reads only from the servers the administrator chose as sources.
     /// False: a Push only server would be scanned and its files pulled.
     /// </summary>

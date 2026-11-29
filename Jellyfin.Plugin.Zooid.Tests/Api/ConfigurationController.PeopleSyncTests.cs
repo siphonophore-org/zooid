@@ -135,8 +135,8 @@ public sealed class ConfigurationControllerPeopleSyncTests : IDisposable
     }
 
     /// <summary>
-    /// The status counts carry the number of people, the last sync time, and the People failure.
-    /// True: the People card shows its counts, when it last ran, and why it last failed.
+    /// The status counts carry the number of people and the last sync time.
+    /// True: the People card shows its counts and when it last ran.
     /// False: the card would be missing its header facts.
     /// </summary>
     [Fact]
@@ -148,13 +148,12 @@ public sealed class ConfigurationControllerPeopleSyncTests : IDisposable
         Add("Four", SyncStatus.Ignored);
         var at = new DateTime(2026, 2, 3, 4, 5, 6, DateTimeKind.Utc);
         _harness.Config.Configuration.LastPeopleSyncTime = at;
-        _harness.Config.Configuration.LastRunFailures = new List<SyncRunFailure> { new() { ModuleKey = "People", Phase = "Refresh", Reason = "timed out", Timestamp = at } };
 
         var result = _harness.Configuration().GetPeopleSyncStatus(_harness.People);
 
         var body = Assert.IsType<PeopleSyncStatusResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
         Assert.Equal((1, 0, 2, 0, 1), (body.Pending, body.Queued, body.Synced, body.Errored, body.Ignored));
-        Assert.Equal((at, 4, "timed out"), (body.LastSyncTime, body.PersonCount, body.LastFailureReason));
+        Assert.Equal((at, 4), (body.LastSyncTime, body.PersonCount));
     }
 
     /// <summary>

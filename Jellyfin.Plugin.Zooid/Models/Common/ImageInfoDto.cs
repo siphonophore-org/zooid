@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json.Serialization;
 
 namespace Jellyfin.Plugin.Zooid.Models.Common;
@@ -46,31 +45,4 @@ public class ImageInfoDto
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SyncedTag { get; set; }
-
-    /// <summary>
-    /// Gets the formatted file size (e.g., "1.5 MB").
-    /// </summary>
-    public string FormattedSize
-    {
-        get
-        {
-            if (Size < 1024)
-            {
-                return $"{Size} B";
-            }
-            else if (Size < 1024 * 1024)
-            {
-                return string.Create(CultureInfo.InvariantCulture, $"{Size / 1024.0:F1} KB");
-            }
-            else
-            {
-                return string.Create(CultureInfo.InvariantCulture, $"{Size / (1024.0 * 1024.0):F1} MB");
-            }
-        }
-    }
-
-    /// <summary>
-    /// Gets the formatted dimensions (e.g., "1920x1080").
-    /// </summary>
-    public string FormattedDimensions => $"{Width}x{Height}";
 }

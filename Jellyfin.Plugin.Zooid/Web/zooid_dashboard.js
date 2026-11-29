@@ -240,9 +240,7 @@ export default function (view) {
         };
         ((config && config.Servers) || []).forEach(function (server) {
             if (server.IsEnabled === false || !made.shared.isConnected(server)) return;
-            var request = requestFor(server);
-            request.Mode = zooidModule.modeOf(server);
-            apiRequest('Hints/CheckPeer', 'POST', request).then(function (result) {
+            apiRequest('Hints/CheckPeer', 'POST', requestFor(server)).then(function (result) {
                 checks[server.Key] = result || null;
             }, function () {
                 checks[server.Key] = null;

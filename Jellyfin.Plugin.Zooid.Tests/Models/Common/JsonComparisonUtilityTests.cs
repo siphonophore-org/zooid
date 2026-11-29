@@ -86,45 +86,6 @@ public class JsonComparisonUtilityTests
     }
 
     /// <summary>
-    /// Identical objects produce zero differences.
-    /// True: ChangesSummary reports "No changes" for synced rows.
-    /// False: spurious diff counts inflate the changes summary on Synced rows.
-    /// </summary>
-    [Fact]
-    public void CountDifferences_ZeroForIdenticalObjects()
-    {
-        Assert.Equal(0, JsonComparisonUtility.CountDifferences(
-            "{\"a\":1,\"b\":2}",
-            "{\"a\":1,\"b\":2}"));
-    }
-
-    /// <summary>
-    /// One field change produces a count of 1.
-    /// True: UI displays "1 difference" for a single-field divergence.
-    /// False: incorrect counts mislead operators when triaging diffs.
-    /// </summary>
-    [Fact]
-    public void CountDifferences_OneForSingleFieldChange()
-    {
-        Assert.Equal(1, JsonComparisonUtility.CountDifferences(
-            "{\"a\":1,\"b\":2}",
-            "{\"a\":1,\"b\":3}"));
-    }
-
-    /// <summary>
-    /// Missing fields on one side count as a difference.
-    /// True: schema differences are reported, not silently ignored.
-    /// False: structural divergence (e.g. deleted properties) would never surface in the UI.
-    /// </summary>
-    [Fact]
-    public void CountDifferences_HandlesMissingField()
-    {
-        Assert.Equal(1, JsonComparisonUtility.CountDifferences(
-            "{\"a\":1,\"b\":2}",
-            "{\"a\":1}"));
-    }
-
-    /// <summary>
     /// GetDifferingFields names the specific fields that diverge.
     /// True: callers can list per-field diffs in logs and modals.
     /// False: only counts available, no actionable per-field info.

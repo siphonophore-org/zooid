@@ -155,27 +155,6 @@ public partial class ConfigurationController : ControllerBase
     }
 
     /// <summary>
-    /// Fills a status response with the sync type's last run failure, when it has one.
-    /// </summary>
-    private void PopulateLastFailure(BaseSyncStatusResponse response, string moduleKey)
-    {
-        ArgumentNullException.ThrowIfNull(response);
-        var failures = _configManager.Configuration.LastRunFailures;
-        if (failures == null) return;
-
-        var failure = failures
-            .Where(f => string.Equals(f.ModuleKey, moduleKey, StringComparison.OrdinalIgnoreCase))
-            .OrderByDescending(f => f.Timestamp)
-            .FirstOrDefault();
-        if (failure != null)
-        {
-            response.LastFailurePhase = failure.Phase;
-            response.LastFailureReason = ReasonText.Read(failure.Reason, Language);
-            response.LastFailureTime = failure.Timestamp;
-        }
-    }
-
-    /// <summary>
     /// Gives the pages their strings in a language, the declared Jellyfin strings and the plugin's own. The strings
     /// are not secret, so the route allows anonymous callers.
     /// </summary>
@@ -291,34 +270,4 @@ public partial class ConfigurationController : ControllerBase
     /// Makes text from a request safe to log.
     /// </summary>
     private static string SanitizeForLog(string? input) => FormatUtilities.SanitizeForLog(input, 100);
-
-    /// <summary>
-    /// Reduces several statuses to one, where Errored outranks Queued, then Pending, then Ignored, then Synced.
-    /// </summary>
-    private static string ComputeOverallStatus(params SyncStatus?[] statusValues)
-    {
-        var statuses = statusValues.OfType<SyncStatus>().ToList();
-
-        if (statuses.Contains(SyncStatus.Errored))
-        {
-            return "Errored";
-        }
-
-        if (statuses.Contains(SyncStatus.Queued))
-        {
-            return "Queued";
-        }
-
-        if (statuses.Contains(SyncStatus.Pending))
-        {
-            return "Pending";
-        }
-
-        if (statuses.Count > 0 && statuses.All(s => s == SyncStatus.Ignored))
-        {
-            return "Ignored";
-        }
-
-        return "Synced";
-    }
 }

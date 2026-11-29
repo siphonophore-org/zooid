@@ -36,9 +36,6 @@ public sealed class LinkStreamResult : IActionResult
     /// <summary>Gets who the link is streamed for, and the server it is routed to.</summary>
     public LinkGrant Grant => _grant;
 
-    /// <summary>Gets the file name a download is saved as, or null for a play.</summary>
-    public string? DownloadName => _downloadName;
-
     /// <inheritdoc />
     public async Task ExecuteResultAsync(ActionContext context)
     {

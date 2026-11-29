@@ -1,5 +1,3 @@
-using System.Collections.Generic;
-using System.Text.Json;
 using Jellyfin.Plugin.Zooid.Models.Common;
 using Jellyfin.Plugin.Zooid.Models.Common.Comparators;
 
@@ -128,78 +126,5 @@ public class MetadataSyncItem : SyncRecord
         People.MarkSynced();
         Studios.MarkSynced();
         Segments.MarkSynced();
-    }
-
-    /// <summary>
-    /// Gets a display-friendly summary of which categories have changes.
-    /// </summary>
-    public string ChangesSummary
-    {
-        get
-        {
-            if (string.IsNullOrEmpty(LocalItemId))
-            {
-                return "Local item not found";
-            }
-
-            if (!HasChanges)
-            {
-                return "No changes";
-            }
-
-            var changes = new List<string>();
-
-            if (HasMetadataChanges)
-            {
-                var diffCount = JsonComparisonUtility.CountDifferences(Metadata.Source, Metadata.Local);
-                changes.Add(diffCount == 1 ? "1 metadata field" : $"{diffCount} metadata fields");
-            }
-
-            if (HasImagesChanges)
-            {
-                changes.Add("Images");
-            }
-
-            if (HasPeopleChanges)
-            {
-                changes.Add("People");
-            }
-
-            if (HasStudiosChanges)
-            {
-                changes.Add("Studios");
-            }
-
-            if (HasSegmentsChanges)
-            {
-                changes.Add("Media segments");
-            }
-
-            return string.Join(", ", changes);
-        }
-    }
-
-    /// <summary>
-    /// Reads the source's image manifest from <see cref="Images"/>.
-    /// </summary>
-    /// <param name="manifest">The parsed manifest, set when the method returns <c>true</c>.</param>
-    /// <returns><c>true</c> when the row holds a manifest that could be read, and <c>false</c> when it is missing or malformed.</returns>
-    public bool TryGetSourceImageManifest(out Dictionary<string, List<ImageInfoDto>>? manifest)
-    {
-        manifest = null;
-        if (string.IsNullOrEmpty(Images.Source))
-        {
-            return false;
-        }
-
-        try
-        {
-            manifest = JsonSerializer.Deserialize<Dictionary<string, List<ImageInfoDto>>>(Images.Source);
-            return manifest != null;
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
     }
 }

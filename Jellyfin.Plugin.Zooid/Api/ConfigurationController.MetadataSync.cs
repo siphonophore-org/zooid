@@ -128,14 +128,13 @@ public partial class ConfigurationController
     /// Counts the Metadata rows in each status.
     /// </summary>
     /// <param name="manager">Reads and writes the Metadata sync table.</param>
-    /// <returns>The counts, with the last run failure when there is one.</returns>
+    /// <returns>The counts.</returns>
     [HttpGet("MetadataStatus")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public ActionResult<MetadataSyncStatusResponse> GetMetadataSyncStatus([FromServices] MetadataSyncTableManager manager)
     {
         ArgumentNullException.ThrowIfNull(manager);
         var counts = manager.GetStatusCounts();
-        var libraryMappings = _configManager.Configuration.GetAllLibraryMappings();
 
         var response = new MetadataSyncStatusResponse
         {
@@ -144,10 +143,8 @@ public partial class ConfigurationController
             Synced = counts.GetValueOrDefault(SyncStatus.Synced, 0),
             Errored = counts.GetValueOrDefault(SyncStatus.Errored, 0),
             Ignored = counts.GetValueOrDefault(SyncStatus.Ignored, 0),
-            LastSyncTime = _configManager.Configuration.LastMetadataSyncTime,
-            LibraryCount = libraryMappings.Count
+            LastSyncTime = _configManager.Configuration.LastMetadataSyncTime
         };
-        PopulateLastFailure(response, "Metadata");
         return Ok(response);
     }
 

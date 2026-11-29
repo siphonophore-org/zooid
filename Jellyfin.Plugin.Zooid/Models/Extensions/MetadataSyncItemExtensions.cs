@@ -36,7 +36,6 @@ public static class MetadataSyncItemExtensions
         var hasPeopleChanges = item.HasPeopleChanges;
         var hasStudiosChanges = item.HasStudiosChanges;
         var hasSegmentsChanges = item.HasSegmentsChanges;
-        var changesSummary = item.ChangesSummary;
 
         return new MetadataSyncItemDto
         {
@@ -72,7 +71,6 @@ public static class MetadataSyncItemExtensions
             HasStudiosChanges = hasStudiosChanges,
             HasSegmentsChanges = hasSegmentsChanges,
             HasChanges = hasMetadataChanges || hasImagesChanges || hasPeopleChanges || hasStudiosChanges || hasSegmentsChanges,
-            ChangesSummary = changesSummary,
             SourceServerUrl = sourceServerUrl,
             ServerKey = item.ServerKey,
             Status = item.Status.ToString(),

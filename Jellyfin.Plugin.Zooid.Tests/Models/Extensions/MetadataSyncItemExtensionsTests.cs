@@ -148,7 +148,6 @@ public sealed class MetadataSyncItemExtensionsTests
         Assert.False(dto.HasChanges);
         Assert.Null(dto.MetadataChangesDetail);
         Assert.Null(dto.ImagesChangesDetail);
-        Assert.Equal("No changes", dto.ChangesSummary);
     }
 
     /// <summary>

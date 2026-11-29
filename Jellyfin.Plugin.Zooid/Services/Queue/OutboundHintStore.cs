@@ -163,10 +163,6 @@ public sealed class OutboundHintStore : QueueStoreBase
         return keys;
     });
 
-    /// <summary>Returns every row, newest first, for the operator.</summary>
-    /// <returns>The rows.</returns>
-    public IList<OutboundHint> GetAll() => GetRecent(int.MaxValue);
-
     /// <summary>Returns the newest rows, for a view that polls often and must not carry the whole table.</summary>
     /// <param name="limit">The most rows to return.</param>
     /// <returns>The rows, newest first.</returns>

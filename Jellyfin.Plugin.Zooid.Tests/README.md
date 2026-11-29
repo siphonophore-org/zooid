@@ -25,7 +25,7 @@ Each test file sits in the folder that mirrors the source file it tests, so `Jel
 | `Fakes/` | Shared fakes, one per file |
 | `js/` | Page tests, run with `node --test` |
 
-`PluginTests.cs` covers `Plugin.cs`, and `StableSecretProtectionTests.cs` covers the secret protector the plugin builds on Stolon.
+`PluginTests.cs` covers `Plugin.cs`.
 
 ### Fakes
 

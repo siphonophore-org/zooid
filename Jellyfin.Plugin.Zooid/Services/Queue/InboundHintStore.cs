@@ -97,10 +97,6 @@ public sealed class InboundHintStore : QueueStoreBase
         return ReadAll(cmd);
     });
 
-    /// <summary>Returns every row, oldest first.</summary>
-    /// <returns>The rows.</returns>
-    public IList<InboundHint> GetAll() => GetOldest(int.MaxValue);
-
     /// <summary>Returns the newest rows, for the dashboard's list, which shows the latest first.</summary>
     /// <param name="limit">The most rows to return.</param>
     /// <returns>The rows.</returns>

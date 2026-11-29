@@ -31,7 +31,6 @@ public sealed class SourceServerClientLinksTests
 
         Assert.False(client.IsPeerLink(null));
         Assert.False(client.IsPeerLink(Guid.NewGuid()));
-        Assert.False(client.PeerLinksUnknown);
     }
 
     /// <summary>
@@ -52,7 +51,6 @@ public sealed class SourceServerClientLinksTests
 
         Assert.Equal("/p/Film.mkv", Assert.Single(page.Items!).Path);
         Assert.True(client.IsPeerLink(id));
-        Assert.False(client.PeerLinksUnknown);
     }
 
     /// <summary>
@@ -72,19 +70,18 @@ public sealed class SourceServerClientLinksTests
 
         Assert.Equal("/p/own.strm", Assert.Single(page.Items!).Path);
         Assert.False(client.IsPeerLink(id));
-        Assert.False(client.PeerLinksUnknown);
         Assert.Single(server.To(LinksPath));
     }
 
     /// <summary>
-    /// A peer that fails to list its links leaves them unknown, and is not asked again straight away.
-    /// True: Content leaves the peer's .strm files alone until the peer answers, without a request per page.
-    /// False: a link would be copied as a plain file, or a failing peer would be asked on every page of every scan.
+    /// A peer that fails to list its links keeps its paths, and is not asked again straight away.
+    /// True: a failing peer costs one request, not one per page.
+    /// False: a failing peer would be asked on every page of every scan.
     /// </summary>
     [Theory]
     [InlineData(HttpStatusCode.InternalServerError)]
     [InlineData(HttpStatusCode.Forbidden)]
-    public async Task ApplyPeerLinks_PeerFailsToAnswer_MarksLinksUnknownAndWaits(HttpStatusCode status)
+    public async Task ApplyPeerLinks_PeerFailsToAnswer_KeepsPathsAndWaits(HttpStatusCode status)
     {
         var id = Guid.NewGuid();
         var server = new ClientStubServer()
@@ -96,7 +93,6 @@ public sealed class SourceServerClientLinksTests
         await client.GetLibraryItemPathsAsync(Library, Movies);
 
         Assert.Equal("/p/film.strm", Assert.Single(page.Items!).Path);
-        Assert.True(client.PeerLinksUnknown);
         Assert.False(client.IsPeerLink(id));
         Assert.Single(server.To(LinksPath));
     }

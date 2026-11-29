@@ -103,25 +103,20 @@ public class HintsController : ControllerBase
     }
 
     /// <summary>
-    /// Checks a connected server entry against the Direction it is about to be saved with, so a server that would only fail in the queue is caught at setup.
+    /// Asks a connected server entry whether it answers and runs Zooid.
     /// </summary>
-    /// <param name="request">The saved entry's key and the Direction.</param>
+    /// <param name="request">The saved entry's key.</param>
     /// <param name="cancellationToken">Cancels the call to the other server.</param>
-    /// <returns>What was learned about the other server, with a verdict for the Direction.</returns>
+    /// <returns>Whether the server answered and whether Zooid is installed there.</returns>
     [HttpPost("CheckPeer")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public async Task<ActionResult<PeerCheckResult>> CheckPeer([FromBody] TestConnectionRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         var result = new PeerCheckResult();
-        var lang = StolonTranslations.RequestLanguage(Request);
-        var mode = string.Equals(request.Mode, "Sync", StringComparison.OrdinalIgnoreCase) ? ServerMode.Sync
-            : string.Equals(request.Mode, "Push", StringComparison.OrdinalIgnoreCase) ? ServerMode.Push
-            : ServerMode.Pull;
         var server = _configManager.Configuration.FindServer(request.ServerKey);
         if (server is null || !server.IsConfigured)
         {
-            result.Message = Tr(lang, TranslationKeys.ErrorServerNotConfigured);
             return Ok(result);
         }
 
@@ -130,143 +125,34 @@ public class HintsController : ControllerBase
         {
             client = _clientFactory.Create(server);
         }
-        catch (ArgumentException ex)
+        catch (ArgumentException)
         {
-            result.Message = ex.Message;
             return Ok(result);
         }
 
         using (client)
         {
-            PeerCapabilities? capabilities;
             try
             {
-                capabilities = await client.GetPeerCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
+                var capabilities = await client.GetPeerCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
+                result.Reachable = true;
+                result.HasPlugin = capabilities is not null;
             }
             catch (System.Net.Http.HttpRequestException ex) when (ex.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
             {
                 result.Reachable = true;
-                result.Message = Tr(lang, TranslationKeys.PeerCheckRefused, Tr(lang, TranslationKeys.AccessRefusedStatus, (int)ex.StatusCode));
-                return Ok(result);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
-                result.Message = Tr(lang, TranslationKeys.PeerCheckUnreachable, ReasonText.Read(ReasonText.Of(ex), lang));
-                return Ok(result);
+                result.Reachable = false;
             }
 
-            result.Reachable = true;
-            if (capabilities is null)
-            {
-                return Limited(
-                    result,
-                    mode,
-                    Tr(lang, TranslationKeys.PeerCheckNoPluginPull),
-                    Tr(lang, TranslationKeys.PeerCheckNoPluginOther));
-            }
-
-            result.HasPlugin = true;
-            result.ServerId = capabilities.ServerId;
-            result.ServerName = server.DisplayName;
-            result.PluginVersion = capabilities.PluginVersion;
-            if (!HintProtocol.Compatible(capabilities))
-            {
-                result.Severity = "error";
-                result.Incompatible = true;
-                result.Message = Tr(lang, TranslationKeys.PeerCheckIncompatible, HintProtocol.ProtocolMismatch(capabilities, _configManager.PluginVersion, lang));
-                return Ok(result);
-            }
-
-            var skew = capabilities.ServerTime.HasValue ? (DateTime.UtcNow - Siphonophore.Stolon.UtcTime.AsUtc(capabilities.ServerTime.Value)).Duration() : TimeSpan.Zero;
-            result.ClockSkewSeconds = (int)Math.Round(skew.TotalSeconds);
-            result.Accepts = capabilities.Accepts;
-            result.Severity = "ok";
-            result.Headline = Tr(lang, TranslationKeys.MessageConnectionOk);
-            result.Message = Tr(lang, TranslationKeys.MessageConnectionOk) + ".";
-            if (mode is not ServerMode.Pull)
-            {
-                result.Message += " " + (capabilities.Accepts.Count == 0 ? Tr(lang, TranslationKeys.PeerCheckAcceptsNone)
-                    : Tr(lang, TranslationKeys.PeerCheckAcceptsSome, JoinWords(capabilities.Accepts.Select(k => DescribeKind(k, lang)).ToList(), lang)));
-            }
-
-            if (skew > HintProtocol.ClockSkewWarning)
-            {
-                AppendWarning(result, " " + Tr(lang, TranslationKeys.PeerCheckClockSkew, FormatSkew(skew, lang)));
-            }
-
-            result.Details = Details(mode, capabilities, skew, lang);
             return Ok(result);
         }
     }
 
     /// <summary>Gets a string in a language and fills its placeholders.</summary>
     private static string Tr(string? lang, string key, params object?[] args) => StolonTranslations.Format(key, lang, args);
-
-    /// <summary>
-    /// Builds the verdict as lines with badges, covering what the other server applies and how far its clock is from this one.
-    /// </summary>
-    private static List<PeerCheckDetail> Details(ServerMode mode, PeerCapabilities capabilities, TimeSpan skew, string? lang)
-    {
-        var rows = new List<PeerCheckDetail>();
-        if (mode is not ServerMode.Pull)
-        {
-            var kinds = Enum.GetNames<HintKind>();
-            var on = kinds.Where(k => capabilities.Accepts.Contains(k, StringComparer.OrdinalIgnoreCase)).Select(k => DescribeKind(k, lang)).ToList();
-            var off = kinds.Where(k => !capabilities.Accepts.Contains(k, StringComparer.OrdinalIgnoreCase)).Select(k => DescribeKind(k, lang)).ToList();
-            rows.Add(new PeerCheckDetail
-            {
-                Title = Tr(lang, TranslationKeys.DetailApplies),
-                Text = on.Count == 0 ? Tr(lang, TranslationKeys.PeerCheckAcceptsNone)
-                    : off.Count == 0 ? Sentence(JoinWords(on, lang)) + "."
-                    : Tr(lang, TranslationKeys.DetailAppliesSome, Sentence(JoinWords(on, lang)), JoinWords(off, lang)),
-                Badge = on.Count == kinds.Length ? Tr(lang, TranslationKeys.BadgeEverything) : on.Count == 0 ? Tr(lang, TranslationKeys.BadgeNothing) : Tr(lang, TranslationKeys.BadgeCountOf, on.Count, kinds.Length),
-                State = on.Count == kinds.Length ? "ok" : on.Count == 0 ? "no" : "limited"
-            });
-        }
-
-        if (skew > HintProtocol.ClockSkewWarning)
-        {
-            rows.Add(new PeerCheckDetail
-            {
-                Title = Tr(lang, TranslationKeys.DetailClocks),
-                Text = Tr(lang, TranslationKeys.DetailClocksText),
-                Badge = Tr(lang, TranslationKeys.BadgeApart, FormatSkew(skew, lang)),
-                State = "limited"
-            });
-        }
-
-        return rows;
-    }
-
-    /// <summary>Capitalizes the first letter of a text.</summary>
-    private static string Sentence(string words) => words.Length == 0 ? words : char.ToUpperInvariant(words[0]) + words[1..];
-
-    /// <summary>
-    /// Adds a caveat to the message. A ready link with a caveat is shown as a warning.
-    /// </summary>
-    private static void AppendWarning(PeerCheckResult result, string note)
-    {
-        if (note.Length == 0)
-        {
-            return;
-        }
-
-        result.Message += note;
-        if (result.Severity == "ok")
-        {
-            result.Severity = "warn";
-        }
-    }
-
-    /// <summary>
-    /// Builds the answer for a server without Zooid, a warning for Pull and an error for Push and Sync.
-    /// </summary>
-    private static ActionResult<PeerCheckResult> Limited(PeerCheckResult result, ServerMode mode, string pullMessage, string otherMessage)
-    {
-        result.Severity = mode == ServerMode.Pull ? "warn" : "error";
-        result.Message = mode == ServerMode.Pull ? pullMessage : otherMessage;
-        return result;
-    }
 
     /// <summary>
     /// Reads Jellyfin's title for a local item with a second line, such as the episode under its series or the year under a film.
@@ -298,39 +184,6 @@ public class HintsController : ControllerBase
 
         // A title that already ends with its year does not repeat it.
         return (item.Name, year is not null && item.Name.EndsWith($"({year})", StringComparison.Ordinal) ? null : year);
-    }
-
-    /// <summary>Names a kind of hint in the reader's words.</summary>
-    private static string DescribeKind(string kind, string? lang) => kind switch
-    {
-        "Content" => Tr(lang, TranslationKeys.KindFilesLower),
-        "Metadata" => Tr(lang, TranslationKeys.KindWhatMetadata),
-        "People" => Tr(lang, TranslationKeys.KindPeopleLower),
-        _ => kind.ToLowerInvariant()
-    };
-
-    /// <summary>
-    /// Joins words as a list in prose, with commas and a final "and".
-    /// </summary>
-    private static string JoinWords(List<string> words, string? lang) => words.Count switch
-    {
-        0 => string.Empty,
-        1 => words[0],
-        2 => Tr(lang, TranslationKeys.ListTwo, words[0], words[1]),
-        _ => Tr(lang, TranslationKeys.ListLast, string.Join(", ", words.Take(words.Count - 1)), words[^1])
-    };
-
-    /// <summary>Formats a clock difference in minutes, or seconds when under a minute.</summary>
-    private static string FormatSkew(TimeSpan skew, string? lang)
-    {
-        if (skew.TotalMinutes >= 1)
-        {
-            var minutes = (int)Math.Round(skew.TotalMinutes);
-            return Tr(lang, minutes == 1 ? TranslationKeys.CountMinuteOne : TranslationKeys.CountMinuteMany, minutes);
-        }
-
-        var seconds = (int)Math.Round(skew.TotalSeconds);
-        return Tr(lang, seconds == 1 ? TranslationKeys.CountSecondOne : TranslationKeys.ValueSeconds, seconds);
     }
 
     /// <summary>Returns the queue's counts, the state of every peer, and the local changes that matched no mapping.</summary>

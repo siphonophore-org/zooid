@@ -771,7 +771,7 @@ public class UpdateSyncTablesTask
                             continue;
                         }
 
-                        // Pathless leaves must not count as seen, or a weak API key prunes everything.
+                        // Pathless leaves must not count as seen, or a source that sends no paths prunes everything.
                         if (string.IsNullOrEmpty(item.Path))
                         {
                             pathless++;
@@ -805,7 +805,7 @@ public class UpdateSyncTablesTask
                 if (pathless > 0)
                 {
                     Logger.LogWarning(
-                        "{Library}: {Count} whitelisted leaf item(s) came back without a file path and were skipped, this usually means the API key lacks admin rights on the source",
+                        "{Library}: {Count} whitelisted leaf item(s) came back without a file path and were skipped, as items with no file on the source do",
                         mapping.SourceLibraryName, pathless);
                 }
 

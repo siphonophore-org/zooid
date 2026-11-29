@@ -48,7 +48,6 @@ public sealed class PieceListStoreTests : IDisposable
 
         Assert.Equal(list.FileId, store.Get("/a.mkv", 10, 5)?.FileId);
         Assert.Null(store.Get("/a.mkv", 10, 6));
-        Assert.Equal("/a.mkv", store.PathOf(list.FileId));
     }
 
 }

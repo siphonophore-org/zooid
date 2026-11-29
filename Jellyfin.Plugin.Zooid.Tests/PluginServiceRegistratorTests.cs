@@ -84,7 +84,7 @@ public sealed class PluginServiceRegistratorTests
     /// <summary>
     /// The secret protector is registered.
     /// True: every store that keeps a credential can be built.
-    /// False: API keys and pairing secrets could not be protected, and the plugin would not start.
+    /// False: this server's keys and connection secrets could not be protected, and the plugin would not start.
     /// </summary>
     [Fact]
     public void RegisterServices_SecretProtector_IsRegistered()

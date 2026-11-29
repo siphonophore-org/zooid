@@ -72,4 +72,21 @@ public sealed class WrittenFilesTests
         Assert.Equal((true, true), (WrittenFiles.WasWritten(removed), WrittenFiles.WasRemoved(removed)));
         Assert.Equal((true, false), (WrittenFiles.WasWritten(written), WrittenFiles.WasRemoved(written)));
     }
+
+    /// <summary>
+    /// A file this server wrote while syncing is remembered in any case, so the library pickup does not announce it.
+    /// True: a downloaded file is not sent back to every peer as a new file.
+    /// False: each download echoes to the origin and the rest of the pool.
+    /// </summary>
+    [Fact]
+    public void WasWritten_MarkedFile_IsFoundInAnyCase()
+    {
+        var path = "/local/Movies/" + Guid.NewGuid().ToString("N") + ".mkv";
+        Assert.False(WrittenFiles.WasWritten(path));
+
+        WrittenFiles.Mark(path);
+
+        Assert.True(WrittenFiles.WasWritten(path));
+        Assert.True(WrittenFiles.WasWritten(path.ToUpperInvariant()));
+    }
 }

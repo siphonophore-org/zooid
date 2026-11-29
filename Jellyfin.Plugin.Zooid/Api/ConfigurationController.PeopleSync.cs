@@ -125,7 +125,6 @@ public partial class ConfigurationController
             LastSyncTime = _configManager.Configuration.LastPeopleSyncTime,
             PersonCount = manager.Count()
         };
-        PopulateLastFailure(response, "People");
         return Ok(response);
     }
 

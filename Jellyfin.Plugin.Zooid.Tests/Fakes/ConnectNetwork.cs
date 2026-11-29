@@ -46,9 +46,6 @@ public sealed class ConnectNetwork : IDisposable
     /// <summary>Gets or sets a value indicating whether answers are changed after they are signed, as someone in the middle would.</summary>
     public bool TamperAnswers { get; set; }
 
-    /// <summary>Gets the paths of every signed call, in order.</summary>
-    public List<string> SignedCalls { get; } = new();
-
     /// <summary>
     /// Adds a node.
     /// </summary>
@@ -152,7 +149,6 @@ public sealed class ConnectNetwork : IDisposable
             var executing = new ResourceExecutingContext(action, new List<IFilterMetadata>(), new List<IValueProviderFactory>());
             await node.Filter.OnResourceExecutionAsync(executing, async () =>
             {
-                _network.SignedCalls.Add(request.RequestUri.AbsolutePath);
                 var from = ZooidSignedFilter.ConnectionOf(http)!.ServerId;
                 using var routed = await RouteAsync(node, from, request.RequestUri.AbsolutePath, body, cancellationToken).ConfigureAwait(false);
                 http.Response.StatusCode = (int)routed.StatusCode;

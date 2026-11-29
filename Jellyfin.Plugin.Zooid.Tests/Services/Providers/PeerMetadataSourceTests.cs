@@ -462,7 +462,7 @@ public sealed class PeerMetadataSourceTests
     /// <summary>
     /// An image address that is not on a server this one pulls from is refused, and no client is built.
     /// True: the provider only ever fetches from a configured source.
-    /// False: a crafted image address could make this server call any host, with a source's API Key.
+    /// False: a crafted image address could make this server send a signed call to any host.
     /// </summary>
     [Theory]
     [InlineData("https://elsewhere.example/Zooid/Metadata/Images/1/Primary/0")]

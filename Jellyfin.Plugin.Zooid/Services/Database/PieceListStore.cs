@@ -46,19 +46,6 @@ public sealed class PieceListStore : QueueStoreBase
     }
 
     /// <summary>
-    /// Finds a held file by its File ID.
-    /// </summary>
-    /// <param name="fileId">The File ID.</param>
-    /// <returns>The path of a file with that ID, or null.</returns>
-    public string? PathOf(string fileId) => Read(conn =>
-    {
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT Path FROM PieceLists WHERE FileId = @f LIMIT 1";
-        Add(cmd, "@f", fileId);
-        return cmd.ExecuteScalar() as string;
-    });
-
-    /// <summary>
     /// Saves a file's piece list.
     /// </summary>
     /// <param name="path">The file's path.</param>

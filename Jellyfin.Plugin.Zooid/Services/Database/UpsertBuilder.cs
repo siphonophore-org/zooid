@@ -39,9 +39,6 @@ public sealed class UpsertBuilder
         UnlessNull
     }
 
-    /// <summary>Gets the statement, for tests.</summary>
-    public string Sql => BuildSql();
-
     /// <summary>Adds a column of the conflict target.</summary>
     /// <param name="column">The column's name, an internal constant.</param>
     /// <param name="value">The value to insert.</param>

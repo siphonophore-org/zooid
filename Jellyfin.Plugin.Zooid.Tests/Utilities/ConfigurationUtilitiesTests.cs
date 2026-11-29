@@ -13,8 +13,8 @@ namespace Jellyfin.Plugin.Zooid.Tests.Utilities;
 /// </summary>
 public sealed class ConfigurationUtilitiesTests
 {
-    private static SourceServer Server(ServerMode mode = ServerMode.Pull, bool enabled = true, string url = "https://source.example", string apiKey = "key")
-        => new() { Mode = mode, IsEnabled = enabled, Url = url, Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = !string.IsNullOrWhiteSpace(apiKey) } };
+    private static SourceServer Server(ServerMode mode = ServerMode.Pull, bool enabled = true, string url = "https://source.example", bool accepted = true)
+        => new() { Mode = mode, IsEnabled = enabled, Url = url, Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = accepted } };
 
     private static PluginConfiguration Config(params SourceServer[] servers)
     {
@@ -24,7 +24,7 @@ public sealed class ConfigurationUtilitiesTests
     }
 
     /// <summary>
-    /// One enabled entry with a Server URL and API Key that this server pulls from is enough.
+    /// One enabled, connected entry with a Server URL that this server pulls from is enough.
     /// True: tasks run as soon as one source is set up.
     /// False: a working source would be reported as not configured and nothing would sync.
     /// </summary>
@@ -41,9 +41,9 @@ public sealed class ConfigurationUtilitiesTests
     }
 
     /// <summary>
-    /// No entries, a push only entry, a disabled entry, and an entry missing its URL or key do not count.
+    /// No entries, a push only entry, a disabled entry, and an entry missing its URL or not connected do not count.
     /// True: tasks stay idle until a source can really be pulled from.
-    /// False: a task would start against a source with no address or key and fail every run.
+    /// False: a task would start against a source with no address or connection and fail every run.
     /// </summary>
     [Theory]
     [InlineData(0)]
@@ -59,7 +59,7 @@ public sealed class ConfigurationUtilitiesTests
             1 => Config(Server(ServerMode.Push)),
             2 => Config(Server(enabled: false)),
             3 => Config(Server(url: " ")),
-            _ => Config(Server(apiKey: string.Empty))
+            _ => Config(Server(accepted: false))
         };
 
         var valid = ConfigurationUtilities.HasValidAuthConfiguration(config);
@@ -200,7 +200,7 @@ public sealed class ConfigurationUtilitiesTests
     /// <summary>
     /// Plain HTTP is allowed at both ends of the carrier NAT block and refused just outside it, and for the always closed ranges.
     /// True: a tailnet address may use HTTP and its public neighbors may not.
-    /// False: an API key would cross the internet unencrypted, or a tailnet server would be refused.
+    /// False: calls and files would cross the internet unencrypted, or a tailnet server would be refused.
     /// </summary>
     [Theory]
     [InlineData("100.64.0.0", true)]
@@ -252,8 +252,8 @@ public sealed class ConfigurationUtilitiesTests
 
     /// <summary>
     /// Plain HTTP is allowed to a private or carrier NAT address and refused to a public one.
-    /// True: an API key travels unencrypted only inside a private network.
-    /// False: a key could be sent in the clear across the internet.
+    /// True: calls and files travel unencrypted only inside a private network.
+    /// False: calls and files could be sent in the clear across the internet.
     /// </summary>
     [Theory]
     [InlineData("192.168.1.10", true)]
@@ -266,5 +266,21 @@ public sealed class ConfigurationUtilitiesTests
         var allowed = Siphonophore.Stolon.SsrfGuard.IsPrivateOrLoopback(System.Net.IPAddress.Parse(address));
 
         Assert.Equal(expected, allowed);
+    }
+
+    /// <summary>
+    /// An IPv4 address written as IPv6 is judged as the IPv4 address it is.
+    /// True: "::ffff:127.0.0.1" is refused like 127.0.0.1 when private networks are disallowed.
+    /// False: wrapping a loopback address in IPv6 slips past the check.
+    /// </summary>
+    [Theory]
+    [InlineData("http://[::ffff:127.0.0.1]:8096")]
+    [InlineData("http://[::ffff:10.0.0.5]:8096")]
+    [InlineData("http://[::ffff:169.254.169.254]/")]
+    public void ValidateServerUrlForSsrf_MappedAddresses_AreUnwrapped(string url)
+    {
+        var refusal = ConfigurationUtilities.ValidateServerUrlForSsrf(url, allowPrivateNetwork: false);
+
+        Assert.NotNull(refusal);
     }
 }

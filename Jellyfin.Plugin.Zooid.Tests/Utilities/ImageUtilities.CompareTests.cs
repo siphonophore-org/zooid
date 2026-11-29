@@ -171,10 +171,7 @@ public sealed class ImageUtilitiesCompareTests : IDisposable
     [InlineData("a", 3L, null, null, "hash mismatch after apply (source a, local )")]
     [InlineData(null, 3L, null, 4L, "size mismatch after apply (source 3, local 4)")]
     public void DescribePictureMismatch_HashThenSize_SaysWhatDiffers(string? sourceHash, long? sourceSize, string? localHash, long? localSize, string? expected)
-    {
-        Assert.Equal(expected, ImageUtilities.DescribePictureMismatch(sourceHash, sourceSize, localHash, localSize));
-        Assert.Equal(expected != null, ImageUtilities.PictureDiffers(sourceHash, sourceSize, localHash, localSize));
-    }
+        => Assert.Equal(expected, ImageUtilities.DescribePictureMismatch(sourceHash, sourceSize, localHash, localSize));
 
     private static SyncableValue<string> Images(string source, string local)
         => new() { Comparator = new ImageManifestComparator(), Source = source, Local = local };

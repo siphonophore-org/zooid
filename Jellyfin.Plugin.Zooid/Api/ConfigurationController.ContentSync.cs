@@ -130,7 +130,7 @@ public partial class ConfigurationController
     /// Counts the Content rows in each status.
     /// </summary>
     /// <param name="manager">Reads and writes the Content sync table.</param>
-    /// <returns>The counts, with the last run failure when there is one.</returns>
+    /// <returns>The counts.</returns>
     [HttpGet("Status")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public ActionResult<SyncStatusResponse> GetSyncStatus([FromServices] ContentSyncTableManager manager)
@@ -151,7 +151,6 @@ public partial class ConfigurationController
             Ignored = counts.GetValueOrDefault(SyncStatus.Ignored, 0),
             Deleting = counts.GetValueOrDefault(SyncStatus.Deleting, 0)
         };
-        PopulateLastFailure(response, "Content");
         return Ok(response);
     }
 
@@ -159,7 +158,7 @@ public partial class ConfigurationController
     /// Sums the bytes waiting to sync, which is downloads plus replacements plus queued, less deletions.
     /// </summary>
     /// <param name="manager">Reads and writes the Content sync table.</param>
-    /// <returns>The total with each part.</returns>
+    /// <returns>The total.</returns>
     [HttpGet("PendingSize")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public ActionResult<PendingSizeResponse> GetPendingSize([FromServices] ContentSyncTableManager manager)
@@ -167,14 +166,7 @@ public partial class ConfigurationController
         ArgumentNullException.ThrowIfNull(manager);
         var sizes = manager.GetPendingSizes();
 
-        return Ok(new PendingSizeResponse
-        {
-            PendingDownloadBytes = sizes.GetValueOrDefault("PendingDownload", 0),
-            PendingReplacementBytes = sizes.GetValueOrDefault("PendingReplacement", 0),
-            PendingDeletionBytes = sizes.GetValueOrDefault("PendingDeletion", 0),
-            QueuedBytes = sizes.GetValueOrDefault("Queued", 0),
-            TotalPendingBytes = sizes.GetValueOrDefault("Total", 0)
-        });
+        return Ok(new PendingSizeResponse { TotalPendingBytes = sizes.GetValueOrDefault("Total", 0) });
     }
 
     /// <summary>

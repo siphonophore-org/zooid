@@ -102,4 +102,34 @@ public class HintMappingTests
     {
         Assert.True(HintMapping.Sends(Peer(), "/local/Shows/S/S.mp4", Array.Empty<VirtualFolderInfo>()));
     }
+
+    /// <summary>
+    /// The deepest library root that holds a path is the one meant for it, whatever order the mappings were added in.
+    /// True: a folder mapped on its own is not swallowed by a mapping of the whole drive.
+    /// False: a hint maps to the wrong library and lands at the wrong local path.
+    /// </summary>
+    [Fact]
+    public void Find_NestedRoots_PicksTheMostSpecific()
+    {
+        var peer = new SourceServer
+        {
+            LibraryMappings =
+            {
+                new LibraryMapping { SourceRootPath = "/peer", LocalRootPath = "/local/all", IsEnabled = true },
+                new LibraryMapping { SourceRootPath = "/peer/Movies", LocalRootPath = "/local/Movies", IsEnabled = true }
+            }
+        };
+        var local = new SourceServer
+        {
+            LibraryMappings =
+            {
+                new LibraryMapping { SourceRootPath = "/peer", LocalRootPath = "/local", IsEnabled = true },
+                new LibraryMapping { SourceRootPath = "/peer/Movies", LocalRootPath = "/local/Movies", IsEnabled = true }
+            }
+        };
+
+        Assert.Equal("/local/Movies", HintMapping.FindBySourcePath(peer, "/peer/Movies/A/a.mp4")?.LocalRootPath);
+        Assert.Equal("/local/all", HintMapping.FindBySourcePath(peer, "/peer/Shows/S/e.mp4")?.LocalRootPath);
+        Assert.Equal("/peer/Movies", HintMapping.FindByLocalPath(local, "/local/Movies/A/a.mp4")?.SourceRootPath);
+    }
 }

@@ -56,7 +56,6 @@ public sealed class PeerControllerTests : IDisposable
         Assert.Equal((HintProtocol.ProtocolVersion, HintProtocol.MinProtocolVersion), (body.ProtocolVersion, body.MinProtocolVersion));
         Assert.Equal(new[] { "People", "Content" }, body.Accepts);
         Assert.Empty(body.Features);
-        Assert.NotNull(body.ServerTime);
     }
 
     /// <summary>
@@ -105,7 +104,7 @@ public sealed class PeerControllerTests : IDisposable
     [Fact]
     public void Status_SignedSender_ReadsOnlyItsOwnHints()
     {
-        var controller = PairedRoutes();
+        var controller = ConnectedRoutes();
         Receive(PeerId, "1");
         Receive(PeerId, "2");
         Receive("ffffffffffffffffffffffffffffffff", "3");
@@ -131,7 +130,7 @@ public sealed class PeerControllerTests : IDisposable
     [InlineData("too-many")]
     public void Queue_MalformedBatch_Answers400(string scenario)
     {
-        var controller = PairedRoutes();
+        var controller = ConnectedRoutes();
         var request = scenario switch
         {
             "no-body" => null,
@@ -157,7 +156,7 @@ public sealed class PeerControllerTests : IDisposable
     [InlineData("null-entry")]
     public void Queue_HintWithoutAUsableId_RefusesTheWholeBatch(string scenario)
     {
-        var controller = PairedRoutes();
+        var controller = ConnectedRoutes();
         var bad = scenario == "null-entry" ? null : Hint("x");
         if (bad is not null)
         {
@@ -181,7 +180,7 @@ public sealed class PeerControllerTests : IDisposable
     [InlineData(HintProtocol.MaxHintsPerRequest)]
     public void Queue_BatchWithinTheLimit_AnswersOneResultPerHint(int count)
     {
-        var controller = PairedRoutes();
+        var controller = ConnectedRoutes();
         var request = new QueueRequest { Items = Enumerable.Range(0, count).Select(i => Hint(i.ToString())).ToList() };
 
         var result = controller.Queue(request);
@@ -238,7 +237,7 @@ public sealed class PeerControllerTests : IDisposable
     public void Interest_ByDirection_IsNoneForAnEntryThisServerDoesNotPull(ServerMode mode, bool none)
     {
         _harness.Config.Configuration.EnableMetadataSync = true;
-        var controller = PairedRoutes(mode);
+        var controller = ConnectedRoutes(mode);
 
         var result = controller.Interest();
 
@@ -488,7 +487,7 @@ public sealed class PeerControllerTests : IDisposable
         VersionTimestamp = DateTime.UtcNow.AddMinutes(-1)
     };
 
-    private PeerController PairedRoutes(ServerMode mode = ServerMode.Sync)
+    private PeerController ConnectedRoutes(ServerMode mode = ServerMode.Sync)
     {
         _harness.AddPeer(mode);
         return _harness.PeerRoutes();

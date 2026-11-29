@@ -172,25 +172,24 @@ public sealed class ConfigurationControllerMetadataSyncTests : IDisposable
     }
 
     /// <summary>
-    /// The status counts carry the last sync time, the number of mapped libraries, and the Metadata failure.
-    /// True: the Metadata card shows its counts, when it last ran, and why it last failed.
+    /// The status counts carry the last sync time.
+    /// True: the Metadata card shows its counts and when it last ran.
     /// False: the card would be missing its header facts.
     /// </summary>
     [Fact]
-    public void GetMetadataSyncStatus_Rows_AreCountedWithTheLastRunAndLibraries()
+    public void GetMetadataSyncStatus_Rows_AreCountedWithTheLastRun()
     {
         Add("one", SyncStatus.Pending);
         Add("two", SyncStatus.Queued);
         Add("three", SyncStatus.Errored);
         var at = new DateTime(2026, 2, 3, 4, 5, 6, DateTimeKind.Utc);
         _harness.Config.Configuration.LastMetadataSyncTime = at;
-        _harness.Config.Configuration.LastRunFailures = new List<SyncRunFailure> { new() { ModuleKey = "Metadata", Phase = "Refresh", Reason = "timed out", Timestamp = at } };
 
         var result = _harness.Configuration().GetMetadataSyncStatus(_harness.Metadata);
 
         var body = Assert.IsType<MetadataSyncStatusResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
         Assert.Equal((1, 1, 0, 1, 0), (body.Pending, body.Queued, body.Synced, body.Errored, body.Ignored));
-        Assert.Equal((at, 1, "timed out"), (body.LastSyncTime, body.LibraryCount, body.LastFailureReason));
+        Assert.Equal(at, body.LastSyncTime);
     }
 
     /// <summary>

@@ -1,7 +1,4 @@
 using Jellyfin.Plugin.Zooid.Models.Queue;
-using MediaBrowser.Controller.Entities;
-
-using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Services.Queue;
 
@@ -9,19 +6,11 @@ namespace Jellyfin.Plugin.Zooid.Services.Queue;
 /// <param name="Outcome">What happened.</param>
 /// <param name="Code">The code the origin is told.</param>
 /// <param name="Reason">Why, for everything but a plain apply.</param>
-/// <param name="ItemTitle">Jellyfin's title for the local item, when the handler knew it.</param>
-/// <param name="ItemLine">The title with an episode's own name after it, for the line of detail.</param>
 /// <param name="ParkKey">The key a parked hint waits under.</param>
-public readonly record struct HintApplyResult(HintApplyOutcome Outcome, HintCode Code, string? Reason, string? ItemTitle = null, string? ItemLine = null, string? ParkKey = null)
+public readonly record struct HintApplyResult(HintApplyOutcome Outcome, HintCode Code, string? Reason, string? ParkKey = null)
 {
     /// <summary>Gets the result of a plain apply.</summary>
     public static HintApplyResult Applied => new(HintApplyOutcome.Applied, HintCode.Applied, null);
-
-    /// <summary>Builds the result of an apply to a known local item, whose Jellyfin title names it on the Activity page.</summary>
-    /// <param name="item">The local item, or null when it is not known.</param>
-    /// <returns>The result.</returns>
-    public static HintApplyResult AppliedTo(BaseItem? item)
-        => item is null ? Applied : new(HintApplyOutcome.Applied, HintCode.Applied, null, ItemTitles.TitleOf(item), ItemTitles.LineOf(item));
 
     /// <summary>Gets the result of an apply that had nothing to write.</summary>
     public static HintApplyResult Unchanged => new(HintApplyOutcome.Unchanged, HintCode.Unchanged, null);

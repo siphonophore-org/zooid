@@ -296,12 +296,11 @@ Says which server this is and what it applies, so a caller can tell a missing pl
   "ProtocolVersion": 1,
   "MinProtocolVersion": 1,
   "Accepts": ["Metadata", "People", "Content"],
-  "Features": ["Link"],
-  "ServerTime": "2026-10-03T19:30:47.0000000Z"
+  "Features": ["Link"]
 }
 ```
 
-`Accepts` lists the kinds this server applies, which are the sync types that are on. `Features` holds `Link` when this server allows linking for at least one connection. See [Links](Links.md). `ServerTime` is this server's clock, which `POST /zooid/hints/checkpeer` compares with the caller's.
+`Accepts` lists the kinds this server applies, which are the sync types that are on. `Features` holds `Link` when this server allows linking for at least one connection. See [Links](Links.md).
 
 | Status | Meaning |
 | :--- | :--- |
@@ -1257,35 +1256,22 @@ Sends every gathered change at once, reads again what each server accepts, deliv
 
 ### POST /zooid/hints/checkpeer
 
-Checks a connection against its Direction, so a server that would only fail in the queue shows on the **Dashboard**. The **Dashboard** calls it for each enabled connection. It reads `GET /zooid/peer/capabilities` on that server. `Mode` is `Pull`, `Push`, or `Sync`, and anything else counts as `Pull`.
+Asks a connection whether it answers and runs Zooid, for the health bar on the **Dashboard**. The **Dashboard** calls it for each enabled connection. It reads `GET /zooid/peer/capabilities` on that server.
 
 ```json
-{ "ServerKey": "3f0c…", "Mode": "Sync" }
+{ "ServerKey": "3f0c…" }
 ```
 
 ```json
-{
-  "Reachable": true,
-  "ServerName": "source-a",
-  "ServerId": "k7q2m4xwz5r3b6n2c4d5e6f7g2h3j4k5",
-  "HasPlugin": true,
-  "PluginVersion": "12.4.0.0",
-  "Incompatible": false,
-  "Accepts": ["Metadata", "People", "Content"],
-  "ClockSkewSeconds": 2,
-  "Headline": "…",
-  "Details": [ { "Title": "…", "Text": "…", "Badge": "…", "State": "ok" } ],
-  "Message": "…",
-  "Severity": "ok"
-}
+{ "Reachable": true, "HasPlugin": true }
 ```
 
-* `Severity` is `ok`, `warn`, or `error`. A server without Zooid is a warning for Pull and an error for Push and Sync.
-* `Details` covers what the server applies, for Push and Sync, and how far its clock is from this one when that is over 30 seconds. `State` is `ok`, `limited`, or `no`.
+* `Reachable` is false when the entry is not connected, its address is refused, or the server does not answer.
+* `HasPlugin` is false when the server answers without Zooid's routes, or its Zooid refuses the call.
 
 | Status | Meaning |
 | :--- | :--- |
-| `200` | The verdict, including when the server is not set up, refused, or could not be reached |
+| `200` | The answer, including when the server is not set up, refused, or could not be reached |
 
 ### GET /zooid/hints/version?kind={kind}&localitemid={id}&name={name}
 
@@ -1457,7 +1443,7 @@ Lists a page of Content rows for the Content tool and the **Storage** page. `pen
 
 #### GET /zooid/status
 
-Counts the Content rows in each status, with the last run failure when there is one.
+Counts the Content rows in each status.
 
 ```json
 {
@@ -1470,10 +1456,7 @@ Counts the Content rows in each status, with the last run failure when there is 
   "PendingReplacement": 1,
   "PendingDeletion": 0,
   "Deleting": 0,
-  "Total": 121,
-  "LastFailurePhase": null,
-  "LastFailureReason": null,
-  "LastFailureTime": null
+  "Total": 121
 }
 ```
 
@@ -1521,7 +1504,6 @@ Reads one Metadata row with this server's live values and, when images sync, the
   "LocalSegmentsValue": null,
   "HasSegmentsChanges": false,
   "HasChanges": true,
-  "ChangesSummary": "…",
   "ImagesChangesDetail": null,
   "MetadataChangesDetail": "…",
   "SourceServerUrl": "http://source-a:8096",
@@ -1542,7 +1524,7 @@ The values are JSON text.
 
 #### GET /zooid/metadatastatus
 
-Counts the Metadata rows in each status. It carries the fields of `GET /zooid/status` up to `Ignored`, then `Total`, the last run failure, `LastSyncTime`, and `LibraryCount`, the number of library mappings.
+Counts the Metadata rows in each status. It carries the fields of `GET /zooid/status` up to `Ignored`, then `Total` and `LastSyncTime`.
 
 | Status | Meaning |
 | :--- | :--- |
@@ -1591,7 +1573,7 @@ Reads one People row with this server's live values and, when images sync, the s
 
 #### GET /zooid/peoplestatus
 
-Counts the People rows in each status. It carries the fields of `GET /zooid/status` up to `Ignored`, then `Total`, the last run failure, `LastSyncTime`, and `PersonCount`, the number of rows.
+Counts the People rows in each status. It carries the fields of `GET /zooid/status` up to `Ignored`, then `Total`, `LastSyncTime`, and `PersonCount`, the number of rows.
 
 | Status | Meaning |
 | :--- | :--- |
@@ -1654,12 +1636,12 @@ Queues the selected Metadata or People rows, and resets each row's retry count. 
 Sums the bytes waiting to sync, which is downloads plus replacements plus queued, less deletions.
 
 ```json
-{ "PendingDownloadBytes": 1482039210, "PendingReplacementBytes": 0, "PendingDeletionBytes": 0, "QueuedBytes": 0, "TotalPendingBytes": 1482039210 }
+{ "TotalPendingBytes": 1482039210 }
 ```
 
 | Status | Meaning |
 | :--- | :--- |
-| `200` | The total with each part |
+| `200` | The total |
 
 #### POST /zooid/retryerroreditems
 

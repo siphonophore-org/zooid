@@ -343,7 +343,7 @@ public sealed class ItemHintHandler
         }
 
         _logger.LogDebug("Applied a {Kind} hint from '{Origin}' for {Name}{Provider}", kind, FormatUtilities.SanitizeForLog(origin.DisplayName), FormatUtilities.SanitizeForLog(name), hint.Recorded ? string.Empty : " (provider work)");
-        return HintApplyResult.AppliedTo(localItem());
+        return HintApplyResult.Applied;
     }
 
     /// <summary>

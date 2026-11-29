@@ -198,8 +198,8 @@ public sealed class ParentDirectoryTests
 
     /// <summary>
     /// An address belongs to the pull server whose URL it starts with at a path boundary, and to the longest such URL.
-    /// True: an image address is fetched with the key of the server that holds it.
-    /// False: a look-alike host would be sent a real server's API Key, or a server under a sub path would get its neighbor's key.
+    /// True: an image address is fetched over the signed connection of the server that holds it.
+    /// False: a look-alike host would be sent a call signed for a real server, or a server under a sub path would get its neighbor's call.
     /// </summary>
     [Theory]
     [InlineData("https://a.example/Items/1/Images/Primary", "a")]

@@ -121,19 +121,19 @@ public sealed class LocalHintPublisherTests : IDisposable
     }
 
     /// <summary>
-    /// A server this one only pulls from, a disabled one, and one with no key are sent nothing.
+    /// A server this one only pulls from, a disabled one, and one not connected are sent nothing.
     /// True: hints go only to servers that take changes from here.
     /// False: rows are queued for servers that will never be sent to.
     /// </summary>
     [Theory]
-    [InlineData(ServerMode.Pull, true, "key")]
-    [InlineData(ServerMode.Sync, false, "key")]
-    [InlineData(ServerMode.Push, true, "")]
-    public void PublishMetadata_PeerDoesNotTakeChanges_QueuesNothing(ServerMode mode, bool enabled, string apiKey)
+    [InlineData(ServerMode.Pull, true, true)]
+    [InlineData(ServerMode.Sync, false, true)]
+    [InlineData(ServerMode.Push, true, false)]
+    public void PublishMetadata_PeerDoesNotTakeChanges_QueuesNothing(ServerMode mode, bool enabled, bool accepted)
     {
         var peer = AddPeer(mode: mode);
         peer.IsEnabled = enabled;
-        peer.Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = !string.IsNullOrWhiteSpace(apiKey) };
+        peer.Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = accepted };
 
         var queued = _publisher.PublishMetadata(_item, Path, Version(), excludePeerKey: null);
 

@@ -126,8 +126,8 @@ public sealed class PeerInterestTests
 
     /// <summary>
     /// An entry with no mappings at all builds an empty interest.
-    /// True: a freshly paired peer gets an answer that asks for nothing.
-    /// False: pairing would fail until a mapping exists.
+    /// True: a newly connected peer gets an answer that asks for nothing.
+    /// False: the connection would fail until a mapping exists.
     /// </summary>
     [Fact]
     public void For_EntryWithNoMappings_BuildsEmptyLists()

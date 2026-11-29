@@ -150,10 +150,9 @@ public class PaginatedFetchUtilityTests
     }
 
     /// <summary>
-    /// Path-less items are skipped (they can't be synced) but must not fail
-    /// the run by themselves: one virtual episode in a TV library would
-    /// otherwise block pruning forever. The all-pathless catastrophe (API key
-    /// lost admin) is handled by the per-mapping zero-seen guard upstream.
+    /// Pathless items are skipped, since they cannot be synced, but do not fail the run by themselves.
+    /// True: one virtual episode in a TV library leaves pruning working.
+    /// False: one virtual episode would block pruning forever.
     /// </summary>
     [Fact]
     public async Task PathlessItems_SkippedWithoutPoisoning()

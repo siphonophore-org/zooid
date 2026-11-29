@@ -246,8 +246,7 @@ public class ImageManifestComparatorTests
     /// True: enrichment failure degrades to count-only comparison and the row settles.
     /// False: the row queues, sync re-downloads every image, verify hits the
     /// same unmeasurable source and errors, and the next refresh queues it
-    /// again, an unbounded re-download loop. The removed SourceHash
-    /// short-circuit used to be what stopped this repeating.
+    /// again, an unbounded re-download loop.
     /// </summary>
     [Fact]
     public void Equals_TagOnlySourceVsSizedLocal_IsNotADifference()

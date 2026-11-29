@@ -214,4 +214,31 @@ public sealed class MaintenanceStoreTests : IDisposable
         Assert.Equal(SyncStatus.Queued, _metadata.GetByKey(("lib", "one"))?.Status);
         Assert.Equal(0, _metadata.GetByKey(("lib", "two"))?.RetryCount);
     }
+
+    /// <summary>
+    /// A row that goes on failing through being queued again is reported once after a day, and a row that settles is forgotten.
+    /// True: one notice per row that keeps failing, and none for one that failed and recovered.
+    /// False: either nobody hears about a row that never syncs, or every run raises it again.
+    /// </summary>
+    [Fact]
+    public void TrackFailures_RowFailingThroughARequeue_IsReportedOnceAndForgottenWhenSettled()
+    {
+        var start = DateTime.UtcNow;
+        _metadata.Upsert(Metadata("si", "the peer refused", start));
+
+        Assert.Empty(_store.TrackFailures(start, start.AddDays(-1)));
+
+        _store.RequeueErrored(DateTime.UtcNow.AddMinutes(1));
+        var due = Assert.Single(_store.TrackFailures(start.AddDays(2), start.AddDays(1)));
+        Assert.Equal((1, "metadata"), (due.Count, due.Label));
+        Assert.Empty(_store.TrackFailures(start.AddDays(3), start.AddDays(2)));
+
+        var held = _metadata.GetByKey(("lib", "si"))!;
+        held.Status = SyncStatus.Synced;
+        _metadata.Upsert(held);
+        Assert.Empty(_store.TrackFailures(start.AddDays(4), start.AddDays(3)));
+        held.Status = SyncStatus.Errored;
+        _metadata.Upsert(held);
+        Assert.Empty(_store.TrackFailures(start.AddDays(5), start.AddDays(4)));
+    }
 }

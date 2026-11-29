@@ -7,18 +7,12 @@ using MediaBrowser.Controller.Entities.Movies;
 namespace Jellyfin.Plugin.Zooid.Tests.Fakes;
 
 /// <summary>
-/// Stands in for this server's library in the hint pipeline. It holds the items and people a test adds and records what was asked for.
+/// Stands in for this server's library in the hint pipeline. It holds the items and people a test adds.
 /// </summary>
 public sealed class QueueLocalItems : ILocalItems
 {
     private readonly Dictionary<string, BaseItem> _byPath = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Person> _people = new(StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>Gets the paths that were looked up, in order.</summary>
-    public List<string> PathsAsked { get; } = new();
-
-    /// <summary>Gets the names that were looked up, in order.</summary>
-    public List<string> NamesAsked { get; } = new();
 
     /// <summary>Adds a film at a local path.</summary>
     /// <param name="path">The local path the film answers to.</param>
@@ -43,14 +37,12 @@ public sealed class QueueLocalItems : ILocalItems
     /// <inheritdoc/>
     public BaseItem? FindByPath(string path)
     {
-        PathsAsked.Add(path);
         return _byPath.TryGetValue(path, out var item) ? item : null;
     }
 
     /// <inheritdoc/>
     public Person? GetPerson(string name)
     {
-        NamesAsked.Add(name);
         return _people.TryGetValue(name, out var person) ? person : null;
     }
 }

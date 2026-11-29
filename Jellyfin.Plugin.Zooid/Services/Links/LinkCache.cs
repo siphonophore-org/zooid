@@ -198,9 +198,6 @@ public sealed partial class LinkCache
     public static string RootFor(string? location, string defaultRoot)
         => string.IsNullOrWhiteSpace(location) || !Path.IsPathFullyQualified(location) ? defaultRoot : Path.Combine(location, DefaultFolder);
 
-    /// <summary>Gets the folder used when no other is set.</summary>
-    public string DefaultRoot => _defaultRoot;
-
     /// <summary>The whole file for a link, when the cache is on and holds it, or null.</summary>
     /// <param name="linkId">The link's id.</param>
     /// <returns>The file's path, or null.</returns>

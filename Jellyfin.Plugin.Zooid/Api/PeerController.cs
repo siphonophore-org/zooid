@@ -102,8 +102,7 @@ public partial class PeerController : ControllerBase
             ProtocolVersion = HintProtocol.ProtocolVersion,
             MinProtocolVersion = HintProtocol.MinProtocolVersion,
             Accepts = HintProtocol.AcceptedKinds(_configManager.Configuration).Select(k => k.ToString()).ToList(),
-            Features = Services.Links.LinkFeature.Offered(_configManager.Configuration) ? new List<string> { Services.Links.LinkFeature.Name } : new List<string>(),
-            ServerTime = DateTime.UtcNow
+            Features = Services.Links.LinkFeature.Offered(_configManager.Configuration) ? new List<string> { Services.Links.LinkFeature.Name } : new List<string>()
         });
     }
 

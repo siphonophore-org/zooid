@@ -57,19 +57,19 @@ public sealed class LinkAccessTests
     /// </summary>
     /// <param name="key">The entry's key.</param>
     /// <param name="enabled">Whether the entry is enabled.</param>
-    /// <param name="apiKey">Any text when the entry's identity is accepted, empty when not.</param>
+    /// <param name="accepted">Whether the entry's connection is accepted.</param>
     /// <param name="found">Whether the link has a server.</param>
     [Theory]
-    [InlineData("a", true, "k", true)]
-    [InlineData("A", true, "k", true)]
-    [InlineData("a", false, "k", false)]
-    [InlineData("a", true, "", false)]
-    [InlineData("other", true, "k", false)]
-    public void ServerFor_NeedsAnEnabledConfiguredEntry(string key, bool enabled, string apiKey, bool found)
+    [InlineData("a", true, true, true)]
+    [InlineData("A", true, true, true)]
+    [InlineData("a", false, true, false)]
+    [InlineData("a", true, false, false)]
+    [InlineData("other", true, true, false)]
+    public void ServerFor_NeedsAnEnabledConfiguredEntry(string key, bool enabled, bool accepted, bool found)
     {
         var server = Server(key);
         server.IsEnabled = enabled;
-        server.Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = !string.IsNullOrWhiteSpace(apiKey) };
+        server.Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = accepted };
         var access = Access(new FakeClientFactory(), new LinkHealth(), server);
 
         var result = access.ServerFor(Link);

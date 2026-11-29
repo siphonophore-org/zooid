@@ -91,19 +91,19 @@ public sealed class LinkSessionControllerTests
     /// </summary>
     /// <param name="present">Whether the entry exists.</param>
     /// <param name="enabled">Whether the entry is enabled.</param>
-    /// <param name="apiKey">The entry's API key.</param>
+    /// <param name="accepted">Whether the entry's connection is accepted.</param>
     /// <param name="expected">Whether control is offered.</param>
     [Theory]
-    [InlineData(true, true, "k", true)]
-    [InlineData(true, false, "k", false)]
-    [InlineData(true, true, "", false)]
-    [InlineData(false, true, "k", false)]
-    public void SupportsMediaControl_FollowsTheServerEntry(bool present, bool enabled, string apiKey, bool expected)
+    [InlineData(true, true, true, true)]
+    [InlineData(true, false, true, false)]
+    [InlineData(true, true, false, false)]
+    [InlineData(false, true, true, false)]
+    public void SupportsMediaControl_FollowsTheServerEntry(bool present, bool enabled, bool accepted, bool expected)
     {
         var config = new PluginConfiguration();
         if (present)
         {
-            config.Servers.Add(Peer(enabled, apiKey));
+            config.Servers.Add(Peer(enabled, accepted));
         }
 
         var supported = Controller(config, new FakeClientFactory()).SupportsMediaControl;
@@ -250,8 +250,8 @@ public sealed class LinkSessionControllerTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(act);
     }
 
-    private static SourceServer Peer(bool enabled = true, string apiKey = "k")
-        => new() { Key = "peer", Name = "Peer", Url = "http://peer:8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = !string.IsNullOrWhiteSpace(apiKey) }, IsEnabled = enabled, Mode = ServerMode.Push };
+    private static SourceServer Peer(bool enabled = true, bool accepted = true)
+        => new() { Key = "peer", Name = "Peer", Url = "http://peer:8096", Identity = new Jellyfin.Plugin.Zooid.Models.Configuration.ConnectionIdentity { Accepted = accepted }, IsEnabled = enabled, Mode = ServerMode.Push };
 
     private static PluginConfiguration Config(SourceServer server)
     {

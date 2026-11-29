@@ -33,11 +33,6 @@ public partial class SourceServerClient
     public bool IsPeerLink(Guid? itemId) => itemId is { } id && _peerLinkIds.ContainsKey(id);
 
     /// <summary>
-    /// Gets a value indicating whether the peer's links could not be read, in which case Content leaves the peer's <c>.strm</c> files alone.
-    /// </summary>
-    public bool PeerLinksUnknown { get; private set; }
-
-    /// <summary>
     /// Applies the peer's links to a page of items and returns the same page.
     /// </summary>
     private async Task<BaseItemDtoQueryResult?> WithPeerLinksAsync(BaseItemDtoQueryResult? result, CancellationToken cancellationToken)
@@ -147,12 +142,10 @@ public partial class SourceServerClient
                 {
                     _logger.LogDebug(ex, "Could not read the peer's links, so its .strm files wait until it answers");
                     _peerLinksFailedAt = DateTime.UtcNow;
-                    PeerLinksUnknown = true;
                     return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 }
 
                 _peerLinks = links;
-                PeerLinksUnknown = false;
             }
 
             return _peerLinks ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

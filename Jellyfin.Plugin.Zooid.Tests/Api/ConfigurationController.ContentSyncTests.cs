@@ -164,12 +164,12 @@ public sealed class ConfigurationControllerContentSyncTests : IDisposable
     }
 
     /// <summary>
-    /// The status counts split pending rows by type and carry the newest Content failure.
-    /// True: the health card shows each count and the reason the last run failed.
-    /// False: the card would hide a failed run, or show another sync type's failure.
+    /// The status counts split pending rows by type.
+    /// True: the health card shows each count.
+    /// False: the card would lump every pending row together.
     /// </summary>
     [Fact]
-    public void GetSyncStatus_Rows_AreCountedByStatusWithTheNewestContentFailure()
+    public void GetSyncStatus_Rows_AreCountedByStatus()
     {
         _harness.AddContent("a", SyncStatus.Pending, change: r => r.PendingType = PendingType.Download);
         _harness.AddContent("b", SyncStatus.Pending, change: r => r.PendingType = PendingType.Replacement);
@@ -179,37 +179,26 @@ public sealed class ConfigurationControllerContentSyncTests : IDisposable
         _harness.AddContent("f", SyncStatus.Errored);
         _harness.AddContent("g", SyncStatus.Ignored);
         _harness.AddContent("h", SyncStatus.Deleting);
-        var newest = new DateTime(2026, 5, 2, 0, 0, 0, DateTimeKind.Utc);
-        _harness.Config.Configuration.LastRunFailures = new List<SyncRunFailure>
-        {
-            new() { ModuleKey = "content", Phase = "Old", Reason = "old", Timestamp = newest.AddDays(-1) },
-            new() { ModuleKey = "Content", Phase = "Download", Reason = "the source refused", Timestamp = newest },
-            new() { ModuleKey = "People", Phase = "Apply", Reason = "other", Timestamp = newest.AddDays(1) }
-        };
 
         var result = _harness.Configuration().GetSyncStatus(_harness.Content);
 
         var body = Assert.IsType<SyncStatusResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
         Assert.Equal((3, 1, 1, 1), (body.Pending, body.PendingDownload, body.PendingReplacement, body.PendingDeletion));
         Assert.Equal((1, 1, 1, 1, 1), (body.Queued, body.Synced, body.Errored, body.Ignored, body.Deleting));
-        Assert.Equal(("Download", "the source refused", newest), (body.LastFailurePhase, body.LastFailureReason, body.LastFailureTime));
     }
 
     /// <summary>
-    /// An empty table with no recorded failure counts zero everywhere and carries no failure.
+    /// An empty table counts zero everywhere.
     /// True: a fresh install shows an empty, healthy card.
-    /// False: the card would fail on an empty table or a missing failure list.
+    /// False: the card would fail on an empty table.
     /// </summary>
     [Fact]
-    public void GetSyncStatus_EmptyTableAndNoFailures_AnswersZeroes()
+    public void GetSyncStatus_EmptyTable_AnswersZeroes()
     {
-        _harness.Config.Configuration.LastRunFailures = null!;
-
         var result = _harness.Configuration().GetSyncStatus(_harness.Content);
 
         var body = Assert.IsType<SyncStatusResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
         Assert.Equal(0, body.Pending + body.Queued + body.Synced + body.Errored + body.Ignored + body.Deleting);
-        Assert.Null(body.LastFailureReason);
     }
 
     /// <summary>
@@ -218,7 +207,7 @@ public sealed class ConfigurationControllerContentSyncTests : IDisposable
     /// False: the figure would count synced files, or ignore space a deletion frees.
     /// </summary>
     [Fact]
-    public void GetPendingSize_Rows_AreSummedByPart()
+    public void GetPendingSize_Rows_AreSummed()
     {
         _harness.AddContent("a", SyncStatus.Pending, change: r => (r.PendingType, r.SourceSize) = (PendingType.Download, 1000));
         _harness.AddContent("b", SyncStatus.Pending, change: r => (r.PendingType, r.SourceSize) = (PendingType.Replacement, 200));
@@ -229,7 +218,7 @@ public sealed class ConfigurationControllerContentSyncTests : IDisposable
         var result = _harness.Configuration().GetPendingSize(_harness.Content);
 
         var body = Assert.IsType<PendingSizeResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
-        Assert.Equal((1000L, 200L, 50L, 30L, 1180L), (body.PendingDownloadBytes, body.PendingReplacementBytes, body.PendingDeletionBytes, body.QueuedBytes, body.TotalPendingBytes));
+        Assert.Equal(1180L, body.TotalPendingBytes);
     }
 
     /// <summary>

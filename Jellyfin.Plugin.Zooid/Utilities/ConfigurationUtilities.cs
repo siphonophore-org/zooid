@@ -32,7 +32,7 @@ public static class ConfigurationUtilities
 
     /// <summary>
     /// Checks a Server URL before this server calls it. Only http and https are allowed, an address no server lives at is refused,
-    /// and plain http reaches only loopback and private addresses, since it would send the API Key unencrypted.
+    /// and plain http reaches only loopback and private addresses, since every call and file would travel unencrypted.
     /// </summary>
     /// <param name="url">The Server URL to check.</param>
     /// <param name="allowPrivateNetwork">Whether a loopback, LAN, or carrier NAT address is allowed.</param>

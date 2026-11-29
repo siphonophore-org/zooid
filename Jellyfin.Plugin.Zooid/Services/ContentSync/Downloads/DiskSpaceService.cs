@@ -6,7 +6,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Configuration;
-using Jellyfin.Plugin.Zooid.Models.ContentSync;
 using Siphonophore.Stolon;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -45,48 +44,6 @@ public static class DiskSpaceService
     /// Converts gigabytes to bytes.
     /// </summary>
     private static long GigabytesToBytes(int gigabytes) => gigabytes * ByteSize.Gigabyte;
-
-    /// <summary>
-    /// Gets the disk space of every enabled library mapping's root folder.
-    /// A root folder whose free space cannot be read is listed with zero sizes and counted as sufficient, since an unknown reading must not stop downloads.
-    /// </summary>
-    /// <param name="config">Supplies the library mappings and the minimum free space.</param>
-    /// <returns>One entry for each root folder.</returns>
-    public static List<DiskSpaceInfo> GetDiskSpaceInfo(PluginConfiguration config)
-    {
-        ArgumentNullException.ThrowIfNull(config);
-
-        var requiredBytes = GigabytesToBytes(config.MinimumFreeDiskSpaceGb);
-        var results = new List<DiskSpaceInfo>();
-
-        foreach (var mapping in config.GetEnabledLibraryMappings().Where(m => !string.IsNullOrEmpty(m.LocalRootPath)))
-        {
-            if (TryGetSpace(mapping.LocalRootPath, out var freeBytes, out var totalBytes))
-            {
-                results.Add(new DiskSpaceInfo
-                {
-                    Path = mapping.LocalRootPath,
-                    FreeBytes = freeBytes,
-                    TotalBytes = totalBytes,
-                    RequiredBytes = requiredBytes,
-                    IsSufficient = freeBytes >= requiredBytes
-                });
-            }
-            else
-            {
-                results.Add(new DiskSpaceInfo
-                {
-                    Path = mapping.LocalRootPath,
-                    FreeBytes = 0,
-                    TotalBytes = 0,
-                    RequiredBytes = requiredBytes,
-                    IsSufficient = true
-                });
-            }
-        }
-
-        return results;
-    }
 
     /// <summary>
     /// Checks that every enabled root folder has the minimum free space, passing any whose free space cannot be read.
@@ -196,18 +153,6 @@ public static class DiskSpaceService
 
         ReportUnmeasurable(path, null);
         return false;
-    }
-
-    /// <summary>Gets the bytes held on all volumes, for tests.</summary>
-    public static long HeldBytes
-    {
-        get
-        {
-            lock (_heldLock)
-            {
-                return _held.Values.Sum();
-            }
-        }
     }
 
     /// <summary>

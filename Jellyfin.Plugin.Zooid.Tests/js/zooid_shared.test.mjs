@@ -106,14 +106,14 @@ test('serverNameFor names the server a row came from', function () {
 });
 
 test('requestFor names only the configured server, which this server resolves to its connection', function () {
-    var server = { Url: 'http://a', ApiKey: 'stored', Key: 'k1', AllowPrivateNetwork: false };
+    var server = { Url: 'http://a', Key: 'k1', AllowPrivateNetwork: false };
     assert.deepEqual(shared.requestFor(server), { ServerKey: 'k1' });
 });
 
 test('isConnected is true only for a server with a Server URL and an accepted identity', function () {
     assert.equal(shared.isConnected({ Url: 'http://a', Identity: { Accepted: true } }), true);
     assert.equal(shared.isConnected({ Url: 'http://a', Identity: { Accepted: false } }), false);
-    assert.equal(shared.isConnected({ Url: 'http://a', ApiKey: 'k' }), false);
+    assert.equal(shared.isConnected({ Url: 'http://a' }), false);
     assert.equal(shared.isConnected({ Identity: { Accepted: true } }), false);
 });
 

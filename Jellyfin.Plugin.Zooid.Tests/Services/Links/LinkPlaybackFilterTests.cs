@@ -325,7 +325,7 @@ public sealed class LinkPlaybackFilterTests
         var result = Assert.IsType<LinkStreamResult>(context.Result);
         Assert.False(ran);
         Assert.Equal(new LinkGrant(User, false, new LinkRoute("b", "bbbb"), Download: true), result.Grant);
-        Assert.Equal("Film.mkv", result.DownloadName);
+        Assert.Equal("Film.mkv", DownloadNameOf(result));
         Assert.Equal(nameof(ILinkAccess.ChooseForDownloadAsync), Assert.Single(_access.Calls).Name);
         Assert.Equal(new LinkRoute("b", "bbbb"), _grants.RouteFor("aaaa", User));
     }
@@ -373,7 +373,7 @@ public sealed class LinkPlaybackFilterTests
             var result = Assert.IsType<LinkStreamResult>(context.Result);
             Assert.False(ran);
             Assert.True(result.Grant.Download);
-            Assert.Equal("Film.mkv", result.DownloadName);
+            Assert.Equal("Film.mkv", DownloadNameOf(result));
             Assert.Empty(_access.Calls);
         }
         finally
@@ -445,6 +445,10 @@ public sealed class LinkPlaybackFilterTests
 
     private LinkPlaybackFilter Filter(LinkStreamer? streamer = null, IPluginConfigurationManager? config = null)
         => new(_library, _registry, _grants, _chooser, NullLogger<LinkPlaybackFilter>.Instance, streamer, config);
+
+    /// <summary>Reads the file name a result saves a download as, which only its stream uses.</summary>
+    private static string? DownloadNameOf(LinkStreamResult result)
+        => (string?)typeof(LinkStreamResult).GetField("_downloadName", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(result);
 
     private LinkStreamer Streamer()
     {

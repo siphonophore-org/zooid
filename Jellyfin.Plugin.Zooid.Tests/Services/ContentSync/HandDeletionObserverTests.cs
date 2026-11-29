@@ -57,7 +57,7 @@ public sealed class HandDeletionObserverTests : IDisposable
     {
         _observer.Note("/nowhere-zooid/films/Dune (2021)/Dune.mkv");
 
-        Assert.True(_store.WasDeleted("/nowhere-zooid/films", "Dune (2021)/Other.mkv"));
+        Assert.True(HandDeletionStore.Contains(_store.All(), "/nowhere-zooid/films", "Dune (2021)/Other.mkv"));
     }
 
     /// <summary>
@@ -72,7 +72,7 @@ public sealed class HandDeletionObserverTests : IDisposable
 
         _observer.Note("/nowhere-zooid/films/Arrival (2016)/Arrival.mkv");
 
-        Assert.False(_store.WasDeleted("/nowhere-zooid/films", "Arrival (2016)/Arrival.mkv"));
+        Assert.False(HandDeletionStore.Contains(_store.All(), "/nowhere-zooid/films", "Arrival (2016)/Arrival.mkv"));
     }
 
     /// <summary>
@@ -87,7 +87,7 @@ public sealed class HandDeletionObserverTests : IDisposable
 
         _observer.Note("/nowhere-zooid/films/Heat (1995)/Heat.mkv");
 
-        Assert.True(_store.WasDeleted("/nowhere-zooid/films", "Heat (1995)/Heat.mkv"));
+        Assert.True(HandDeletionStore.Contains(_store.All(), "/nowhere-zooid/films", "Heat (1995)/Heat.mkv"));
     }
 
     /// <summary>
@@ -100,7 +100,7 @@ public sealed class HandDeletionObserverTests : IDisposable
     {
         _observer.Note("/elsewhere/Film/f.mkv");
 
-        Assert.False(_store.WasDeleted("/elsewhere", "Film/f.mkv"));
+        Assert.False(HandDeletionStore.Contains(_store.All(), "/elsewhere", "Film/f.mkv"));
     }
 
     /// <summary>

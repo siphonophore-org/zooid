@@ -7,6 +7,7 @@ using Jellyfin.Plugin.Zooid.Services.ContentSync.Tables;
 using Jellyfin.Plugin.Zooid.Services.Database;
 using Jellyfin.Plugin.Zooid.Services.PeopleSync;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -108,28 +109,45 @@ public sealed class UpsertBuilderTests : IDisposable
     }
 
     /// <summary>
-    /// The built SQL conflicts on the key columns and updates only the other columns.
-    /// True: a second write to a key updates the row, and never rewrites its key.
-    /// False: the upsert would fail on a duplicate key or try to change the key.
+    /// A second write to the same key columns updates the other columns of the one row.
+    /// True: an upsert conflicts on its keys and never adds a duplicate row.
+    /// False: the second write would fail on the key or add a second row.
     /// </summary>
     [Fact]
-    public void Sql_NamesTheConflictTargetAndKeepsKeysOutOfTheUpdate()
+    public void Execute_SameKeyTwice_UpdatesTheOneRow()
     {
-        var sql = new UpsertBuilder("T").Key("A", 1).Key("B", 2).Set("C", 3).Sql;
+        using var connection = MemoryTable();
 
-        Assert.Contains("ON CONFLICT(A, B) DO UPDATE SET", sql, StringComparison.Ordinal);
-        Assert.Contains("C = @p_C", sql, StringComparison.Ordinal);
-        Assert.DoesNotContain("A = @p_A", sql, StringComparison.Ordinal);
+        new UpsertBuilder("T").Key("A", 1).Key("B", 2).Set("C", 3).Execute(connection);
+        new UpsertBuilder("T").Key("A", 1).Key("B", 2).Set("C", 4).Execute(connection);
+
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = "SELECT COUNT(*), MAX(C) FROM T";
+        using var reader = cmd.ExecuteReader();
+        Assert.True(reader.Read());
+        Assert.Equal((1L, 4L), (reader.GetInt64(0), reader.GetInt64(1)));
     }
 
     /// <summary>
-    /// Building the SQL with no key column is refused.
+    /// An upsert with no key column is refused before it runs.
     /// True: a missing key fails where the statement is built.
     /// False: an upsert with no conflict target would insert a duplicate row on every write.
     /// </summary>
     [Fact]
-    public void Sql_WithoutAKey_IsRefused()
+    public void Execute_WithoutAKey_IsRefused()
     {
-        Assert.Throws<InvalidOperationException>(() => new UpsertBuilder("T").Set("C", 3).Sql);
+        using var connection = MemoryTable();
+
+        Assert.Throws<InvalidOperationException>(() => new UpsertBuilder("T").Set("C", 3).Execute(connection));
+    }
+
+    private static SqliteConnection MemoryTable()
+    {
+        var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = "CREATE TABLE T (A INTEGER, B INTEGER, C INTEGER, UNIQUE(A, B))";
+        cmd.ExecuteNonQuery();
+        return connection;
     }
 }

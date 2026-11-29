@@ -68,7 +68,7 @@ public sealed class PeerMetadataProviderTests
     /// <summary>
     /// An image is fetched only from a source's own address.
     /// True: a search result's image loads, and an address on another host is refused.
-    /// False: a provider could be made to call any host with a source's API Key.
+    /// False: a provider could be made to send a signed call to any host.
     /// </summary>
     [Fact]
     public async Task GetImageResponse_OwnAndForeignAddress_FetchesOrRefuses()

@@ -15,10 +15,8 @@ public class SyncableValueTests
     };
 
     /// <summary>
-    /// Local drift is detected even when the source has not moved since the
-    /// last successful sync. This is the inverse of the old contract: the
-    /// SourceHash == SyncedHash fast path used to suppress the compare here.
-    /// True: an edit made on THIS server is noticed and requeued.
+    /// Local drift is detected even when the source has not moved since the last successful sync.
+    /// True: an edit made on this server is noticed and requeued.
     /// False: any local change (overview rewritten, tag dropped, image
     /// replaced) is invisible until the source item happens to change, which
     /// may be never.

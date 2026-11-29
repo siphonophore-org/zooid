@@ -1,8 +1,6 @@
 using System;
 using Jellyfin.Plugin.Zooid.Models.Queue;
 using Jellyfin.Plugin.Zooid.Services.Queue;
-using Siphonophore.Stolon;
-using MediaBrowser.Controller.Entities.Movies;
 using Xunit;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Queue;
@@ -25,39 +23,7 @@ public sealed class HintApplyResultTests
         Assert.Equal(HintApplyOutcome.Applied, result.Outcome);
         Assert.Equal(HintCode.Applied, result.Code);
         Assert.Null(result.Reason);
-        Assert.Null(result.ItemTitle);
         Assert.Null(result.ParkKey);
-    }
-
-    /// <summary>
-    /// An apply to an item that is not known is the plain apply.
-    /// True: a missing title never fails a finished apply.
-    /// False: the worker would throw after the value was already written.
-    /// </summary>
-    [Fact]
-    public void AppliedTo_NullItem_IsThePlainApply()
-    {
-        var result = HintApplyResult.AppliedTo(null);
-
-        Assert.Equal(HintApplyResult.Applied, result);
-    }
-
-    /// <summary>
-    /// An apply to a known item carries the item's Jellyfin title and line.
-    /// True: the Activity page names the item the way the library does.
-    /// False: the entry names nothing, or names the item by its path.
-    /// </summary>
-    [Fact]
-    public void AppliedTo_KnownItem_CarriesItsTitleAndLine()
-    {
-        var movie = new Movie { Name = "Only A (2021)" };
-
-        var result = HintApplyResult.AppliedTo(movie);
-
-        Assert.Equal(HintApplyOutcome.Applied, result.Outcome);
-        Assert.Equal(HintCode.Applied, result.Code);
-        Assert.Equal(ItemTitles.TitleOf(movie), result.ItemTitle);
-        Assert.Equal(ItemTitles.LineOf(movie), result.ItemLine);
     }
 
     /// <summary>

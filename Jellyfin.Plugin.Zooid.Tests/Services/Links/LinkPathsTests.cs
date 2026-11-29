@@ -174,7 +174,7 @@ public sealed class LinkPathsTests
     }
 
     /// <summary>
-    /// A row path, a source path, and the aliases all need a registry, and the aliases an index.
+    /// A row path and the aliases need a registry, and the aliases an index.
     /// True: a missing registry is named at the call.
     /// False: a null registry would treat every link as a plain file without a word.
     /// </summary>
@@ -185,7 +185,6 @@ public sealed class LinkPathsTests
         var index = new Dictionary<string, BaseItem>();
 
         Assert.Throws<ArgumentNullException>(() => LinkPaths.RowPathFor("/media/a.strm", null!));
-        Assert.Throws<ArgumentNullException>(() => LinkPaths.SourcePathFor("/media/a.strm", "/media", "/src", null!));
         Assert.Throws<ArgumentNullException>(() => LinkPaths.AddAliases(null!, links));
         Assert.Throws<ArgumentNullException>(() => LinkPaths.AddAliases(index, null!));
     }

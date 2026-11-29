@@ -466,7 +466,7 @@ public sealed class HintPipelineTests : IDisposable
     {
         var parent = new SourceServer { Key = "p", LibraryMappings = { new LibraryMapping { SourceLibraryId = "s", SourceRootPath = sourceRoot, LocalLibraryId = "l", LocalRootPath = localRoot } } };
 
-        Assert.Equal(expected, PeerMetadataSource.ToParentPath(parent, localPath));
+        Assert.Equal(expected, PeerMetadataSource.ToParentPaths(parent, localPath).SingleOrDefault());
     }
 
     [Fact]
@@ -474,14 +474,14 @@ public sealed class HintPipelineTests : IDisposable
     {
         var parent = Origin();
 
-        var person = PeerMetadataSource.LookupFor(parent, Keys(nameof(Person), null, "Jane Doe"));
+        var person = Assert.Single(PeerMetadataSource.LookupsFor(parent, Keys(nameof(Person), null, "Jane Doe")));
         Assert.NotNull(person);
         Assert.Equal("Jane Doe", person!.Name);
         Assert.Null(person.Path);
 
-        Assert.Null(PeerMetadataSource.LookupFor(parent, Keys(nameof(Movie), "/somewhere/else.mkv", "Film")));
+        Assert.Empty(PeerMetadataSource.LookupsFor(parent, Keys(nameof(Movie), "/somewhere/else.mkv", "Film")));
 
-        var movie = PeerMetadataSource.LookupFor(parent, Keys(nameof(Movie), LocalPath("film.mkv"), "Film"));
+        var movie = Assert.Single(PeerMetadataSource.LookupsFor(parent, Keys(nameof(Movie), LocalPath("film.mkv"), "Film")));
         Assert.Equal("/media/movies/film.mkv", movie!.Path);
         Assert.Null(movie.Name);
     }
@@ -500,7 +500,6 @@ public sealed class HintPipelineTests : IDisposable
         var requests = PeerMetadataSource.LookupsFor(parent, Keys(nameof(Movie), "/local/movies/Film/film.mkv", "Film"));
 
         Assert.Equal(new[] { "/media/movies/Film/film.mkv", "/media/movies-4k/Film/film.mkv" }, requests.Select(r => r.Path));
-        Assert.Equal("/media/movies/Film/film.mkv", PeerMetadataSource.LookupFor(parent, Keys(nameof(Movie), "/local/movies/Film/film.mkv", "Film"))!.Path);
     }
 
     [Fact]
@@ -509,7 +508,7 @@ public sealed class HintPipelineTests : IDisposable
         var parent = Origin();
         var ids = new Dictionary<string, string> { ["Tvdb"] = "446831", ["Empty"] = "" };
 
-        var movie = PeerMetadataSource.LookupFor(parent, Keys(nameof(Movie), "/somewhere/else.mkv", "Film", ids));
+        var movie = Assert.Single(PeerMetadataSource.LookupsFor(parent, Keys(nameof(Movie), "/somewhere/else.mkv", "Film", ids)));
 
         Assert.NotNull(movie);
         Assert.Null(movie!.Path);
@@ -522,13 +521,13 @@ public sealed class HintPipelineTests : IDisposable
         var parent = Origin();
         var series = new Dictionary<string, string> { ["Tvdb"] = "446831" };
 
-        var episode = PeerMetadataSource.LookupFor(parent, Keys("Episode", "/somewhere/else/S02E05.mkv", "Episode 5", null, series, 5, 2));
+        var episode = Assert.Single(PeerMetadataSource.LookupsFor(parent, Keys("Episode", "/somewhere/else/S02E05.mkv", "Episode 5", null, series, 5, 2)));
         Assert.NotNull(episode);
         Assert.Equal("446831", episode!.SeriesProviderIds!["Tvdb"]);
         Assert.Equal(5, episode.IndexNumber);
         Assert.Equal(2, episode.ParentIndexNumber);
 
-        Assert.Null(PeerMetadataSource.LookupFor(parent, Keys("Episode", "/somewhere/else/S02E05.mkv", "Episode 5", null, series, null, 2)));
+        Assert.Empty(PeerMetadataSource.LookupsFor(parent, Keys("Episode", "/somewhere/else/S02E05.mkv", "Episode 5", null, series, null, 2)));
     }
 
     private static PeerItemKeys Keys(string type, string? path, string? name, Dictionary<string, string>? ids = null, Dictionary<string, string>? seriesIds = null, int? index = null, int? parentIndex = null)

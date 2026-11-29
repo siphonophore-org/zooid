@@ -111,14 +111,13 @@ public sealed class MappingPathsTests : IDisposable
     /// False: files on the second disk would look foreign.
     /// </summary>
     [Fact]
-    public void SourcePathFor_FromEitherDisk()
+    public void SourcePathsFor_FromEitherDisk()
     {
         var (_, mapping) = Split(SplitRule.Balanced);
 
-        Assert.Equal("/src/tv/Friends/e1.mkv", MappingPaths.SourcePathFor(mapping, "/disk2/Friends/e1.mkv"));
-        Assert.Null(MappingPaths.SourcePathFor(mapping, "/elsewhere/x.mkv"));
+        Assert.Equal(new[] { "/src/tv/Friends/e1.mkv" }, MappingPaths.SourcePathsFor(mapping, "/disk2/Friends/e1.mkv"));
+        Assert.Empty(MappingPaths.SourcePathsFor(mapping, "/elsewhere/x.mkv"));
         Assert.True(MappingPaths.IsUnderAny(mapping, "/disk2/Friends/e1.mkv"));
-        Assert.Equal(2, MappingPaths.CandidatePaths(mapping, "/src/tv/Friends/e1.mkv").Count());
     }
 
     /// <summary>
@@ -135,7 +134,6 @@ public sealed class MappingPathsTests : IDisposable
         Assert.Equal("/media/films/Film (2020)/f.mkv", Paths().LocalPathFor(server, mapping, "/src/b/Film (2020)/f.mkv"));
         Assert.Equal("/media/films/Other (2021)/o.mkv", Paths().LocalPathFor(server, mapping, "/src/a/Other (2021)/o.mkv"));
         Assert.Equal(new[] { "/src/a/Film (2020)/f.mkv", "/src/b/Film (2020)/f.mkv" }, MappingPaths.SourcePathsFor(mapping, "/media/films/Film (2020)/f.mkv"));
-        Assert.Equal("/src/a/Film (2020)/f.mkv", MappingPaths.SourcePathFor(mapping, "/media/films/Film (2020)/f.mkv"));
         Assert.Empty(MappingPaths.SourcePathsFor(mapping, "/elsewhere/x.mkv"));
     }
 }

@@ -110,7 +110,6 @@
     <JellyfinString Include="Tags" />
     <JellyfinString Include="TasksLibraryCategory" Source="server" />
     <JellyfinString Include="Unknown" />
-    <JellyfinString Include="ValueSeconds" />
     <JellyfinString Include="Whitelist" />
     <JellyfinString Include="Yes" />
   </ItemGroup>

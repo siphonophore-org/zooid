@@ -120,21 +120,6 @@ public static class LinkPaths
     }
 
     /// <summary>
-    /// Translates a local path back to the source. A link translates as the copy it stands in for, so it
-    /// keeps the source file's real extension and the source matches its own file by path.
-    /// </summary>
-    /// <param name="localPath">The local item's path.</param>
-    /// <param name="localRoot">The local library root.</param>
-    /// <param name="sourceRoot">The source library root.</param>
-    /// <param name="links">Tells which paths are this server's links.</param>
-    /// <returns>The source path.</returns>
-    public static string SourcePathFor(string localPath, string localRoot, string sourceRoot, ILinkRegistry links)
-    {
-        ArgumentNullException.ThrowIfNull(links);
-        return PathUtilities.TranslatePath(RowPathFor(localPath, links), localRoot, sourceRoot);
-    }
-
-    /// <summary>
     /// Adds each link in <paramref name="index"/> again under the path its copy would have, so a source
     /// path translated to this server finds it. An alias never replaces a path already in the index, so
     /// a real file always wins over a link standing in for the same name.

@@ -15,14 +15,6 @@ window.addEventListener('unhandledrejection', function (e) { __errs.push('reject
     };
 })();
 
-// The same strings for the answers the stub writes, such as the Check link rows the server builds.
-var STRINGS = {};
-var stringsReady = fetch('/Zooid/Translations?language=en-us').then(function (r) { return r.json(); }).then(function (j) { STRINGS = j.strings; });
-function tr(key) {
-    var args = Array.prototype.slice.call(arguments, 1);
-    return String(STRINGS[key] || key).replace(/\{(\d+)\}/g, function (m, i) { return args[i] === undefined ? m : args[i]; });
-}
-
 var VERSION = '12.4.0.0';
 var now = Date.now();
 function ago(min) { return new Date(now - min * 60000).toISOString(); }
@@ -333,10 +325,7 @@ function counts(list) {
     return c;
 }
 function route(path, q, method, body) {
-    if (path === 'Hints/CheckPeer') {
-        var peer = SERVERS.find(function (x) { return x.Key === body.ServerKey; }) || SERVERS[0];
-        return { Reachable: true, HasPlugin: true, ServerName: peer.ServerName, ServerId: peer.ServerId, PluginVersion: VERSION, Incompatible: false, Accepts: ['Content', 'Metadata', 'People'], ClockSkewSeconds: 0, Headline: '' };
-    }
+    if (path === 'Hints/CheckPeer') return { Reachable: true, HasPlugin: true };
     if (path === 'Connections') return CONNECTIONS();
     if (path === 'Connections/Rows') return page(connectionRows(), q);
     if (path === 'PoolCache') return { Enabled: true, SetUp: true, Online: true, UsedBytes: 182e9, LimitBytes: 200e9, Titles: 64, MonthUsedBytes: 412e9, MonthLimitBytes: 2000e9 };
@@ -401,7 +390,7 @@ window.ApiClient = {
         var url = new URL(o.url || String(o));
         var path = url.pathname.replace(/^\//, '').replace(/^Zooid\//, '');
         var body = o.data ? JSON.parse(o.data) : {};
-        return stringsReady.then(function () {
+        return Promise.resolve().then(function () {
             if (path === 'ImageProxy') {
                 var key = url.searchParams.get('itemId');
                 return url.searchParams.get('user') === 'true' ? { ok: false } : new Response(new Blob([posterSvg(key, false)], { type: 'image/svg+xml' }));

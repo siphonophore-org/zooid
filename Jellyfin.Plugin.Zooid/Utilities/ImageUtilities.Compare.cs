@@ -318,19 +318,8 @@ public static partial class ImageUtilities
     public static bool HasPicture(string? hash, long? size) => !string.IsNullOrEmpty(hash) || (size ?? 0) > 0;
 
     /// <summary>
-    /// Whether a local picture differs from the source's. The hash decides when the source has one, and the size when it does not.
+    /// Says how a local picture differs from the source's after an apply. The hash decides when the source has one, and the size when it does not.
     /// A picture the source no longer has differs for as long as this server still holds one.
-    /// </summary>
-    /// <param name="sourceHash">The source picture's hash, or null.</param>
-    /// <param name="sourceSize">The source picture's size in bytes, or null.</param>
-    /// <param name="localHash">The local picture's hash, or null.</param>
-    /// <param name="localSize">The local picture's size in bytes, or null.</param>
-    /// <returns>True when the two differ.</returns>
-    public static bool PictureDiffers(string? sourceHash, long? sourceSize, string? localHash, long? localSize)
-        => DescribePictureMismatch(sourceHash, sourceSize, localHash, localSize) != null;
-
-    /// <summary>
-    /// Says how a local picture differs from the source's after an apply, by the rule of <see cref="PictureDiffers"/>.
     /// </summary>
     /// <param name="sourceHash">The source picture's hash, or null.</param>
     /// <param name="sourceSize">The source picture's size in bytes, or null.</param>

@@ -230,13 +230,13 @@ public sealed class ContentHintHandler
         }
 
         string? failure = null;
-        var applied = new List<SyncItem>();
+        var applied = 0;
         foreach (var row in records.Where(r => r is not null && r.Status == SyncStatus.Queued))
         {
             var download = ActivatorUtilities.CreateInstance<SyncMissingContentTask>(_services);
             if (await download.ApplyRowAsync(row!, source, cancellationToken).ConfigureAwait(false))
             {
-                applied.Add(row!);
+                applied++;
                 _logger.LogDebug(
                     "{Action} {Path} on a hint from '{Origin}'",
                     StorageModes.IsLink(row!.StorageMode) ? "Linked" : "Downloaded",
@@ -255,7 +255,7 @@ public sealed class ContentHintHandler
             return HintApplyResult.RetryLater(failure);
         }
 
-        if (applied.Count == 0)
+        if (applied == 0)
         {
             return record.Status switch
             {
@@ -265,8 +265,7 @@ public sealed class ContentHintHandler
             };
         }
 
-        var first = applied[0];
-        return HintApplyResult.AppliedTo(string.IsNullOrEmpty(first.LocalPath) ? null : _libraryManager.FindByPath(first.LocalPath, false));
+        return HintApplyResult.Applied;
     }
 
     /// <summary>

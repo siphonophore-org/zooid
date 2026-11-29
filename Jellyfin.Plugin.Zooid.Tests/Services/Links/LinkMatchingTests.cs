@@ -179,34 +179,6 @@ public class LinkMatchingTests
     }
 
     /// <summary>
-    /// A link translates back to the source with the source file's real extension.
-    /// True: the peer matches its own copy by path when metadata is recorded against it.
-    /// False: the recorded source path would end in .strm and match nothing on the peer.
-    /// </summary>
-    [Fact]
-    public void SourcePathFor_LinkKeepsRealExtension()
-    {
-        var source = LinkPaths.SourcePathFor(Link, "/media/Movies", "/data/films", Links((Copy, Link)));
-
-        Assert.Equal(Path.Combine("/data/films", "Movie (2020)", "Movie (2020) - 4K.mkv"), source);
-    }
-
-    /// <summary>
-    /// Any other path translates exactly as before.
-    /// True: metadata recorded for real files and user .strm files is unchanged.
-    /// False: existing source paths would change.
-    /// </summary>
-    [Theory]
-    [InlineData(Copy)]
-    [InlineData(Link)]
-    public void SourcePathFor_NotALink_Unchanged(string local)
-    {
-        var source = LinkPaths.SourcePathFor(local, "/media/Movies", "/data/films", Links());
-
-        Assert.Equal(Jellyfin.Plugin.Zooid.Utilities.PathUtilities.TranslatePath(local, "/media/Movies", "/data/films"), source);
-    }
-
-    /// <summary>
     /// A row written for a link records the path its copy would have.
     /// True: a recorded row and a refreshed row for the same link share one priority key, so only one server claims it.
     /// False: the two rows would never collide and two servers could both write metadata to the link.

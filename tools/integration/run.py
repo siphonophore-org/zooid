@@ -1213,30 +1213,25 @@ def scenario_queue_failed_rows(creds, apis):
 
 
 def scenario_check_link(creds, apis):
-    """Check link reads a connected server's capabilities and clock over a signed call, lists what it applies for a sending direction, and reports a refusal once the other side turns the connection off."""
+    """The connection check reads a connected server's capabilities over a signed call, and finds Zooid missing once the other side turns the connection off."""
     local, a = apis["local"], apis["source-a"]
     configure_server(creds, local, "local", ["source-a"], {"source-a": "Sync"}, **INFO_FLAGS)
     configure_server(creds, a, "source-a", ["local"], {"local": "Sync"}, **INFO_FLAGS)
     key = entry_of(plugin_config(local), creds, "source-a")["Key"]
 
-    def check(mode):
-        """Asks local to check its connection to source-a in a direction."""
-        return local.post("/Zooid/Hints/CheckPeer", {"ServerKey": key, "Mode": mode}, expect=200)[1]
+    def check(server_key):
+        """Asks local to check one of its connections."""
+        return local.post("/Zooid/Hints/CheckPeer", {"ServerKey": server_key}, expect=200)[1]
 
-    pull = check("Pull")
-    expect(pull["Severity"] == "ok" and pull.get("HasPlugin") and pull.get("ServerId") == creds["servers"]["source-a"]["zooidId"],
-           f"Pull against a connected server is ready and names its Zooid ID ({pull['Severity']}: {pull['Message']})")
-    expect(abs(pull.get("ClockSkewSeconds", 999)) < 30 and "clock" not in pull["Message"], "Check link reads the peer's clock and finds it in step")
-    sync = check("Sync")
-    expect(sync["Severity"] == "ok" and "Metadata" in (sync.get("Accepts") or []), f"Sync lists the kinds the peer applies ({sync.get('Accepts')})")
+    ready = check(key)
+    expect(ready.get("Reachable") and ready.get("HasPlugin"), f"a connected server answers and runs Zooid ({ready})")
     config = plugin_config(a)
     entry_of(config, creds, "local")["IsEnabled"] = False
     save_plugin_config(a, config)
-    refused = check("Pull")
-    expect(refused["Severity"] != "ok" and refused.get("Reachable") and "refused" in refused["Message"].lower(),
-           f"a connection turned off on the other side is reported as refused ({refused['Message']})")
-    status, unknown = local.post("/Zooid/Hints/CheckPeer", {"ServerKey": "no-such-key", "Mode": "Pull"}, expect=200)
-    expect(unknown["Severity"] != "ok" and not unknown.get("Reachable"), "an unknown connection is not checked")
+    refused = check(key)
+    expect(refused.get("Reachable") and not refused.get("HasPlugin"), f"a connection turned off on the other side answers without Zooid ({refused})")
+    unknown = check("no-such-key")
+    expect(not unknown.get("Reachable"), "an unknown connection is not checked")
     reset_connections(creds, a, "source-a")
     configure_local(creds, local, ["source-a", "source-b"])
 
@@ -1764,9 +1759,8 @@ def scenario_reverse_proxy(creds, apis):
         film.setup(write=False)
         key = entry_of(plugin_config(local), creds, "source-a")["Key"]
         set_entry(local, "source-a", Url="http://proxy", AllowPrivateNetwork=True)
-        check = local.post("/Zooid/Hints/CheckPeer", {"ServerKey": key, "Mode": "Pull"}, expect=200)[1]
-        expect(check["Severity"] == "ok" and check.get("ServerId") == creds["servers"]["source-a"]["zooidId"],
-               f"a signed call through the proxy is answered and its answer checks out ({check['Severity']}: {check['Message']})")
+        check = local.post("/Zooid/Hints/CheckPeer", {"ServerKey": key}, expect=200)[1]
+        expect(check.get("Reachable") and check.get("HasPlugin"), f"a signed call through the proxy is answered by Zooid ({check})")
 
         film.write()
         status, body = film.play_info()
@@ -1792,8 +1786,8 @@ def scenario_reverse_proxy(creds, apis):
 
         # A proxy that strips a prefix changes the path the signature covers, so source-a refuses the call.
         set_entry(local, "source-a", Url="http://proxy/strip")
-        stripped = local.post("/Zooid/Hints/CheckPeer", {"ServerKey": key, "Mode": "Pull"}, expect=200)[1]
-        expect(stripped["Severity"] != "ok", f"a proxy that strips the path prefix breaks the signature ({stripped['Message']})")
+        stripped = local.post("/Zooid/Hints/CheckPeer", {"ServerKey": key}, expect=200)[1]
+        expect(not stripped.get("HasPlugin"), f"a proxy that strips the path prefix breaks the signature ({stripped})")
     finally:
         if key:
             set_entry(local, "source-a", Url=SERVERS["source-a"]["internal"])
@@ -3935,7 +3929,7 @@ SCENARIOS = [
     ("file changes: renames, new containers, rewrites, and removals reach a copy", lambda c, a: scenario_file_changes(c, a, "Copy")),
     ("file changes: renames, new containers, rewrites, and removals reach a link", lambda c, a: scenario_file_changes(c, a, "Link")),
     ("auth: operator routes need an administrator and peer routes need a signature", scenario_peer_endpoint_auth),
-    ("hints: check link reads a connected server and a refusal", scenario_check_link),
+    ("hints: connection check reads a connected server and a refusal", scenario_check_link),
     ("hints: push responses, paused peers, declined hints, activity entries", scenario_push_responses),
     ("queue: failed changes are retried or dismissed together", scenario_queue_failed_rows),
     ("dashboard bulk and status endpoints", scenario_dashboard_endpoints),

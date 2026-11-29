@@ -107,16 +107,6 @@ public sealed class PeerMetadataSource
             : config.EnableMetadataSync && config.MetadataSyncProvider;
     }
 
-    /// <summary>Translates a local path to the path the item has on a source, under the mapping's first folder there.</summary>
-    /// <param name="parent">The source whose library mappings translate the path.</param>
-    /// <param name="localPath">The local path, or null.</param>
-    /// <returns>The path there, or null when no library mapping holds the path.</returns>
-    public static string? ToParentPath(SourceServer parent, string? localPath)
-    {
-        var paths = ToParentPaths(parent, localPath);
-        return paths.Count > 0 ? paths[0] : null;
-    }
-
     /// <summary>
     /// Translates a local path to every path the item could have on a source: one under each folder there that its
     /// library mapping takes, the first folder first, since a file here does not say which folder it came from.
@@ -140,16 +130,6 @@ public sealed class PeerMetadataSource
             var separator = sourceRoot.Contains('\\', StringComparison.Ordinal) && !sourceRoot.Contains('/', StringComparison.Ordinal) ? '\\' : '/';
             return relative.Length == 0 ? sourceRoot : sourceRoot + separator + relative.Replace('/', separator).Replace('\\', separator);
         }).ToList();
-    }
-
-    /// <summary>Builds the request that asks a source for an item, by its path under the mapping's first folder there.</summary>
-    /// <param name="parent">The source that will be asked.</param>
-    /// <param name="keys">What identifies the item.</param>
-    /// <returns>The request, or null when nothing in the keys can be matched there.</returns>
-    public static PeerLookupRequest? LookupFor(SourceServer parent, PeerItemKeys keys)
-    {
-        var requests = LookupsFor(parent, keys);
-        return requests.Count > 0 ? requests[0] : null;
     }
 
     /// <summary>

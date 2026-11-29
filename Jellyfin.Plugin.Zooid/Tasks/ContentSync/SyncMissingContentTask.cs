@@ -193,9 +193,8 @@ public class SyncMissingContentTask
 
         if (!DiskSpaceService.HasSufficientSpace(config, out var insufficientPath) && !OnlyLinksQueued())
         {
-            var diskInfo = DiskSpaceService.GetDiskSpaceInfo(config).FirstOrDefault(d => d.Path == insufficientPath);
-            var message = diskInfo != null
-                ? DiskSpaceService.FormatInsufficientSpaceMessage(insufficientPath!, diskInfo.FreeBytes, config.MinimumFreeDiskSpaceGb)
+            var message = insufficientPath is not null && DiskSpaceService.TryGetFreeBytes(insufficientPath, out var freeBytes)
+                ? DiskSpaceService.FormatInsufficientSpaceMessage(insufficientPath, freeBytes, config.MinimumFreeDiskSpaceGb)
                 : ReasonText.Of(TranslationKeys.RowNoSpaceOn, insufficientPath);
             FailPreflight(message);
             return false;

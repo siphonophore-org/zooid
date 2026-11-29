@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 
 namespace Jellyfin.Plugin.Zooid.Models.Peer;
@@ -16,8 +15,7 @@ public class PeerCapabilities
     public string PluginVersion { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets or sets the wire protocol the peer speaks. Null when the peer does not say, which is then only
-    /// compatible with exactly its own plugin version.
+    /// Gets or sets the wire protocol the peer speaks. Null when the peer does not say, which is never compatible.
     /// </summary>
     public int? ProtocolVersion { get; set; }
 
@@ -35,10 +33,4 @@ public class PeerCapabilities
     /// from <see cref="Accepts"/>, which holds hint kinds only.
     /// </summary>
     public List<string> Features { get; set; } = new();
-
-    /// <summary>
-    /// Gets or sets the peer's clock at the time of the answer, in UTC. Conflicts between two edits made
-    /// within the skew window are decided by these clocks, so Check link reports a peer whose clock is off.
-    /// </summary>
-    public DateTime? ServerTime { get; set; }
 }

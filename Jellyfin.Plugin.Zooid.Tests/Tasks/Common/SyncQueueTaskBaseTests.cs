@@ -258,9 +258,9 @@ public class SyncQueueTaskBaseTests
     }
 
     /// <summary>
-    /// Cancellation mid-run must propagate and must NOT stamp completion , 
-    /// a cancelled run with items still queued looking "finished and clean"
-    /// on the dashboard was one of the audited bugs.
+    /// A run cancelled midway throws and does not stamp completion.
+    /// True: a cancelled run with items still queued does not look finished on the dashboard.
+    /// False: the dashboard would show a cut short run as clean.
     /// </summary>
     [Fact]
     public async Task CancelledRun_ThrowsAndDoesNotStampCompletion()
@@ -382,11 +382,7 @@ public class SyncQueueTaskBaseTests
         Assert.Empty(manager.Upserted);
     }
 
-    // -----------------------------------------------------------------------
-    // Weighted progress. The apply band used to advance by item count, so a
-    // 50 GB movie and a 5 MB episode moved the bar equally and a single huge
-    // file froze it entirely.
-    // -----------------------------------------------------------------------
+    // Weighted progress. Each row moves the apply band by its weight, so a large file moves it by its size.
 
     private sealed class CapturingProgress : IProgress<double>
     {
