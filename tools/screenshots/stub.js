@@ -67,7 +67,7 @@ function libraryMapping(server, source, local, extra) {
 function server(o) {
     var role = o.Role || 'Server';
     delete o.Role;
-    return Object.assign({ AllowPrivateNetwork: true, IsEnabled: true, AllowLinking: false, LinkMaxStreams: 0, LinkMaxStreamsPerViewer: 0, LinkTakeMaxStreams: 0,
+    return Object.assign({ AllowPrivateNetwork: true, IsEnabled: true, AllowLinking: false, LinkMaxStreams: 0, LinkTakeMaxStreams: 0,
         LinkHonorBitrateLimit: false, LinkStreamSpeedMbps: 0, LinkScheduledStreamSpeedMbps: 0, ReaderRating: 'Medium', PlaysAsUserId: '', OfferedLibraryIds: [],
         SyncContent: true, SyncMetadata: true, SyncPeople: true, AlternativeUrls: [], AddressLock: [], LibraryMappings: [],
         Identity: { ServerId: o.ServerId, SigningPublicKey: 'MFkw', ExchangePublicKey: 'MFkw', InstallMarker: 'm', Role: role, Accepted: true } }, o);

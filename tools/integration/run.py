@@ -526,7 +526,7 @@ def reset_entry(creds, me, entry, mode, maps):
         "Url": SERVERS[name]["internal"],
         "OfferDefaultLibraries": False, "OfferedLibraryIds": list(creds["servers"][me]["libraries"].values()),
         "LibraryMappings": mappings(creds, me, name) if maps else [],
-        "AllowLinking": False, "LinkMaxStreams": 0, "LinkTakeMaxStreams": 0, "LinkMaxStreamsPerViewer": 0,
+        "AllowLinking": False, "LinkMaxStreams": 0, "LinkTakeMaxStreams": 0,
         "LinkHonorBitrateLimit": False, "LinkStreamSpeedMbps": 0, "LinkScheduledStreamSpeedMbps": 0,
         "PlaysAsUserId": "", "ReaderRating": "Medium", "SyncContent": True, "SyncMetadata": True, "SyncPeople": True,
     })
@@ -1075,7 +1075,7 @@ def scenario_peer_endpoint_auth(creds, apis):
     local = apis["local"]
     anon = Api("local", SERVERS["local"]["port"], "it-anon")
     operator = (("GET", "/Zooid/Connections"), ("POST", "/Zooid/Connections/Codes"), ("POST", "/Zooid/Connections/Join"),
-                ("POST", "/Zooid/Connections/Introduce"), ("POST", "/Zooid/Connections/x/Cut"), ("POST", "/Zooid/Connections/Identity/Renew"),
+                ("POST", "/Zooid/Connections/Introduce"), ("POST", "/Zooid/Connections/x/Disconnect"), ("POST", "/Zooid/Connections/Identity/Renew"),
                 ("GET", "/Zooid/Hints"), ("POST", "/Zooid/Hints/Run"), ("POST", "/Zooid/Hints/CheckPeer"),
                 ("GET", "/Zooid/Hints/Version?kind=People&name=x"), ("DELETE", "/Zooid/Hints/Outbound/1"), ("DELETE", "/Zooid/Hints/Inbound/1"),
                 ("GET", "/Zooid/Connections/Rows"), ("POST", "/Zooid/Connections/x/Block"), ("POST", "/Zooid/Connections/Outgoing/x/Retry"),
@@ -1103,7 +1103,7 @@ def scenario_peer_endpoint_auth(creds, apis):
                                       "X-Zooid-Nonce": uuid.uuid4().hex, "X-Zooid-Time": str(int(time.time())), "X-Zooid-Sig": "AAAA"})
     status, _, _ = http(local, "GET", "/Zooid/Peer/Capabilities", forged)
     expect(status == 403, f"a call that names a connected server with a forged signature is refused ({status})")
-    status, _ = local.call("POST", "/Zooid/Connections/" + "0" * 32 + "/Cut", {})
+    status, _ = local.call("POST", "/Zooid/Connections/" + "0" * 32 + "/Disconnect", {})
     expect(status == 404, f"cutting a server that is not connected answers 404 ({status})")
     status, _ = anon.call("POST", "/Zooid/Connect/Join", {"CodeId": "nope", "ServerId": "x"})
     expect(status == 403, f"a join with a code this server never made is refused ({status})")
@@ -2065,9 +2065,9 @@ def scenario_link_cache_rules(creds, apis):
         return sorted(re.search(r"S01E0\d", r["SourcePath"]).group(0) for r in all_rows(local) if needle in r["SourcePath"] and r.get("Cached"))
 
     def set_cap(streams):
-        """Sets the connection's stream limit per viewer on source-b."""
+        """Sets the connection's Link streams at once on source-b."""
         config = plugin_config(b)
-        entry_of(config, creds, "local")["LinkMaxStreamsPerViewer"] = streams or 0
+        entry_of(config, creds, "local")["LinkMaxStreams"] = streams or 0
         save_plugin_config(b, config)
 
     def play_info(item):
@@ -2089,13 +2089,13 @@ def scenario_link_cache_rules(creds, apis):
         wait_until(lambda: len(episodes(local)) == 3, 150, "local lists the three episodes as links")
         first, second, third = episodes(local)
 
-        # A stream limit per viewer on the connection holds each viewer on local, with no limit on the connection as a whole.
+        # Link streams at once on the connection holds local to one stream.
         set_cap(1)
         status, _, source = play_info(first)
-        expect(status == 200, f"the viewer's first stream is allowed under a limit of one ({status})")
+        expect(status == 200, f"the first stream is allowed under a limit of one ({status})")
         http(local, "GET", f"/Videos/{first['Id']}/stream?static=true&mediaSourceId={source['Id']}")
         status, body, _ = play_info(second)
-        expect(status == 403, f"a second stream from the same viewer is refused by the limit per viewer ({status}: {body[:160]!r})")
+        expect(status == 403, f"a second stream is refused by Link streams at once ({status}: {body[:160]!r})")
         set_cap(None)
         status, _, _ = play_info(second)
         expect(status == 200, f"with the limit cleared, the second stream is allowed ({status})")
@@ -3576,7 +3576,7 @@ def connected(api, creds, name):
 
 def cut(api, creds, name):
     """Cuts a server's connection to a pool server and returns the status."""
-    return api.call("POST", f"/Zooid/Connections/{creds['servers'][name]['zooidId']}/Cut")[0]
+    return api.call("POST", f"/Zooid/Connections/{creds['servers'][name]['zooidId']}/Disconnect")[0]
 
 
 def pending(api, kind, server_id):

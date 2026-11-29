@@ -70,28 +70,6 @@ public class SourceServerTests
     }
 
     /// <summary>
-    /// A save holds the per viewer stream limit between 0 and 1000.
-    /// True: a typed limit out of range cannot refuse every viewer or overflow a count.
-    /// False: a negative limit would be read as no limit by one check and as a limit by another.
-    /// </summary>
-    /// <param name="typed">The limit as saved.</param>
-    /// <param name="kept">The limit after the save.</param>
-    [Theory]
-    [InlineData(-3, 0)]
-    [InlineData(2, 2)]
-    [InlineData(5000, 1000)]
-    public void Sanitize_ClampsTheViewerLimit(int typed, int kept)
-    {
-        var server = Connected();
-        server.LinkMaxStreamsPerViewer = typed;
-        var config = new PluginConfiguration { Servers = new List<SourceServer> { server } };
-
-        config.SanitizeValues();
-
-        Assert.Equal(kept, config.Servers[0].LinkMaxStreamsPerViewer);
-    }
-
-    /// <summary>
     /// A server entry's link stream speed is in megabits, and the scheduled speed takes over inside the
     /// bandwidth schedule's hours.
     /// True: the source sends at the rate the administrator set for the hour it is.

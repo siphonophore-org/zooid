@@ -27,7 +27,7 @@ public sealed class LinkSessionsTests
 
         Assert.Throws<ArgumentNullException>(() => new LinkSessions(null!));
         Assert.Throws<ArgumentNullException>(() => sessions.Open(null!, User, Item));
-        Assert.Throws<ArgumentNullException>(() => sessions.TryOpen(null!, User, Item, 0, 0));
+        Assert.Throws<ArgumentNullException>(() => sessions.TryOpen(null!, User, Item, 0));
         Assert.Throws<ArgumentNullException>(() => sessions.Open("peer", null!, Item));
         Assert.Throws<ArgumentNullException>(() => sessions.TakeProbe(null!, Item, 0));
         Assert.Throws<ArgumentNullException>(() => sessions.TryOpenFill(null!));
@@ -46,8 +46,8 @@ public sealed class LinkSessionsTests
     {
         var sessions = Sessions();
 
-        using var first = sessions.TryOpen("peer", User, Item, 0, 0);
-        using var second = sessions.TryOpen("peer", User, Item2, 0, 0);
+        using var first = sessions.TryOpen("peer", User, Item, 0);
+        using var second = sessions.TryOpen("peer", User, Item2, 0);
 
         Assert.NotNull(first);
         Assert.NotNull(second);
@@ -82,9 +82,9 @@ public sealed class LinkSessionsTests
     {
         var sessions = Sessions();
 
-        using var first = sessions.TryOpen("peer", User, Item, 1, 0, out var began);
-        using var again = sessions.TryOpen("peer", User, Item, 1, 0, out var beganAgain);
-        var refused = sessions.TryOpen("peer", User, Item2, 1, 0, out var beganRefused);
+        using var first = sessions.TryOpen("peer", User, Item, 1, out var began);
+        using var again = sessions.TryOpen("peer", User, Item, 1, out var beganAgain);
+        var refused = sessions.TryOpen("peer", User, Item2, 1, out var beganRefused);
         using var other = sessions.Open("other", User, Item, out var beganOther);
 
         Assert.True(began);
@@ -103,38 +103,16 @@ public sealed class LinkSessionsTests
     public void TryOpen_ServerAtItsLimit_RefusesOnlyNewStreams()
     {
         var sessions = Sessions();
-        using var running = sessions.TryOpen("peer", User, Item, 1, 0);
+        using var running = sessions.TryOpen("peer", User, Item, 1);
 
-        using var another = sessions.TryOpen("PEER", Other, Item2, 1, 0);
-        using var sameAgain = sessions.TryOpen("Peer", User, Item, 1, 0);
-        using var otherServer = sessions.TryOpen("peer-2", Other, Item2, 1, 0);
+        using var another = sessions.TryOpen("PEER", Other, Item2, 1);
+        using var sameAgain = sessions.TryOpen("Peer", User, Item, 1);
+        using var otherServer = sessions.TryOpen("peer-2", Other, Item2, 1);
 
         Assert.NotNull(running);
         Assert.Null(another);
         Assert.NotNull(sameAgain);
         Assert.NotNull(otherServer);
-    }
-
-    /// <summary>
-    /// A viewer's limit counts their streams from one linking server only.
-    /// True: one viewer cannot take every stream a connection is allowed.
-    /// False: a viewer would be held to streams another server's viewer with the same ID holds.
-    /// </summary>
-    /// <param name="max">The viewer's limit.</param>
-    /// <param name="expected">Whether a new stream opens.</param>
-    [Theory]
-    [InlineData(2, true)]
-    [InlineData(1, false)]
-    [InlineData(0, true)]
-    public void TryOpen_ViewerLimit_CountsThatConnectionOnly(int max, bool expected)
-    {
-        var sessions = Sessions();
-        using var running = sessions.Open("peer", User, Item);
-        using var elsewhere = sessions.Open("peer-2", User, Item);
-
-        using var opened = sessions.TryOpen("PEER", User, Item2, 0, max);
-
-        Assert.Equal(expected, opened is not null);
     }
 
     /// <summary>
@@ -153,7 +131,7 @@ public sealed class LinkSessionsTests
         sessions.Open("peer", User, Item).Dispose();
         _now = _now.AddSeconds(secondsLater);
 
-        using var opened = sessions.TryOpen("peer", Other, Item2, 1, 0);
+        using var opened = sessions.TryOpen("peer", Other, Item2, 1);
 
         Assert.Equal(expected, opened is not null);
         Assert.Equal(!expected, sessions.IsActive("peer", User, Item));
@@ -165,7 +143,7 @@ public sealed class LinkSessionsTests
     /// False: a long request would fall out of the limits after 90 seconds.
     /// </summary>
     [Fact]
-    public void CountForViewer_OpenRequest_NeverLapses()
+    public void CountForPeer_OpenRequest_NeverLapses()
     {
         var sessions = Sessions();
         using var open = sessions.Open("peer", User, Item);
@@ -173,8 +151,7 @@ public sealed class LinkSessionsTests
 
         _now = _now.AddHours(5);
 
-        Assert.Equal(1, sessions.CountForViewer("peer", User));
-        Assert.Equal(0, sessions.CountForViewer("peer", Other));
+        Assert.Equal(1, sessions.CountForPeer("peer"));
     }
 
     /// <summary>

@@ -188,25 +188,6 @@ public sealed class PeerControllerLinksTests : IDisposable
     }
 
     /// <summary>
-    /// A viewer's stream counts against the connection's per viewer limit, and a second film for that viewer is refused.
-    /// True: one viewer on the linking server is held to the limit set for the connection.
-    /// False: one viewer could take every stream the connection is allowed.
-    /// </summary>
-    [Fact]
-    public void Stream_ViewerAtTheirLimit_IsRefused()
-    {
-        _peer.LinkMaxStreamsPerViewer = 1;
-        using var running = _sessions.Open(_peer.Key, "viewer-1", Guid.NewGuid());
-
-        var mine = _harness.PeerRoutes().Stream(ItemId, "viewer-1", probe: false, fill: false, Policy(), _sessions);
-        var theirs = _harness.PeerRoutes().Stream(ItemId, "viewer-2", probe: false, fill: false, Policy(), _sessions);
-
-        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<ObjectResult>(mine).StatusCode);
-        Assert.IsType<PhysicalFileResult>(theirs);
-        Assert.True(_sessions.IsActive(_peer.Key, "viewer-2", ItemId));
-    }
-
-    /// <summary>
     /// A HEAD is answered and takes no stream, so it neither counts against the limits nor shows as a stream.
     /// True: asking about a file never uses up a stream or counts as one.
     /// False: a player's HEAD would count as a play and hold a stream it never reads.

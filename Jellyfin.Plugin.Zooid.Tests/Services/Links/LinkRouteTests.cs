@@ -377,7 +377,6 @@ public sealed class LinkRouteTests : IDisposable
         {
             sessions.Open("peer", user, item).Dispose();
             Assert.Equal(1, sessions.CountForPeer("PEER"));
-            Assert.Equal(1, sessions.CountForViewer("peer", user));
         }
 
         now += TimeSpan.FromSeconds(60);

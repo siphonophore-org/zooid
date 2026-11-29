@@ -11,7 +11,7 @@ globalThis.setTimeout = function () { return 1; };
 globalThis.clearTimeout = function () {};
 globalThis.setInterval = function () { return 1; };
 
-var IDS = ['storageSpaceSection', 'storageSpaceTableContainer', 'storageStatus', 'storageDisabled', 'storageFiltersOnly', 'storageNoServers', 'btnStorageMapLibraries', 'storageContent', 'storageServerPicker',
+var IDS = ['storageStatus', 'storageDisabled', 'storageFiltersOnly', 'storageNoServers', 'btnStorageMapLibraries', 'storageContent', 'storageServerPicker',
     'storageServerContent', 'storageServerOff', 'storageSummary', 'storageLibraryList', 'storageNoLibraries', 'storageItemsSection', 'storageItemsStatus',
     'storageItemsTableContainer', 'storageCacheLine', 'storageCacheMeter', 'storageCacheText', 'storagePoolSection', 'storagePoolOffline', 'storagePoolMonth',
     'storagePoolTableContainer'];
@@ -195,6 +195,43 @@ test('selecting a library opens its editor, and Save writes its Storage to that 
     assert.equal(statusText(opened.view.querySelector('#storageStatus')), 'Storage saved.');
 });
 
+test('the library editor shows Link cache and Always keep only for Link, and the item picker only for a whitelist or blacklist', async function () {
+    var config = { EnableContentSync: true, Servers: [JSON.parse(JSON.stringify(DEN))] };
+    config.Servers[0].LibraryMappings[0].StorageMode = 'Copy';
+    config.Servers[0].LibraryMappings[0].FilterMode = 'AllowAll';
+    var opened = await openPage({ config: config, answer: storageAnswer([]) });
+    opened.view.querySelectorAll('#storageLibraryList .stolon-media-card')[0].click();
+    await settle();
+    var sidecar = opened.page.dom.document.querySelector('.stolon-sidecar');
+    function hiddenUp(el) {
+        for (var at = el; at; at = at.parentNode) if (at.classList && at.classList.contains('stolon-hidden')) return true;
+        return false;
+    }
+    function heading(text) { return all(sidecar, 'h3').find(function (h) { return h.textContent === text; }); }
+    var radios = all(sidecar, 'input').filter(function (input) { return input.type === 'radio'; });
+    function pick(value) {
+        radios.forEach(function (input) { input.checked = input.value === value; });
+        radios.find(function (input) { return input.value === value; }).dispatch('change');
+    }
+    assert.equal(hiddenUp(heading('Link cache')), true);
+    assert.equal(hiddenUp(heading('Always keep')), true);
+    pick('Link');
+    assert.equal(hiddenUp(heading('Link cache')), false);
+    assert.equal(hiddenUp(heading('Always keep')), false);
+    pick('Copy');
+    assert.equal(hiddenUp(heading('Link cache')), true);
+    assert.equal(hiddenUp(heading('Always keep')), true);
+    var mode = all(sidecar, 'select')[0];
+    var pills = sidecar.querySelector('.stolon-pill-group');
+    assert.equal(hiddenUp(pills), true);
+    mode.value = 'Whitelist';
+    mode.dispatch('change');
+    assert.equal(hiddenUp(pills), false);
+    mode.value = 'AllowAll';
+    mode.dispatch('change');
+    assert.equal(hiddenUp(pills), true);
+});
+
 test('the Content table loads the rows of the picked server, and the cache bar shows how much of the link cache is used while a library links', async function () {
     function answer(cache) {
         return function (options) {
@@ -252,32 +289,6 @@ test('cacheMeterSpec splits Cache size into the link cache and the pool cache wh
         total: 1000,
         parts: [{ label: 'Link cache', value: 100 }, { label: 'Pool cache', value: 300 }]
     });
-});
-
-test('the Space section lists every server with its pool space, this server first, and stays hidden while no server has a pool', async function () {
-    function answer(rows) {
-        return function (options) {
-            var url = String(options.url);
-            if (url.indexOf('Zooid/PoolCache/Space') === 0) return Promise.resolve({ Items: rows, TotalCount: rows.length });
-            if (url === 'Zooid/LinkCache') return Promise.resolve({ Enabled: true, UsedBytes: 0, LimitBytes: 4294967296 });
-            if (url === 'Zooid/PoolCache') return Promise.resolve({ Enabled: false });
-            if (url.indexOf('Zooid/Items?') === 0) return Promise.resolve({ Items: [], TotalCount: 0 });
-            return Promise.resolve([]);
-        };
-    }
-    var rows = [
-        { ServerId: 'me', Name: 'Home', IsThisServer: true, IsDepot: false, HasPool: false, UsedBytes: 0, PoolBytes: 0 },
-        { ServerId: 'd', Name: 'Loft', IsThisServer: false, IsDepot: true, HasPool: true, UsedBytes: 1073741824, PoolBytes: 4294967296 }
-    ];
-    var on = await openPage({ config: { EnableContentSync: true, Servers: [DEN] }, answer: answer(rows) });
-    await settle(30);
-    assert.equal(hidden(on.view, 'storageSpaceSection'), false);
-    var storage = await loadScript('zooid_storage.js');
-    assert.equal(storage.spaceLine(rows[1], t, function (b) { return (b / 1073741824) + ' GB'; }), '1 GB of 4 GB used');
-    assert.equal(storage.spaceLine(rows[0], t, String), 'No pool cache');
-    var none = await openPage({ config: { EnableContentSync: true, Servers: [DEN] }, answer: answer([rows[0]]) });
-    await settle(30);
-    assert.equal(hidden(none.view, 'storageSpaceSection'), true);
 });
 
 test('poolMonthText says what moved this month, against Monthly data when there is one', async function () {

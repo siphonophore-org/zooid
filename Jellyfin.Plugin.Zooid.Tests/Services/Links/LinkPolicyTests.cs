@@ -337,28 +337,6 @@ public sealed class LinkPolicyTests : IDisposable
         }
     }
 
-    /// <summary>
-    /// A viewer at the connection's per viewer limit is refused a new stream, while another viewer is not.
-    /// True: one person on the linking server cannot take every stream the connection is allowed.
-    /// False: the limit would hold for nobody, or stop every viewer once one reached it.
-    /// </summary>
-    /// <param name="viewer">The viewer asking.</param>
-    /// <param name="allowed">Whether the stream is allowed.</param>
-    [Theory]
-    [InlineData(Viewer, false)]
-    [InlineData("another-viewer", true)]
-    public void Check_ViewerStreamLimit_HoldsEachViewer(string viewer, bool allowed)
-    {
-        var peer = Peer();
-        peer.LinkMaxStreamsPerViewer = 1;
-        using var running = _sessions.Open(peer.Key, Viewer, Guid.NewGuid());
-
-        var verdict = Policy().Check(peer, _movie.Id, viewer, probe: false);
-
-        Assert.Equal(allowed, verdict.Allowed);
-        Assert.Equal(allowed ? null : "the source allows each viewer 1 stream at once and all are in use", verdict.Reason);
-    }
-
     private LinkVerdict Check() => Policy().Check(Peer(), _movie.Id, Viewer, probe: false);
 
     private SourceServer Peer() => new()

@@ -161,12 +161,11 @@ public class LinkFuzzTests
                 {
                     Prune();
                     var maxPeer = random.Next(0, 4);
-                    var maxViewer = random.Next(0, 3);
                     var active = model.ContainsKey(key);
                     var allowed = active
-                        || ((maxPeer == 0 || model.Keys.Count(k => k.Item1 == key.Item1) < maxPeer)
-                            && (maxViewer == 0 || model.Keys.Count(k => k.Item1 == key.Item1 && k.Item2 == key.Item2) < maxViewer));
-                    var handle = sessions.TryOpen(key.Item1, key.Item2, key.Item3, maxPeer, maxViewer);
+                        || maxPeer == 0
+                        || model.Keys.Count(k => k.Item1 == key.Item1) < maxPeer;
+                    var handle = sessions.TryOpen(key.Item1, key.Item2, key.Item3, maxPeer);
                     Assert.Equal(allowed, handle is not null);
                     if (handle is not null)
                     {
@@ -181,7 +180,6 @@ public class LinkFuzzTests
                 {
                     Prune();
                     Assert.Equal(model.Keys.Count(k => k.Item1 == key.Item1), sessions.CountForPeer(key.Item1));
-                    Assert.Equal(model.Keys.Count(k => k.Item1 == key.Item1 && k.Item2 == key.Item2), sessions.CountForViewer(key.Item1, key.Item2));
                     Assert.Equal(model.ContainsKey(key), sessions.IsActive(key.Item1, key.Item2, key.Item3));
                     break;
                 }

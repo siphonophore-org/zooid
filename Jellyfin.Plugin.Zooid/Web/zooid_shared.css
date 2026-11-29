@@ -587,3 +587,25 @@ div:not(.zooid-form-row) + .zooid-form-row {
 /* Example: <div class="zooid-mapping-cards"><div class="stolon-repeater">...<div data-key="SourceFolders">...</div></div></div> */
 .zooid-mapping-cards [data-key="SourceFolders"],
 .zooid-mapping-cards [data-key="LocalFolders"] { grid-column: 1 / -1; }
+
+/* zooid-space-grid */
+/* The Space section on Statistics, one panel per server, each with its pool space pie */
+/* Example: <div class="zooid-space-grid"><div class="stolon-panel zooid-space-panel"><div class="stolon-panel-header zooid-space-head"><span class="zooid-space-name">Loft</span><span class="stolon-badge stolon-teal">Depot</span></div><div class="stolon-panel-body"></div></div></div> */
+.zooid-space-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(18em, 1fr));
+    gap: var(--stolon-gap-wide);
+}
+.zooid-space-head {
+    display: flex;
+    align-items: center;
+    gap: var(--stolon-gap-narrow);
+    min-width: 0;
+}
+.zooid-space-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}

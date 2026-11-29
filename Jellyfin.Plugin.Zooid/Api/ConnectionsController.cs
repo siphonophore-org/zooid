@@ -317,17 +317,17 @@ public class ConnectionsController : ControllerBase
     }
 
     /// <summary>
-    /// Cuts a connection and removes its rows, hints, and links. Copies and pool files stay.
+    /// Disconnects a connection and removes its rows, hints, and links. Copies and pool files stay.
     /// </summary>
     /// <param name="serverId">The other server's ID.</param>
     /// <returns>204, or 404 when there is no such connection.</returns>
-    [HttpPost("{serverId}/Cut")]
+    [HttpPost("{serverId}/Disconnect")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public ActionResult Cut(string serverId) => CutAndForget(serverId) ? NoContent() : NotFound();
+    public ActionResult Disconnect(string serverId) => DisconnectAndForget(serverId) ? NoContent() : NotFound();
 
     /// <summary>
-    /// Blocks or unblocks a server ID. Blocking also cuts the connection.
+    /// Blocks or unblocks a server ID. Blocking also disconnects it.
     /// </summary>
     /// <param name="serverId">The server ID.</param>
     /// <param name="blocked">Whether to block or unblock it.</param>
@@ -356,7 +356,7 @@ public class ConnectionsController : ControllerBase
 
         if (blocked)
         {
-            CutAndForget(serverId);
+            DisconnectAndForget(serverId);
             _store.Update(s => s.Pending.RemoveAll(p => p.ServerId == serverId));
         }
 
@@ -376,9 +376,9 @@ public class ConnectionsController : ControllerBase
         return Ok(new ConnectResult(200, ServerIds.Fingerprint(PublicIdentity.Of(made).ServerId)));
     }
 
-    private bool CutAndForget(string serverId)
+    private bool DisconnectAndForget(string serverId)
     {
-        var gone = _book.Cut(serverId);
+        var gone = _book.Disconnect(serverId);
         if (gone is null)
         {
             return false;

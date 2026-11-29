@@ -138,11 +138,6 @@ public sealed class LinkPolicy
             {
                 return LinkVerdict.Refuse($"the source allows {ActivityText.Count(peer.LinkMaxStreams, "link stream")} at once and all are in use");
             }
-
-            if (peer.LinkMaxStreamsPerViewer > 0 && _sessions.CountForViewer(peer.Key, viewerId) >= peer.LinkMaxStreamsPerViewer)
-            {
-                return LinkVerdict.Refuse($"the source allows each viewer {ActivityText.Count(peer.LinkMaxStreamsPerViewer, "stream")} at once and all are in use");
-            }
         }
 
         return new LinkVerdict(true, null, item, viewerId);

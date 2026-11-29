@@ -555,7 +555,6 @@ public class PluginConfiguration : BasePluginConfiguration
         {
             server.LinkMaxStreams = Math.Clamp(server.LinkMaxStreams, 0, 1000);
             server.LinkTakeMaxStreams = Math.Clamp(server.LinkTakeMaxStreams, 0, 1000);
-            server.LinkMaxStreamsPerViewer = Math.Clamp(server.LinkMaxStreamsPerViewer, 0, 1000);
             server.LinkStreamSpeedMbps = Math.Clamp(server.LinkStreamSpeedMbps, 0, 100_000);
             server.LinkScheduledStreamSpeedMbps = Math.Clamp(server.LinkScheduledStreamSpeedMbps, 0, 100_000);
         }

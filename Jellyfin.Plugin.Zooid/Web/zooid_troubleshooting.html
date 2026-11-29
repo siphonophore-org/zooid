@@ -1,5 +1,5 @@
 <!-- zooid_troubleshooting.html -->
-<!-- The Troubleshooting tool: resets that forget Zooid's tracking, one table at a time or all at once, and a new identity. -->
+<!-- The Troubleshooting tool: a new identity, and resets that forget Zooid's tracking, one table at a time or all at once. -->
 
 <div id="ZooidTroubleshootingPage" data-role="page" class="page type-interior pluginConfigurationPage"
      data-require="emby-button"
@@ -11,8 +11,23 @@
 
                     <div id="resetStatus" class="stolon-status-text" role="status"></div>
 
-                    <!-- Individual table resets -->
-                    <h3 class="stolon-subsection-title" data-str="HeaderResetIndividualTables">Reset individual tables</h3>
+                    <!-- New identity -->
+                    <h3 class="stolon-subsection-title" data-str="HeaderIdentity">Identity</h3>
+                    <div class="stolon-reset-group">
+                        <div class="stolon-reset-row">
+                            <span class="stolon-collapsible-tile" aria-hidden="true"><span class="material-icons">fingerprint</span></span>
+                            <div class="stolon-reset-info">
+                                <div data-str="TitleRenewIdentity">Make a new identity</div>
+                                <div class="fieldDescription" data-str="HelpRenewIdentity">Every connection must accept this server again by hand.</div>
+                            </div>
+                            <button is="emby-button" type="button" id="btnRenewIdentity" class="raised stolon-button stolon-destructive stolon-small">
+                                <span data-str="ButtonRenew">Renew</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Table resets -->
+                    <h3 class="stolon-subsection-title" data-str="HeaderResetTables">Reset tables</h3>
                     <div class="stolon-reset-group">
                         <div class="stolon-reset-row">
                             <span class="stolon-collapsible-tile" aria-hidden="true"><span class="material-icons">video_library</span></span>
@@ -46,23 +61,8 @@
                         </div>
                     </div>
 
-                    <!-- New identity -->
-                    <h3 class="stolon-subsection-title" data-str="HeaderIdentity">Identity</h3>
-                    <div class="stolon-reset-group">
-                        <div class="stolon-reset-row">
-                            <span class="stolon-collapsible-tile" aria-hidden="true"><span class="material-icons">fingerprint</span></span>
-                            <div class="stolon-reset-info">
-                                <div data-str="TitleRenewIdentity">Make a new identity</div>
-                                <div class="fieldDescription" data-str="HelpRenewIdentity">Every connection must accept this server again by hand.</div>
-                            </div>
-                            <button is="emby-button" type="button" id="btnRenewIdentity" class="raised stolon-button stolon-destructive stolon-small">
-                                <span data-str="ButtonRenew">Renew</span>
-                            </button>
-                        </div>
-                    </div>
-
                     <!-- Full database reset -->
-                    <h3 class="stolon-subsection-title" data-str="HeaderResetEntireDatabase">Reset entire database</h3>
+                    <h3 class="stolon-subsection-title" data-str="HeaderResetDatabase">Reset database</h3>
                     <div class="stolon-reset-group">
                         <div class="stolon-reset-row stolon-reset-row-nuclear">
                             <span class="stolon-collapsible-tile stolon-red" aria-hidden="true"><span class="material-icons">delete_forever</span></span>

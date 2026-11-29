@@ -60,7 +60,7 @@ public sealed class LinkConcurrencyTests : IDisposable
                 start.SignalAndWait();
                 for (var i = 0; i < 1500; i++)
                 {
-                    using var handle = sessions.TryOpen("peer", users[random.Next(users.Length)], items[random.Next(items.Length)], maxForPeer: 5, maxForViewer: 0);
+                    using var handle = sessions.TryOpen("peer", users[random.Next(users.Length)], items[random.Next(items.Length)], maxForPeer: 5);
                     if (handle is null)
                     {
                         Thread.Yield();

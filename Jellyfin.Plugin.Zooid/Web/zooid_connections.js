@@ -796,14 +796,14 @@ export default function (view) {
     // Asks first, then cuts a connection. The server forgets its rows.
     function cut(server, close) {
         var name = shared.serverDisplayName(server);
-        zooidModule.confirmDialog(tr('ConfirmCutDetail'), { title: format('TitleCut', name), confirmText: tr('Disconnect'), destructive: true }).then(function (confirmed) {
+        zooidModule.confirmDialog(tr('ConfirmDisconnectDetail'), { title: format('TitleDisconnect', name), confirmText: tr('Disconnect'), destructive: true }).then(function (confirmed) {
             if (!confirmed) return;
-            return apiRequest('Connections/' + encodeURIComponent(server.Identity.ServerId) + '/Cut', 'POST').then(function () {
+            return apiRequest('Connections/' + encodeURIComponent(server.Identity.ServerId) + '/Disconnect', 'POST').then(function () {
                 close();
-                shared.setStatus('connectionsStatus', format('ToastCut', name), false);
+                shared.setStatus('connectionsStatus', format('ToastDisconnected', name), false);
                 return load();
             }, function () {
-                shared.setStatus('connectionsStatus', tr('ErrorCut'), true, { timeout: 10000 });
+                shared.setStatus('connectionsStatus', tr('ErrorDisconnect'), true, { timeout: 10000 });
             });
         });
     }
@@ -913,14 +913,19 @@ export default function (view) {
         var linking = editorSection(body, tr('HeaderLinking'), 'link', false);
         var allowLinking = zooidModule.createCheckboxField({ label: tr('LabelAllowLinking'), help: tr('HelpAllowLinking'), checked: server.AllowLinking === true });
         linking.content.appendChild(allowLinking.element);
-        var limits = make('div', 'stolon-indent stolon-stack');
+        // What only a link uses, shown while linking is allowed.
+        var linkOnly = make('div', 'stolon-indent stolon-stack');
+        linking.content.appendChild(linkOnly);
+        // The limits, which a holder also holds its pool files to.
+        var limits = make('div', 'stolon-stack');
+        limits.appendChild(make('h3', 'stolon-subsection-title', null, tr('HeaderLimits')));
         if (holder) limits.appendChild(help(tr('HelpLimitsCoverPool')));
         var maxStreams = zooidModule.createInputField({ label: tr('LabelLinkStreamsAtOnce'), help: tr('HelpLinkMaxStreams'), type: 'number', min: 0, max: 1000, value: String(server.LinkMaxStreams || 0) });
-        var perViewer = zooidModule.createInputField({ label: tr('LabelLinkStreamsPerViewer'), help: tr('HelpLinkStreamsPerViewer'), type: 'number', min: 0, max: 1000, value: String(server.LinkMaxStreamsPerViewer || 0) });
         var honor = zooidModule.createCheckboxField({ label: tr('LabelHonorBitrateLimit'), help: tr('HelpHonorBitrateLimit'), checked: server.LinkHonorBitrateLimit === true });
         var speed = zooidModule.createInputField({ label: tr('LabelLinkSpeed'), help: tr('HelpLinkSpeed'), type: 'number', min: 0, max: 100000, value: String(server.LinkStreamSpeedMbps || 0) });
         var scheduled = zooidModule.createInputField({ label: tr('LabelScheduledLinkSpeed'), help: tr('HelpScheduledLinkSpeed'), type: 'number', min: 0, max: 100000, value: String(server.LinkScheduledStreamSpeedMbps || 0) });
-        [maxStreams, perViewer, honor, speed, scheduled].forEach(function (f) { limits.appendChild(f.element); });
+        linkOnly.appendChild(honor.element);
+        [maxStreams, speed, scheduled].forEach(function (f) { limits.appendChild(f.element); });
         linking.content.appendChild(limits);
         allowLinking.input.addEventListener('change', reflectLinking);
 
@@ -1077,10 +1082,12 @@ export default function (view) {
         }
 
         // reflectLinking
-        // Shows the limits while linking is allowed, and always on a holder.
+        // Shows what only a link uses while linking is allowed, and the limits then too, or always on a holder.
         function reflectLinking() {
             var pull = (direction.get() || 'Pull') === 'Pull';
-            limits.classList.toggle('stolon-hidden', !holder && (pull || !allowLinking.getValue()));
+            var links = !pull && allowLinking.getValue();
+            linkOnly.classList.toggle('stolon-hidden', !links);
+            limits.classList.toggle('stolon-hidden', !links && !holder);
         }
 
         // End the connection: what the two buttons at the bottom do.
@@ -1116,7 +1123,6 @@ export default function (view) {
                     OfferedLibraryIds: offerDefault.getValue() ? (config.DefaultOfferedLibraryIds || []) : offered.getValue(),
                     AllowLinking: allowLinking.getValue(),
                     LinkMaxStreams: count(maxStreams),
-                    LinkMaxStreamsPerViewer: count(perViewer),
                     LinkHonorBitrateLimit: honor.getValue(),
                     LinkStreamSpeedMbps: count(speed),
                     LinkScheduledStreamSpeedMbps: count(scheduled),

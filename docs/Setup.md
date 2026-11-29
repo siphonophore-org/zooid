@@ -115,9 +115,9 @@ While a connection may link to this one, the page also charts **Link streams**. 
 
 **Troubleshooting** holds resets that forget Zooid's tracking. Media is untouched.
 
-* **Reset individual tables** has a **Reset** for each of **Content sync**, **Metadata sync**, and **People sync**. A table's tile keeps the accent color while the table holds tracking, with a badge before its **Reset** that counts its records, and turns gray with no badge while it is empty.
 * **Identity** has **Renew**, which gives this server new keys and a new server ID. Every connection must then accept this server again by hand.
-* **Reset entire database** has **Reset all**, which forgets the tracking of every sync type.
+* **Reset tables** has a **Reset** for each of **Content sync**, **Metadata sync**, and **People sync**. A table's tile keeps the accent color while the table holds tracking, with a badge before its **Reset** that counts its records, and turns gray with no badge while it is empty.
+* **Reset database** has **Reset all**, which forgets the tracking of every sync type.
 
 Each one asks first in a dialog that names what it resets, and none can be undone. After a reset, the next scan starts over.
 

@@ -83,10 +83,10 @@ public sealed class ConnectionBookTests : IDisposable
         var entry = a.Book.Accept(PublicIdentity.Of(b.Identity.Get()), "b", ServerRole.Server, Array.Empty<string>(), false);
         a.Config.Configuration.ManagerServerId = b.ServerId;
 
-        var gone = a.Book.Cut(b.ServerId);
+        var gone = a.Book.Disconnect(b.ServerId);
 
         Assert.Equal(entry.Key, gone?.Key);
         Assert.Empty(a.Config.Configuration.ManagerServerId);
-        Assert.Null(a.Book.Cut(b.ServerId));
+        Assert.Null(a.Book.Disconnect(b.ServerId));
     }
 }

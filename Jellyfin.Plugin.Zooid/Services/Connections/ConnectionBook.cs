@@ -24,7 +24,7 @@ public sealed class ConnectionBook
     /// Initializes a new instance of the <see cref="ConnectionBook"/> class.
     /// </summary>
     /// <param name="config">Reads and saves the plugin configuration.</param>
-    /// <param name="keys">Forgets a cut connection's keys.</param>
+    /// <param name="keys">Forgets a disconnected connection's keys.</param>
     /// <param name="logger">Writes log entries.</param>
     public ConnectionBook(IPluginConfigurationManager config, PairKeyCache keys, ILogger<ConnectionBook> logger)
     {
@@ -114,8 +114,8 @@ public sealed class ConnectionBook
     /// Cuts a connection. Copies and pool files stay, since they belong to this server.
     /// </summary>
     /// <param name="serverId">The other server's ID.</param>
-    /// <returns>The cut connection's entry, or null when there was none.</returns>
-    public SourceServer? Cut(string serverId)
+    /// <returns>The disconnected connection's entry, or null when there was none.</returns>
+    public SourceServer? Disconnect(string serverId)
     {
         SourceServer? removed;
         lock (ConfigurationSaveLock.Sync)

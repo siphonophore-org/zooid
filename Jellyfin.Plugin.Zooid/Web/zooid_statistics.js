@@ -1,5 +1,5 @@
 // zooid_statistics.js
-// What the last scans of each sync type found, as one chart per sync type that is on, and the link
+// What the last scans of each sync type found, as one chart per sync type that is on, each server's pool space, and the link
 // streams this server started for each server that links to it on each of the last thirty days. The page only reads.
 
 import * as zooidModule from './configurationpage?name=zooid_shared.js';
@@ -142,9 +142,41 @@ export function streamChartData(linkStreams, t) {
     };
 }
 
+// spaceSlices
+// The two slices of one server's pool space pie: what its pool cache holds and what is free.
+//
+// Inputs
+// row [object]: A row of PoolCache/Space.
+// t [object]: The strings.
+//
+// Output
+// [object[]]: Used and Free, or none while the server has no pool cache.
+export function spaceSlices(row, t) {
+    if (!row || !row.HasPool) return [];
+    var used = Math.max(0, row.UsedBytes || 0);
+    var free = Math.max(0, (row.PoolBytes || 0) - used);
+    return [
+        { label: t.tr('LabelUsed'), value: used, color: 'blue' },
+        { label: t.tr('LabelFree'), value: free, color: 'gray' }
+    ];
+}
+
+// spacePercent
+// How much of one server's pool space is used, as a whole percent.
+//
+// Inputs
+// row [object]: A row of PoolCache/Space.
+//
+// Output
+// [string]: Such as 25%, or an empty string while the server has no pool cache.
+export function spacePercent(row) {
+    if (!row || !row.HasPool || !(row.PoolBytes > 0)) return '';
+    return Math.min(100, Math.round(((row.UsedBytes || 0) / row.PoolBytes) * 100)) + '%';
+}
+
 // zooid_statistics
-// Builds the Statistics page. Each time the page shows, it reads the Statistics route and draws one
-// section for each sync type that is on.
+// Builds the Statistics page. Each time the page shows, it reads the Statistics route and every server's pool
+// space, and draws a section for each.
 //
 // Inputs
 // view [HTMLElement]: The page the dashboard passes to the controller.
@@ -336,15 +368,79 @@ export default function (view) {
         });
     }
 
+    // addSpace
+    // Adds the Space section: a pie for this server and one for each connection, of its pool space as each last
+    // answered. The section shows only while at least one server has a pool cache.
+    //
+    // Inputs
+    // rows [object[]]: The rows of PoolCache/Space, this server first.
+    function addSpace(rows) {
+        var t = made.shared.t;
+        if (!rows.some(function (row) { return row.HasPool; })) return;
+        var content = addSection(t.tr('HeaderSpace'));
+        var note = document.createElement('div');
+        note.className = 'fieldDescription';
+        note.textContent = t.tr('HelpSpace');
+        content.appendChild(note);
+        var grid = document.createElement('div');
+        grid.className = 'zooid-space-grid';
+        content.appendChild(grid);
+        rows.forEach(function (row) {
+            var panel = document.createElement('div');
+            panel.className = 'stolon-panel zooid-space-panel';
+            var head = document.createElement('div');
+            head.className = 'stolon-panel-header zooid-space-head';
+            var name = document.createElement('span');
+            name.className = 'zooid-space-name';
+            name.textContent = row.Name || '';
+            name.title = row.Name || '';
+            head.appendChild(name);
+            if (row.IsThisServer) head.appendChild(spaceBadge('gray', t.tr('HeaderThisServer')));
+            if (row.IsDepot) head.appendChild(spaceBadge('teal', t.tr('RoleDepot')));
+            var body = document.createElement('div');
+            body.className = 'stolon-panel-body';
+            panel.appendChild(head);
+            panel.appendChild(body);
+            grid.appendChild(panel);
+            addChart(body, zooidModule.createPieChart({
+                slices: spaceSlices(row, t),
+                label: t.format('ChartSpaceLabel', row.Name || ''),
+                donut: true,
+                size: 'small',
+                centerText: spacePercent(row),
+                centerLabel: t.tr('LabelUsed'),
+                format: made.shared.formatSize,
+                emptyText: t.tr('SpaceNoPool')
+            }));
+        });
+    }
+
+    // spaceBadge
+    // A badge for a Space panel's heading.
+    //
+    // Inputs
+    // color [string]: The badge's color name.
+    // text [string]: The badge's text.
+    //
+    // Output
+    // [HTMLElement]: The badge.
+    function spaceBadge(color, text) {
+        var badge = document.createElement('span');
+        badge.className = 'stolon-badge stolon-' + color;
+        badge.textContent = text;
+        return badge;
+    }
+
     // drawStatistics
-    // Draws the Usage section while content sync is on, then one section for each sync type the route answered with.
+    // Draws the Usage section while content sync is on, the Space section while any server has a pool cache, then one section for each sync type the route answered with.
     // The link streams go under Content, or in a section of their own on a server that has content sync off and
     // still serves links. The page's
     // description shows only while a sync type is on, since the Link streams section describes itself.
     //
     // Inputs
     // statistics [object]: The route's answer, with Types and LinkStreams.
-    function drawStatistics(statistics) {
+    // space [object[]]: The rows of PoolCache/Space.
+    function drawStatistics(statistics, space) {
         clearCharts();
         var types = (statistics && statistics.Types) || [];
         var linkStreams = statistics && statistics.LinkStreams;
@@ -352,6 +448,7 @@ export default function (view) {
         setVisible('statisticsIntro', types.length > 0);
         setVisible('statisticsDisabled', types.length === 0 && !linkStreams);
         if (statistics && statistics.Files && statistics.Files.length) addUsage(statistics.Files);
+        addSpace(space || []);
         types.forEach(function (type) {
             var title = TYPE_TITLES[type.Key] ? made.shared.t.tr(TYPE_TITLES[type.Key]) : type.Key;
             var content = addSection(title);
@@ -369,11 +466,15 @@ export default function (view) {
     }
 
     // loadStatistics
-    // Reads the Statistics route and draws it. A failed read says so and leaves the page empty.
+    // Reads the Statistics route and the pool space of every server, and draws them. A failed Statistics read says
+    // so and leaves the page empty. A failed space read leaves out the Space section.
     function loadStatistics() {
         var status = getEl('statisticsStatus');
         if (status) status.textContent = '';
-        apiRequest('Statistics', 'GET').then(drawStatistics).catch(function () {
+        var space = apiRequest('PoolCache/Space?take=200', 'GET')
+            .then(function (page) { return (page && page.Items) || []; })
+            .catch(function () { return []; });
+        Promise.all([apiRequest('Statistics', 'GET'), space]).then(function (both) { drawStatistics(both[0], both[1]); }).catch(function () {
             clearCharts();
             setVisible('statisticsIntro', false);
             setVisible('statisticsDisabled', false);

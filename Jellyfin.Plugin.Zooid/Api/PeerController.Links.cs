@@ -74,7 +74,7 @@ public partial class PeerController
         if (verdict.ViewerId is { } viewer && !fill && !head)
         {
             // The limits are checked again under the lock that opens the stream.
-            var handle = sessions.TryOpen(peer.Key, viewer, verdict.Item.Id, peer.LinkMaxStreams, peer.LinkMaxStreamsPerViewer, out var started);
+            var handle = sessions.TryOpen(peer.Key, viewer, verdict.Item.Id, peer.LinkMaxStreams, out var started);
             if (handle is null)
             {
                 return StatusCode(StatusCodes.Status403Forbidden, "the source's link stream limit is reached");

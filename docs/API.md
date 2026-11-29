@@ -1161,9 +1161,9 @@ Introduces one connection to another. It calls `POST /zooid/connect/introduceask
 | :--- | :--- |
 | `200` | The outcome. `Status` is `200` with the outcome in `Message`, including when a server refused, `502` when a server cannot be reached, and `400` with the reason when either server is not a connection, both are the same, or the ticket does not check out |
 
-### POST /zooid/connections/{serverid}/cut
+### POST /zooid/connections/{serverid}/disconnect
 
-Cuts a connection and deletes every sync row, queued hint, and link that came from it, in both directions. Copies and pool files stay. A link is deleted only when it lies inside a library folder. A cut manager leaves this server with no manager.
+Disconnects a connection and deletes every sync row, queued hint, and link that came from it, in both directions. Copies and pool files stay. A link is deleted only when it lies inside a library folder. A disconnected manager leaves this server with no manager.
 
 | Status | Meaning |
 | :--- | :--- |
@@ -1172,7 +1172,7 @@ Cuts a connection and deletes every sync row, queued hint, and link that came fr
 
 ### POST /zooid/connections/{serverid}/block?blocked={bool}
 
-Blocks a server ID, or unblocks it with `blocked=false`. Blocking also cuts the connection and drops anything from that server that waits here. A blocked server is refused on every signed route, on `Join`, and on `TicketJoin`.
+Blocks a server ID, or unblocks it with `blocked=false`. Blocking also disconnects it and drops anything from that server that waits here. A blocked server is refused on every signed route, on `Join`, and on `TicketJoin`.
 
 | Status | Meaning |
 | :--- | :--- |

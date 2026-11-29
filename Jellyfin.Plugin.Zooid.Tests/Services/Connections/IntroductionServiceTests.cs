@@ -93,7 +93,7 @@ public sealed class IntroductionServiceTests : IDisposable
         await b.Introductions.AgreeAsync(c.ServerId, a.ServerId, CancellationToken.None);
         var pending = c.Store.Load().Pending.Single(p => p.Kind == PendingKind.Introduction);
         await c.Introductions.AcceptIntroductionAsync(b.ServerId, CancellationToken.None);
-        b.Book.Cut(c.ServerId);
+        b.Book.Disconnect(c.ServerId);
         c.Store.Update(s => s.Pending.Add(pending));
 
         var again = await c.Introductions.AcceptIntroductionAsync(b.ServerId, CancellationToken.None);
@@ -117,7 +117,7 @@ public sealed class IntroductionServiceTests : IDisposable
         Assert.Single(b.Store.Load().UsedTickets);
 
         _network.Clock.Advance(System.TimeSpan.FromDays(30));
-        b.Book.Cut(c.ServerId);
+        b.Book.Disconnect(c.ServerId);
         await a.Introductions.IntroduceAsync(b.ServerId, c.ServerId, CancellationToken.None);
         await b.Introductions.AgreeAsync(c.ServerId, a.ServerId, CancellationToken.None);
         await c.Introductions.AcceptIntroductionAsync(b.ServerId, CancellationToken.None);

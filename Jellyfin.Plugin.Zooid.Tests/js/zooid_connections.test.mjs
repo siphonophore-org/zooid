@@ -160,6 +160,17 @@ function field(root, label) {
     return container ? container.querySelector('input, select') : null;
 }
 
+// hiddenUp
+// Whether an element or any element around it is hidden.
+function hiddenUp(el) {
+    for (var at = el; at; at = at.parentNode) {
+        if (at.classList && at.classList.contains('stolon-hidden')) return true;
+        if (at.style && at.style.display === 'none') return true;
+        if (at.hidden === true) return true;
+    }
+    return false;
+}
+
 // type
 // Sets an input's value and raises its input and change events.
 function type(input, value) {
@@ -333,22 +344,42 @@ test('blocking a connection asks first and blocks its server, and a blocked row 
     assert.equal(sent(opened, 'POST', 'Zooid/Connections/' + ATTIC_ID + '/Block?blocked=false').length, 1);
 });
 
-test('a Pull connection hides linking, and on a holder shows the stream limits with a per viewer limit that saves', async function () {
+test('a Pull connection hides linking, and on a holder shows Limits with the link only fields hidden', async function () {
     var plain = await openPage();
     var den = await openEditor(plain, 'Den');
     assert.equal(field(den, 'Link streams at once').closest('.stolon-collapsible-section').classList.contains('stolon-hidden'), true);
 
     var opened = await openPage({ edit: function (c) { c.PoolSharePercent = 50; c.LinkCacheSizing = 'All'; } });
     var editor = await openEditor(opened, 'Den');
-    var limits = field(editor, 'Streams per viewer');
-    assert.equal(limits.closest('.stolon-collapsible-section').classList.contains('stolon-hidden'), false);
-    assert.equal(limits.closest('.stolon-indent').classList.contains('stolon-hidden'), false);
-    assert.match(editor.textContent, /pool files it sends that server/);
-    type(limits, '2');
+    var streams = field(editor, 'Link streams at once');
+    assert.equal(streams.closest('.stolon-collapsible-section').classList.contains('stolon-hidden'), false);
+    assert.equal(hiddenUp(streams), false);
+    assert.equal(hiddenUp(field(editor, 'Honor remote bitrate limits')), true);
+    assert.match(editor.textContent, /pool files this server sends that server/);
+    type(streams, '2');
     button(editor, 'Save').click();
     await settle(30);
     var saved = opened.saves[opened.saves.length - 1].Servers.find(function (s) { return s.Key === 'den'; });
-    assert.equal(saved.LinkMaxStreamsPerViewer, 2);
+    assert.equal(saved.LinkMaxStreams, 2);
+    assert.equal('LinkMaxStreamsPerViewer' in saved, false);
+});
+
+test('Allow linking shows Honor remote bitrate limits and Limits while it is on, and hides them while it is off', async function () {
+    var opened = await openPage();
+    var loft = await openEditor(opened, 'Loft');
+    var allow = field(loft, 'Allow linking');
+    var honor = field(loft, 'Honor remote bitrate limits');
+    var streams = field(loft, 'Link streams at once');
+    assert.equal(allow.checked, false);
+    assert.equal(hiddenUp(honor), true);
+    assert.equal(hiddenUp(streams), true);
+    type(allow, true);
+    assert.equal(hiddenUp(honor), false);
+    assert.equal(hiddenUp(streams), false);
+    type(allow, false);
+    assert.equal(hiddenUp(honor), true);
+    assert.equal(hiddenUp(streams), true);
+    assert.equal(field(loft, 'Streams per viewer'), null);
 });
 
 test('editing a connection saves its settings and its library mappings, leaving the Storage page fields alone', async function () {
@@ -479,6 +510,20 @@ test('a mapping card shows its local folders, the main one first and then each s
     assert.deepEqual(mapping.SplitRootPaths, ['/mnt/disk2/films']);
 });
 
+test('Split rule shows on a mapping card only while it has more than one local folder', async function () {
+    var opened = await openPage({ edit: function (c) { var m = c.Servers[0].LibraryMappings[0]; m.LocalRootPath = '/media/films'; m.SplitRootPaths = ['/mnt/disk2/films']; } });
+    var editor = await openEditor(opened, 'Den');
+    await settle(30);
+    var split = field(editor, 'Split rule');
+    assert.ok(split, 'the card has a Split rule');
+    assert.equal(hiddenUp(split), false);
+    var one = await openPage();
+    var plain = await openEditor(one, 'Den');
+    await settle(30);
+    var none = field(plain, 'Split rule');
+    assert.ok(!none || hiddenUp(none), 'one local folder hides Split rule');
+});
+
 test('disconnecting asks first, then cuts the connection, and the editor says what Disconnect and Block do', async function () {
     var opened = await openPage();
     var editor = await openEditor(opened, 'Den');
@@ -488,12 +533,12 @@ test('disconnecting asks first, then cuts the connection, and the editor says wh
     await settle(30);
     assert.equal(confirmLast(opened.page.dom, 'Cancel'), true);
     await settle(30);
-    assert.equal(sent(opened, 'POST', 'Zooid/Connections/' + DEN_ID + '/Cut').length, 0);
+    assert.equal(sent(opened, 'POST', 'Zooid/Connections/' + DEN_ID + '/Disconnect').length, 0);
     button(editor, 'Disconnect').click();
     await settle(30);
     assert.equal(confirmLast(opened.page.dom, 'Disconnect'), true);
     await settle(30);
-    assert.equal(sent(opened, 'POST', 'Zooid/Connections/' + DEN_ID + '/Cut').length, 1);
+    assert.equal(sent(opened, 'POST', 'Zooid/Connections/' + DEN_ID + '/Disconnect').length, 1);
     assert.equal(statusText(opened.view.querySelector('#connectionsStatus')), 'Disconnected from Den.');
 });
 

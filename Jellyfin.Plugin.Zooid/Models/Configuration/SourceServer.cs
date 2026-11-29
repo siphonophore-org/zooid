@@ -52,9 +52,6 @@ public class SourceServer
     /// </summary>
     public int LinkTakeMaxStreams { get; set; }
 
-    /// <summary>Gets or sets the most link streams one viewer on that server may hold at once, or 0 for no limit.</summary>
-    public int LinkMaxStreamsPerViewer { get; set; }
-
     /// <summary>
     /// Gets or sets a value indicating whether a file above the Plays as user's remote bitrate limit is refused,
     /// since a link streams the file as it is.

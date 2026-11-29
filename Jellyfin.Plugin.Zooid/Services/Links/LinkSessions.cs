@@ -101,22 +101,20 @@ public sealed class LinkSessions
     /// <param name="viewerId">The opaque ID of the viewer streaming.</param>
     /// <param name="itemId">The item streamed.</param>
     /// <param name="maxForPeer">The calling server's limit, or 0 for none.</param>
-    /// <param name="maxForViewer">The limit for one viewer on that server, or 0 for none.</param>
     /// <returns>The handle, or null.</returns>
-    public IDisposable? TryOpen(string peerKey, string viewerId, Guid itemId, int maxForPeer, int maxForViewer)
-        => TryOpen(peerKey, viewerId, itemId, maxForPeer, maxForViewer, out _);
+    public IDisposable? TryOpen(string peerKey, string viewerId, Guid itemId, int maxForPeer)
+        => TryOpen(peerKey, viewerId, itemId, maxForPeer, out _);
 
     /// <summary>
-    /// Opens a request for a stream as <see cref="TryOpen(string, string, Guid, int, int)"/> does, and says whether it began a new stream.
+    /// Opens a request for a stream as <see cref="TryOpen(string, string, Guid, int)"/> does, and says whether it began a new stream.
     /// </summary>
     /// <param name="peerKey">The calling server's entry key.</param>
     /// <param name="viewerId">The opaque ID of the viewer streaming.</param>
     /// <param name="itemId">The item streamed.</param>
     /// <param name="maxForPeer">The calling server's limit, or 0 for none.</param>
-    /// <param name="maxForViewer">The limit for one viewer on that server, or 0 for none.</param>
     /// <param name="started">Whether this request began a stream that was not already running.</param>
     /// <returns>The handle, or null.</returns>
-    public IDisposable? TryOpen(string peerKey, string viewerId, Guid itemId, int maxForPeer, int maxForViewer, out bool started)
+    public IDisposable? TryOpen(string peerKey, string viewerId, Guid itemId, int maxForPeer, out bool started)
     {
         ArgumentNullException.ThrowIfNull(peerKey);
         ArgumentNullException.ThrowIfNull(viewerId);
@@ -126,8 +124,8 @@ public sealed class LinkSessions
         {
             Prune();
             if (!_streams.ContainsKey((peer, viewerId, itemId))
-                && ((maxForPeer > 0 && _streams.Keys.Count(k => k.Peer == peer) >= maxForPeer)
-                    || (maxForViewer > 0 && _streams.Keys.Count(k => k.Peer == peer && k.Viewer == viewerId) >= maxForViewer)))
+                && maxForPeer > 0
+                && _streams.Keys.Count(k => k.Peer == peer) >= maxForPeer)
             {
                 return null;
             }
@@ -270,21 +268,6 @@ public sealed class LinkSessions
         {
             Prune();
             return _streams.Count;
-        }
-    }
-
-    /// <summary>Counts the streams one viewer on a linking server holds.</summary>
-    /// <param name="peerKey">The linking server's key.</param>
-    /// <param name="viewerId">The opaque ID of the viewer whose streams are counted.</param>
-    /// <returns>The number of streams.</returns>
-    public int CountForViewer(string peerKey, string viewerId)
-    {
-        ArgumentNullException.ThrowIfNull(peerKey);
-        var peer = peerKey.ToUpperInvariant();
-        lock (_lock)
-        {
-            Prune();
-            return _streams.Keys.Count(k => k.Peer == peer && k.Viewer == viewerId);
         }
     }
 

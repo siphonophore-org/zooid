@@ -1,5 +1,5 @@
 // zooid_statistics.test.mjs
-// Tests for zooid_statistics.js: one section for each sync type that is on, the link
+// Tests for zooid_statistics.js: one section for each sync type that is on, a pool space pie for each server, the link
 // streams chart under Content only, what shows when nothing is on or the read fails, and the chart data builders.
 
 import { test } from 'node:test';
@@ -25,6 +25,9 @@ async function openPage(opts) {
     page.dom.document.documentElement.appendChild(view);
     globalThis.ApiClient.fetch = function (options) {
         page.requests.push(options);
+        if (String(options.url).indexOf('PoolCache/Space') >= 0) {
+            return opts.spaceFails ? Promise.reject(new Error('refused')) : Promise.resolve({ Items: opts.space || [], TotalCount: (opts.space || []).length });
+        }
         if (String(options.url).indexOf('Statistics') < 0) return Promise.resolve({});
         return opts.fail ? Promise.reject(new Error('refused')) : Promise.resolve(opts.statistics || { Types: [] });
     };
@@ -155,4 +158,47 @@ test('usageByServer lists the servers that have the kind, largest first, by name
     var mod = await loadScript('zooid_statistics.js');
     var files = [{ ServerKey: 'b', Name: 'Beta', Copies: 2 }, { ServerKey: 'c', Name: 'Gamma', Copies: 4 }, { ServerKey: 'a', Name: 'Alpha', Copies: 0 }, { ServerKey: 'x', Copies: 1 }];
     assert.deepEqual(mod.usageByServer(files, 'Copies'), [{ label: 'Gamma', value: 4 }, { label: 'Beta', value: 2 }, { label: 'x', value: 1 }]);
+});
+
+var HOME = { ServerId: 'me', Name: 'Home', IsThisServer: true, IsDepot: false, HasPool: true, UsedBytes: 1073741824, PoolBytes: 4294967296 };
+var LOFT = { ServerId: 'd', Name: 'Loft', IsThisServer: false, IsDepot: true, HasPool: true, UsedBytes: 0, PoolBytes: 1073741824 };
+var DEN = { ServerId: 'den', Name: 'Den', IsThisServer: false, IsDepot: false, HasPool: false, UsedBytes: 0, PoolBytes: 0 };
+
+test('the Space section draws one pie per server, in order, with its badges and a note for a server with no pool cache', async function () {
+    var opened = await openPage({ statistics: { Types: [{ Key: 'People', Runs: [] }] }, space: [HOME, LOFT, DEN] });
+    assert.deepEqual(titles(opened.view), ['Space', 'People']);
+    var panels = Array.from(opened.view.querySelectorAll('.zooid-space-panel'));
+    assert.deepEqual(panels.map(function (p) { return p.querySelector('.zooid-space-name').textContent; }), ['Home', 'Loft', 'Den']);
+    assert.match(panels[0].querySelector('.zooid-space-head').textContent, /This server/);
+    assert.match(panels[1].querySelector('.zooid-space-head').textContent, /Depot/);
+    assert.equal(opened.view.querySelectorAll('.stolon-pie-chart').length, 3);
+    assert.match(panels[0].textContent, /25%/);
+    assert.match(panels[2].textContent, /No pool cache/);
+});
+
+test('the Space section stays away while no server has a pool cache or the space read fails', async function () {
+    var none = await openPage({ statistics: { Types: [{ Key: 'People', Runs: [] }] }, space: [DEN] });
+    assert.deepEqual(titles(none.view), ['People']);
+    var failed = await openPage({ statistics: { Types: [{ Key: 'People', Runs: [] }] }, spaceFails: true });
+    assert.deepEqual(titles(failed.view), ['People']);
+    assert.equal(failed.view.querySelector('#statisticsStatus').textContent, '');
+});
+
+test('spaceSlices splits a pool into Used and Free, and gives nothing without a pool cache', async function () {
+    var mod = await loadScript('zooid_statistics.js');
+    assert.deepEqual(mod.spaceSlices(HOME, t), [
+        { label: 'Used', value: 1073741824, color: 'blue' },
+        { label: 'Free', value: 3221225472, color: 'gray' }
+    ]);
+    assert.deepEqual(mod.spaceSlices({ HasPool: true, UsedBytes: 9, PoolBytes: 4 }, t)[1].value, 0);
+    assert.deepEqual(mod.spaceSlices(DEN, t), []);
+    assert.deepEqual(mod.spaceSlices(null, t), []);
+});
+
+test('spacePercent gives the whole percent used, capped at 100, and nothing without a pool cache', async function () {
+    var mod = await loadScript('zooid_statistics.js');
+    assert.equal(mod.spacePercent(HOME), '25%');
+    assert.equal(mod.spacePercent({ HasPool: true, UsedBytes: 9, PoolBytes: 4 }), '100%');
+    assert.equal(mod.spacePercent({ HasPool: true, UsedBytes: 0, PoolBytes: 0 }), '');
+    assert.equal(mod.spacePercent(DEN), '');
 });
