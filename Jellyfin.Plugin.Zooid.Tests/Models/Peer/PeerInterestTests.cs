@@ -254,4 +254,29 @@ public sealed class PeerInterestTests
         Assert.True(interest.Wants(HintKind.Metadata, "/media/movies/kids/Wanted/a.mkv"));
         Assert.True(interest.Wants(HintKind.Metadata, "/media/movies/Other/a.mkv"));
     }
+
+    /// <summary>
+    /// A folder a mapping leaves out inside a folder it takes is listed under that folder, and the peer sends nothing from it.
+    /// True: a peer never queues a hint this server would refuse for a left out folder.
+    /// False: every change in a left out folder would travel and be declined on arrival.
+    /// </summary>
+    [Fact]
+    public void For_LeftOutInsideTaken_ListsItAndWantsNothingFromIt()
+    {
+        var entry = new SourceServer
+        {
+            LibraryMappings = new List<LibraryMapping>
+            {
+                new() { SourceLibraryId = "all", SourceFolders = new() { "/media", "/media/kids", "/other" }, ExcludedSourceFolders = new() { "/media/kids", "/other" } }
+            }
+        };
+
+        var interest = PeerInterest.For(AllOn(), entry);
+
+        var library = Assert.Single(interest.Libraries);
+        Assert.Equal("/media", library.Root);
+        Assert.Equal(new[] { "/media/kids" }, library.Excluded);
+        Assert.False(interest.Wants(HintKind.Content, "/media/kids/A/a.mkv"));
+        Assert.True(interest.Wants(HintKind.Content, "/media/films/A/a.mkv"));
+    }
 }

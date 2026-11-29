@@ -132,4 +132,24 @@ public class HintMappingTests
         Assert.Equal("/local/all", HintMapping.FindBySourcePath(peer, "/peer/Shows/S/e.mp4")?.LocalRootPath);
         Assert.Equal("/peer/Movies", HintMapping.FindByLocalPath(local, "/local/Movies/A/a.mp4")?.SourceRootPath);
     }
+
+    /// <summary>
+    /// A folder the mapping leaves out inside a folder it takes holds no hint, while the rest of the outer folder does.
+    /// True: a change in a left out folder is never applied here, the same as the scan leaves it out.
+    /// False: a hint would pull a file from a folder the admin left out.
+    /// </summary>
+    [Fact]
+    public void FindBySourcePath_LeftOutInsideTaken_FindsNothing()
+    {
+        var peer = new SourceServer
+        {
+            LibraryMappings =
+            {
+                new LibraryMapping { SourceFolders = new() { "/peer", "/peer/Kids" }, ExcludedSourceFolders = new() { "/peer/Kids" }, LocalRootPath = "/local", IsEnabled = true }
+            }
+        };
+
+        Assert.Null(HintMapping.FindBySourcePath(peer, "/peer/Kids/A/a.mp4"));
+        Assert.Equal("/local", HintMapping.FindBySourcePath(peer, "/peer/Movies/A/a.mp4")?.LocalRootPath);
+    }
 }

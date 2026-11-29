@@ -58,7 +58,7 @@ public static class HintMapping
         ArgumentNullException.ThrowIfNull(origin);
         return string.IsNullOrEmpty(originPath)
             ? null
-            : MostSpecific(origin.GetEnabledLibraryMappings().Where(m => m.SourceRoots().Any(root => IsUnder(originPath, root))), m => m.SourceRootFor(originPath));
+            : MostSpecific(origin.GetEnabledLibraryMappings().Where(m => m.HoldsSourcePath(originPath)), m => m.SourceRootFor(originPath));
     }
 
     /// <summary>Whether a path lies under a root, with either separator and in any case.</summary>

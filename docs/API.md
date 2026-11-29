@@ -459,14 +459,14 @@ Says what this server wants from the caller, so the caller announces nothing els
 {
   "Kinds": ["Content", "Metadata", "People"],
   "Libraries": [
-    { "Root": "/media/Movies", "FilterMode": "Blacklist", "Filtered": ["/media/Movies/Home Videos"] }
+    { "Root": "/media/Movies", "FilterMode": "Blacklist", "Filtered": ["/media/Movies/Home Videos"], "Excluded": ["/media/Movies/4K"] }
   ],
   "Revision": "9F2C41B07A1D3E55"
 }
 ```
 
 * `Kinds` lists the sync types that are on here and on the caller's connection.
-* `Libraries` lists the source root of each enabled library mapping for the caller, with its filter. `FilterMode` is `AllowAll`, `Whitelist`, or `Blacklist`.
+* `Libraries` lists each folder an enabled library mapping takes from the caller, with its filter. `FilterMode` is `AllowAll`, `Whitelist`, or `Blacklist`. `Excluded` lists the folders inside it that the mapping leaves out, and the caller announces nothing from them.
 * `Revision` is the first 16 hex characters of a hash of the rest. A different revision lets every held back hint for this server go again.
 
 A caller this server does not list as Pull or Sync gets empty lists and the revision `none`.

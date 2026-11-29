@@ -46,7 +46,11 @@ public class PeerInterest
                     FilterMode = pair.m.FilterMode,
                     Filtered = pair.m.FilterMode == LibraryFilterMode.AllowAll
                         ? new List<string>()
-                        : (pair.m.FilteredItems ?? new List<FilteredItem>()).Select(f => f.Path).Where(p => !string.IsNullOrWhiteSpace(p)).OrderBy(p => p, StringComparer.Ordinal).ToList()
+                        : (pair.m.FilteredItems ?? new List<FilteredItem>()).Select(f => f.Path).Where(p => !string.IsNullOrWhiteSpace(p)).OrderBy(p => p, StringComparer.Ordinal).ToList(),
+                    Excluded = (pair.m.ExcludedSourceFolders ?? new List<string>())
+                        .Where(folder => HintMapping.IsUnder(folder, pair.Root) && !HintMapping.IsUnder(pair.Root, folder))
+                        .OrderBy(folder => folder, StringComparer.Ordinal)
+                        .ToList()
                 })
                 .OrderBy(l => l.Root, StringComparer.Ordinal)
                 .ToList()
@@ -80,7 +84,7 @@ public class PeerInterest
             .Where(l => HintMapping.IsUnder(itemPath, l.Root))
             .OrderByDescending(l => l.Root.Length)
             .FirstOrDefault();
-        if (library is null)
+        if (library is null || library.Excluded.Any(folder => HintMapping.IsUnder(itemPath, folder)))
         {
             return false;
         }
