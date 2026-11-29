@@ -127,7 +127,7 @@ export function queueCard(t, hints) {
     var counts = hints.OutboundCounts || {};
     var failing = hints.InboundFailingCount || 0;
     card.bars = [
-        { label: t.tr('StatusGathering'), value: (hints.Gathering || []).length || hints.Pending || 0, color: 'gray' },
+        { label: t.tr('StatusGathering'), value: hints.Pending || 0, color: 'gray' },
         { label: t.tr('StatusPending'), value: counts.Pending || 0, color: 'orange' },
         { label: t.tr('StatusSent'), value: counts.Sent || 0, color: 'blue' },
         { label: t.tr('StatusReceived'), value: hints.InboundCount || 0, color: 'purple' },

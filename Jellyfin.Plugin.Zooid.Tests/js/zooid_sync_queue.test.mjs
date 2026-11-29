@@ -1,6 +1,6 @@
 // zooid_sync_queue.test.mjs
-// Tests for zooid_sync_queue.js: the labels and times a change row shows, the rows built from the hint
-// queues, the list markup, the filters, and the actions on failed and discarded changes.
+// Tests for zooid_sync_queue.js: the table of changes with its Destination and Status filters, the words and colors a
+// row shows, discarding a change, the counts and servers, and the actions on failed changes.
 
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,20 +12,42 @@ globalThis.setInterval = function () { return 1; };
 globalThis.clearInterval = function () {};
 
 var QUEUE_IDS = ['queuePendingCount', 'queueSentCount', 'queueFailedCount', 'queueFailedActions', 'queueInboundCount',
-    'queueGatheringCount', 'queuePeerRow', 'queuePeers', 'queueUnmatched', 'queueFilters', 'queueList', 'queueEmpty'];
+    'queueGatheringCount', 'queuePeerRow', 'queuePeers', 'queueUnmatched', 'queueTable'];
 
 var env;
+var mod;
 var queue;
 var confirmAnswer;
+var confirmed;
+var tableOptions;
+var refreshed;
 var realNow = Date.now;
 
 // build
-// Creates a queue module over a view that holds every element the queue draws into.
+// Creates a queue module over a view that holds every element the queue draws into, with a table builder that keeps
+// the options it was given.
 async function build() {
     confirmAnswer = true;
-    env = await createSyncContext(QUEUE_IDS, { confirmDialog: function () { return Promise.resolve(confirmAnswer); } });
+    confirmed = [];
+    tableOptions = null;
+    refreshed = 0;
+    env = await createSyncContext(QUEUE_IDS, {
+        confirmDialog: function (message, options) { confirmed.push({ message: message, options: options }); return Promise.resolve(confirmAnswer); },
+        createPaginatedTable: function (view, shared, options) {
+            tableOptions = options;
+            return {
+                refresh: function () { refreshed++; return Promise.resolve(null); },
+                setFilterOptions: function (options, name) { tableOptions.filters.find(function (f) { return f.name === name; }).options = options; },
+                reconnectObserver: function () {},
+                disconnectObserver: function () {}
+            };
+        }
+    });
     env.view.querySelector('#queueUnmatched').appendChild(env.page.dom.el('span', { id: 'queueUnmatchedText' }));
-    var mod = await loadScript('zooid_sync_queue.js');
+    ['btnQueueRefresh', 'btnQueueRun', 'btnQueueRetryFailed', 'btnQueueDismissFailed', 'btnQueueUnmatchedDismiss'].forEach(function (id) {
+        env.view.appendChild(env.page.dom.el('button', { id: id }));
+    });
+    mod = await loadScript('zooid_sync_queue.js');
     queue = mod.createQueueModule(env.ctx);
 }
 
@@ -33,6 +55,9 @@ beforeEach(async function () {
     Date.now = realNow;
     await build();
 });
+
+var DEN = { Key: 'den', Name: 'Den', Identity: { ServerId: 'd1' } };
+var LOFT = { Key: 'loft', Name: 'Loft', Identity: { ServerId: 'l1', Role: 'Depot' } };
 
 test('_what names the kind of change in words, by name or by number', function () {
     assert.equal(queue._what('Metadata'), 'metadata');
@@ -54,26 +79,6 @@ test('_kindColor gives each kind one badge color and gray to an unknown one', fu
     assert.equal(queue._kindColor(1), 'blue');
     assert.equal(queue._kindColor('People'), 'green');
     assert.equal(queue._kindColor('Other'), 'gray');
-});
-
-test('_stateName turns an outbound state number into its name', function () {
-    assert.equal(queue._stateName(0), 'Pending');
-    assert.equal(queue._stateName(1), 'Sent');
-    assert.equal(queue._stateName(2), 'Failed');
-    assert.equal(queue._stateName('Sent'), 'Sent');
-});
-
-test('_fileName gives the name of a path without its folders or extension', function () {
-    assert.equal(queue._fileName('/media/Movies/Film (2020)/Film (2020).mkv'), 'Film (2020)');
-    assert.equal(queue._fileName('C:\\Media\\Show\\Episode.mp4'), 'Episode');
-    assert.equal(queue._fileName(''), '');
-    assert.equal(queue._fileName(null), '');
-});
-
-test('_isWide is true for the kinds that carry a landscape image', function () {
-    ['Episode', 'Video', 'Trailer', 'Recording', 'MusicVideo'].forEach(function (type) { assert.equal(queue._isWide(type), true, type); });
-    assert.equal(queue._isWide('Movie'), false);
-    assert.equal(queue._isWide(undefined), false);
 });
 
 test('_ago counts seconds, minutes, hours, and days back from now', function () {
@@ -107,183 +112,135 @@ test('_countdown says when a gathering change is sent', function () {
     assert.equal(queue._countdown(''), '');
 });
 
-test('_rows gathers every lane into one list, newest activity first', function () {
-    queue._config = { Servers: [{ Identity: { ServerId: 'srv-1' }, Key: 'k1', Name: 'Alpha' }] };
-    queue._data = {
-        Gathering: [{ Kind: 'Metadata', Title: 'Gathering title', EditedAt: '2026-01-10T10:00:00Z', DueAt: '2026-01-10T10:01:00Z' }],
-        Outbound: [{ Id: 5, State: 1, Kind: 'Metadata', PeerKey: 'k1', PeerName: 'Alpha', ItemPath: '/m/Film.mkv', SentAt: '2026-01-10T11:00:00Z', CreatedAt: '2026-01-10T09:00:00Z' }],
-        Inbound: [{ Id: 7, Kind: 'Content', OriginServerId: 'srv-1', ItemPath: '/m/Other.mkv', ReceivedAt: '2026-01-10T12:00:00Z' }]
-    };
-    var rows = queue._rows();
-    assert.deepEqual(rows.map(function (r) { return r.state; }), ['Received', 'Sent', 'Gathering']);
-    assert.equal(rows[0].peerKey, 'k1');
-    assert.equal(rows[0].peerName, 'Alpha');
-    assert.equal(rows[0].title, 'Other');
-    assert.equal(rows[1].title, 'Film');
-    assert.equal(rows[1].dir, 'out');
-    assert.equal(rows[2].what, 'metadata');
+test('destinationOptions lists this server first, then every connection in rank order', function () {
+    var t = { tr: function (key) { return key === 'ServerLocal' ? 'Local' : key; } };
+    var options = mod.destinationOptions({ Servers: [DEN, LOFT] }, t, function (s) { return s.Name; });
+    assert.deepEqual(options, [{ value: 'local', label: 'Local' }, { value: 'den', label: 'Den' }, { value: 'loft', label: 'Loft' }]);
+    assert.deepEqual(mod.destinationOptions(null, t, String), [{ value: 'local', label: 'Local' }]);
 });
 
-test('_rows names an inbound change by its origin id when no configured server holds it', function () {
-    queue._config = { Servers: [] };
-    queue._data = { Inbound: [{ Id: 1, Kind: 'People', OriginServerId: 'unknown-id', UserName: 'Pat' }] };
-    var rows = queue._rows();
-    assert.equal(rows[0].peerKey, null);
-    assert.equal(rows[0].peerName, 'unknown-id');
-    assert.equal(rows[0].title, 'Pat');
+test('init builds one table on the rows route, with Destination first and Status second, and reads it', async function () {
+    queue._config = { Servers: [DEN, LOFT] };
+    queue.init();
+    await flush();
+    assert.equal(tableOptions.endpoint, 'Hints/Rows');
+    assert.equal(tableOptions.containerId, 'queueTable');
+    assert.deepEqual(tableOptions.filters.map(function (f) { return f.name; }), ['filter', 'filter2']);
+    assert.equal(tableOptions.filters[0].label, 'Destination');
+    assert.deepEqual(tableOptions.filters[0].options.map(function (o) { return o.label; }), ['Local', 'Den', 'Loft']);
+    assert.deepEqual(tableOptions.filters[1].options.map(function (o) { return o.value; }), ['Gathering', 'Pending', 'Sent', 'Received', 'Failed']);
+    assert.deepEqual(tableOptions.filters[1].options.map(function (o) { return o.label; }), ['Gathering', 'Pending', 'Sent', 'Received', 'Failed']);
+    assert.equal(tableOptions.search.placeholder, 'Search changes');
+    assert.equal(tableOptions.emptyState.filteredMessage, 'No changes match.');
+    assert.equal(refreshed, 1);
 });
 
-test('renderList draws a row for each change and hides the empty message', function () {
-    queue._data = { Outbound: [{ Id: 5, State: 0, Kind: 'Metadata', PeerKey: 'k1', PeerName: 'Alpha', Title: 'The Film', CreatedAt: '2026-01-10T09:00:00Z', Attempts: 0 }] };
-    queue._config = { Servers: [] };
-    queue.renderList();
-    var html = env.view.querySelector('#queueList').innerHTML;
-    assert.match(html, /class="zooid-queue-row"/);
-    assert.match(html, /zooid-queue-chip zooid-pending/);
-    assert.match(html, /The Film/);
-    assert.equal(env.view.querySelector('#queueEmpty').classList.contains('stolon-hidden'), true);
-    assert.equal(env.view.querySelector('#queueList').classList.contains('stolon-hidden'), false);
+test('ensureTable gives the Destination filter the connections of a newer config', async function () {
+    queue._config = { Servers: [DEN] };
+    queue.init();
+    queue._config = { Servers: [DEN, LOFT] };
+    queue.ensureTable();
+    assert.deepEqual(tableOptions.filters[0].options.map(function (o) { return o.value; }), ['local', 'den', 'loft']);
 });
 
-test('renderList shows the empty message when there is nothing to list', function () {
-    queue._data = {};
-    queue.renderList();
-    assert.equal(env.view.querySelector('#queueEmpty').classList.contains('stolon-hidden'), false);
-    assert.equal(env.view.querySelector('#queueList').classList.contains('stolon-hidden'), true);
+test('each status shows the word its card uses, in its color', function () {
+    assert.deepEqual(['Gathering', 'Pending', 'Sent', 'Received', 'Failed'].map(function (s) { return queue.statusText({ Status: s, Attempts: 3, Parked: true }); }),
+        ['Gathering', 'Pending', 'Sent', 'Received', 'Failed']);
+    assert.deepEqual(['Gathering', 'Pending', 'Sent', 'Received', 'Failed', 'Odd'].map(function (s) { return queue.statusColor({ Status: s }); }),
+        ['gray', 'orange', 'blue', 'purple', 'red', 'gray']);
 });
 
-test('a row escapes the title, the server name, and the error, and writes no inline style or handler', function () {
-    queue._config = { Servers: [] };
-    queue._data = { Outbound: [{ Id: 5, State: 2, Kind: 'Metadata', PeerKey: 'k1', PeerName: '<b>Peer</b>', Title: '<script>x</script>', LastError: '"><img>', ItemId: 'abc' }] };
-    queue.renderList();
-    var html = env.view.querySelector('#queueList').innerHTML;
-    assert.doesNotMatch(html, /<\s*\/?\s*script\b/i);
-    assert.doesNotMatch(html, /<\s*\/?\s*b\b/i);
-    assert.match(html, /&lt;script&gt;x&lt;\/script&gt;/);
-    assert.match(html, /&lt;b&gt;Peer&lt;\/b&gt;/);
-    assert.doesNotMatch(html, /style=/);
-    assert.doesNotMatch(html, /onerror=/);
+test('a row says what it changes and where it goes, or where it came from', function () {
+    assert.equal(queue.subLine({ Lane: 'Outbound', Kind: 'Metadata', PeerName: 'Den' }), 'metadata · to Den');
+    assert.equal(queue.subLine({ Lane: 'Inbound', Kind: 'Content', PeerName: 'Loft' }), 'new file · from Loft');
+    assert.equal(queue.subLine({ Lane: 'Inbound', Kind: 'Content' }), 'new file · from a server');
+    assert.equal(queue.subLine({ Lane: 'Gathering', Kind: 'People' }), 'biography and images · to every server');
 });
 
-test('a row has a discard button with a name and a times sign, and none of the old glyph', function () {
-    queue._config = { Servers: [] };
-    queue._data = { Outbound: [{ Id: 12, State: 0, Kind: 'Metadata', PeerKey: 'k1', PeerName: 'Alpha', Title: 'T', Attempts: 0 }] };
-    queue.renderList();
-    var html = env.view.querySelector('#queueList').innerHTML;
-    assert.match(html, /class="stolon-row-btn zooid-queue-discard" data-lane="Outbound" data-discard="12" title="Discard" aria-label="Discard"><span aria-hidden="true">&times;<\/span>/);
-    assert.doesNotMatch(html, /✕/);
-});
-
-test('a received row discards through the inbound lane', function () {
-    queue._config = { Servers: [] };
-    queue._data = { Inbound: [{ Id: 3, Kind: 'Content', OriginServerId: 'x', ItemPath: '/a/b.mkv' }] };
-    queue.renderList();
-    assert.match(env.view.querySelector('#queueList').innerHTML, /data-lane="Inbound" data-discard="3"/);
-});
-
-test('a gathering row shows its countdown chip and no discard button', function () {
+test('the detail of a row is its failure while it failed or retries, and when it moved and goes next otherwise', function () {
     Date.now = function () { return Date.parse('2026-01-10T12:00:00Z'); };
-    queue._config = { Servers: [] };
-    queue._data = { Gathering: [{ Kind: 'Metadata', Title: 'T', EditedAt: '2026-01-10T11:59:00Z', DueAt: '2026-01-10T12:01:00Z' }] };
-    queue.renderList();
-    var html = env.view.querySelector('#queueList').innerHTML;
-    assert.match(html, /zooid-queue-chip zooid-gathering/);
-    assert.match(html, /sends in 60s/);
-    assert.doesNotMatch(html, /data-discard/);
+    assert.deepEqual(queue.metaLine({ Status: 'Failed', LastError: 'refused' }), { text: 'refused', error: true });
+    assert.deepEqual(queue.metaLine({ Status: 'Failed' }), { text: 'Rejected', error: true });
+    assert.deepEqual(queue.metaLine({ Status: 'Pending', Attempts: 2, LastError: 'timed out', NextAttempt: '2026-01-10T12:30:00Z' }), { text: 'timed out, attempt 2, next try in 30m', error: true });
+    assert.deepEqual(queue.metaLine({ Status: 'Received', Attempts: 1 }), { text: 'Retrying, attempt 1', error: true });
+    assert.deepEqual(queue.metaLine({ Status: 'Pending', Attempts: 0 }), { text: 'Waiting for delivery', error: false });
+    assert.equal(queue.metaLine({ Status: 'Gathering', At: '2026-01-10T11:59:30Z', DueAt: '2026-01-10T12:00:45Z' }).text, 'Edited 30s ago, sends in 45s');
+    assert.equal(queue.metaLine({ Status: 'Sent', At: '2026-01-10T11:50:00Z' }).text, 'Accepted 10m ago');
+    assert.equal(queue.metaLine({ Status: 'Received', Parked: true }).text, 'Waiting for the item to arrive here');
+    assert.equal(queue.metaLine({ Status: 'Received', Parked: true, LastError: 'waits for the film' }).text, 'waits for the film');
 });
 
-test('a person and a wide item take their own thumbnail shapes', function () {
+test('the cells of the table escape what the other server sent', function () {
     queue._config = { Servers: [] };
-    queue._data = { Outbound: [
-        { Id: 1, State: 0, Kind: 'People', PeerKey: 'k', PeerName: 'A', Title: 'Person' },
-        { Id: 2, State: 0, Kind: 'Metadata', PeerKey: 'k', PeerName: 'A', Title: 'Episode', ItemType: 'Episode', ItemId: 'e1' }
-    ] };
-    queue.renderList();
-    var html = env.view.querySelector('#queueList').innerHTML;
-    assert.match(html, /zooid-queue-thumb-holder zooid-round/);
-    assert.match(html, /zooid-queue-thumb zooid-wide/);
+    queue.init();
+    var row = { Lane: 'Outbound', Status: 'Failed', Kind: 'Metadata', Title: '<b>x</b>', PeerName: '<i>y</i>', LastError: '<script>', Recorded: false };
+    var html = tableOptions.columns.map(function (c) { return c.render ? c.render(row) : ''; }).join('');
+    assert.equal(html.indexOf('<b>'), -1);
+    assert.equal(html.indexOf('<i>'), -1);
+    assert.equal(html.indexOf('<script>'), -1);
+    assert.match(html, /zooid-error/);
+    assert.match(html, /Provider/);
 });
 
-test('renderList leaves out the states the cards have turned off', function () {
+test('the thumbnail of a row is the item here, or the item of the sender through the image proxy', function () {
     queue._config = { Servers: [] };
-    queue._data = { Outbound: [
-        { Id: 1, State: 0, Kind: 'Metadata', PeerKey: 'k', PeerName: 'A', Title: 'Waiting', Attempts: 0 },
-        { Id: 2, State: 2, Kind: 'Metadata', PeerKey: 'k', PeerName: 'A', Title: 'Broken' }
-    ] };
-    queue._states.Failed = false;
-    queue.renderList();
-    var html = env.view.querySelector('#queueList').innerHTML;
-    assert.match(html, /Waiting/);
-    assert.doesNotMatch(html, /Broken/);
+    queue.init();
+    var image = tableOptions.columns[0].image;
+    assert.equal(image({ ItemId: 'abc' }), '/image/abc');
+    assert.equal(image({}), null);
+    assert.notEqual(image({ OriginItemId: 'o1', PeerKey: 'den' }), null);
 });
 
-test('renderList narrows to one server and to one direction', function () {
-    queue._config = { Servers: [{ Identity: { ServerId: 'srv' }, Key: 'kin', Name: 'In' }] };
-    queue._data = {
-        Outbound: [{ Id: 1, State: 0, Kind: 'Metadata', PeerKey: 'kout', PeerName: 'Out', Title: 'OutRow', Attempts: 0 }],
-        Inbound: [{ Id: 2, Kind: 'Content', OriginServerId: 'srv', ItemPath: '/in/InRow.mkv' }]
-    };
-    queue._dir = 'in';
-    queue.renderList();
-    var html = env.view.querySelector('#queueList').innerHTML;
-    assert.match(html, /InRow/);
-    assert.doesNotMatch(html, /OutRow/);
-    queue._dir = 'all';
-    queue._peer = 'kout';
-    queue.renderList();
-    html = env.view.querySelector('#queueList').innerHTML;
-    assert.match(html, /OutRow/);
-    assert.doesNotMatch(html, /InRow/);
+test('opening a row asks to discard it, and Discard deletes it from its lane and reports it', async function () {
+    await queue.openRow({ Lane: 'Outbound', RowId: 5, Status: 'Pending', Kind: 'Metadata', Title: 'Film', PeerName: 'Den', Attempts: 0 });
+    await flush();
+    assert.equal(confirmed.length, 1);
+    assert.equal(confirmed[0].options.title, 'Discard change');
+    assert.equal(confirmed[0].options.destructive, true);
+    var del = env.page.requests.find(function (r) { return r.type === 'DELETE'; });
+    assert.equal(del.url, 'Zooid/Hints/Outbound/5');
+    assert.equal(statusText(env.view.querySelector('#syncStatus')), 'Hint discarded.');
 });
 
-test('renderList stops at the row limit and says how many it left out', function () {
-    queue._config = { Servers: [] };
-    queue._maxRows = 2;
-    queue._data = { Outbound: [1, 2, 3, 4, 5].map(function (n) { return { Id: n, State: 0, Kind: 'Metadata', PeerKey: 'k', PeerName: 'A', Title: 'Row' + n, Attempts: 0 }; }) };
-    queue.renderList();
-    assert.match(env.view.querySelector('#queueList').innerHTML, /Showing the latest 2 of 5\. Filter by state or server to see others\./);
+test('a declined discard sends nothing, a failed one says so, and a gathering row opens nothing', async function () {
+    confirmAnswer = false;
+    await queue.openRow({ Lane: 'Inbound', RowId: 7, Status: 'Received', Kind: 'Content' });
+    await flush();
+    assert.equal(env.page.requests.filter(function (r) { return r.type === 'DELETE'; }).length, 0);
+    confirmAnswer = true;
+    env.responses.push(new Error('refused'));
+    await queue.openRow({ Lane: 'Inbound', RowId: 7, Status: 'Received', Kind: 'Content' });
+    await flush();
+    assert.equal(env.page.requests.find(function (r) { return r.type === 'DELETE'; }).url, 'Zooid/Hints/Inbound/7');
+    assert.equal(statusText(env.view.querySelector('#syncStatus')), 'Could not discard the hint.');
+    var before = confirmed.length;
+    await queue.openRow({ Lane: 'Gathering', RowId: null, Status: 'Gathering', Kind: 'Metadata' });
+    assert.equal(confirmed.length, before);
 });
 
 test('render fills the counts and shows the unmatched warning', function () {
-    queue._config = { Servers: [] };
-    queue._data = {
-        OutboundCounts: { Pending: 3, Sent: 2, Failed: 1 },
-        InboundCount: 4,
-        Gathering: [{ Kind: 'Metadata', Title: 'T' }],
-        Peers: [],
-        Unmatched: 2,
-        LastUnmatched: 'Film.mkv',
-        Outbound: [],
-        Inbound: []
-    };
+    queue._data = { OutboundCounts: { Pending: 3, Sent: 2, Failed: 1 }, InboundCount: 4, Pending: 1, Peers: [], Unmatched: 2, LastUnmatched: 'Film.mkv' };
     queue.render();
     var text = function (id) { return env.view.querySelector('#' + id).textContent; };
-    assert.equal(text('queuePendingCount'), '3');
-    assert.equal(text('queueSentCount'), '2');
-    assert.equal(text('queueFailedCount'), '1');
-    assert.equal(text('queueInboundCount'), '4');
-    assert.equal(text('queueGatheringCount'), '1');
+    assert.deepEqual(['queueGatheringCount', 'queuePendingCount', 'queueSentCount', 'queueInboundCount', 'queueFailedCount'].map(text), ['1', '3', '2', '4', '1']);
     assert.equal(env.view.querySelector('#queueFailedActions').classList.contains('stolon-hidden'), false);
     assert.equal(env.view.querySelector('#queueUnmatched').classList.contains('stolon-hidden'), false);
     assert.match(env.view.querySelector('#queueUnmatchedText').textContent, /^2 local changes matched no library mapping/);
     assert.equal(env.view.querySelector('#queuePeers').classList.contains('stolon-hidden'), true);
 });
 
-test('render adds a filter button for each server and a server card for each', function () {
-    queue._config = { Servers: [] };
-    queue._data = { Peers: [{ Key: 'k1', Name: 'Alpha', Sends: ['Metadata'] }, { Key: 'k2', Name: 'Beta', Sends: [] }], Outbound: [], Inbound: [] };
+test('render draws a card for each server with what it is sent', function () {
+    queue._data = { Peers: [{ Key: 'k1', Name: 'Alpha', Sends: ['Metadata'] }, { Key: 'k2', Name: 'Beta', Sends: [] }] };
     queue.render();
-    var buttons = Array.from(env.view.querySelector('#queueFilters').querySelectorAll('[data-peer]'));
-    assert.deepEqual(buttons.map(function (b) { return b.textContent; }), ['Alpha', 'Beta']);
-    assert.ok(buttons[0].classList.contains('zooid-filter-pill'));
     var cards = env.view.querySelector('#queuePeerRow').innerHTML;
+    assert.match(cards, /Alpha/);
     assert.match(cards, /Sends metadata/);
     assert.match(cards, /Sends nothing: every module is off there/);
+    assert.equal(env.view.querySelector('#queuePeers').classList.contains('stolon-hidden'), false);
 });
 
 test('a server that is paused shows when it resumes, in the paused color', function () {
-    queue._config = { Servers: [] };
-    queue._data = { Peers: [{ Key: 'k1', Name: 'Alpha', PausedUntil: new Date(Date.now() + 600000).toISOString(), Sends: null }], Outbound: [], Inbound: [] };
+    queue._data = { Peers: [{ Key: 'k1', Name: 'Alpha', PausedUntil: new Date(Date.now() + 600000).toISOString(), Sends: null }] };
     queue.render();
     var cards = env.view.querySelector('#queuePeerRow').innerHTML;
     assert.match(cards, /zooid-health-value zooid-paused/);
@@ -291,66 +248,28 @@ test('a server that is paused shows when it resumes, in the paused color', funct
     assert.match(cards, /Sends everything until the server says what it applies/);
 });
 
-test('discarding a change deletes it from its lane and reports it', async function () {
-    var button = env.page.dom.el('button', { 'data-discard': '5', 'data-lane': 'Outbound' });
-    queue._onDiscard({ target: button });
-    await flush();
-    var del = env.page.requests.find(function (r) { return r.type === 'DELETE'; });
-    assert.equal(del.url, 'Zooid/Hints/Outbound/5');
-    assert.equal(statusText(env.view.querySelector('#syncStatus')), 'Hint discarded.');
-});
-
-test('a discard that fails reports it and lets the button be used again', async function () {
-    var button = env.page.dom.el('button', { 'data-discard': '5', 'data-lane': 'Inbound' });
-    env.responses.push(new Error('refused'));
-    queue._onDiscard({ target: button });
-    await flush();
-    assert.equal(statusText(env.view.querySelector('#syncStatus')), 'Could not discard the hint.');
-    assert.equal(button.disabled, false);
-});
-
-test('a click that is not on a discard button does nothing', async function () {
-    queue._onDiscard({ target: env.page.dom.el('span') });
-    await flush();
-    assert.equal(env.page.requests.filter(function (r) { return r.type === 'DELETE'; }).length, 0);
-});
-
-test('a thumbnail that fails to load swaps to its placeholder', function () {
-    var placeholder = env.page.dom.el('div', { class: 'hidden' });
-    var thumb = env.page.dom.el('img', { class: 'zooid-queue-thumb' });
-    Object.defineProperty(thumb, 'nextElementSibling', { get: function () { return placeholder; } });
-    queue._onImageError({ target: thumb });
-    assert.ok(thumb.classList.contains('stolon-hidden'));
-    assert.equal(placeholder.classList.contains('stolon-hidden'), false);
-});
-
 test('failedAction posts to its route and says how many changes it handled', async function () {
-    var buttons = ['btnQueueRetryFailed', 'btnQueueDismissFailed'].map(function (id) {
-        var b = env.page.dom.el('button', { id: id });
-        env.view.appendChild(b);
-        return b;
-    });
+    var retry = env.view.querySelector('#btnQueueRetryFailed');
     env.responses.push({ Retried: 2 });
     env.responses.push({});
-    queue.failedAction('Hints/Failed/Retry', 'POST', 'Retried', 'ToastFailedRetriedOne', 'ToastFailedRetriedMany');
-    assert.equal(buttons[0].disabled, true);
+    var done = queue.failedAction('Hints/Failed/Retry', 'POST', 'Retried', 'ToastFailedRetriedOne', 'ToastFailedRetriedMany');
+    assert.equal(retry.disabled, true);
+    await done;
     await flush();
     assert.equal(env.page.requests.find(function (r) { return r.url === 'Zooid/Hints/Failed/Retry'; }).type, 'POST');
     assert.equal(statusText(env.view.querySelector('#syncStatus')), '2 failed changes tried again.');
-    assert.equal(buttons[0].disabled, false);
+    assert.equal(retry.disabled, false);
 });
 
 test('failedAction says what could not be done and points to the server log', async function () {
-    ['btnQueueRetryFailed', 'btnQueueDismissFailed'].forEach(function (id) { env.view.appendChild(env.page.dom.el('button', { id: id })); });
     env.responses.push(new Error('refused'));
-    queue.failedAction('Hints/Failed', 'DELETE', 'Removed', 'one', 'many');
+    await queue.failedAction('Hints/Failed', 'DELETE', 'Removed', 'one', 'many');
     await flush();
     assert.equal(statusText(env.view.querySelector('#syncStatus')), 'Could not finish that. See the server log.');
 });
 
 test('runNow delivers what was due and reports it', async function () {
-    var button = env.page.dom.el('button', { id: 'btnQueueRun' });
-    env.view.appendChild(button);
+    var button = env.view.querySelector('#btnQueueRun');
     queue.runNow();
     assert.equal(button.disabled, true);
     await flush();
@@ -359,7 +278,6 @@ test('runNow delivers what was due and reports it', async function () {
 });
 
 test('the Dismiss failed button asks first and sends nothing when the question is declined', async function () {
-    ['btnQueueRefresh', 'btnQueueRun', 'btnQueueRetryFailed', 'btnQueueDismissFailed', 'btnQueueUnmatchedDismiss'].forEach(function (id) { env.view.appendChild(env.page.dom.el('button', { id: id })); });
     confirmAnswer = false;
     queue.init();
     await flush();
@@ -372,16 +290,31 @@ test('the Dismiss failed button asks first and sends nothing when the question i
     assert.equal(env.page.requests.filter(function (r) { return r.url === 'Zooid/Hints/Failed' && r.type === 'DELETE'; }).length, 1);
 });
 
-test('startAutoRefresh and stopAutoRefresh start and stop both timers', function () {
+test('load reads the counts and the table, and an unchanged answer is not drawn again', async function () {
+    queue.init();
+    await flush();
+    var drawn = 0;
+    var render = queue.render;
+    queue.render = function () { drawn++; render.call(queue); };
+    env.responses.push({ Pending: 1 });
+    await queue.load();
+    env.responses.push({ Pending: 1 });
+    await queue.load();
+    assert.equal(drawn, 1);
+    assert.equal(refreshed, 3);
+});
+
+test('startAutoRefresh and stopAutoRefresh start and stop the timer', function () {
     var started = 0;
     var cleared = 0;
     globalThis.setInterval = function () { started++; return started; };
     globalThis.clearInterval = function () { cleared++; };
     queue.startAutoRefresh();
-    assert.equal(started, 2);
+    assert.equal(started, 1);
     queue.stopAutoRefresh();
     assert.equal(queue._timer, null);
-    assert.equal(queue._tick, null);
-    assert.ok(cleared >= 2);
+    assert.equal(cleared, 1);
     queue.stopAutoRefresh();
+    globalThis.setInterval = function () { return 1; };
+    globalThis.clearInterval = function () {};
 });

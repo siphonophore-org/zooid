@@ -416,7 +416,7 @@ Each tool calls these routes through `apiRequest` or a table's `endpoint`.
 | Tool | Page | Calls |
 | :--- | :--- | :--- |
 | **Dashboard** | `zooid_dashboard.html` | `/zooid/status`, `/zooid/metadatastatus`, `/zooid/peoplestatus`, `/zooid/hints`, `/zooid/hints/checkpeer`, `/zooid/statistics`, `/zooid/activity`, `/zooid/connections` |
-| **Queue** | `zooid_queue.html` and `zooid_sync_queue.js` | `/zooid/hints`, `/zooid/hints/run`, `/zooid/hints/unmatched`, `/zooid/hints/failed`, `/zooid/hints/failed/retry`, `/zooid/hints/outbound/{id}`, `/zooid/hints/inbound/{id}`, `/zooid/imageproxy` |
+| **Queue** | `zooid_queue.html` and `zooid_sync_queue.js` | `/zooid/hints`, `/zooid/hints/rows`, `/zooid/hints/run`, `/zooid/hints/unmatched`, `/zooid/hints/failed`, `/zooid/hints/failed/retry`, `/zooid/hints/outbound/{id}`, `/zooid/hints/inbound/{id}`, `/zooid/imageproxy` |
 | **Content** | `zooid_content.html` and `zooid_sync_content.js` | `/zooid/items`, `/zooid/status`, `/zooid/pendingsize`, `/zooid/retryerroreditems`, `/zooid/ignoreitems`, `/zooid/queueitems`, `/zooid/promoteitems`, `/zooid/marksynced`, `/zooid/deletelocalitems`, `/zooid/hints/version`, `/zooid/tasks/{taskkey}/run`, `/zooid/imageproxy` |
 | **Metadata** | `zooid_metadata.html` and `zooid_sync_metadata.js` | `/zooid/metadataitems`, `/zooid/metadataitems/{id}`, `/zooid/metadataitems/queue`, `/zooid/metadataitems/ignore`, `/zooid/metadatastatus`, `/zooid/hints/version`, `/zooid/tasks/{taskkey}/run`, `/zooid/imageproxy` |
 | **People** | `zooid_people.html` and `zooid_sync_people.js` | `/zooid/peopleitems`, `/zooid/peopleitems/{id}`, `/zooid/peopleitems/queue`, `/zooid/peopleitems/ignore`, `/zooid/peoplestatus`, `/zooid/hints/version`, `/zooid/tasks/{taskkey}/run`, `/zooid/imageproxy` |

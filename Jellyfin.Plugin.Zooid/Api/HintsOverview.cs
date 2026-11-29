@@ -1,9 +1,8 @@
 using System.Collections.Generic;
-using Jellyfin.Plugin.Zooid.Models.Queue;
 
 namespace Jellyfin.Plugin.Zooid.Api;
 
-/// <summary>Both queues and every peer's delivery state.</summary>
+/// <summary>The Change queue's counts, every peer's delivery state, and the local changes that matched no mapping.</summary>
 public class HintsOverview
 {
     /// <summary>Gets or sets how many local changes are still gathering before they become hints.</summary>
@@ -15,17 +14,8 @@ public class HintsOverview
     /// <summary>Gets or sets the last such change, described.</summary>
     public string? LastUnmatched { get; set; }
 
-    /// <summary>Gets or sets the changes still gathering before they become hints, newest edit first.</summary>
-    public List<GatheringDto> Gathering { get; set; } = new();
-
-    /// <summary>Gets or sets the newest outbound rows, at most a few hundred.</summary>
-    public List<OutboundHintDto> Outbound { get; set; } = new();
-
     /// <summary>Gets or sets how many outbound rows exist per state, by state name.</summary>
     public Dictionary<string, int> OutboundCounts { get; set; } = new();
-
-    /// <summary>Gets or sets the newest inbound rows, at most a few hundred.</summary>
-    public List<InboundHintDto> Inbound { get; set; } = new();
 
     /// <summary>Gets or sets how many inbound rows exist.</summary>
     public int InboundCount { get; set; }

@@ -86,7 +86,7 @@ test('the connections card turns orange for joins and introductions waiting, lea
 
 test('the queue card draws a column per state in the Queue page colors, and totals them', async function () {
     var mod = await dashboard();
-    var card = mod.queueCard(strings, { Gathering: [{}, {}], OutboundCounts: { Pending: 3, Sent: 1, Failed: 0 }, InboundCount: 4, InboundFailingCount: 0 });
+    var card = mod.queueCard(strings, { Pending: 2, OutboundCounts: { Pending: 3, Sent: 1, Failed: 0 }, InboundCount: 4, InboundFailingCount: 0 });
     assert.deepEqual(card.bars.map(function (p) { return [p.label, p.value, p.color]; }), [
         ['StatusGathering', 2, 'gray'], ['StatusPending', 3, 'orange'], ['StatusSent', 1, 'blue'], ['StatusReceived', 4, 'purple'], ['LabelFailed', 0, 'red']
     ]);

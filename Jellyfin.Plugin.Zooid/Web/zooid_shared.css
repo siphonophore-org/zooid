@@ -159,14 +159,6 @@
     }
 }
 
-/* zooid-filter-pills */
-/* Row of pill buttons that picks one choice, scrolling sideways when it does not fit. */
-/* Example: <div class="zooid-filter-pills"><button class="zooid-filter-pill zooid-on">All</button></div> */
-.zooid-filter-pills { display: flex; gap: 8px; margin: 0 0 12px; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; padding-bottom: 2px; }
-.zooid-filter-pills::-webkit-scrollbar { display: none; }
-.zooid-filter-pill { flex: 0 0 auto; font: inherit; font-size: .85em; background: var(--stolon-surface); border: 1px solid var(--stolon-border); color: inherit; padding: 6px 12px; border-radius: 14px; cursor: pointer; }
-.zooid-filter-pill.zooid-on { background: var(--stolon-accent); border-color: var(--stolon-accent); color: var(--stolon-on-accent); }
-
 /* zooid-role-note */
 /* A quiet note under a form table, set off by a line above it. */
 /* Example: <div class="zooid-role-note">Ignore keeps the files.</div> */
@@ -422,12 +414,6 @@ div:not(.zooid-form-row) + .zooid-form-row {
     font-size: 0.9em;
 }
 
-/* zooid-queue-cards */
-/* Summary cards that double as filters, dimmed while their state is hidden. */
-/* Example: <div class="stolon-cards zooid-queue-cards"><div class="stolon-card stolon-gray zooid-queue-card zooid-on"></div></div> */
-.zooid-queue-cards .zooid-queue-card { cursor: pointer; opacity: .45; transition: opacity .15s; }
-.zooid-queue-cards .zooid-queue-card.zooid-on { opacity: 1; }
-
 /* zooid-queue-peer-card */
 /* Health card for one server, showing its delivery state and what it is sent. */
 /* Example: <div class="zooid-health-card zooid-queue-peer-card"><div class="zooid-queue-peer-reason">Sends files</div></div> */
@@ -435,53 +421,10 @@ div:not(.zooid-form-row) + .zooid-form-row {
 .zooid-queue-peer-card .zooid-health-value.zooid-paused { color: var(--stolon-error); }
 .zooid-queue-peer-card .zooid-queue-peer-reason { font-size: 0.8em; opacity: 0.75; margin-top: 4px; }
 
-/* zooid-queue-list */
-/* Bordered list of change rows, each a thumbnail, a description, and a state chip. */
-/* Example: <div class="zooid-queue-list"><div class="zooid-queue-row"><div class="zooid-queue-thumb-wrap"></div><div class="zooid-queue-info"></div><div class="zooid-queue-right"></div></div></div> */
-.zooid-queue-list { border: 1px solid var(--stolon-border); border-radius: 8px; overflow: hidden; margin-bottom: 1.5em; }
-.zooid-queue-row { display: grid; grid-template-columns: 56px 1fr auto; gap: 14px; align-items: center; padding: 12px 14px; border-bottom: 1px solid rgba(255,255,255,.06); background: var(--stolon-surface); }
-.zooid-queue-row:last-child { border-bottom: 0; }
-.zooid-queue-row:hover { background: rgba(255,255,255,.04); }
-.zooid-queue-row:has(.zooid-wide) { grid-template-columns: 80px 1fr auto; }
-.zooid-queue-thumb { width: 44px; height: 64px; border-radius: 4px; object-fit: cover; background: rgba(255,255,255,.06); display: block; }
-.zooid-queue-thumb.zooid-round { width: 44px; height: 44px; border-radius: 50%; }
-.zooid-queue-thumb-holder { width: 44px; height: 64px; border-radius: 4px; background: rgba(255,255,255,.06); display: flex; align-items: center; justify-content: center; color: rgba(255,255,255,.3); }
-.zooid-queue-thumb-holder.zooid-round { height: 44px; border-radius: 50%; }
-/* Episodes and home videos carry a landscape primary image, so their frame is wide. */
-.zooid-queue-thumb.zooid-wide, .zooid-queue-thumb-holder.zooid-wide { width: 80px; height: 45px; }
-.zooid-queue-more { padding: 10px 14px; font-size: .85em; color: rgba(255,255,255,.55); text-align: center; }
-.zooid-queue-info { min-width: 0; }
-.zooid-queue-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.zooid-queue-title .zooid-queue-episode { color: rgba(255,255,255,.6); font-weight: 400; }
-.zooid-queue-sub { font-size: .85em; line-height: 20px; color: rgba(255,255,255,.55); display: flex; align-items: center; gap: 8px; min-width: 0; margin-top: 3px; }
-.zooid-queue-sub > * { white-space: nowrap; }
-.zooid-queue-badges { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
-.zooid-queue-right { text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; min-width: 190px; max-width: 360px; }
-.zooid-queue-chip { display: inline-flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 14px; font-size: .82em; border: 1px solid; white-space: nowrap; }
-.zooid-queue-chip.zooid-gathering { border-color: var(--stolon-gray-fg); color: var(--stolon-gray-fg); }
-.zooid-queue-chip.zooid-pending { border-color: var(--stolon-orange-fg); color: var(--stolon-orange-fg); }
-.zooid-queue-chip.zooid-sent { border-color: var(--stolon-blue-fg); color: var(--stolon-blue-fg); }
-.zooid-queue-chip.zooid-received { border-color: var(--stolon-purple-fg); color: var(--stolon-purple-fg); }
-.zooid-queue-chip.zooid-failed { border-color: var(--stolon-red-fg); color: var(--stolon-red-fg); }
-.zooid-queue-ring { width: 14px; height: 14px; border-radius: 50%; background: conic-gradient(var(--stolon-gray-fg) var(--p, 0%), var(--stolon-border) 0); flex: 0 0 14px; }
-.zooid-queue-meta { font-size: .8em; color: rgba(255,255,255,.5); }
-.zooid-queue-meta.zooid-error { color: var(--stolon-error); }
-.zooid-queue-discard:hover { color: var(--stolon-error); }
-@media (max-width: 720px) {
-    .zooid-queue-row { grid-template-columns: 44px 1fr; grid-template-areas: "thumb info" "state state"; gap: 10px 12px; padding: 12px; }
-    .zooid-queue-row .zooid-queue-thumb-wrap { grid-area: thumb; }
-    .zooid-queue-thumb, .zooid-queue-thumb-holder { width: 40px; height: 58px; } .zooid-queue-thumb.zooid-round, .zooid-queue-thumb-holder.zooid-round { width: 40px; height: 40px; }
-    .zooid-queue-row .zooid-queue-info { grid-area: info; }
-    .zooid-queue-row .zooid-queue-right { grid-area: state; min-width: 0; max-width: none; flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px; text-align: left; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.08); }
-    .zooid-queue-row .zooid-queue-right .zooid-queue-meta { flex: 1 1 auto; text-align: right; }
-    .zooid-queue-row .zooid-queue-right .zooid-queue-meta.zooid-error { flex-basis: 100%; text-align: left; }
-    .zooid-queue-row .zooid-queue-right .zooid-queue-discard { margin-left: auto; }
-    .zooid-queue-title { white-space: normal; }
-    .zooid-queue-title .zooid-queue-episode { display: block; font-size: .9em; }
-    .zooid-queue-title .zooid-queue-episode .zooid-queue-separator { display: none; }
-    .zooid-queue-sub { flex-wrap: wrap; line-height: 18px; } .zooid-queue-sub > * { white-space: normal; }
-    .zooid-queue-thumb.zooid-wide, .zooid-queue-thumb-holder.zooid-wide { width: 72px; height: 40px; }
-}
+/* zooid-error */
+/* A table's detail text that names a failure */
+/* Example: <span class="zooid-item-path zooid-error">The server refused the change</span> */
+.stolon-table-cell .zooid-item-path.zooid-error { color: var(--stolon-error); }
 
 /* zooid-kept-bulk-button */
 /* Bulk action button with an icon before its label. */

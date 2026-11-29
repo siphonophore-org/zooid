@@ -217,29 +217,32 @@ var METADATA = [
     { Id: 508, SourceItemId: id(0x92008), ServerKey: SERVERS[0].Key, ItemName: 'Night Garden', SourceLibraryName: 'Family Movies', LocalLibraryName: 'Kids', Status: 'Synced' }
 ];
 
-// The change queue: changes gathering here, sent to Basement and Office, and received from Basement.
+// The change queue: its counts and servers, and its rows, gathering here, sent to Basement and Office, and received from Basement.
 var HINTS = {
-    Pending: 0, Unmatched: 0,
-    Gathering: [
-        { Kind: 'Content', Change: 'Added', Title: 'Harbor Lights', Subtitle: '2022', ItemType: 'Movie', ItemId: id(0x93001), EditedAt: ago(0.4), DueAt: ahead(0.6) },
-        { Kind: 'Metadata', Change: 'Edited', Title: 'The Lighthouse Keepers', Subtitle: 'S01E05 · The Fog Bell', ItemType: 'Episode', ItemId: id(0x93002), EditedAt: ago(0.2), DueAt: ahead(0.8) }
-    ],
-    Outbound: [
-        { Id: 31, Title: 'Paper Planets', Subtitle: '2020', ItemType: 'Movie', ItemId: id(0x93003), PeerKey: SERVERS[0].Key, PeerName: 'Basement', Kind: 'Metadata', State: 'Pending', Attempts: 0, NextAttempt: ahead(0.3), CreatedAt: ago(1.5) },
-        { Id: 30, Title: 'Paper Planets', Subtitle: '2020', ItemType: 'Movie', ItemId: id(0x93003), PeerKey: SERVERS[2].Key, PeerName: 'Office', Kind: 'Metadata', State: 'Sent', Attempts: 1, SentAt: ago(3), CreatedAt: ago(4) },
-        { Id: 29, Title: 'Night Garden', Subtitle: '2017', ItemType: 'Movie', ItemId: id(0x93004), PeerKey: SERVERS[0].Key, PeerName: 'Basement', Kind: 'Metadata', State: 'Sent', Attempts: 1, SentAt: ago(9), CreatedAt: ago(10) },
-        { Id: 28, Title: 'Alex Rivera', ItemType: 'Person', ItemId: id(0x93005), PeerKey: SERVERS[0].Key, PeerName: 'Basement', Kind: 'People', UserName: 'Alex Rivera', State: 'Sent', Attempts: 1, SentAt: ago(22), CreatedAt: ago(23) }
-    ],
+    Pending: 2, Unmatched: 0,
     OutboundCounts: { Pending: 1, Sent: 3, Failed: 0 },
-    Inbound: [
-        { Id: 12, HintId: 'h12', OriginServerId: SERVERS[0].ServerId, Kind: 'Metadata', Key: 'k12', ItemPath: '/data/shows/The Lighthouse Keepers/Season 01/The Lighthouse Keepers S01E04.mkv', ItemId: id(0x92010), ItemType: 'Episode', ReceivedAt: ago(0.1), Attempts: 0 }
-    ],
     InboundCount: 1, InboundFailingCount: 0,
     Peers: [
         { Key: SERVERS[0].Key, Name: 'Basement', LastAttempt: ago(3), Sends: null },
         { Key: SERVERS[2].Key, Name: 'Office', LastAttempt: ago(3), Sends: ['Metadata', 'People', 'Content'] }
     ]
 };
+var HINT_ROWS = [
+    { Id: 'Inbound:12', Lane: 'Inbound', RowId: 12, Status: 'Received', Kind: 'Metadata', Title: 'The Lighthouse Keepers S01E04', ItemType: 'Episode', OriginItemId: id(0x92010), Destination: 'local', PeerKey: SERVERS[0].Key, PeerName: 'Basement', At: ago(0.1), Attempts: 0 },
+    { Id: 'Gathering:0', Lane: 'Gathering', RowId: null, Status: 'Gathering', Kind: 'Metadata', Title: 'The Lighthouse Keepers', Subtitle: 'S01E05 · The Fog Bell', ItemType: 'Episode', ItemId: id(0x93002), Destination: '', At: ago(0.2), DueAt: ahead(0.8) },
+    { Id: 'Gathering:1', Lane: 'Gathering', RowId: null, Status: 'Gathering', Kind: 'Content', Title: 'Harbor Lights', Subtitle: '2022', ItemType: 'Movie', ItemId: id(0x93001), Destination: '', At: ago(0.4), DueAt: ahead(0.6) },
+    { Id: 'Outbound:31', Lane: 'Outbound', RowId: 31, Status: 'Pending', Kind: 'Metadata', Title: 'Paper Planets', Subtitle: '2020', ItemType: 'Movie', ItemId: id(0x93003), Destination: SERVERS[0].Key, PeerKey: SERVERS[0].Key, PeerName: 'Basement', At: ago(1.5), Attempts: 0 },
+    { Id: 'Outbound:30', Lane: 'Outbound', RowId: 30, Status: 'Sent', Kind: 'Metadata', Title: 'Paper Planets', Subtitle: '2020', ItemType: 'Movie', ItemId: id(0x93003), Destination: SERVERS[2].Key, PeerKey: SERVERS[2].Key, PeerName: 'Office', At: ago(3), Attempts: 1 },
+    { Id: 'Outbound:29', Lane: 'Outbound', RowId: 29, Status: 'Sent', Kind: 'Metadata', Title: 'Night Garden', Subtitle: '2017', ItemType: 'Movie', ItemId: id(0x93004), Destination: SERVERS[0].Key, PeerKey: SERVERS[0].Key, PeerName: 'Basement', At: ago(9), Attempts: 1 },
+    { Id: 'Outbound:28', Lane: 'Outbound', RowId: 28, Status: 'Sent', Kind: 'People', Title: 'Alex Rivera', ItemType: 'Person', ItemId: id(0x93005), Destination: SERVERS[0].Key, PeerKey: SERVERS[0].Key, PeerName: 'Basement', At: ago(22), Attempts: 1 }
+];
+function hintRows(q) {
+    var where = q.get('filter'), status = q.get('filter2');
+    return HINT_ROWS.filter(function (r) {
+        if (where && r.Destination !== where && !(where !== 'local' && r.Destination === '')) return false;
+        return !status || r.Status === status;
+    });
+}
 
 // The last ten scans of each sync type, and a month of link streams.
 function runs(rows) {
@@ -348,6 +351,7 @@ function route(path, q, method, body) {
     if (path === 'Statistics') return STATISTICS;
     if (path === 'Activity') return ACTIVITY.slice(0, +(q.get('limit') || 20));
     if (path === 'Hints') return HINTS;
+    if (path === 'Hints/Rows') return page(hintRows(q), q);
     if (path === 'Hints/Version') { var m = METADATA.find(function (r) { return r.LocalItemId === q.get('localItemId'); }); return m && m.Version || {}; }
     if (path === 'Status') return Object.assign(counts(CONTENT), { PendingDownload: 0, PendingReplacement: 0, PendingDeletion: 0, Deleting: 0 });
     if (path === 'PendingSize') return { TotalPendingBytes: 7.3e9 };

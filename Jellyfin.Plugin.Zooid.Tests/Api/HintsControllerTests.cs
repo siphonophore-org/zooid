@@ -17,6 +17,7 @@ using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using Microsoft.AspNetCore.Mvc;
+using Siphonophore.Stolon;
 using Xunit;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Api;
@@ -274,20 +275,19 @@ public sealed class HintsControllerTests : IDisposable
         var overview = Overview();
 
         Assert.Equal((0, 0, null, 0, 0), (overview.Pending, overview.Unmatched, overview.LastUnmatched, overview.InboundCount, overview.InboundFailingCount));
-        Assert.Empty(overview.Gathering);
-        Assert.Empty(overview.Outbound);
         Assert.Empty(overview.OutboundCounts);
+        Assert.Equal(0, Rows().TotalCount);
         Assert.Equal(new[] { "push", "sync" }, overview.Peers.Select(p => p.Key).ToArray());
         Assert.All(overview.Peers, p => Assert.Equal(("Peer", null, null, null), (p.Name, p.LastAttempt, p.PausedUntil, p.Reason)));
     }
 
     /// <summary>
-    /// An outbound row is shown with its peer's name, its state counted, and the title of the item it is about.
-    /// True: the tab names the film and the server each row is owed to.
+    /// An outbound row is shown with its peer's name as its destination, its state counted, and the title of the item it is about.
+    /// True: the table names the film and the server each row is owed to.
     /// False: rows would show bare IDs and keys.
     /// </summary>
     [Fact]
-    public void Get_OutboundRows_CarryThePeerNameAndTheItemsTitle()
+    public void Rows_OutboundRows_CarryThePeerNameAndTheItemsTitle()
     {
         _harness.AddPeer(ServerMode.Push);
         _harness.LibraryStub.Answer(nameof(ILibraryManager.GetItemById), _ => new Movie { Id = ItemId, Name = "Film", ProductionYear = 2020 });
@@ -296,11 +296,13 @@ public sealed class HintsControllerTests : IDisposable
         Fail(_harness.Outbound.GetAll().Single(r => r.Key == "b"));
 
         var overview = Overview();
+        var rows = Rows().Items;
 
-        var known = Assert.Single(overview.Outbound, r => r.Key == "a");
-        var orphan = Assert.Single(overview.Outbound, r => r.Key == "b");
-        Assert.Equal(("Film", "2020", "Movie", "Peer", OutboundState.Pending), (known.Title, known.Subtitle, known.ItemType, known.PeerName, known.State));
-        Assert.Equal(("alice", null, "removed-entry", OutboundState.Failed, "refused"), (orphan.Title, orphan.Subtitle, orphan.PeerName, orphan.State, orphan.LastError));
+        var known = Assert.Single(rows, r => r.Title == "Film");
+        var orphan = Assert.Single(rows, r => r.Title == "alice");
+        Assert.Equal(("2020", "Movie", "Peer", "peer", "Pending"), (known.Subtitle, known.ItemType, known.PeerName, known.Destination, known.Status));
+        Assert.Equal((null, "removed-entry", "removed-entry", "Failed", "refused"), (orphan.Subtitle, orphan.PeerName, orphan.Destination, orphan.Status, orphan.LastError));
+        Assert.Equal(("Outbound", true), (known.Lane, known.RowId > 0));
         Assert.Equal((1, 1), (overview.OutboundCounts["Pending"], overview.OutboundCounts["Failed"]));
     }
 
@@ -314,7 +316,7 @@ public sealed class HintsControllerTests : IDisposable
     [InlineData("season", "Show", "Season 1")]
     [InlineData("titled-with-year", "Film (2020)", null)]
     [InlineData("no-year", "Film", null)]
-    public void Get_OutboundRow_TitleFollowsTheItem(string kind, string title, string? subtitle)
+    public void Rows_OutboundRow_TitleFollowsTheItem(string kind, string title, string? subtitle)
     {
         BaseItem item = kind switch
         {
@@ -326,18 +328,18 @@ public sealed class HintsControllerTests : IDisposable
         _harness.LibraryStub.Answer(nameof(ILibraryManager.GetItemById), _ => item);
         Enqueue("peer", "a", ItemId.ToString("N"));
 
-        var row = Assert.Single(Overview().Outbound);
+        var row = Assert.Single(Rows().Items);
 
         Assert.Equal((title, subtitle), (row.Title, row.Subtitle));
     }
 
     /// <summary>
-    /// Inbound rows are listed and counted, with the failing ones counted apart.
-    /// True: the tab shows what peers sent and how much of it is failing.
+    /// Inbound rows are listed as Received for this server, and counted, with the failing ones counted apart.
+    /// True: the table shows what peers sent and how much of it is failing.
     /// False: a failing apply would be hidden among waiting rows.
     /// </summary>
     [Fact]
-    public void Get_InboundRows_AreListedAndTheFailingCounted()
+    public void Rows_InboundRows_AreListedAndTheFailingCounted()
     {
         Receive("1");
         Receive("2");
@@ -345,7 +347,53 @@ public sealed class HintsControllerTests : IDisposable
 
         var overview = Overview();
 
-        Assert.Equal((2, 2, 1), (overview.Inbound.Count, overview.InboundCount, overview.InboundFailingCount));
+        var rows = Rows().Items;
+        Assert.Equal((2, 2, 1), (rows.Count, overview.InboundCount, overview.InboundFailingCount));
+        Assert.All(rows, r => Assert.Equal(("Inbound", "Received", QueueRow.LocalDestination), (r.Lane, r.Status, r.Destination)));
+    }
+
+    /// <summary>
+    /// The destination filter keeps the rows going to one place, Local keeps the received rows, and the status
+    /// filter and the search narrow them further.
+    /// True: the table's Destination and Status selects and search each narrow it to what they name.
+    /// False: a filter would let other rows through, or hide the rows it names.
+    /// </summary>
+    [Fact]
+    public void Rows_Filters_NarrowByDestinationStatusAndSearch()
+    {
+        _harness.AddPeer(ServerMode.Push);
+        Enqueue("peer", "a", itemId: null, userName: "alice");
+        Enqueue("peer", "b", itemId: null, userName: "bob");
+        Enqueue("other", "c", itemId: null, userName: "carol");
+        Fail(_harness.Outbound.GetAll().Single(r => r.Key == "b"));
+        Receive("1");
+
+        Assert.Equal(4, Rows().TotalCount);
+        Assert.Equal(new[] { "alice", "bob" }, Rows(filter: "peer").Items.Select(r => r.Title).Order(StringComparer.Ordinal).ToArray());
+        Assert.Equal("key-1", Assert.Single(Rows(filter: "local").Items).Title);
+        Assert.Equal("bob", Assert.Single(Rows(filter: "peer", filter2: "Failed").Items).Title);
+        Assert.Equal("carol", Assert.Single(Rows(search: "CAR").Items).Title);
+        Assert.Equal(4, Rows(filter: "all", filter2: "all").TotalCount);
+    }
+
+    /// <summary>
+    /// A page of rows holds at most take rows from skip on, and counts every row.
+    /// True: the table pages through a long queue and knows its length.
+    /// False: a long queue would be cut short or repeat rows.
+    /// </summary>
+    [Fact]
+    public void Rows_Paging_TakesAPageAndCountsAll()
+    {
+        _harness.AddPeer(ServerMode.Push);
+        for (var i = 0; i < 5; i++)
+        {
+            Enqueue("peer", "k" + i, itemId: null, userName: "u" + i);
+        }
+
+        var page = Rows(skip: 2, take: 2);
+
+        Assert.Equal((5, 2), (page.TotalCount, page.Items.Count));
+        Assert.Equal(5, Rows(skip: -3, take: 0).TotalCount);
     }
 
     /// <summary>
@@ -637,6 +685,12 @@ public sealed class HintsControllerTests : IDisposable
     {
         var (controller, _) = _harness.Hints();
         return Assert.IsType<HintsOverview>(Assert.IsType<OkObjectResult>(controller.Get().Result).Value);
+    }
+
+    private PagedResult<QueueRow> Rows(int skip = 0, int take = 50, string? search = null, string? filter = null, string? filter2 = null)
+    {
+        var (controller, _) = _harness.Hints();
+        return Assert.IsType<PagedResult<QueueRow>>(Assert.IsType<OkObjectResult>(controller.Rows(skip, take, search, filter, filter2).Result).Value);
     }
 
     private void Enqueue(string peerKey, string key, string? itemId, string? userName = null)

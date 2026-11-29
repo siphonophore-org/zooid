@@ -1197,51 +1197,14 @@ The **Queue** page and the **Dashboard** call these routes. They need a Jellyfin
 
 ### GET /zooid/hints
 
-Returns the change queue, which holds the changes still gathering, the hints owed to each server, the hints servers sent that wait here, and the state of each server this one sends to. The page polls it every few seconds, and each list holds at most 500 rows.
+Returns the change queue's counts and the state of each server this one sends to. The page reads it every few seconds, beside `GET /zooid/hints/rows`.
 
 ```json
 {
   "Pending": 1,
   "Unmatched": 0,
   "LastUnmatched": null,
-  "Gathering": [
-    {
-      "Kind": "Metadata",
-      "Change": "…",
-      "Title": "Only A",
-      "Subtitle": "2021",
-      "ItemType": "Movie",
-      "ItemId": "9c1e0f4a2b7d4e8f9a3b5c6d7e8f9a0b",
-      "EditedAt": "2026-10-03T19:30:47.0000000Z",
-      "DueAt": "2026-10-03T19:31:17.0000000Z",
-      "Recorded": true
-    }
-  ],
-  "Outbound": [
-    {
-      "Id": 12,
-      "Title": "Only A",
-      "Subtitle": "2021",
-      "ItemType": "Movie",
-      "ItemId": "9c1e0f4a2b7d4e8f9a3b5c6d7e8f9a0b",
-      "HintId": "p3s5t7u2v4w6x2y3z4a5b6c7d2e3f4g5:42",
-      "PeerKey": "3f0c…",
-      "PeerName": "source-a",
-      "Kind": "Metadata",
-      "Key": "9c1e0f4a2b7d4e8f9a3b5c6d7e8f9a0b",
-      "ItemPath": "/media/Movies/Only A (2021)/Only A (2021).mp4",
-      "UserName": null,
-      "State": "Sent",
-      "Attempts": 1,
-      "NextAttempt": "2026-10-03T19:32:00.0000000Z",
-      "SentAt": "2026-10-03T19:31:18.0000000Z",
-      "LastError": null,
-      "CreatedAt": "2026-10-03T19:31:17.0000000Z",
-      "Recorded": true
-    }
-  ],
   "OutboundCounts": { "Pending": 0, "Sent": 1, "Failed": 0 },
-  "Inbound": [],
   "InboundCount": 0,
   "InboundFailingCount": 0,
   "Peers": [
@@ -1251,12 +1214,39 @@ Returns the change queue, which holds the changes still gathering, the hints owe
 ```
 
 * `Pending` counts the changes gathering, and `Unmatched` counts local changes that matched no library mapping, with `LastUnmatched` naming the last one.
-* `Inbound` rows have the shape of `Inbound` in `GET /zooid/peer/status`.
-* `State` is `Pending`, `Sent`, or `Failed`. `Peers` lists each server this one pushes to, with when it is paused and why, and the kinds it accepts.
+* `OutboundCounts` counts the hints owed to other servers by `Pending`, `Sent`, and `Failed`. `InboundCount` counts the hints that wait here, and `InboundFailingCount` those that failed at least once.
+* `Peers` lists each server this one pushes to, with when it is paused and why, and the kinds it accepts.
 
 | Status | Meaning |
 | :--- | :--- |
-| `200` | The change queue |
+| `200` | The counts and the servers |
+
+### GET /zooid/hints/rows?skip={n}&take={n}&search={text}&filter={destination}&filter2={status}
+
+Lists every row of the **Change queue** table, one page at a time, newest activity first: the changes still gathering, the hints owed to each server, and the hints servers sent that wait here. Each of the three lists holds its newest 500. `take` defaults to 50 and is clamped to 200. `search` matches the title, the second line, or the other server's name. `filter` names a destination: `local` for the hints applied here, or a connection's entry key. A change still gathering goes to every connection, so it shows under each one. `filter2` names a `Status`. An empty filter or `all` lists every row. The page has the shape of a list. See [Lists and Counts](#lists-and-counts).
+
+```json
+{
+  "Items": [
+    { "Id": "Outbound:12", "Lane": "Outbound", "RowId": 12, "Status": "Sent", "Kind": "Metadata", "Title": "Only A", "Subtitle": "2021", "ItemType": "Movie", "ItemId": "9c1e0f4a2b7d4e8f9a3b5c6d7e8f9a0b", "OriginItemId": null, "Destination": "3f0c…", "PeerKey": "3f0c…", "PeerName": "source-a", "At": "2026-10-03T19:31:18.0000000Z", "DueAt": null, "NextAttempt": "2026-10-03T19:32:00.0000000Z", "Attempts": 1, "LastError": null, "Recorded": true, "Parked": false },
+    { "Id": "Inbound:4", "Lane": "Inbound", "RowId": 4, "Status": "Received", "Kind": "Content", "Title": "Only B (2022)", "OriginItemId": "1a2b…", "Destination": "local", "PeerKey": "3f0c…", "PeerName": "source-a", "At": "2026-10-03T19:30:02.0000000Z", "Attempts": 0, "Recorded": true, "Parked": false }
+  ],
+  "TotalCount": 2,
+  "Page": 1,
+  "PageSize": 50,
+  "TotalPages": 1,
+  "HasMore": false
+}
+```
+
+* `Lane` is `Gathering`, `Outbound`, or `Inbound`. `RowId` is what `DELETE /zooid/hints/outbound/{id}` or `DELETE /zooid/hints/inbound/{id}` takes, and is null while a change gathers.
+* `Status` is `Gathering`, `Pending`, `Sent`, `Received`, or `Failed`.
+* `Destination` is `local`, a connection's entry key, or empty for a change still gathering. `PeerKey` and `PeerName` name the server a hint goes to, or the one a received hint came from.
+* `ItemId` is the item here, and `OriginItemId` the item on the server that sent the hint. `DueAt` fills while a change gathers. `Parked` is true while a received hint waits for something it needs.
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | The page of rows |
 
 ### POST /zooid/hints/run
 

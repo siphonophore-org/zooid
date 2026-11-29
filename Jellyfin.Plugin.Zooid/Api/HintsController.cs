@@ -33,9 +33,9 @@ namespace Jellyfin.Plugin.Zooid.Api;
 public class HintsController : ControllerBase
 {
     /// <summary>
-    /// The most rows each lane of the overview returns, since the page polls every few seconds.
+    /// The most rows each lane of the Change queue table lists, since the page reads it every few seconds.
     /// </summary>
-    private const int OverviewRows = 500;
+    private const int LaneRows = 500;
 
     private readonly OutboundHintStore _outbound;
     private readonly InboundHintStore _inbound;
@@ -332,8 +332,8 @@ public class HintsController : ControllerBase
         return Tr(lang, seconds == 1 ? TranslationKeys.CountSecondOne : TranslationKeys.ValueSeconds, seconds);
     }
 
-    /// <summary>Returns both queues and the state of every peer.</summary>
-    /// <returns>Both queues, the changes still gathering, and each peer's state.</returns>
+    /// <summary>Returns the queue's counts, the state of every peer, and the local changes that matched no mapping.</summary>
+    /// <returns>The counts and each peer's state.</returns>
     [HttpGet]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public ActionResult<HintsOverview> Get()
@@ -344,63 +344,12 @@ public class HintsController : ControllerBase
             Pending = _observer.PendingCount,
             Unmatched = _observer.UnmatchedCount,
             LastUnmatched = _observer.DescribeLastUnmatched(StolonTranslations.RequestLanguage(Request)),
-            Inbound = _inbound.GetRecent(OverviewRows).Select(InboundHintDto.From).ToList(),
             InboundCount = _inbound.Count(),
             InboundFailingCount = _inbound.CountFailing()
         };
         foreach (var (state, count) in _outbound.CountByState())
         {
             overview.OutboundCounts[state.ToString()] = count;
-        }
-
-        foreach (var change in _observer.Gathering().Take(OverviewRows))
-        {
-            // A file whose removal is held is gone from the library, so it is named from its path.
-            var item = change.ItemId == Guid.Empty || change.RemovedPath is not null ? null : _libraryManager.GetItemById(change.ItemId);
-            var name = change.Kind is HintKind.People ? item?.Name : null;
-            var (title, subtitle) = change.RemovedPath is { } removedPath
-                ? (System.IO.Path.GetFileNameWithoutExtension(removedPath), (string?)null)
-                : DisplayOf(item, change.Kind, name);
-            overview.Gathering.Add(new GatheringDto
-            {
-                Kind = change.Kind,
-                Change = HintActivityLog.Subject(change.Kind, item?.Path ?? change.RemovedPath, name, change.ItemId.ToString("N"), StolonTranslations.RequestLanguage(Request)),
-                Title = title,
-                Subtitle = subtitle,
-                ItemType = change.RemovedPath is not null ? HintProtocol.ContentRemoved : item?.GetType().Name,
-                ItemId = change.ItemId == Guid.Empty ? null : change.ItemId.ToString("N"),
-                EditedAt = change.EditedAt,
-                DueAt = change.Due,
-                Recorded = change.Recorded
-            });
-        }
-
-        foreach (var row in _outbound.GetRecent(OverviewRows))
-        {
-            var item = Guid.TryParse(row.ItemId, out var itemId) ? _libraryManager.GetItemById(itemId) : null;
-            var (title, subtitle) = DisplayOf(item, row.Kind, row.UserName);
-            overview.Outbound.Add(new OutboundHintDto
-            {
-                Title = title,
-                Subtitle = subtitle,
-                ItemType = row.ItemType ?? item?.GetType().Name,
-                ItemId = row.ItemId,
-                Id = row.Id,
-                HintId = row.HintId,
-                PeerKey = row.PeerKey,
-                PeerName = config.FindServer(row.PeerKey)?.DisplayName ?? row.PeerKey,
-                Kind = row.Kind,
-                Key = row.Key,
-                ItemPath = row.ItemPath,
-                UserName = row.UserName,
-                State = row.State,
-                Attempts = row.Attempts,
-                NextAttempt = row.NextAttempt,
-                SentAt = row.SentAt,
-                LastError = row.LastError,
-                CreatedAt = row.CreatedAt,
-                Recorded = row.Recorded
-            });
         }
 
         foreach (var peer in config.GetPushServers())
@@ -419,6 +368,142 @@ public class HintsController : ControllerBase
 
         return Ok(overview);
     }
+
+    /// <summary>
+    /// Returns a page of the Change queue table: the changes still gathering, the hints owed to each connection, and
+    /// the hints that wait to be applied here, newest activity first. Each lane lists its newest few hundred.
+    /// </summary>
+    /// <param name="skip">How many rows to skip.</param>
+    /// <param name="take">The most rows to answer, clamped to 200.</param>
+    /// <param name="search">Narrows the rows to those whose title, second line, or other server holds it, when given.</param>
+    /// <param name="filter">
+    /// Narrows the rows to one destination, when given: local for hints applied here, or a connection's entry key. A
+    /// change still gathering goes to every connection, so it shows under each.
+    /// </param>
+    /// <param name="filter2">Narrows the rows to Gathering, Pending, Sent, Received, or Failed, when given.</param>
+    /// <returns>A page of rows with the total count.</returns>
+    [HttpGet("Rows")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public ActionResult<PagedResult<QueueRow>> Rows([FromQuery] int skip = 0, [FromQuery] int take = 50, [FromQuery] string? search = null, [FromQuery] string? filter = null, [FromQuery] string? filter2 = null)
+    {
+        take = Math.Clamp(take, 1, 200);
+        skip = Math.Max(0, skip);
+        IEnumerable<QueueRow> rows = AllRows();
+        if (!string.IsNullOrWhiteSpace(filter) && !string.Equals(filter, "all", StringComparison.OrdinalIgnoreCase))
+        {
+            var local = string.Equals(filter, QueueRow.LocalDestination, StringComparison.OrdinalIgnoreCase);
+            rows = rows.Where(r => string.Equals(r.Destination, filter, StringComparison.OrdinalIgnoreCase) || (!local && r.Destination.Length == 0));
+        }
+
+        if (!string.IsNullOrWhiteSpace(filter2) && !string.Equals(filter2, "all", StringComparison.OrdinalIgnoreCase))
+        {
+            rows = rows.Where(r => string.Equals(r.Status, filter2, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var text = search.Trim();
+            rows = rows.Where(r => r.Title.Contains(text, StringComparison.OrdinalIgnoreCase)
+                || (r.Subtitle?.Contains(text, StringComparison.OrdinalIgnoreCase) ?? false)
+                || (r.PeerName?.Contains(text, StringComparison.OrdinalIgnoreCase) ?? false));
+        }
+
+        var list = rows.ToList();
+        return Ok(new PagedResult<QueueRow>(list.Skip(skip).Take(take).ToList(), list.Count, skip, take));
+    }
+
+    /// <summary>
+    /// Builds every row of the Change queue table, newest activity first.
+    /// </summary>
+    /// <returns>The rows of all three lanes.</returns>
+    private List<QueueRow> AllRows()
+    {
+        var config = _configManager.Configuration;
+        var rows = new List<QueueRow>();
+        var index = 0;
+        foreach (var change in _observer.Gathering().Take(LaneRows))
+        {
+            // A file whose removal is held is gone from the library, so it is named from its path.
+            var item = change.ItemId == Guid.Empty || change.RemovedPath is not null ? null : _libraryManager.GetItemById(change.ItemId);
+            var name = change.Kind is HintKind.People ? item?.Name : null;
+            var (title, subtitle) = change.RemovedPath is { } removedPath
+                ? (System.IO.Path.GetFileNameWithoutExtension(removedPath), (string?)null)
+                : DisplayOf(item, change.Kind, name);
+            rows.Add(new QueueRow
+            {
+                Id = "Gathering:" + index++,
+                Lane = "Gathering",
+                Status = "Gathering",
+                Kind = change.Kind,
+                Title = title,
+                Subtitle = subtitle,
+                ItemType = change.RemovedPath is not null ? HintProtocol.ContentRemoved : item?.GetType().Name,
+                ItemId = change.ItemId == Guid.Empty ? null : change.ItemId.ToString("N"),
+                At = change.EditedAt,
+                DueAt = change.Due,
+                Recorded = change.Recorded
+            });
+        }
+
+        foreach (var row in _outbound.GetRecent(LaneRows))
+        {
+            var item = Guid.TryParse(row.ItemId, out var itemId) ? _libraryManager.GetItemById(itemId) : null;
+            var (title, subtitle) = DisplayOf(item, row.Kind, row.UserName);
+            rows.Add(new QueueRow
+            {
+                Id = "Outbound:" + row.Id,
+                Lane = "Outbound",
+                RowId = row.Id,
+                Status = row.State.ToString(),
+                Kind = row.Kind,
+                Title = string.IsNullOrEmpty(title) ? FileTitle(row.ItemPath) ?? row.Key : title,
+                Subtitle = subtitle,
+                ItemType = row.ItemType ?? item?.GetType().Name,
+                ItemId = row.ItemId,
+                Destination = row.PeerKey,
+                PeerKey = row.PeerKey,
+                PeerName = config.FindServer(row.PeerKey)?.DisplayName ?? row.PeerKey,
+                At = row.SentAt ?? row.CreatedAt,
+                NextAttempt = row.NextAttempt,
+                Attempts = row.Attempts,
+                LastError = row.LastError,
+                Recorded = row.Recorded
+            });
+        }
+
+        foreach (var row in _inbound.GetRecent(LaneRows))
+        {
+            var origin = config.Servers.FirstOrDefault(s => string.Equals(s.Identity?.ServerId, row.OriginServerId, StringComparison.OrdinalIgnoreCase));
+            rows.Add(new QueueRow
+            {
+                Id = "Inbound:" + row.Id,
+                Lane = "Inbound",
+                RowId = row.Id,
+                Status = "Received",
+                Kind = row.Kind,
+                Title = FileTitle(row.ItemPath) ?? row.UserName ?? row.Key,
+                ItemType = row.ItemType,
+                OriginItemId = row.ItemId,
+                Destination = QueueRow.LocalDestination,
+                PeerKey = origin?.Key,
+                PeerName = origin?.DisplayName ?? row.OriginServerId,
+                At = row.ReceivedAt,
+                NextAttempt = row.NextAttempt,
+                Attempts = row.Attempts,
+                LastError = row.LastError,
+                Recorded = row.Recorded,
+                Parked = row.ParkedPath is not null
+            });
+        }
+
+        return rows.OrderByDescending(r => r.At ?? DateTime.MinValue).ToList();
+    }
+
+    /// <summary>The file name of a path without its extension, or null for no path.</summary>
+    /// <param name="path">The path.</param>
+    /// <returns>The name, or null.</returns>
+    private static string? FileTitle(string? path)
+        => string.IsNullOrEmpty(path) ? null : System.IO.Path.GetFileNameWithoutExtension(path.Replace('\\', '/'));
 
     /// <summary>
     /// Reads the Stamp an object carries on this server, which names the server that last edited it and when.

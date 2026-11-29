@@ -1,5 +1,5 @@
 <!-- zooid_queue.html -->
-<!-- The Change queue tool: the hints this server sends and receives, each one row for its whole life. -->
+<!-- The Change queue tool: the hints this server sends and receives, as one table filtered by destination and status. -->
 
 <div id="ZooidQueuePage" data-role="page" class="page type-interior pluginConfigurationPage"
      data-require="emby-button"
@@ -12,25 +12,25 @@
 
                     <div id="queueView">
 
-                        <!-- Summary cards, which double as filters -->
-                        <div class="stolon-cards zooid-queue-cards">
-                            <div class="stolon-card stolon-gray zooid-queue-card zooid-on" data-state="Gathering" title="Local changes waiting out Send changes after." data-str-title="HelpHintsGathering">
+                        <!-- Summary cards -->
+                        <div class="stolon-cards">
+                            <div class="stolon-card stolon-gray" title="Local changes waiting out Send changes after." data-str-title="HelpHintsGathering">
                                 <span class="stolon-card-count" id="queueGatheringCount">0</span>
                                 <span class="stolon-card-label" data-str="StatusGathering">Gathering</span>
                             </div>
-                            <div class="stolon-card stolon-orange zooid-queue-card zooid-on" data-state="Pending" title="Hints waiting to be sent to a server." data-str-title="HelpHintsWaiting">
+                            <div class="stolon-card stolon-orange" title="Hints waiting to be sent to a server." data-str-title="HelpHintsWaiting">
                                 <span class="stolon-card-count" id="queuePendingCount">0</span>
                                 <span class="stolon-card-label" data-str="StatusPending">Pending</span>
                             </div>
-                            <div class="stolon-card stolon-blue zooid-queue-card zooid-on" data-state="Sent" title="Hints a server accepted and is still working on." data-str-title="HelpHintsAccepted">
+                            <div class="stolon-card stolon-blue" title="Hints a server accepted and is still working on." data-str-title="HelpHintsAccepted">
                                 <span class="stolon-card-count" id="queueSentCount">0</span>
                                 <span class="stolon-card-label" data-str="StatusSent">Sent</span>
                             </div>
-                            <div class="stolon-card stolon-purple zooid-queue-card zooid-on" data-state="Received" title="Hints received from servers and not yet applied." data-str-title="HelpHintsReceived">
+                            <div class="stolon-card stolon-purple" title="Hints received from servers and not yet applied." data-str-title="HelpHintsReceived">
                                 <span class="stolon-card-count" id="queueInboundCount">0</span>
                                 <span class="stolon-card-label" data-str="StatusReceived">Received</span>
                             </div>
-                            <div class="stolon-card stolon-red zooid-queue-card zooid-on" data-state="Failed" title="Hints a server refused as malformed." data-str-title="HelpHintsMalformed">
+                            <div class="stolon-card stolon-red" title="Hints a server refused as malformed." data-str-title="HelpHintsMalformed">
                                 <span class="stolon-card-count" id="queueFailedCount">0</span>
                                 <span class="stolon-card-label" data-str="LabelFailed">Failed</span>
                             </div>
@@ -60,18 +60,8 @@
                             </button>
                         </div>
 
-                        <div class="stolon-divider stolon-divider-plain"></div>
-
-                        <!-- Direction and server filters -->
-                        <div class="zooid-filter-pills" id="queueFilters">
-                            <button type="button" class="zooid-filter-pill zooid-on" data-dir="all" data-str="All">All</button>
-                            <button type="button" class="zooid-filter-pill" data-dir="out" data-str="FilterOutbound">Outbound</button>
-                            <button type="button" class="zooid-filter-pill" data-dir="in" data-str="FilterInbound">Inbound</button>
-                        </div>
-
-                        <!-- One list, a change is one row for its whole life -->
-                        <div id="queueEmpty" class="stolon-empty-section stolon-hidden" data-str="EmptyQueue">Nothing is moving between servers right now.</div>
-                        <div id="queueList" class="zooid-queue-list"></div>
+                        <!-- One table, a change is one row for its whole life -->
+                        <div id="queueTable"></div>
                     </div>
 
             </div>

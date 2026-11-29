@@ -719,11 +719,25 @@ def scenario_people_sync(creds, apis):
 
 
 def hints(api):
-    """Returns a server's hint overview, with parked inbound rows split out."""
+    """Returns a server's hint overview with its queue rows by lane: Gathering, Outbound, and Inbound, with the
+    parked inbound rows split out. Each row also carries its lane ID as Id, its status as State, and its title as Key."""
     overview = api.get("/Zooid/Hints")
-    rows = overview.get("Inbound") or []
-    overview["Parked"] = [r for r in rows if r.get("Parked")]
-    overview["Inbound"] = [r for r in rows if not r.get("Parked")]
+    rows, skip = [], 0
+    while True:
+        page = api.get(f"/Zooid/Hints/Rows?skip={skip}&take=200")
+        rows += page["Items"]
+        skip += len(page["Items"])
+        if not page["Items"] or skip >= page["TotalCount"]:
+            break
+
+    def lane(name):
+        return [dict(r, Id=r.get("RowId"), State=r.get("Status"), Key=r.get("Title")) for r in rows if r.get("Lane") == name]
+
+    inbound = lane("Inbound")
+    overview["Gathering"] = lane("Gathering")
+    overview["Outbound"] = lane("Outbound")
+    overview["Parked"] = [r for r in inbound if r.get("Parked")]
+    overview["Inbound"] = [r for r in inbound if not r.get("Parked")]
     return overview
 
 
@@ -1076,7 +1090,7 @@ def scenario_peer_endpoint_auth(creds, apis):
     anon = Api("local", SERVERS["local"]["port"], "it-anon")
     operator = (("GET", "/Zooid/Connections"), ("POST", "/Zooid/Connections/Codes"), ("POST", "/Zooid/Connections/Join"),
                 ("POST", "/Zooid/Connections/Introduce"), ("POST", "/Zooid/Connections/x/Disconnect"), ("POST", "/Zooid/Connections/Identity/Renew"),
-                ("GET", "/Zooid/Hints"), ("POST", "/Zooid/Hints/Run"), ("POST", "/Zooid/Hints/CheckPeer"),
+                ("GET", "/Zooid/Hints"), ("GET", "/Zooid/Hints/Rows"), ("POST", "/Zooid/Hints/Run"), ("POST", "/Zooid/Hints/CheckPeer"),
                 ("GET", "/Zooid/Hints/Version?kind=People&name=x"), ("DELETE", "/Zooid/Hints/Outbound/1"), ("DELETE", "/Zooid/Hints/Inbound/1"),
                 ("GET", "/Zooid/Connections/Rows"), ("POST", "/Zooid/Connections/x/Block"), ("POST", "/Zooid/Connections/Outgoing/x/Retry"),
                 ("DELETE", "/Zooid/Connections/Outgoing/x"), ("GET", "/Zooid/Items"), ("GET", "/Zooid/ImageProxy?itemId=00000000000000000000000000000000"),

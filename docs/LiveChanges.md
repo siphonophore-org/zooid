@@ -16,7 +16,7 @@ Connected servers tell each other about changes as they happen. A change travels
 
 A change waits until its item has gone untouched for **Send changes after (seconds)**, 60 by default, under **Settings > Processing**. Every edit to the same item restarts the wait, so several edits send one hint. Meanwhile it shows in the queue as **Gathering**. A file that leaves the library waits ten minutes instead, so the file of a rename or another container goes first. A file back at the same path within those ten minutes is not announced as gone.
 
-A change gathers only when some **Push** or **Sync** connection maps its path and takes its type. When a change matched no library mapping on any of them, the **Queue** says so above the list, with **Dismiss**. Saving the settings checks those changes again.
+A change gathers only when some **Push** or **Sync** connection maps its path and takes its type. When a change matched no library mapping on any of them, the **Queue** says so above the table, with **Dismiss**. Saving the settings checks those changes again.
 
 ## Delivery
 
@@ -38,16 +38,17 @@ A change gathers only when some **Push** or **Sync** connection maps its path an
 
 ## The Queue
 
-The **Queue** tool lists the changes moving between servers. Outbound rows wait for a **Push** or **Sync** connection to finish them, and inbound rows wait to be applied here. Each change is one row for its whole life. The page refreshes itself every 8 seconds and lists the latest 200 rows.
+The **Queue** tool lists the changes moving between servers in one table. Outbound rows wait for a **Push** or **Sync** connection to finish them, and inbound rows wait to be applied here. Each change is one row for its whole life, and the newest activity comes first. The page reads the table again every 8 seconds, and each kind of row lists its latest 500.
 
 * Each row shows its state. **Gathering** waits out **Send changes after (seconds)**. **Pending** waits to be sent, **Sent** waits for the other server to finish it, and **Received** waits to be applied here. **Failed** was refused as malformed or ran out of tries.
-* A card above the list counts each state. Select a card to show or hide its rows.
+* The cards above the table count each state.
 * A card for each **Push** or **Sync** connection shows when changes last went out, or "Paused until" a time, with what that server applies and the last reason a delivery did not go through.
-* **All**, **Outbound**, and **Inbound** filter the list by direction, and each connection's name filters it to that server.
+* **Destination** filters the table by where a change goes. **Local** lists the changes that wait to be applied here, and each connection, server or depot, lists the changes owed to it. A change still gathering goes to every connection, so it shows under each one.
+* **State** filters the table by state, and the search finds a title or a server.
 * **Run now** sends every gathering change at once, delivers what is due, and applies what was received.
 * **Retry failed** tries every failed change again, sent and received. It also ends every pause.
 * **Dismiss failed** discards every failed change, sent and received, after a dialog titled **Dismiss failed changes** asks first. The scheduled tasks still carry them.
-* **Discard**, on a row, discards that one change.
+* Select a row to discard that one change, after a dialog titled **Discard change** asks first. A change still gathering has nothing to discard yet.
 
 Sent and failed rows older than seven days are cleared on their own, and the scheduled tasks carry whatever they held.
 
