@@ -81,35 +81,21 @@ test('_kindColor gives each kind one badge color and gray to an unknown one', fu
     assert.equal(queue._kindColor('Other'), 'gray');
 });
 
-test('_ago counts seconds, minutes, hours, and days back from now', function () {
+test('_when says how far a moment is from now, back or ahead, and nothing for none', function () {
     Date.now = function () { return Date.parse('2026-01-10T12:00:00Z'); };
-    assert.equal(queue._ago('2026-01-10T11:59:30Z'), '30s ago');
-    assert.equal(queue._ago('2026-01-10T11:50:00Z'), '10m ago');
-    assert.equal(queue._ago('2026-01-10T09:00:00Z'), '3h ago');
-    assert.equal(queue._ago('2026-01-08T12:00:00Z'), '2d ago');
-    assert.equal(queue._ago(''), '');
+    assert.equal(queue._when('2026-01-10T11:59:50Z'), 'just now');
+    assert.equal(queue._when('2026-01-10T11:50:00Z'), '10 minutes ago');
+    assert.equal(queue._when('2026-01-10T09:00:00Z'), '3 hours ago');
+    assert.equal(queue._when('2026-01-10T12:30:00Z'), 'in 30 minutes');
+    assert.equal(queue._when(''), '');
 });
 
-test('_ago never goes below zero for a time in the future', function () {
+test('_countdown gives the time left as a clock, and nothing once it is due', function () {
     Date.now = function () { return Date.parse('2026-01-10T12:00:00Z'); };
-    assert.equal(queue._ago('2026-01-10T12:00:30Z'), '0s ago');
-});
-
-test('_time says how far away a time within a day is, and gives a date beyond that', function () {
-    Date.now = function () { return Date.parse('2026-01-10T12:00:00Z'); };
-    assert.equal(queue._time('2026-01-10T12:00:20Z'), 'in under a minute');
-    assert.equal(queue._time('2026-01-10T12:30:00Z'), 'in 30m');
-    assert.equal(queue._time('2026-01-10T16:00:00Z'), 'in 4h');
-    assert.equal(queue._time(''), '');
-    assert.equal(queue._time('2026-01-20T12:00:00Z'), new Date('2026-01-20T12:00:00Z').toLocaleString());
-});
-
-test('_countdown says when a gathering change is sent', function () {
-    Date.now = function () { return Date.parse('2026-01-10T12:00:00Z'); };
-    assert.equal(queue._countdown('2026-01-10T12:00:45Z'), 'sends in 45s');
-    assert.equal(queue._countdown('2026-01-10T12:05:00Z'), 'sends in 5m');
-    assert.equal(queue._countdown('2026-01-10T11:59:00Z'), 'sending now');
-    assert.equal(queue._countdown(''), '');
+    assert.equal(queue._countdown('2026-01-10T12:00:45Z'), '0:45');
+    assert.equal(queue._countdown('2026-01-10T12:05:00Z'), '5:00');
+    assert.equal(queue._countdown('2026-01-10T11:59:00Z'), null);
+    assert.equal(queue._countdown(''), null);
 });
 
 test('destinationOptions lists this server first, then every connection in rank order', function () {
@@ -161,11 +147,12 @@ test('the detail of a row is its failure while it failed or retries, and when it
     Date.now = function () { return Date.parse('2026-01-10T12:00:00Z'); };
     assert.deepEqual(queue.metaLine({ Status: 'Failed', LastError: 'refused' }), { text: 'refused', error: true });
     assert.deepEqual(queue.metaLine({ Status: 'Failed' }), { text: 'Rejected', error: true });
-    assert.deepEqual(queue.metaLine({ Status: 'Pending', Attempts: 2, LastError: 'timed out', NextAttempt: '2026-01-10T12:30:00Z' }), { text: 'timed out, attempt 2, next try in 30m', error: true });
+    assert.deepEqual(queue.metaLine({ Status: 'Pending', Attempts: 2, LastError: 'timed out', NextAttempt: '2026-01-10T12:30:00Z' }), { text: 'timed out, attempt 2, next try in 30 minutes', error: true });
     assert.deepEqual(queue.metaLine({ Status: 'Received', Attempts: 1 }), { text: 'Retrying, attempt 1', error: true });
     assert.deepEqual(queue.metaLine({ Status: 'Pending', Attempts: 0 }), { text: 'Waiting for delivery', error: false });
-    assert.equal(queue.metaLine({ Status: 'Gathering', At: '2026-01-10T11:59:30Z', DueAt: '2026-01-10T12:00:45Z' }).text, 'Edited 30s ago, sends in 45s');
-    assert.deepEqual(queue.metaLine({ Status: 'Sent', Attempts: 1, At: '2026-01-10T11:50:00Z' }), { text: 'Accepted 10m ago', error: false });
+    assert.equal(queue.metaLine({ Status: 'Gathering', At: '2026-01-10T11:59:30Z', DueAt: '2026-01-10T12:00:45Z' }).text, 'Edited just now, sends in 0:45');
+    assert.equal(queue.metaLine({ Status: 'Gathering', At: '2026-01-10T11:50:00Z', DueAt: '2026-01-10T11:59:00Z' }).text, 'Edited 10 minutes ago, sending now');
+    assert.deepEqual(queue.metaLine({ Status: 'Sent', Attempts: 1, At: '2026-01-10T11:50:00Z' }), { text: 'Accepted 10 minutes ago', error: false });
     assert.equal(queue.metaLine({ Status: 'Received', Parked: true }).text, 'Waiting for the item to arrive here');
     assert.equal(queue.metaLine({ Status: 'Received', Parked: true, LastError: 'waits for the film' }).text, 'waits for the film');
 });
@@ -244,7 +231,7 @@ test('a server that is paused shows when it resumes, in the paused color', funct
     queue.render();
     var cards = env.view.querySelector('#queuePeerRow').innerHTML;
     assert.match(cards, /zooid-health-value zooid-paused/);
-    assert.match(cards, /Paused until/);
+    assert.match(cards, /Paused, resumes in 10 minutes/);
     assert.match(cards, /Sends everything until the server says what it applies/);
 });
 

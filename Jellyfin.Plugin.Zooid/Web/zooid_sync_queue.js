@@ -1,6 +1,8 @@
 // zooid_sync_queue.js
 // The Change queue view. Built by zooid_queue.js once the shared module is in.
 
+import { relativeText, countdownText, currentLanguage } from './configurationpage?name=zooid_shared.js';
+
 // The statuses a row can have, in the order the Status filter lists them, each with its string key and color.
 export var QUEUE_STATUSES = [
     { value: 'Gathering', key: 'StatusGathering', color: 'gray' },
@@ -259,8 +261,8 @@ export function createQueueModule(ctx) {
             var peerRow = view.querySelector('#queuePeerRow');
             peerRow.innerHTML = peers.map(function (p) {
                 var paused = p.PausedUntil && new Date(p.PausedUntil) > new Date();
-                var state = paused ? t.format('QueuePeerPaused', QueueModule._time(p.PausedUntil))
-                    : p.LastAttempt ? t.format('QueuePeerDelivered', QueueModule._ago(p.LastAttempt)) : t.tr('QueuePeerNothingSent');
+                var state = paused ? t.format('QueuePeerPaused', QueueModule._when(p.PausedUntil))
+                    : p.LastAttempt ? t.format('QueuePeerDelivered', QueueModule._when(p.LastAttempt)) : t.tr('QueuePeerNothingSent');
                 var sends = p.Sends === null || p.Sends === undefined ? t.tr('QueuePeerSendsAll')
                     : p.Sends.length === 0 ? t.tr('QueuePeerSendsNone')
                     : t.format('QueuePeerSends', p.Sends.map(QueueModule._kindLabel).join(', '));
@@ -297,14 +299,17 @@ export function createQueueModule(ctx) {
         // Output
         // [object]: text, and error when the text is a failure.
         metaLine: function (row) {
-            if (row.Status === 'Gathering') return { text: t.format('QueueMetaGathering', QueueModule._ago(row.At), QueueModule._countdown(row.DueAt)), error: false };
+            if (row.Status === 'Gathering') {
+                var left = QueueModule._countdown(row.DueAt);
+                return { text: left ? t.format('QueueMetaGathering', QueueModule._when(row.At), left) : t.format('QueueMetaGatheringNow', QueueModule._when(row.At)), error: false };
+            }
             if (row.Status === 'Failed') return { text: row.LastError || t.tr('QueueMetaRejected'), error: true };
             if (row.Parked) return { text: row.LastError || t.tr('QueueMetaParked'), error: false };
-            if (row.Status === 'Sent') return { text: t.format('QueueMetaAccepted', QueueModule._ago(row.At)), error: false };
-            if (row.Attempts > 0 && row.Status === 'Pending') return { text: t.format('QueueMetaRetryNext', row.LastError || t.tr('QueueMetaRetrying'), row.Attempts, QueueModule._time(row.NextAttempt)), error: true };
+            if (row.Status === 'Sent') return { text: t.format('QueueMetaAccepted', QueueModule._when(row.At)), error: false };
+            if (row.Attempts > 0 && row.Status === 'Pending') return { text: t.format('QueueMetaRetryNext', row.LastError || t.tr('QueueMetaRetrying'), row.Attempts, QueueModule._when(row.NextAttempt)), error: true };
             if (row.Attempts > 0) return { text: t.format('QueueMetaAttempt', row.LastError || t.tr('QueueMetaRetrying'), row.Attempts), error: true };
             if (row.Status === 'Pending') return { text: t.tr('QueueMetaWaiting'), error: false };
-            return { text: QueueModule._ago(row.At), error: false };
+            return { text: QueueModule._when(row.At), error: false };
         },
 
         // statusText
@@ -353,11 +358,19 @@ export function createQueueModule(ctx) {
             return null;
         },
 
-        _countdown: function (iso) {
+        // _when
+        // How far a moment is from now, in the page's language, such as 3 minutes ago or in 2 hours.
+        _when: function (iso) {
             if (!iso) return '';
-            var s = Math.round((new Date(iso) - Date.now()) / 1000);
-            if (s <= 0) return t.tr('QueueSendingNow');
-            return s < 120 ? t.format('QueueSendsInSeconds', s) : t.format('QueueSendsInMinutes', Math.round(s / 60));
+            return relativeText(new Date(iso).getTime() - Date.now(), currentLanguage()).text;
+        },
+
+        // _countdown
+        // The time left before a gathering change sends, as a clock, or null once it is due.
+        _countdown: function (iso) {
+            if (!iso) return null;
+            var left = new Date(iso).getTime() - Date.now();
+            return left > 0 ? countdownText(left) : null;
         },
 
         _what: function (kind) {
@@ -374,26 +387,6 @@ export function createQueueModule(ctx) {
 
         _kindColor: function (kind) {
             return { Content: 'orange', Metadata: 'blue', People: 'green' }[kind] || 'gray';
-        },
-
-        _ago: function (iso) {
-            if (!iso) return '';
-            var seconds = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
-            if (seconds < 60) return t.format('AgoSeconds', seconds);
-            if (seconds < 3600) return t.format('AgoMinutes', Math.round(seconds / 60));
-            if (seconds < 86400) return t.format('AgoHours', Math.round(seconds / 3600));
-            return t.format('AgoDays', Math.round(seconds / 86400));
-        },
-
-        _time: function (iso) {
-            if (!iso) return '';
-            var d = new Date(iso);
-            var diff = d.getTime() - Date.now();
-            if (diff > 0 && diff < 86400000) {
-                var minutes = Math.round(diff / 60000);
-                return minutes < 1 ? t.tr('InUnderMinute') : minutes < 60 ? t.format('InMinutes', minutes) : t.format('InHours', Math.round(minutes / 60));
-            }
-            return d.toLocaleString();
         }
     };
 

@@ -230,7 +230,7 @@ export default function (view) {
     // Output
     // [HTMLElement]: The row.
     function tile(checkbox) {
-        var row = make('div', 'zooid-check-tiles');
+        var row = make('div', 'stolon-check-tiles');
         row.appendChild(checkbox.element);
         return row;
     }
@@ -806,7 +806,7 @@ export default function (view) {
         general.content.appendChild(direction.element);
         general.content.appendChild(make('h3', 'stolon-subsection-title', null, tr('HeaderSyncTypes')));
         general.content.appendChild(help(tr('HelpSyncTypes')));
-        var types = make('div', 'zooid-check-tiles');
+        var types = make('div', 'stolon-check-tiles');
         var syncContent = zooidModule.createCheckbox({ size: 'large', label: tr('SyncTypeContent'), checked: server.SyncContent !== false });
         var syncMetadata = zooidModule.createCheckbox({ size: 'large', label: tr('LabelMetadata'), checked: server.SyncMetadata !== false });
         var syncPeople = zooidModule.createCheckbox({ size: 'large', label: tr('People'), checked: server.SyncPeople !== false });

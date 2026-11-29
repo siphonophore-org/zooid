@@ -547,7 +547,7 @@ export default function (view) {
                 description: help ? ZooidShared.t.tr(help.getAttribute('data-str')) : ''
             });
             var row = document.createElement('div');
-            row.className = 'zooid-check-tiles';
+            row.className = 'stolon-check-tiles';
             row.appendChild(big.element);
             container.parentNode.replaceChild(row, container);
             bigChecks[id] = big;
