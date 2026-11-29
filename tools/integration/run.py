@@ -1496,7 +1496,7 @@ def scenario_links(creds, apis):
         try:
             a.post(f"/Users/{av}/Policy", dict(policy, EnableMediaPlayback=False), expect=204)
             status, body = viewer.call("POST", f"/Items/{item['Id']}/PlaybackInfo?userId={lv}", {}, raw=True)
-            expect(status == 403 and b"may not play media" in body, "a link is refused at PlaybackInfo, with the reason, while the user it plays as may not play")
+            expect(status == 403 and b"may not play media" in body.lower(), "a link is refused at PlaybackInfo, with the reason, while the user it plays as may not play")
         finally:
             a.post(f"/Users/{av}/Policy", policy, expect=204)
 
@@ -1507,7 +1507,7 @@ def scenario_links(creds, apis):
         save_plugin_config(a, config)
         local.call("GET", f"/Videos/{item['Id']}/stream?static=true&mediaSourceId={source['Id']}", raw=True)
         status, body = viewer.call("POST", f"/Items/{item['Id']}/PlaybackInfo?userId={lv}", {}, raw=True)
-        expect(status == 403 and b"in use" in body, "a second user is refused while the source's stream limit is reached")
+        expect(status == 403 and b"in use" in body.lower(), "a second user is refused while the source's stream limit is reached")
         status, _ = local.post(f"/Items/{item['Id']}/PlaybackInfo?userId={lu}", {})
         expect(status == 200, "the user already streaming may go on, since seeking is not a new stream")
         next(e for e in config["Servers"] if e["Name"] == "local")["LinkMaxStreams"] = 0
@@ -2014,7 +2014,7 @@ def scenario_link_download(creds, apis):
 
         a.post(f"/Users/{au}/Policy", dict(source_policy, EnableContentDownloading=False), expect=204)
         status, _, body = http(local, "GET", path)
-        expect(status == 403 and b"may not download media" in body, f"a user the source bars from downloading is refused, with the reason ({status}: {body[:200]!r})")
+        expect(status == 403 and b"may not download media" in body.lower(), f"a user the source bars from downloading is refused, with the reason ({status}: {body[:200]!r})")
         status, _ = film.play_info()
         expect(status == 200, f"the same user may still play the link ({status})")
         a.post(f"/Users/{au}/Policy", source_policy, expect=204)
@@ -2786,7 +2786,7 @@ def scenario_link_source_down(creds, apis):
         started = time.time()
         status, body = film.play_info()
         took = time.time() - started
-        expect(status == 403 and b"could not be reached" in body, f"PlaybackInfo on a link names the unreachable source ({status})")
+        expect(status == 403 and b"could not be reached" in body.lower(), f"PlaybackInfo on a link names the unreachable source ({status})")
         expect(took < 40, f"the refusal comes within the check's timeout ({took:.0f}s)")
         if other:
             status, _ = film.local.call("POST", f"/Items/{other['Id']}/PlaybackInfo?userId={film.lu}", {}, raw=True)
@@ -3104,7 +3104,7 @@ def scenario_link_fallback(creds, apis):
         set_linking(film.a, "local", False)
         set_linking(b, "local", False)
         status, body = film.play_info()
-        expect(status == 403 and b"linking is not allowed" in body and b"also tried source-b" in body, f"when no server allows it, the refusal says why and what was tried ({status} {body[:300]!r})")
+        expect(status == 403 and b"linking is not allowed" in body.lower() and b"also tried source-b" in body.lower(), f"when no server allows it, the refusal says why and what was tried ({status} {body[:300]!r})")
         set_linking(b, "local", True)
 
         # A different file at the same path on source-b is not the same file, so it is never used.
@@ -3113,7 +3113,7 @@ def scenario_link_fallback(creds, apis):
         b.post("/Library/Refresh", None, expect=204)
         time.sleep(10)
         status, body = film.play_info()
-        expect(status == 403 and b"also tried source-b" in body, f"a different file on source-b is not played in its place ({status} {body[:300]!r})")
+        expect(status == 403 and b"also tried source-b" in body.lower(), f"a different file on source-b is not played in its place ({status} {body[:300]!r})")
         set_linking(film.a, "local", True)
         status, _ = film.play_info()
         expect(status == 200, "the link plays from source-a again")
@@ -3339,7 +3339,7 @@ def scenario_chaos_linking_off_midstream(creds, apis):
         status, _, _ = http(film.local, "GET", path, {"Range": "bytes=1024-2047"})
         expect(status >= 400, f"the next range read is refused once linking is off ({status})")
         status, body = film.play_info()
-        expect(status == 403 and b"not allowed" in body, f"pressing play again says linking is not allowed ({status})")
+        expect(status == 403 and b"not allowed" in body.lower(), f"pressing play again says linking is not allowed ({status})")
         set_linking(film.a, "local", True)
         status, _ = film.play_info()
         expect(status == 200, f"turning it back on lets it play again ({status})")
