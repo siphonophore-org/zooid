@@ -11,8 +11,12 @@ namespace Jellyfin.Plugin.Zooid.Tests.Fakes;
 /// <summary>
 /// One simulated server for connection tests: its own identity, connection files, configuration, and services.
 /// </summary>
-public sealed class ConnectNode
+public sealed class ConnectNode : IDisposable
 {
+    private readonly ConnectNetwork _network;
+    private ControllerTestHarness? _harness;
+    private DisconnectService? _disconnects;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="ConnectNode"/> class.
     /// </summary>
@@ -22,6 +26,7 @@ public sealed class ConnectNode
     public ConnectNode(ConnectNetwork network, string name, string folder)
     {
         ArgumentNullException.ThrowIfNull(network);
+        _network = network;
         Name = name;
         Url = "https://" + name + ".test";
         var secrets = new SecretProtector("tests", NullLogger.Instance);
@@ -84,4 +89,29 @@ public sealed class ConnectNode
 
     /// <summary>Gets the node's server ID.</summary>
     public string ServerId => Identity.ServerId();
+
+    /// <summary>Gets the node's sync database and stores, built on first use.</summary>
+    public ControllerTestHarness Harness => _harness ??= new ControllerTestHarness();
+
+    /// <summary>Gets the node's disconnects, over its own sync database, built on first use.</summary>
+    public DisconnectService Disconnects => _disconnects ??= new DisconnectService(
+        Book,
+        new ConnectionRows(Harness.Content, Harness.Metadata, Harness.People, Harness.Outbound, Harness.Inbound, Harness.Library, NullLogger<ConnectionRows>.Instance),
+        Peers,
+        _network.Clock,
+        NullLogger<DisconnectService>.Instance);
+
+    /// <summary>
+    /// Finds this node's connection to another node.
+    /// </summary>
+    /// <param name="other">The other node.</param>
+    /// <returns>The connection's entry, or null when there is none.</returns>
+    public Jellyfin.Plugin.Zooid.Models.Configuration.SourceServer? EntryFor(ConnectNode other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        return Book.Find(other.ServerId);
+    }
+
+    /// <inheritdoc />
+    public void Dispose() => _harness?.Dispose();
 }

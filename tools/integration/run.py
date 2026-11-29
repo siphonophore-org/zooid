@@ -3563,7 +3563,7 @@ def connected(api, creds, name):
 
 
 def disconnect(api, creds, name):
-    """Disconnects a server from a pool server and returns the status."""
+    """Disconnects a pool server on both sides, through the one that asks, and returns the status."""
     return api.call("POST", f"/Zooid/Connections/{creds['servers'][name]['zooidId']}/Disconnect")[0]
 
 
@@ -3577,8 +3577,9 @@ def scenario_connections_join_introduce(creds, apis):
     a, b, local = apis["source-a"], apis["source-b"], apis["local"]
     ida, idb, idl = (creds["servers"][n]["zooidId"] for n in ("source-a", "source-b", "local"))
     try:
-        expect(disconnect(a, creds, "source-b") == 204 and disconnect(b, creds, "source-a") == 204, "both sides disconnect")
-        expect(not connected(a, creds, "source-b") and not connected(b, creds, "source-a"), "neither side lists the other once disconnected")
+        expect(disconnect(a, creds, "source-b") == 204, "source-a disconnects from source-b")
+        expect(not connected(a, creds, "source-b") and not connected(b, creds, "source-a"), "neither side lists the other once one side disconnects")
+        expect(disconnect(b, creds, "source-a") == 404, "source-b has nothing left to disconnect")
 
         # A code made to wait: the join is held until source-a's admin accepts it.
         joined = join(apis, "source-a", "source-b", accept_on_use=False)
@@ -3600,7 +3601,6 @@ def scenario_connections_join_introduce(creds, apis):
 
         # An introduction: local knows both and introduces them.
         disconnect(a, creds, "source-b")
-        disconnect(b, creds, "source-a")
         _, introduced = local.post("/Zooid/Connections/Introduce", {"ServerId": ida, "ToServerId": idb}, expect=200)
         expect(introduced["Status"] == 200 and "asked first" in introduced["Message"], f"the introduction waits for source-a ({introduced})")
         asked = pending(a, "IntroduceAsk", idb)
@@ -3620,7 +3620,7 @@ def scenario_connections_join_introduce(creds, apis):
 
 
 def scenario_connections_disconnect(creds, apis):
-    """A disconnected connection keeps the copies it made, the other side's signed calls are refused, and a new join settles the copies again without a download."""
+    """A disconnect ends the connection on both sides, keeps the copies it made, and a new join settles the copies again without a download."""
     local, a = apis["local"], apis["source-a"]
     pool_seed(creds, apis)
     copy = os.path.join(STATE, "media", "local", "Movies", "Only A (2021)", "Only A (2021).mp4")
@@ -3631,6 +3631,7 @@ def scenario_connections_disconnect(creds, apis):
         expect(before > 0, "local holds its copy of Only A")
         expect(disconnect(local, creds, "source-a") == 204, "local disconnects from source-a")
         expect(not connected(local, creds, "source-a") and entry_of(plugin_config(local), creds, "source-a") is None, "local no longer keeps source-a")
+        expect(not connected(a, creds, "local") and entry_of(plugin_config(a), creds, "local") is None, "source-a no longer lists local once local disconnects")
         expect(disconnect(local, creds, "source-a") == 404, "disconnecting again finds nothing")
         # Source-b's films are left out, so its copy of the shared film does not take the place of source-a's.
         configure_local(creds, local, ["source-b"], MissingContentAction="Delete")
@@ -3639,24 +3640,11 @@ def scenario_connections_disconnect(creds, apis):
         save_plugin_config(local, config)
         run_task(local, "ZooidContent")
         expect(os.path.exists(copy), "a Sync content run with Removed files set to Delete keeps the copies from the cut connection")
-
-        configure_server(creds, a, "source-a", ["local"], {"local": "Sync"}, **INFO_FLAGS)
-        key = entry_of(plugin_config(a), creds, "local")["Key"]
-        _, checked = a.post("/Zooid/Hints/CheckPeer", {"ServerKey": key, "Mode": "Sync"}, expect=200)
-        expect(checked["Reachable"] and not checked["HasPlugin"], f"source-a's signed call to local is refused ({checked})")
-        set_overview(a, "Movie", "Only A", f"Cut test {time.strftime('%H:%M:%S')}")
-        a.post("/Zooid/Hints/Run", None, expect=204)
-        wait_until(lambda: "refused" in (next((p for p in hints(a)["Peers"] if p["Name"] == "local"), {}).get("Reason") or ""), 60,
-                   "a change source-a sends to local is refused and paused")
     finally:
-        for r in hints(a)["Outbound"]:
-            a.call("DELETE", f"/Zooid/Hints/Outbound/{r['Id']}", expect=204)
         reset_connections(creds, a, "source-a")
         joined = join(apis, "local", "source-a")
         expect(joined["Status"] == 200, f"a new join connects the two again ({joined['Message']})")
         connect_pool(creds, apis, POOL_NAMES)
-        # Source-a holds its pause on local in memory for the refused retry time, so it starts afresh.
-        restart_container("source-a", a)
     configure_local(creds, local, ["source-a", "source-b"])
     run_task(local, "ZooidContent")
     row = content_rows(local).get("Only A (2021).mp4") or {}
@@ -3917,7 +3905,7 @@ SCENARIOS = [
     ("content priority across two sources, movies and a show", scenario_content_priority),
     ("content: ranking another server first keeps the held copy", scenario_reorder_keeps_held),
     ("connections: a join code that waits, a used code, and an introduction", scenario_connections_join_introduce),
-    ("connections: disconnecting keeps copies and refuses signed calls", scenario_connections_disconnect),
+    ("connections: disconnecting ends it on both sides and keeps copies", scenario_connections_disconnect),
     ("content: a split mapping places title folders and keeps a show on one disk", scenario_content_split_mapping),
     ("content: a mapping takes several folders of their library", scenario_content_source_folders),
     ("content: a title deleted here by hand stays away", scenario_content_hand_deletion),

@@ -33,7 +33,7 @@ public class ConnectionsController : ControllerBase
     private readonly IPluginConfigurationManager _config;
     private readonly PairKeyCache _keys;
     private readonly TimeProvider _time;
-    private readonly ConnectionRows _rows;
+    private readonly DisconnectService _disconnects;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ConnectionsController"/> class.
@@ -46,7 +46,8 @@ public class ConnectionsController : ControllerBase
     /// <param name="config">Reads and saves the block list.</param>
     /// <param name="keys">Forgets keys after a new identity.</param>
     /// <param name="time">The clock that decides which codes have expired.</param>
-    public ConnectionsController(IdentityStore identity, ConnectStore store, ConnectionBook book, JoinService joins, IntroductionService introductions, IPluginConfigurationManager config, PairKeyCache keys, TimeProvider time, ConnectionRows rows)
+    /// <param name="disconnects">Ends a connection on both servers.</param>
+    public ConnectionsController(IdentityStore identity, ConnectStore store, ConnectionBook book, JoinService joins, IntroductionService introductions, IPluginConfigurationManager config, PairKeyCache keys, TimeProvider time, DisconnectService disconnects)
     {
         ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(store);
@@ -56,8 +57,8 @@ public class ConnectionsController : ControllerBase
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(keys);
         ArgumentNullException.ThrowIfNull(time);
-        ArgumentNullException.ThrowIfNull(rows);
-        _rows = rows;
+        ArgumentNullException.ThrowIfNull(disconnects);
+        _disconnects = disconnects;
         _identity = identity;
         _store = store;
         _book = book;
@@ -318,29 +319,37 @@ public class ConnectionsController : ControllerBase
     }
 
     /// <summary>
-    /// Disconnects a connection and removes its rows, hints, and links. Copies and pool files stay.
+    /// Tells the other server, then disconnects it and removes its rows, hints, and links. Copies and pool files stay.
     /// </summary>
     /// <param name="serverId">The other server's ID.</param>
+    /// <param name="cancellationToken">Cancels the call to the other server.</param>
     /// <returns>204, or 404 when there is no such connection.</returns>
     [HttpPost("{serverId}/Disconnect")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public ActionResult Disconnect(string serverId) => DisconnectAndForget(serverId) ? NoContent() : NotFound();
+    public async Task<ActionResult> Disconnect(string serverId, CancellationToken cancellationToken)
+        => await _disconnects.DisconnectAsync(serverId, cancellationToken).ConfigureAwait(false) ? NoContent() : NotFound();
 
     /// <summary>
-    /// Blocks or unblocks a server ID. Blocking also disconnects it.
+    /// Blocks or unblocks a server ID. Blocking first disconnects it on both servers.
     /// </summary>
     /// <param name="serverId">The server ID.</param>
     /// <param name="blocked">Whether to block or unblock it.</param>
+    /// <param name="cancellationToken">Cancels the call that tells the other server.</param>
     /// <returns>204, or 400 for a malformed ID.</returns>
     [HttpPost("{serverId}/Block")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public ActionResult Block(string serverId, [FromQuery] bool blocked = true)
+    public async Task<ActionResult> Block(string serverId, [FromQuery] bool blocked = true, CancellationToken cancellationToken = default)
     {
         if (!ServerIds.WellFormed(serverId))
         {
             return BadRequest();
+        }
+
+        if (blocked)
+        {
+            await _disconnects.DisconnectAsync(serverId, cancellationToken).ConfigureAwait(false);
         }
 
         lock (ConfigurationSaveLock.Sync)
@@ -357,7 +366,6 @@ public class ConnectionsController : ControllerBase
 
         if (blocked)
         {
-            DisconnectAndForget(serverId);
             _store.Update(s => s.Pending.RemoveAll(p => p.ServerId == serverId));
         }
 
@@ -386,18 +394,6 @@ public class ConnectionsController : ControllerBase
         var made = _identity.Renew();
         _keys.Clear();
         return Ok(Said(200, ServerIds.Fingerprint(PublicIdentity.Of(made).ServerId)));
-    }
-
-    private bool DisconnectAndForget(string serverId)
-    {
-        var gone = _book.Disconnect(serverId);
-        if (gone is null)
-        {
-            return false;
-        }
-
-        _rows.Forget(gone.Key, serverId);
-        return true;
     }
 
     private List<ConnectionListRow> AllRows()

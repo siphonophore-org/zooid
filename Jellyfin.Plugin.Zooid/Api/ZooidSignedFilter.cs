@@ -130,7 +130,8 @@ public sealed class ZooidSignedFilter : IAsyncResourceFilter
             return;
         }
 
-        // The answer is held until whole, so its signature can cover the body.
+        // The answer is held until whole, and its key read first, so a route that ends the connection still signs it.
+        var key = KeyFor(parts.From);
         var original = http.Response.Body;
         using var held = new MemoryStream();
         http.Response.Body = held;
@@ -143,7 +144,7 @@ public sealed class ZooidSignedFilter : IAsyncResourceFilter
                 return;
             }
 
-            SignAnswer(http, parts, held.ToArray());
+            SignAnswer(http, parts, key, held.ToArray());
             http.Response.ContentLength = held.Length;
             held.Position = 0;
             http.Response.Body = original;
@@ -155,9 +156,8 @@ public sealed class ZooidSignedFilter : IAsyncResourceFilter
         }
     }
 
-    private void SignAnswer(HttpContext http, SignedRequestParts parts, byte[] body)
+    private void SignAnswer(HttpContext http, SignedRequestParts parts, byte[]? key, byte[] body)
     {
-        var key = KeyFor(parts.From);
         if (key is null)
         {
             return;

@@ -43,6 +43,9 @@ public sealed class ConnectNetwork : IDisposable
     /// <summary>Gets the join transport every node shares.</summary>
     public IJoinTransport Transport { get; }
 
+    /// <summary>Gets the names of the nodes that cannot be reached, whose calls fail to connect.</summary>
+    public HashSet<string> Down { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Gets or sets a value indicating whether answers are changed after they are signed, as someone in the middle would.</summary>
     public bool TamperAnswers { get; set; }
 
@@ -65,9 +68,20 @@ public sealed class ConnectNetwork : IDisposable
     /// <returns>The factory.</returns>
     public IHttpClientFactory HttpFactoryFor(ConnectNode from) => new Factory(this, () => from);
 
+    /// <summary>
+    /// Builds an HTTP client that delivers calls to the addressed node with no signature.
+    /// </summary>
+    /// <returns>The client.</returns>
+    public HttpClient UnsignedClient() => new(new Deliver(this));
+
     /// <inheritdoc />
     public void Dispose()
     {
+        foreach (var node in _nodes.Values)
+        {
+            node.Dispose();
+        }
+
         if (System.IO.Directory.Exists(_folder))
         {
             System.IO.Directory.Delete(_folder, true);
@@ -125,6 +139,11 @@ public sealed class ConnectNetwork : IDisposable
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var node = _network.NodeAt(request.RequestUri!.ToString());
+            if (node is not null && _network.Down.Contains(node.Name))
+            {
+                throw new HttpRequestException(HttpRequestError.ConnectionError, "The node is down.");
+            }
+
             if (node is null)
             {
                 return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
@@ -201,6 +220,8 @@ public sealed class ConnectNetwork : IDisposable
                 case IntroductionService.IntroducePath:
                     var ok = await node.Introductions.ReceiveAsync(from, System.Text.Json.JsonSerializer.Deserialize<IntroductionMessage>(body, System.Text.Json.JsonSerializerOptions.Web)!, cancellationToken).ConfigureAwait(false);
                     return new HttpResponseMessage(ok ? HttpStatusCode.OK : HttpStatusCode.Forbidden);
+                case DisconnectService.DisconnectPath:
+                    return new HttpResponseMessage(node.Disconnects.Disconnected(from) ? HttpStatusCode.NoContent : HttpStatusCode.NotFound);
                 default:
                     return new HttpResponseMessage(HttpStatusCode.OK);
             }

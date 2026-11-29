@@ -525,7 +525,7 @@ test('Split rule shows on a mapping card only while it has more than one local f
 test('disconnecting asks first, then cuts the connection, and the editor says what Disconnect and Block do', async function () {
     var opened = await openPage();
     var editor = await openEditor(opened, 'Den');
-    assert.match(editor.textContent, /Disconnect stops syncing with this server/);
+    assert.match(editor.textContent, /Disconnect ends the connection on both servers/);
     assert.match(editor.textContent, /Block also refuses this server/);
     button(editor, 'Disconnect').click();
     await settle(30);

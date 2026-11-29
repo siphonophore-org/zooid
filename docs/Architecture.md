@@ -103,6 +103,7 @@ The classes live in `Services/Connections/`. The operator routes are on `Connect
 | `ConnectStore` | Join codes, joins, and introductions still being made |
 | `ConnectionBook` | Adds, finds, and disconnects connections in the plugin configuration |
 | `ConnectionRows` | Deletes what a disconnected connection leaves in `sync.db` |
+| `DisconnectService` | Ends a connection on both servers, and ends one the other server ended |
 | `IConnectionDirectory`, `ConfigConnectionDirectory`, `ConnectionKeys` | What a request check needs to know about a connection |
 | `PairKeyCache`, `PairKeys` | The keys two connected servers share |
 | `RequestSignature`, `SignedRequestParts`, `SignedAnswerParts` | What a signature covers |
@@ -110,7 +111,7 @@ The classes live in `Services/Connections/`. The operator routes are on `Connect
 | `RequestVerifier`, `RequestCheck` | Check incoming requests for `ZooidSignedFilter` |
 | `NonceCache`, `ClockOffsets` | Replay and clock checks |
 | `UrlChooser` | The order a connection's addresses are tried in |
-| `PeerCaller` | One signed call outside `SourceServerClient`, for the introduction steps |
+| `PeerCaller` | One signed call outside `SourceServerClient`, for the introduction steps and a disconnect |
 | `FilePermit` | A source's signed permit to read one of its files from a holder's pool cache |
 
 ### Identity
@@ -180,13 +181,14 @@ Two connected servers share a key that neither sends. `PairKeyCache` works it ou
 ### Address Lock, Block, and Manager
 
 * **Address lock** is `AddressLock`, a list of addresses and CIDR ranges. `RequestVerifier.AddressAllowed` refuses a signed call from outside it. An empty list allows any address.
-* **Block server** adds the ID to `BlockedServerIds` through `POST /zooid/connections/{serverid}/block`. It disconnects the connection and drops what waits from that server. `RequestVerifier`, `JoinService.Answer`, and `IntroductionService` refuse a blocked ID.
-* **Disconnect** is `POST /zooid/connections/{serverid}/disconnect`. It calls `ConnectionBook.Disconnect`, then `ConnectionRows.Forget` deletes the connection's sync rows, the hints owed to it and sent by it, and its links. Blocking a connected server does the same. Copies stay.
+* **Block server** adds the ID to `BlockedServerIds` through `POST /zooid/connections/{serverid}/block`. It first disconnects the connection as **Disconnect** does, and drops what waits from that server. `RequestVerifier`, `JoinService.Answer`, and `IntroductionService` refuse a blocked ID.
+* **Disconnect** is `POST /zooid/connections/{serverid}/disconnect`, which calls `DisconnectService.DisconnectAsync`. Through `PeerCaller` it calls `POST /zooid/connect/disconnect` on the other server, with a limit of `DisconnectService.TellLimit`, which is 10 seconds. A server that cannot be reached or refuses gets one warning in the server log and never stops the disconnect. It then calls `ConnectionBook.Disconnect`, and `ConnectionRows.Forget` deletes the connection's sync rows, the hints owed to it and sent by it, and its links. Copies stay.
+* The other server takes `POST /zooid/connect/disconnect` with `DisconnectService.Disconnected`. It finds the caller from the signature and disconnects it the same way, without calling back. `ZooidSignedFilter` reads the pair key before the route runs, so the answer is signed after the connection is gone.
 * **Manager** is `ManagerServerId`. `ConnectionBook.IsManager` lets an introduction from the manager go ahead without the admin, both the ask and the introduction itself.
 
 ### Alternative URLs
 
-`AlternativeUrls` lists more addresses for a connection, each with its own **Allow private network address**. `UrlChooser` orders them for a call: the Server URL first, then the rest in order, with an address that failed in the last minute last. An address that works again takes its place in the order, so calls go back to the Server URL once it answers. `UrlFailoverHandler` sits in every `SourceServerClient` and walks that order, through the named chain each address's private setting calls for. It moves on after a failed connection, and after a timeout only for a read. `PeerCaller` walks the same order for the introduction steps.
+`AlternativeUrls` lists more addresses for a connection, each with its own **Allow private network address**. `UrlChooser` orders them for a call: the Server URL first, then the rest in order, with an address that failed in the last minute last. An address that works again takes its place in the order, so calls go back to the Server URL once it answers. `UrlFailoverHandler` sits in every `SourceServerClient` and walks that order, through the named chain each address's private setting calls for. It moves on after a failed connection, and after a timeout only for a read. `PeerCaller` walks the same order for the introduction steps and a disconnect.
 
 ### Protocol
 
@@ -202,7 +204,7 @@ Two connected servers share a key that neither sends. `PairKeyCache` works it ou
 | `ZooidContentController` | `/zooid/content` | Signed | Piece lists with their permits, files with ranges, subtitle files, and recent plays |
 | `ZooidDepotController` | `/zooid/depot` | Signed | What the pool cache holds, and pool files by File ID with the source's permit |
 | `ZooidMetadataController` | `/zooid/metadata` | Signed | An item's image list and each image |
-| `ConnectController` | `/zooid/connect` | Anyone, rate limited, for `Join` and `TicketJoin`. Signed for the rest | Joins and the steps of an introduction |
+| `ConnectController` | `/zooid/connect` | Anyone, rate limited, for `Join` and `TicketJoin`. Signed for the rest | Joins, the steps of an introduction, and a disconnect from the other server |
 | `LinkController` | `/zooid/link` | This server only, with the link's secret | The address a `.strm` holds |
 | `ConnectionsController` | `/zooid/connections` | Administrator | Join codes, joins, outgoing joins, what waits, introductions, disconnecting, blocking, and a renewed identity |
 | `HintsController` | `/zooid/hints` | Administrator | The **Queue** page, the **Dashboard** connection checks, and stamp lookups |

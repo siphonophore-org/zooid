@@ -117,6 +117,28 @@ public sealed class ZooidSignedFilterTests : IDisposable
         Assert.False(http.Response.Headers.ContainsKey(RequestSignature.SignatureHeader));
     }
 
+    /// <summary>
+    /// A route that ends the caller's connection still answers under a signature the caller accepts.
+    /// True: a server that takes a disconnect answers it, and the caller reads that answer.
+    /// False: every disconnect the other server takes would read as an unsigned answer.
+    /// </summary>
+    [Fact]
+    public async Task RouteEndsTheConnection_AnswerStillVerifies()
+    {
+        var (host, caller) = await ConnectedAsync();
+        var (http, nonce) = SignedContext(host, caller);
+        var known = caller.Directory.Find(host.ServerId)!;
+
+        await Filter(host).OnResourceExecutionAsync(Executing(http), () =>
+        {
+            host.Book.Disconnect(caller.ServerId);
+            return Write(http, 204, string.Empty);
+        });
+
+        Assert.Null(host.Book.Find(caller.ServerId));
+        Assert.True(caller.Signer.VerifyAnswer(ToResponse(http), known, nonce, Body(http)));
+    }
+
     private async Task<(ConnectNode Host, ConnectNode Caller)> ConnectedAsync()
     {
         var host = _network.Add("host");

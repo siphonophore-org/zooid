@@ -16,7 +16,7 @@ namespace Jellyfin.Plugin.Zooid.Api;
 
 /// <summary>
 /// The routes other servers call to connect: joins and the last step of an introduction, which come before the two share a key,
-/// and the signed steps of an introduction between connections.
+/// the signed steps of an introduction between connections, and a connection's word that it ended the connection.
 /// </summary>
 [ApiController]
 [Route("Zooid/Connect")]
@@ -26,6 +26,7 @@ public class ConnectController : ControllerBase
     private readonly JoinService _joins;
     private readonly IntroductionService _introductions;
     private readonly JoinRateLimiter _limiter;
+    private readonly DisconnectService _disconnects;
     private readonly ILogger<ConnectController> _logger;
 
     /// <summary>
@@ -34,16 +35,19 @@ public class ConnectController : ControllerBase
     /// <param name="joins">Answers joins.</param>
     /// <param name="introductions">Runs introductions.</param>
     /// <param name="limiter">Limits calls before a key is shared.</param>
+    /// <param name="disconnects">Ends a connection the other server ended.</param>
     /// <param name="logger">Writes refusals.</param>
-    public ConnectController(JoinService joins, IntroductionService introductions, JoinRateLimiter limiter, ILogger<ConnectController> logger)
+    public ConnectController(JoinService joins, IntroductionService introductions, JoinRateLimiter limiter, DisconnectService disconnects, ILogger<ConnectController> logger)
     {
         ArgumentNullException.ThrowIfNull(joins);
         ArgumentNullException.ThrowIfNull(introductions);
         ArgumentNullException.ThrowIfNull(limiter);
+        ArgumentNullException.ThrowIfNull(disconnects);
         ArgumentNullException.ThrowIfNull(logger);
         _joins = joins;
         _introductions = introductions;
         _limiter = limiter;
+        _disconnects = disconnects;
         _logger = logger;
     }
 
@@ -169,6 +173,21 @@ public class ConnectController : ControllerBase
         return await _introductions.ReceiveAsync(from.ServerId, message, cancellationToken).ConfigureAwait(false)
             ? Ok()
             : StatusCode(StatusCodes.Status403Forbidden);
+    }
+
+    /// <summary>
+    /// Ends the connection with the caller, which ended it on its side. This server does not call it back.
+    /// </summary>
+    /// <returns>204 when disconnected, or 404 when the caller is not a connection here.</returns>
+    [HttpPost("Disconnect")]
+    [AllowAnonymous]
+    [ZooidSigned]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public ActionResult Disconnect()
+    {
+        var from = ZooidSignedFilter.ConnectionOf(HttpContext)!;
+        return _disconnects.Disconnected(from.ServerId) ? NoContent() : NotFound();
     }
 
     // A caller on a private network may be called back at its private addresses, and one on the internet may not.

@@ -16,14 +16,9 @@ namespace Jellyfin.Plugin.Zooid.Tests.Api;
 public sealed class ConnectionsControllerTests : IDisposable
 {
     private readonly ConnectNetwork _network = new();
-    private readonly ControllerTestHarness _harness = new();
 
     /// <inheritdoc />
-    public void Dispose()
-    {
-        _network.Dispose();
-        _harness.Dispose();
-    }
+    public void Dispose() => _network.Dispose();
 
     /// <summary>
     /// A code this server cannot make answers 200 with the reason in the outcome, as the other routes do.
@@ -123,6 +118,85 @@ public sealed class ConnectionsControllerTests : IDisposable
         Assert.Empty(a.Store.Load().Pending);
     }
 
+    /// <summary>
+    /// Disconnect tells the other server, so both drop the connection, and this server forgets its rows.
+    /// True: a disconnect ends the connection on both servers, and the other one stops listing this one.
+    /// False: the other server would keep this one as Connected and its calls would just be refused.
+    /// </summary>
+    [Fact]
+    public async System.Threading.Tasks.Task Disconnect_Connected_EndsItOnBothServers()
+    {
+        var (a, b) = await ConnectedAsync();
+        var row = a.Harness.AddContent("item", serverKey: a.EntryFor(b)!.Key);
+
+        var result = await Controller(a).Disconnect(b.ServerId, System.Threading.CancellationToken.None);
+
+        Assert.IsType<NoContentResult>(result);
+        Assert.Null(a.EntryFor(b));
+        Assert.Null(b.EntryFor(a));
+        Assert.Null(a.Harness.Content.GetBySourceItemId(row.SourceItemId));
+        Assert.DoesNotContain(Page(Controller(b).Rows()).Items, r => r.ServerId == a.ServerId);
+    }
+
+    /// <summary>
+    /// A server that cannot be reached never stops the disconnect here.
+    /// True: an admin can always end a connection, even to a server that is gone.
+    /// False: a dead server could never be disconnected.
+    /// </summary>
+    [Fact]
+    public async System.Threading.Tasks.Task Disconnect_PeerUnreachable_StillDisconnectsHere()
+    {
+        var (a, b) = await ConnectedAsync();
+        _network.Down.Add(b.Name);
+
+        var result = await Controller(a).Disconnect(b.ServerId, System.Threading.CancellationToken.None);
+
+        Assert.IsType<NoContentResult>(result);
+        Assert.Null(a.EntryFor(b));
+        Assert.NotNull(b.EntryFor(a));
+    }
+
+    /// <summary>
+    /// Disconnecting a server that is not a connection answers 404 and calls nobody.
+    /// True: the page learns the connection was already gone.
+    /// False: a stale row would read as disconnected, or a stranger would be called.
+    /// </summary>
+    [Fact]
+    public async System.Threading.Tasks.Task Disconnect_NotAConnection_NotFound()
+    {
+        var a = _network.Add("a");
+
+        var result = await Controller(a).Disconnect(new string('z', 32), System.Threading.CancellationToken.None);
+
+        Assert.IsType<NotFoundResult>(result);
+    }
+
+    /// <summary>
+    /// Block tells the other server before it blocks, so both drop the connection and this server lists it as blocked.
+    /// True: a blocked server stops listing this one as Connected.
+    /// False: the blocked server would keep a connection whose every call is refused.
+    /// </summary>
+    [Fact]
+    public async System.Threading.Tasks.Task Block_Connected_EndsItOnBothServers()
+    {
+        var (a, b) = await ConnectedAsync();
+
+        var result = await Controller(a).Block(b.ServerId, cancellationToken: System.Threading.CancellationToken.None);
+
+        Assert.IsType<NoContentResult>(result);
+        Assert.Null(a.EntryFor(b));
+        Assert.Null(b.EntryFor(a));
+        Assert.Contains(b.ServerId, a.Config.Configuration.BlockedServerIds);
+    }
+
+    private async System.Threading.Tasks.Task<(ConnectNode A, ConnectNode B)> ConnectedAsync()
+    {
+        var a = _network.Add("a");
+        var b = _network.Add("b");
+        await b.Joins.JoinAsync(a.Joins.MakeCode(null, acceptOnUse: true).Encode(), false, System.Threading.CancellationToken.None);
+        return (a, b);
+    }
+
     private static Siphonophore.Stolon.PagedResult<ConnectionListRow> Page(ActionResult<Siphonophore.Stolon.PagedResult<ConnectionListRow>> result)
         => Assert.IsType<Siphonophore.Stolon.PagedResult<ConnectionListRow>>(Assert.IsType<OkObjectResult>(result.Result).Value);
 
@@ -130,8 +204,5 @@ public sealed class ConnectionsControllerTests : IDisposable
     /// Builds the controller over one simulated server, on the network's clock.
     /// </summary>
     private ConnectionsController Controller(ConnectNode node)
-        => new(node.Identity, node.Store, node.Book, node.Joins, node.Introductions, node.Config, node.Keys, _network.Clock, Rows());
-
-    private ConnectionRows Rows()
-        => new(_harness.Content, _harness.Metadata, _harness.People, _harness.Outbound, _harness.Inbound, _harness.Library, NullLogger<ConnectionRows>.Instance);
+        => new(node.Identity, node.Store, node.Book, node.Joins, node.Introductions, node.Config, node.Keys, _network.Clock, node.Disconnects);
 }

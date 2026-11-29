@@ -238,7 +238,7 @@ export function createSyncTableModule(view, shared) {
 * Store every key and secret with `SecretProtector`, built by `AddPluginSecretProtector`, through Stolon's `ProtectedJsonFileStore` as `IdentityStore` and `ConnectStore` do. Never write a secret to the config, a file, or a log in plain text.
 * Never send this server's private keys or a pair key to the browser or to another server. Two servers work a pair key out with `PairKeyCache`, and neither sends it.
 * Pass every value from a request, a peer, or a file through `FormatUtilities.SanitizeForLog` before logging it.
-* Call a connection only through a `SourceServerClient` from `SourceServerClientFactory`, or through `PeerCaller` for the steps of an introduction. Their named `HttpClient`s carry the SSRF guard, the redirect refusal, the retry handler, and `ZooidSigningHandler`, so every call is signed. Only `HttpJoinTransport` calls a server before the two share a key.
+* Call a connection only through a `SourceServerClient` from `SourceServerClientFactory`, or through `PeerCaller` for the steps of an introduction and a disconnect. Their named `HttpClient`s carry the SSRF guard, the redirect refusal, the retry handler, and `ZooidSigningHandler`, so every call is signed. Only `HttpJoinTransport` calls a server before the two share a key.
 * Never follow a redirect to another host, and never call an address a peer supplied without the SSRF guard.
 * Check a Server URL with `ConfigurationUtilities.ValidateServerUrlForSsrfAsync`, which refuses plain HTTP to a public address.
 * Compare a secret a caller presents with `SecretCompare.FixedTimeEquals`, never `==`.

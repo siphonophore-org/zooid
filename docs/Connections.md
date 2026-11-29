@@ -159,8 +159,10 @@ When that server cannot be read, the section says "Could not read that server's 
 
 The **End the connection** section at the end of the editor says what each does.
 
-* **Disconnect** ends the connection, after a dialog titled **Disconnect** *server* asks first. The two servers stop syncing, and its synced rows, queued hints, and links go. Downloaded files stay. Either server can connect again with a new join code.
-* **Block** disconnects and refuses every call and join from that server until it is unblocked.
+* **Disconnect** ends the connection on both servers, after a dialog titled **Disconnect** *server* asks first. This server tells the other one, which drops the connection too, and the two stop syncing. On each, the synced rows, queued hints, and links of that connection go. Downloaded files stay. Either server can connect again with a new join code.
+* **Block** disconnects on both servers the same way, then refuses every call and join from that server until it is unblocked.
+
+When the other server cannot be reached or refuses within 10 seconds, the connection ends on this server only, and the server log says so. The other server keeps it, and its calls here are refused.
 
 Either one can be undone only with a new join code or introduction.
 

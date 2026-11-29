@@ -11,7 +11,7 @@ Every route belongs to one of three kinds.
 | Kind | Routes | Who may call |
 | :--- | :--- | :--- |
 | Administrator | [Connections](#connections-routes), [Hints](#hints-routes), and [Configuration](#configuration-routes) | A Jellyfin administrator, through Jellyfin's `RequiresElevation` policy |
-| Signed | [Peer](#peer-routes), [Catalog](#catalog-routes), [Metadata](#metadata-routes), [Content](#content-routes), [Depot](#depot-routes), and three [Connect](#connect-routes) routes | A connection, with every request signed by its pair key |
+| Signed | [Peer](#peer-routes), [Catalog](#catalog-routes), [Metadata](#metadata-routes), [Content](#content-routes), [Depot](#depot-routes), and four [Connect](#connect-routes) routes | A connection, with every request signed by its pair key |
 | Open | `POST /zooid/connect/join`, `POST /zooid/connect/ticketjoin`, the [link file route](#link-file-route), and `GET /zooid/translations` | Anyone, with the checks each route describes |
 
 An administrator route takes an administrator's Jellyfin token. It answers `401` to a call with no token and `403` to a standard user's token.
@@ -132,7 +132,7 @@ Every signed route can answer these, beside the codes its own table lists.
 
 ## Connect Routes
 
-These routes make a connection. A join and the last step of an introduction come before the two servers share a key, so they carry no signature headers. Their bodies carry proofs instead. The other steps of an introduction run between connections and are signed.
+These routes make and end a connection. A join and the last step of an introduction come before the two servers share a key, so they carry no signature headers. Their bodies carry proofs instead. The other steps of an introduction, and a disconnect, run between connections and are signed.
 
 A join runs in these steps.
 
@@ -278,6 +278,15 @@ Takes an introduction a connection carried to this server. The introducer calls 
 | :--- | :--- |
 | `200` | Kept, or accepted at once |
 | `403` | The ticket does not name this server, has expired, or does not check out, the caller is not the introducer it names, or the issuer is blocked |
+
+### POST /zooid/connect/disconnect
+
+Ends the connection with the caller, which ended it on its side. `POST /zooid/connections/{serverid}/disconnect` and `POST /zooid/connections/{serverid}/block` on the other server call it. It is signed and takes no body. The signature names the caller. This server disconnects it as a local disconnect would, deleting its sync rows, queued hints, and links, and does not call it back.
+
+| Status | Meaning |
+| :--- | :--- |
+| `204` | Disconnected |
+| `404` | The caller is not a connection here |
 
 ## Peer Routes
 
@@ -1161,7 +1170,7 @@ Introduces one connection to another. It calls `POST /zooid/connect/introduceask
 
 ### POST /zooid/connections/{serverid}/disconnect
 
-Disconnects a connection and deletes every sync row, queued hint, and link that came from it, in both directions. Copies and pool files stay. A link is deleted only when it lies inside a library folder. A disconnected manager leaves this server with no manager.
+Disconnects a connection on both servers. It first calls `POST /zooid/connect/disconnect` on the other server, waiting at most 10 seconds. A server that cannot be reached or refuses is disconnected here anyway, with a warning in the server log. It then deletes every sync row, queued hint, and link that came from it, in both directions. Copies and pool files stay. A link is deleted only when it lies inside a library folder. A disconnected manager leaves this server with no manager.
 
 | Status | Meaning |
 | :--- | :--- |
@@ -1170,7 +1179,7 @@ Disconnects a connection and deletes every sync row, queued hint, and link that 
 
 ### POST /zooid/connections/{serverid}/block?blocked={bool}
 
-Blocks a server ID, or unblocks it with `blocked=false`. Blocking also disconnects it and drops anything from that server that waits here. A blocked server is refused on every signed route, on `Join`, and on `TicketJoin`.
+Blocks a server ID, or unblocks it with `blocked=false`. Blocking first disconnects it on both servers, as `Disconnect` does, and drops anything from that server that waits here. A blocked server is refused on every signed route, on `Join`, and on `TicketJoin`.
 
 | Status | Meaning |
 | :--- | :--- |
