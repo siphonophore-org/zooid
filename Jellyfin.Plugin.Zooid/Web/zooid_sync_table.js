@@ -36,7 +36,7 @@ export function createSyncTableKit(ctx) {
     var BASE_STATUSES = ['Synced', 'Queued', 'Errored', 'Ignored'];
 
     // The string key of each status the kit names.
-    var STATUS_KEYS = { Synced: 'StatusSynced', Queued: 'StatusQueued', Errored: 'StatusErrored', Ignored: 'StatusIgnored', Pending: 'StatusPending' };
+    var STATUS_KEYS = { Synced: 'StatusSynced', Queued: 'StatusQueued', Errored: 'StatusErrored', Ignored: 'StatusIgnored', Pending: 'StatusPending', Deleting: 'StatusDeleting' };
 
     var DEFAULT_BULK_BUTTONS = [
         { id: 'Ignore', title: ZooidShared.t.tr('ButtonIgnore'), icon: 'block', method: 'bulkIgnore' },

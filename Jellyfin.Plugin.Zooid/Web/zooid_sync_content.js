@@ -31,10 +31,6 @@ export function createContentSyncTableModule(ctx, kit) {
     // The key of each pending status's name, by the pending type the server sends.
     var PENDING_KEYS = { Download: 'StatusPendingDownload', Replacement: 'StatusPendingReplacement', Deletion: 'StatusPendingDeletion' };
 
-    // STATUS_KEYS
-    // The key of each status's name, by the status the server sends.
-    var STATUS_KEYS = { Synced: 'StatusSynced', Queued: 'StatusQueued', Errored: 'StatusErrored', Ignored: 'StatusIgnored', Pending: 'StatusPending', Deleting: 'StatusDeleting' };
-
     var SyncTableModule = createSyncTableModule({
         name: '',
         prefix: '',
@@ -284,7 +280,7 @@ export function createContentSyncTableModule(ctx, kit) {
                     return item.StorageMode === 'Promoting' ? t.tr('StatusLinkedCopyNext') : item.Cached ? t.tr('StatusLinkedCached') : t.tr('StatusLinked');
                 }
                 var name = item.Status === 'Pending' && PENDING_KEYS[item.PendingType] ? t.tr(PENDING_KEYS[item.PendingType])
-                    : STATUS_KEYS[item.Status] ? t.tr(STATUS_KEYS[item.Status]) : item.Status;
+                    : kit.statusName(item.Status);
                 if (item.StorageMode === 'Link') return item.Cached ? t.format('StatusWithLinkCached', name) : t.format('StatusWithLink', name);
                 if (item.StorageMode === 'Promoting') return t.format('StatusWithLinkToCopy', name);
                 if (item.StorageMode === 'Unkeeping') return t.format('StatusWithCopyToLink', name);
