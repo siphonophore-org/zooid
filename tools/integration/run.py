@@ -1765,6 +1765,8 @@ def scenario_depot(creds, apis):
 
         # With the entry back on, local's next run gets a new vouch, and the depot names the film and serves it again.
         run_task(local, "ZooidPool", timeout=120)
+        status, body = film.play_info()
+        expect(status == 200, f"the link plays again once source-a vouches for local ({status} {body[:200]!r})")
         status, _, got = http(local, "GET", base, timeout=120)
         expect(status == 200 and got == data, f"the film streams whole once more ({status}, {len(got)} of {len(data)})")
         wait_until(lambda: last_read() != before, 30, "the depot serves the film again once source-a vouches for local")
