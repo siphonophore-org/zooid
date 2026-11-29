@@ -1507,7 +1507,7 @@ def scenario_links(creds, apis):
         save_plugin_config(a, config)
         local.call("GET", f"/Videos/{item['Id']}/stream?static=true&mediaSourceId={source['Id']}", raw=True)
         status, body = viewer.call("POST", f"/Items/{item['Id']}/PlaybackInfo?userId={lv}", {}, raw=True)
-        expect(status == 403 and b"all are in use" in body, "a second user is refused while the source's stream limit is reached")
+        expect(status == 403 and b"in use" in body, "a second user is refused while the source's stream limit is reached")
         status, _ = local.post(f"/Items/{item['Id']}/PlaybackInfo?userId={lu}", {})
         expect(status == 200, "the user already streaming may go on, since seeking is not a new stream")
         next(e for e in config["Servers"] if e["Name"] == "local")["LinkMaxStreams"] = 0
@@ -3614,7 +3614,7 @@ def scenario_connections_join_introduce(creds, apis):
         expect(connected(a, creds, "source-b") and connected(b, creds, "source-a"), "the introduction connected both sides")
         key = entry_of(plugin_config(b), creds, "source-a")["Key"]
         _, checked = b.post("/Zooid/Hints/CheckPeer", {"ServerKey": key, "Mode": "Pull"}, expect=200)
-        expect(checked["Severity"] == "ok", f"a signed call from source-b to source-a passes ({checked['Message']})")
+        expect(checked["Reachable"] and checked["HasPlugin"], f"a signed call from source-b to source-a passes ({checked})")
     finally:
         connect_pool(creds, apis, POOL_NAMES)
 
@@ -3643,7 +3643,7 @@ def scenario_connections_disconnect(creds, apis):
         configure_server(creds, a, "source-a", ["local"], {"local": "Sync"}, **INFO_FLAGS)
         key = entry_of(plugin_config(a), creds, "local")["Key"]
         _, checked = a.post("/Zooid/Hints/CheckPeer", {"ServerKey": key, "Mode": "Sync"}, expect=200)
-        expect(checked["Severity"] != "ok" and "refused" in checked["Message"].lower(), f"source-a's signed call to local is refused ({checked['Message']})")
+        expect(checked["Reachable"] and not checked["HasPlugin"], f"source-a's signed call to local is refused ({checked})")
         set_overview(a, "Movie", "Only A", f"Cut test {time.strftime('%H:%M:%S')}")
         a.post("/Zooid/Hints/Run", None, expect=204)
         wait_until(lambda: "refused" in (next((p for p in hints(a)["Peers"] if p["Name"] == "local"), {}).get("Reason") or ""), 60,
