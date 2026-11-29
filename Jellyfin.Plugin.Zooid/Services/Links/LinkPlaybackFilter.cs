@@ -19,6 +19,7 @@ using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Services.Links;
 
@@ -104,7 +105,7 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
         // Any other read of a link's own file hands out its .strm, and so its secret.
         if (DownloadsALink(context))
         {
-            context.Result = new ObjectResult("This item streams from another server and cannot be downloaded from here") { StatusCode = StatusCodes.Status403Forbidden };
+            context.Result = new ObjectResult(ServerWording.Get(TranslationKeys.LinkNoDownloadHere)) { StatusCode = StatusCodes.Status403Forbidden };
             return;
         }
 
@@ -118,7 +119,7 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
             if (string.Equals(controller, "Library", StringComparison.Ordinal)
                 || (controller is "Audio" or "UniversalAudio" && _libraryManager.GetItemById(LinkItemId(context)) is not Video))
             {
-                context.Result = new ObjectResult("This item streams from another server and cannot be downloaded from here") { StatusCode = StatusCodes.Status403Forbidden };
+                context.Result = new ObjectResult(ServerWording.Get(TranslationKeys.LinkNoDownloadHere)) { StatusCode = StatusCodes.Status403Forbidden };
                 return;
             }
 
@@ -126,13 +127,13 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
             {
                 if (userId is null)
                 {
-                    context.Result = Refused("this server could not tell who is playing");
+                    context.Result = Refused(ReasonText.Of(TranslationKeys.LinkWhoIsPlaying));
                     return;
                 }
 
                 // Each version is checked here first, since Jellyfin has not yet checked the user.
                 var choices = await Task.WhenAll(links.Select(l => !MaySeeHere(l.VersionId, userId.Value)
-                    ? Task.FromResult(new LinkChoice(null, "this server does not let you play this item"))
+                    ? Task.FromResult(new LinkChoice(null, ReasonText.Of(TranslationKeys.LinkMayNotPlay)))
                     : MayPlayFromCache(l.VersionId, userId.Value, l.Link)
                         ? Task.FromResult(new LinkChoice(LinkFallback.PrimaryOf(l.Link), null))
                         : _access.ChooseAsync(l.Link, userId.Value, null, context.HttpContext.RequestAborted))).ConfigureAwait(false);
@@ -145,7 +146,7 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
                     }
                     else
                     {
-                        _logger.LogDebug("Refused to play the link {Path}: {Reason}", FormatUtilities.SanitizeForLog(links[i].Link.LinkPath), FormatUtilities.SanitizeForLog(choices[i].Refusal, 300));
+                        _logger.LogDebug("Refused to play the link {Path}: {Reason}", FormatUtilities.SanitizeForLog(links[i].Link.LinkPath), FormatUtilities.SanitizeForLog(ReasonText.English(choices[i].Refusal), 300));
                         refused.Add(links[i].VersionId);
                     }
                 }
@@ -153,7 +154,7 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
                 // Nothing is left to play when every version is a refused link.
                 if (refused.Count == versions)
                 {
-                    context.Result = Refused(choices[0].Refusal ?? "no server that holds the file allowed it");
+                    context.Result = Refused(choices[0].Refusal ?? ReasonText.Of(TranslationKeys.LinkNoneAllowed));
                     return;
                 }
 
@@ -180,7 +181,7 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
                     controller,
                     FormatUtilities.SanitizeForLog(links[0].Link.LinkPath),
                     userId is null ? "a request with no user" : "its user");
-                context.Result = Refused("press play again, so this server can ask the source");
+                context.Result = Refused(ReasonText.Of(TranslationKeys.LinkPressPlayAgain));
                 return;
             }
             else if (_streamer is not null && _configManager?.Configuration.StreamLinksDirectly != false && IsDirectPlay(context, controller))
@@ -437,12 +438,12 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
 
         if (!Guid.TryParse(context.HttpContext.User.FindFirst(UserIdClaim)?.Value, out var userId) || userId == Guid.Empty)
         {
-            return Refused("this server could not tell who is downloading");
+            return Refused(ReasonText.Of(TranslationKeys.LinkWhoIsDownloading));
         }
 
         if (!MayDownloadHere(itemId, userId))
         {
-            return new ObjectResult("This server does not let you download this item") { StatusCode = StatusCodes.Status403Forbidden };
+            return new ObjectResult(ServerWording.Get(TranslationKeys.LinkMayNotDownload)) { StatusCode = StatusCodes.Status403Forbidden };
         }
 
         // A cached file is this server's own, so the source is not asked, as for a play.
@@ -456,8 +457,8 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
         var choice = await _access.ChooseForDownloadAsync(link, userId, null, context.HttpContext.RequestAborted).ConfigureAwait(false);
         if (choice.Route is not { } route)
         {
-            _logger.LogDebug("Refused to download the link {Path}: {Reason}", FormatUtilities.SanitizeForLog(link.LinkPath), FormatUtilities.SanitizeForLog(choice.Refusal, 300));
-            return Refused(choice.Refusal ?? "no server that holds the file allowed it");
+            _logger.LogDebug("Refused to download the link {Path}: {Reason}", FormatUtilities.SanitizeForLog(link.LinkPath), FormatUtilities.SanitizeForLog(ReasonText.English(choice.Refusal), 300));
+            return Refused(choice.Refusal ?? ReasonText.Of(TranslationKeys.LinkNoneAllowed));
         }
 
         // The grant counts the download against this server's own stream limits, as a play is.
@@ -494,7 +495,7 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
 
     /// <summary>Builds the 403 answer that tells the player why the source refused.</summary>
     private static ObjectResult Refused(string reason)
-        => new($"This item streams from another server, which refused: {reason}") { StatusCode = StatusCodes.Status403Forbidden };
+        => new(ServerWording.Format(TranslationKeys.LinkRefusedBySource, ReasonText.Read(reason, ServerWording.Language))) { StatusCode = StatusCodes.Status403Forbidden };
 
     /// <summary>
     /// The version of the item a request names in a query value, a route value, or the posted playback request,

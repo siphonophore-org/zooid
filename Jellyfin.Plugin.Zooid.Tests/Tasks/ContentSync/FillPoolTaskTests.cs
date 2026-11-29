@@ -12,7 +12,7 @@ using Xunit;
 namespace Jellyfin.Plugin.Zooid.Tests.Tasks.ContentSync;
 
 /// <summary>
-/// The pool step runs the pool cache only while content sync is on, and hides from the task list as a step of Sync Content.
+/// The pool step runs the pool cache only while content sync is on, and hides from the task list as a step of Sync content.
 /// </summary>
 public sealed class FillPoolTaskTests : IDisposable
 {
@@ -39,7 +39,7 @@ public sealed class FillPoolTaskTests : IDisposable
 
     /// <summary>
     /// With content sync on the step reads the connections' holdings, and with it off it asks nobody.
-    /// True: the pool runs as part of Sync Content and stays quiet while content sync is off.
+    /// True: the pool runs as part of Sync content and stays quiet while content sync is off.
     /// False: a server with content sync off would still call its connections.
     /// </summary>
     [Theory]
@@ -57,7 +57,7 @@ public sealed class FillPoolTaskTests : IDisposable
 
     /// <summary>
     /// The step is hidden, has no schedule of its own, and keeps its key.
-    /// True: the pool runs only inside Sync Content.
+    /// True: the pool runs only inside Sync content.
     /// False: a second schedule would fill the pool beside a Copy and slow it.
     /// </summary>
     [Fact]

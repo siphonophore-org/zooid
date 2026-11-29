@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Api;
 
@@ -90,7 +91,7 @@ public sealed class RequireCompatibleProtocolAttributeTests
 
         var result = Assert.IsType<ObjectResult>(context.Result);
         Assert.Equal(HintProtocol.VersionMismatchStatus, result.StatusCode);
-        Assert.Equal(HintProtocol.ProtocolMismatch(null, null, "9.9.9.9", ThisVersion), result.Value);
+        Assert.Equal(HintProtocol.ProtocolMismatch(null, null, "9.9.9.9", ThisVersion), ReasonText.English(result.Value as string));
     }
 
     /// <summary>

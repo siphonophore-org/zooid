@@ -5,6 +5,7 @@ using System.Text.Json;
 using Jellyfin.Plugin.Zooid.Models.Common;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Model.Entities;
+using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Utilities;
 
@@ -31,7 +32,7 @@ public static class MetadataFieldWriter
         var metadata = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(metadataJson);
         if (metadata == null)
         {
-            throw new InvalidOperationException("Metadata source blob deserialized to null");
+            throw new ReasonException(TranslationKeys.ApplySourceUnread, ReasonText.Of(TranslationKeys.LabelMetadata));
         }
 
         var hasChanges = false;

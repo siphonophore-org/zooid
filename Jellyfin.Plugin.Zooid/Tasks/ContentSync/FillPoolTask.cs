@@ -5,12 +5,14 @@ using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Depots;
 using MediaBrowser.Model.Tasks;
+using Jellyfin.Plugin.Zooid.Utilities;
+using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Tasks.ContentSync;
 
 /// <summary>
-/// The pool cache's step of Sync Content: reads every connection's holdings, then plans, drops, and fills this server's pool.
-/// It runs after Copy Content, so a pool fill never holds up a copy.
+/// The pool cache's step of Sync content: reads every connection's holdings, then plans, drops, and fills this server's pool.
+/// It runs after Copy content, so a pool fill never holds up a copy.
 /// </summary>
 public class FillPoolTask : IScheduledTask, IConfigurableScheduledTask
 {
@@ -31,19 +33,19 @@ public class FillPoolTask : IScheduledTask, IConfigurableScheduledTask
     }
 
     /// <inheritdoc />
-    public string Name => "Fill Pool Cache";
+    public string Name => ServerWording.Get(TranslationKeys.TaskFillPoolCache);
 
     /// <inheritdoc />
     public string Key => "ZooidPool";
 
     /// <inheritdoc />
-    public string Description => "Reads what each connection holds, then fills and drops this server's pool cache.";
+    public string Description => ServerWording.Get(TranslationKeys.TaskFillPoolCacheDescription);
 
     /// <inheritdoc />
-    public string Category => "Content Sync";
+    public string Category => ServerWording.Get(TranslationKeys.LabelContentSync);
 
     /// <summary>
-    /// Runs as a step of Sync Content, so it leaves the task list like the other sync type steps.
+    /// Runs as a step of Sync content, so it leaves the task list like the other sync type steps.
     /// </summary>
     /// <inheritdoc />
     public bool IsHidden => true;

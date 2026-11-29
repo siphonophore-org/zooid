@@ -8,7 +8,7 @@ using Xunit;
 namespace Jellyfin.Plugin.Zooid.Tests.Tasks.ContentSync;
 
 /// <summary>
-/// The download circuit breaker of Sync Content. Connecting to a server at the start of a run is not
+/// The download circuit breaker of Sync content. Connecting to a server at the start of a run is not
 /// a download, so only a finished download may clear the breaker's failure count.
 /// </summary>
 public class DownloadCircuitBreakerTests

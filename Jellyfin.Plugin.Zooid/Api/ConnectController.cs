@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Models.Connections;
 using Jellyfin.Plugin.Zooid.Services.Connections;
+using Jellyfin.Plugin.Zooid.Utilities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -76,7 +77,7 @@ public class ConnectController : ControllerBase
             return Accepted();
         }
 
-        _logger.LogInformation("Refused a join from {ServerId}: {Reason}", FormatUtilities.SanitizeForLog(request.ServerId), outcome.Reason);
+        _logger.LogInformation("Refused a join from {ServerId}: {Reason}", FormatUtilities.SanitizeForLog(request.ServerId), ReasonText.English(outcome.Reason));
         return StatusCode(StatusCodes.Status403Forbidden);
     }
 

@@ -4,6 +4,7 @@ using Jellyfin.Plugin.Zooid.Models.Queue;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Jellyfin.Plugin.Zooid.Utilities;
 using Microsoft.Extensions.DependencyInjection;
+using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Services.Queue;
 
@@ -127,74 +128,74 @@ public sealed class HintTriage
         // Hints are stored on arrival, so an unbounded field could fill the disk.
         if (hint.Key is not null && TooLong(hint))
         {
-            return new(HintCode.Invalid, "a field of the hint is longer than this server accepts");
+            return new(HintCode.Invalid, ReasonText.Of(TranslationKeys.HintFieldTooLong));
         }
 
         if (string.IsNullOrWhiteSpace(hint.Key))
         {
-            return new(HintCode.Invalid, "the hint carries no key");
+            return new(HintCode.Invalid, ReasonText.Of(TranslationKeys.HintNoKey));
         }
 
         // No connection may forward for another server, so the origin is the signer.
         if (!string.Equals(hint.OriginServerId, senderServerId, StringComparison.OrdinalIgnoreCase))
         {
-            return new(HintCode.Invalid, "a hint's origin must be the connection that signed it");
+            return new(HintCode.Invalid, ReasonText.Of(TranslationKeys.HintWrongOrigin));
         }
 
         // A stamp naming another server would let one peer stand in for a third.
         if (!string.Equals(hint.VersionServerId, senderServerId, StringComparison.OrdinalIgnoreCase))
         {
-            return new(HintCode.Invalid, "a hint's version must be the sender's own edit");
+            return new(HintCode.Invalid, ReasonText.Of(TranslationKeys.HintWrongVersion));
         }
 
         // Completions are remembered by hint id, so a peer may use only its own.
         if (hint.HintId?.StartsWith(senderServerId + ":", StringComparison.OrdinalIgnoreCase) != true)
         {
-            return new(HintCode.Invalid, "a hint's id must be one the sender made");
+            return new(HintCode.Invalid, ReasonText.Of(TranslationKeys.HintWrongId));
         }
 
         if (HintProtocol.IsFutureVersion(hint.VersionTimestamp, utcNow))
         {
-            return new(HintCode.FutureVersion, $"the hint's version is dated more than {HintProtocol.MaxVersionLead.TotalMinutes:0} minutes ahead of this server's clock. Check the clock on the sender");
+            return new(HintCode.FutureVersion, ReasonText.Of(TranslationKeys.HintFutureVersion, HintProtocol.MaxVersionLead.TotalMinutes.ToString("0", System.Globalization.CultureInfo.InvariantCulture)));
         }
 
         if (!origin.Takes(hint.Kind))
         {
-            return new(HintCode.Unsupported, $"this server does not take {hint.Kind} from {origin.DisplayName}");
+            return new(HintCode.Unsupported, ReasonText.Of(TranslationKeys.HintKindNotTaken, HintText.Kind(hint.Kind), origin.DisplayName));
         }
 
         var config = _configManager.Configuration;
         return hint.Kind switch
         {
-            HintKind.Metadata => AssessItem(origin, hint, config.EnableMetadataSync, "metadata", utcNow),
-            HintKind.Content => AssessItem(origin, hint, config.EnableContentSync, "content", utcNow),
+            HintKind.Metadata => AssessItem(origin, hint, config.EnableMetadataSync, TranslationKeys.HintMetadataSyncOff, utcNow),
+            HintKind.Content => AssessItem(origin, hint, config.EnableContentSync, TranslationKeys.HintContentSyncOff, utcNow),
             HintKind.People => AssessPerson(hint, config.EnablePeopleSync, utcNow),
-            _ => new(HintCode.Unsupported, $"this server does not apply {hint.Kind} hints")
+            _ => new(HintCode.Unsupported, ReasonText.Of(TranslationKeys.HintKindNotApplied, HintText.Kind(hint.Kind)))
         };
     }
 
     /// <summary>Assesses a metadata or content hint against the mappings, the filter, and the local item.</summary>
-    private HintAssessment AssessItem(SourceServer origin, SyncHint hint, bool enabled, string module, DateTime utcNow)
+    private HintAssessment AssessItem(SourceServer origin, SyncHint hint, bool enabled, string offKey, DateTime utcNow)
     {
         if (!enabled)
         {
-            return new(HintCode.ModuleOff, module + " sync is off on this server");
+            return new(HintCode.ModuleOff, ReasonText.Of(offKey));
         }
 
         if (!Guid.TryParse(hint.Key, out _))
         {
-            return new(HintCode.Invalid, "the key is not an item id");
+            return new(HintCode.Invalid, ReasonText.Of(TranslationKeys.HintKeyNotItemId));
         }
 
         var mapping = HintMapping.FindBySourcePath(origin, hint.ItemPath);
         if (mapping is null)
         {
-            return new(HintCode.NotMapped, "the path is not in a library mapped on this server");
+            return new(HintCode.NotMapped, ReasonText.Of(TranslationKeys.HintPathNotMapped));
         }
 
         if (IsFiltered(mapping, hint.ItemPath))
         {
-            return new(HintCode.Filtered, "the path is left out by the library mapping's filter on this server");
+            return new(HintCode.Filtered, ReasonText.Of(TranslationKeys.HintPathFiltered));
         }
 
         if (hint.Kind == HintKind.Content)
@@ -206,7 +207,7 @@ public sealed class HintTriage
         var local = _local.FindByPath(localPath);
         if (local is null)
         {
-            return new(HintCode.NoLocalItem, "no local item at the mapped path yet. It applies when the item arrives", PathParkKey(localPath));
+            return new(HintCode.NoLocalItem, ReasonText.Of(TranslationKeys.HintNoLocalItemYet), PathParkKey(localPath));
         }
 
         return AssessVersion(hint, HintProtocol.MetadataKey(local.Id), utcNow);
@@ -217,12 +218,12 @@ public sealed class HintTriage
     {
         if (!enabled)
         {
-            return new(HintCode.ModuleOff, "people sync is off on this server");
+            return new(HintCode.ModuleOff, ReasonText.Of(TranslationKeys.HintPeopleSyncOff));
         }
 
         if (_local.GetPerson(hint.Key) is null)
         {
-            return new(HintCode.NoLocalItem, "the person does not exist on this server yet. It applies when the person arrives", PersonParkKey(hint.Key));
+            return new(HintCode.NoLocalItem, ReasonText.Of(TranslationKeys.HintNoPersonYet), PersonParkKey(hint.Key));
         }
 
         return AssessVersion(hint, HintProtocol.PeopleKey(hint.Key), utcNow);
@@ -239,11 +240,11 @@ public sealed class HintTriage
         var incoming = new ObjectVersion { Kind = hint.Kind, Key = localKey, ServerId = hint.VersionServerId, Timestamp = HintProtocol.BoundVersion(hint.VersionTimestamp, utcNow) };
         if (VersionDecider.SameVersion(held, incoming))
         {
-            return new(HintCode.AlreadyCurrent, "this server already holds that version");
+            return new(HintCode.AlreadyCurrent, ReasonText.Of(TranslationKeys.HintAlreadyCurrent));
         }
 
         return VersionDecider.IsNewer(held, incoming)
-            ? new(HintCode.Superseded, "this server holds a newer edit")
+            ? new(HintCode.Superseded, ReasonText.Of(TranslationKeys.HintNewerEditHere))
             : new(HintCode.Queued, null);
     }
 }

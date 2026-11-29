@@ -5,6 +5,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Sdk.Generated.Models;
 using Microsoft.Extensions.Logging;
+using Jellyfin.Plugin.Zooid.Utilities;
+using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Services.Clients;
 
@@ -63,7 +65,7 @@ public partial class SourceServerClient
 
                 // A missing answer read as no people would prune every row.
                 return page?.Items is null
-                    ? throw new InvalidOperationException("Source server returned no response fetching the Persons catalog")
+                    ? throw new ReasonException(TranslationKeys.SourcePeopleNoAnswer)
                     : page;
             },
             PersonPageSize,
@@ -71,13 +73,13 @@ public partial class SourceServerClient
             {
                 if (person.Id is { } id && !ids.Add(id))
                 {
-                    throw new InvalidOperationException("The source's list of people changed while it was read");
+                    throw new ReasonException(TranslationKeys.SourcePeopleChanged);
                 }
 
                 people.Add(person);
             },
             PageEnd.EmptyEnds,
-            (expected, fetched) => $"The source's list of people changed while it was read, from {expected} to {fetched}",
+            (expected, fetched) => ReasonText.Of(TranslationKeys.SourcePeopleChangedCount, expected, fetched),
             cancellationToken).ConfigureAwait(false);
         return people;
     }

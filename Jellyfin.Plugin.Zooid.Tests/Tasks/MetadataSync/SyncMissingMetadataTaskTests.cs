@@ -284,7 +284,7 @@ public sealed class SyncMissingMetadataTaskTests : IDisposable
         var failures = await NewTask().ApplyBatch(rows);
 
         Assert.Equal(2, failures.Count);
-        Assert.All(failures.Values, ex => Assert.StartsWith("Persist: UpdateToRepositoryAsync threw", ex.Message, StringComparison.Ordinal));
+        Assert.All(failures.Values, ex => Assert.StartsWith("Saving the item failed", ex.Message, StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -304,7 +304,7 @@ public sealed class SyncMissingMetadataTaskTests : IDisposable
 
         var save = Assert.Single(_libraryStub.Calls, c => c.Name == nameof(ILibraryManager.UpdateItemsAsync));
         Assert.Equal(movies.Skip(1), (IReadOnlyList<BaseItem>)save.Args[0]!);
-        Assert.StartsWith("Persist: UpdateToRepositoryAsync threw", Assert.Single(failures).Value.Message, StringComparison.Ordinal);
+        Assert.StartsWith("Saving the item failed", Assert.Single(failures).Value.Message, StringComparison.Ordinal);
         Assert.Same(rows[0], Assert.Single(failures).Key);
     }
 
@@ -360,16 +360,16 @@ public sealed class SyncMissingMetadataTaskTests : IDisposable
     /// False: the apply fails with a null reference, or writes to another item.
     /// </summary>
     [Theory]
-    [InlineData(null, "Local item not found")]
-    [InlineData("", "Local item not found")]
-    [InlineData("not-an-id", "Invalid item ID")]
-    [InlineData("99999999999999999999999999999999", "Local item not found in library")]
+    [InlineData(null, "No item here matches this row.")]
+    [InlineData("", "No item here matches this row.")]
+    [InlineData("not-an-id", "The item ID is not valid.")]
+    [InlineData("99999999999999999999999999999999", "No item here matches this row.")]
     public async Task ApplyAsync_UnusableLocalItem_ThrowsTheReason(string? localItemId, string reason)
     {
         var row = Row();
         row.LocalItemId = localItemId;
 
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => NewTask().Apply(row));
+        var thrown = await Assert.ThrowsAnyAsync<InvalidOperationException>(() => NewTask().Apply(row));
 
         Assert.Equal(reason, thrown.Message);
     }
@@ -401,7 +401,7 @@ public sealed class SyncMissingMetadataTaskTests : IDisposable
         var thrown = await Record.ExceptionAsync(() => NewTask().Apply(RowWithStudios("[\"Disney\",\"Pixar\"]")));
 
         Assert.Equal(new[] { "Disney", "Pixar" }, _movie.Studios);
-        Assert.True(thrown is null || thrown.Message.StartsWith("Persist: UpdateToRepositoryAsync threw", StringComparison.Ordinal), thrown?.Message);
+        Assert.True(thrown is null || thrown.Message.StartsWith("Saving the item failed", StringComparison.Ordinal), thrown?.Message);
     }
 
     /// <summary>
@@ -433,9 +433,9 @@ public sealed class SyncMissingMetadataTaskTests : IDisposable
         row.LocalItemId = person.Id.ToString("N");
         row.People.UpdateSource(CastFromSource);
 
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => NewTask().Apply(row));
+        var thrown = await Assert.ThrowsAnyAsync<InvalidOperationException>(() => NewTask().Apply(row));
 
-        Assert.Equal("People: item type Person does not accept manual people writes", thrown.Message);
+        Assert.Equal("People cannot be written to a Person item.", thrown.Message);
     }
 
     /// <summary>
@@ -458,7 +458,7 @@ public sealed class SyncMissingMetadataTaskTests : IDisposable
 
         Assert.Equal(new[] { "Pixar" }, person.Studios);
         Assert.StartsWith(
-            "Images: apply threw, Source server 'Source A' is not available this run; People: item type Person does not accept manual people writes",
+            "Images could not be applied: Source A cannot be reached this run. People cannot be written to a Person item.",
             thrown!.Message,
             StringComparison.Ordinal);
     }
@@ -486,14 +486,14 @@ public sealed class SyncMissingMetadataTaskTests : IDisposable
     /// False: the check passes against nothing and the row is marked Synced.
     /// </summary>
     [Theory]
-    [InlineData("not-an-id", "Invalid item ID")]
-    [InlineData("99999999999999999999999999999999", "Verify: local item disappeared after apply")]
+    [InlineData("not-an-id", "The item ID is not valid.")]
+    [InlineData("99999999999999999999999999999999", "The item here disappeared after the change.")]
     public async Task VerifyAfterApplyAsync_LocalItemUnusable_Throws(string localItemId, string reason)
     {
         var row = RowWithStudios("[\"Disney\"]");
         row.LocalItemId = localItemId;
 
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => NewTask().Verify(row));
+        var thrown = await Assert.ThrowsAnyAsync<InvalidOperationException>(() => NewTask().Verify(row));
 
         Assert.Equal(reason, thrown.Message);
     }
@@ -556,9 +556,9 @@ public sealed class SyncMissingMetadataTaskTests : IDisposable
     {
         var row = RowWithStudios("[\"Disney\"]");
 
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => NewTask().Verify(row));
+        var thrown = await Assert.ThrowsAnyAsync<InvalidOperationException>(() => NewTask().Verify(row));
 
-        Assert.Equal("Studios: studios mismatch: source has 1 (Disney), local has 1 (Pixar)", thrown.Message);
+        Assert.Equal("Studios did not match the source after the change: studios mismatch: source has 1 (Disney), local has 1 (Pixar)", thrown.Message);
         Assert.Null(row.Studios.SyncedHash);
     }
 

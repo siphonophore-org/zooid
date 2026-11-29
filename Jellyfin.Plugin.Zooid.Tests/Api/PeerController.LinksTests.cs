@@ -25,6 +25,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Api;
 
@@ -34,7 +35,7 @@ namespace Jellyfin.Plugin.Zooid.Tests.Api;
 public sealed class PeerControllerLinksTests : IDisposable
 {
     private const string PeerId = ControllerTestHarness.PeerId;
-    private const string Gone = "the file is no longer on the source";
+    private const string Gone = "The file is gone from the source.";
     private static readonly Guid ItemId = Guid.Parse("11111111111111111111111111111111");
     private static readonly Guid Library = Guid.Parse("44444444444444444444444444444444");
     private static readonly Guid Scoped = Guid.Parse("22222222222222222222222222222222");
@@ -126,10 +127,10 @@ public sealed class PeerControllerLinksTests : IDisposable
         Assert.All(new[] { stream, described.Result!, image }, answer =>
         {
             var refused = Assert.IsType<ObjectResult>(answer);
-            Assert.Equal((StatusCodes.Status403Forbidden, "linking is not allowed for Peer here"), (refused.StatusCode, refused.Value));
+            Assert.Equal((StatusCodes.Status403Forbidden, "Linking is not allowed for Peer here."), (refused.StatusCode, ReasonText.English(refused.Value as string)));
         });
         var checkedBody = Assert.IsType<LinkStreamCheckResponse>(Assert.IsType<OkObjectResult>(check.Result).Value);
-        Assert.Equal((false, "linking is not allowed for Peer here"), (checkedBody.Allowed, checkedBody.Reason));
+        Assert.Equal((false, "Linking is not allowed for Peer here."), (checkedBody.Allowed, ReasonText.English(checkedBody.Reason)));
     }
 
     /// <summary>
@@ -160,8 +161,8 @@ public sealed class PeerControllerLinksTests : IDisposable
     [Theory]
     [InlineData("missing-item", true, Gone)]
     [InlineData("file-deleted", true, Gone)]
-    [InlineData("is-a-link", true, "the item is a link on the source, not a file")]
-    [InlineData("here", false, "the request names no viewer")]
+    [InlineData("is-a-link", true, "The item is a link on the source, not a file.")]
+    [InlineData("here", false, "The request names no viewer.")]
     public void Stream_FileGoneLinkOrNoUser_Answers403WithTheReason(string scenario, bool probe, string reason)
     {
         var itemId = scenario == "missing-item" ? Guid.NewGuid() : ItemId;
@@ -170,7 +171,7 @@ public sealed class PeerControllerLinksTests : IDisposable
         var result = _harness.PeerRoutes().Stream(itemId, null, probe, fill: false, Policy(), _sessions);
 
         var refused = Assert.IsType<ObjectResult>(result);
-        Assert.Equal((StatusCodes.Status403Forbidden, reason), (refused.StatusCode, refused.Value));
+        Assert.Equal((StatusCodes.Status403Forbidden, reason), (refused.StatusCode, ReasonText.English(refused.Value as string)));
     }
 
     /// <summary>
@@ -184,7 +185,7 @@ public sealed class PeerControllerLinksTests : IDisposable
         var result = ScopedRoutes().Stream(ItemId, null, probe: true, fill: false, Policy(), _sessions);
 
         var refused = Assert.IsType<ObjectResult>(result);
-        Assert.Equal((StatusCodes.Status403Forbidden, "the account you play as on the source is missing or disabled"), (refused.StatusCode, refused.Value));
+        Assert.Equal((StatusCodes.Status403Forbidden, "The account you play as on the source is missing or turned off."), (refused.StatusCode, ReasonText.English(refused.Value as string)));
     }
 
     /// <summary>
@@ -322,7 +323,7 @@ public sealed class PeerControllerLinksTests : IDisposable
         var result = _harness.PeerRoutes().CheckStream(new LinkStreamCheckRequest { Path = "/media/Film.mkv", Probe = true }, Policy(), _harness.Library);
 
         var body = Assert.IsType<LinkStreamCheckResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
-        Assert.Equal((held, held ? null : "the file is not on this server", held ? ItemId.ToString("N") : null), (body.Allowed, body.Reason, body.ItemId));
+        Assert.Equal((held, held ? null : "The file is not on this server.", held ? ItemId.ToString("N") : null), (body.Allowed, ReasonText.English(body.Reason), body.ItemId));
         Assert.Equal(0, body.StreamsInUse);
     }
 
@@ -358,9 +359,9 @@ public sealed class PeerControllerLinksTests : IDisposable
     /// False: a report could move played state for an account that no longer exists.
     /// </summary>
     [Theory]
-    [InlineData(false, "not-an-id", "no such item here")]
-    [InlineData(false, "99999999999999999999999999999999", "no such item here")]
-    [InlineData(true, "11111111111111111111111111111111", "the Plays as user for that server is missing here")]
+    [InlineData(false, "not-an-id", "No such item here.")]
+    [InlineData(false, "99999999999999999999999999999999", "No such item here.")]
+    [InlineData(true, "11111111111111111111111111111111", "The Plays as user for that server is missing here.")]
     public async Task Playback_UnknownItemOrPlaysAsGone_Answers403WithTheReason(bool scoped, string itemId, string reason)
     {
         var report = new PeerPlaybackReport { ItemId = itemId, SessionKey = "s", ViewerId = "viewer-1" };
@@ -368,7 +369,7 @@ public sealed class PeerControllerLinksTests : IDisposable
         var result = await (scoped ? ScopedRoutes() : _harness.PeerRoutes()).Playback(report, PlaybackSessions());
 
         var refused = Assert.IsType<ObjectResult>(result);
-        Assert.Equal((StatusCodes.Status403Forbidden, reason), (refused.StatusCode, refused.Value));
+        Assert.Equal((StatusCodes.Status403Forbidden, reason), (refused.StatusCode, ReasonText.English(refused.Value as string)));
     }
 
     /// <summary>
@@ -458,7 +459,7 @@ public sealed class PeerControllerLinksTests : IDisposable
         var items = Assert.IsType<PeerLinkDescribeResponse>(Assert.IsType<OkObjectResult>(result.Result).Value).Items;
         Assert.Equal(ids, items.Select(i => i.ItemId));
         Assert.Equal((true, 1234L, null, false), (items[0].Exists, items[0].Size, items[0].Reason, items[0].HasDetails));
-        Assert.Equal(new string?[] { Gone, Gone, Gone, "the item is a link on the source, not a file", Gone }, items.Skip(1).Select(i => i.Reason).ToArray());
+        Assert.Equal(new string?[] { Gone, Gone, Gone, "The item is a link on the source, not a file.", Gone }, items.Skip(1).Select(i => ReasonText.English(i.Reason)).ToArray());
         Assert.All(items.Skip(1), i => Assert.False(i.Exists));
     }
 
@@ -496,7 +497,7 @@ public sealed class PeerControllerLinksTests : IDisposable
         var image = await controller.LinkImage(ItemId, "Chapter", 0, 0, _harness.Library, _harness.UserManager, _chapters, _trickplay);
 
         var item = Assert.Single(Assert.IsType<PeerLinkDescribeResponse>(Assert.IsType<OkObjectResult>(described.Result).Value).Items);
-        Assert.Equal((false, Gone), (item.Exists, item.Reason));
+        Assert.Equal((false, Gone), (item.Exists, ReasonText.English(item.Reason)));
         Assert.IsType<NotFoundResult>(image);
     }
 

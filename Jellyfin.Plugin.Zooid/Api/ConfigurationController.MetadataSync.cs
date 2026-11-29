@@ -12,6 +12,7 @@ using Siphonophore.Stolon;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Api;
 
@@ -73,7 +74,7 @@ public partial class ConfigurationController
             }
         }
 
-        return Ok(item.ToDto(config.GetAllLibraryMappings(), ServerUrlFor(item.ServerKey)));
+        return Ok(item.ToDto(config.GetAllLibraryMappings(), ServerUrlFor(item.ServerKey), language: Language));
     }
 
     /// <summary>
@@ -116,7 +117,8 @@ public partial class ConfigurationController
             items.Select(i => i.ToDto(
                 libraryMappings,
                 ServerUrlFor(i.ServerKey),
-                includeBlobs: false)).ToList(),
+                includeBlobs: false,
+                language: Language)).ToList(),
             totalCount,
             skip,
             take));

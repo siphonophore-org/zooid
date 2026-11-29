@@ -269,7 +269,7 @@ public sealed class ContentHintHandlerTests : IDisposable
     {
         _peer.OnStatus("/Zooid/Catalog/Items", HttpStatusCode.InternalServerError);
 
-        await Assert.ThrowsAsync<System.Net.Http.HttpRequestException>(() => ApplyAsync(Hint()));
+        await Assert.ThrowsAnyAsync<System.Net.Http.HttpRequestException>(() => ApplyAsync(Hint()));
     }
 
     /// <summary>
@@ -334,7 +334,7 @@ public sealed class ContentHintHandlerTests : IDisposable
         }
     }
 
-    /// <summary>Builds a handler whose services can build the Sync Content scan task.</summary>
+    /// <summary>Builds a handler whose services can build the Sync content scan task.</summary>
     private ContentHintHandler HandlerWithScanTask()
     {
         var (library, _) = InterfaceStub.Create<ILibraryManager>();

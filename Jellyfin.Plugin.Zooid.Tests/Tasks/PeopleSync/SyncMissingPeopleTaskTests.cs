@@ -173,9 +173,9 @@ public sealed class SyncMissingPeopleTaskTests : IDisposable
     /// False: a blank person is created, or a namesake is overwritten.
     /// </summary>
     [Theory]
-    [InlineData("Alice Smith", "Alice Smithson", "Local person not found: Alice Smith")]
-    [InlineData("Alice Smith", null, "Local person not found: Alice Smith")]
-    [InlineData("", null, "Local person not found: the row has no person name")]
+    [InlineData("Alice Smith", "Alice Smithson", "Alice Smith is not on this server.")]
+    [InlineData("Alice Smith", null, "Alice Smith is not on this server.")]
+    [InlineData("", null, "The row has no person name.")]
     public async Task ApplyAsync_NoLocalPerson_ThrowsWithoutCreatingOne(string rowName, string? hitName, string reason)
     {
         var row = Row();
@@ -186,7 +186,7 @@ public sealed class SyncMissingPeopleTaskTests : IDisposable
             _nameHits.Add(new Person { Id = Guid.NewGuid(), Name = hitName });
         }
 
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => NewTask().Apply(row));
+        var thrown = await Assert.ThrowsAnyAsync<InvalidOperationException>(() => NewTask().Apply(row));
 
         Assert.Equal(reason, thrown.Message);
         Assert.DoesNotContain(_libraryStub.Calls, c => c.Name == nameof(ILibraryManager.GetPerson));
@@ -205,7 +205,7 @@ public sealed class SyncMissingPeopleTaskTests : IDisposable
         var thrown = await Record.ExceptionAsync(() => NewTask().Apply(row));
 
         Assert.Equal("from source", _person.Overview);
-        Assert.True(thrown is null || thrown.Message.StartsWith("Persist: UpdateToRepositoryAsync threw", StringComparison.Ordinal), thrown?.Message);
+        Assert.True(thrown is null || thrown.Message.StartsWith("Saving the item failed", StringComparison.Ordinal), thrown?.Message);
     }
 
     /// <summary>
@@ -214,15 +214,15 @@ public sealed class SyncMissingPeopleTaskTests : IDisposable
     /// False: the images are silently skipped and the row is marked Synced.
     /// </summary>
     [Theory]
-    [InlineData("not-an-id", "Images: invalid source person ID not-an-id")]
-    [InlineData("aaaaaaaa111100000000000000000001", "Images: source server is not available this run")]
+    [InlineData("not-an-id", "The source item ID not-an-id is not valid.")]
+    [InlineData("aaaaaaaa111100000000000000000001", "The source cannot be reached this run.")]
     public async Task ApplyAsync_ImagesCannotBeFetched_ThrowsTheReason(string sourcePersonId, string reason)
     {
         var row = Row();
         row.SourcePersonId = sourcePersonId;
         row.Images.UpdateSource(ImagesFromSource);
 
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => NewTask().Apply(row));
+        var thrown = await Assert.ThrowsAnyAsync<InvalidOperationException>(() => NewTask().Apply(row));
 
         Assert.Equal(reason, thrown.Message);
     }
@@ -289,9 +289,9 @@ public sealed class SyncMissingPeopleTaskTests : IDisposable
     {
         var row = Row(metadataDiffers: true);
 
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => NewTask().Verify(row));
+        var thrown = await Assert.ThrowsAnyAsync<InvalidOperationException>(() => NewTask().Verify(row));
 
-        Assert.StartsWith("Metadata: verification found", thrown.Message, StringComparison.Ordinal);
+        Assert.StartsWith("Metadata did not match the source after the change: verification found", thrown.Message, StringComparison.Ordinal);
         Assert.Contains("[Overview]", thrown.Message, StringComparison.Ordinal);
         Assert.Null(row.Metadata.SyncedHash);
     }
@@ -308,9 +308,9 @@ public sealed class SyncMissingPeopleTaskTests : IDisposable
         _itemsById.Clear();
         _nameHits.Add(_person);
 
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => NewTask().Verify(row));
+        var thrown = await Assert.ThrowsAnyAsync<InvalidOperationException>(() => NewTask().Verify(row));
 
-        Assert.Equal("Verify: person entity disappeared after apply", thrown.Message);
+        Assert.Equal("The person here disappeared after the change.", thrown.Message);
     }
 
     /// <summary>

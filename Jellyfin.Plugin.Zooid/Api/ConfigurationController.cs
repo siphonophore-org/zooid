@@ -21,6 +21,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Api;
 
@@ -169,7 +170,7 @@ public partial class ConfigurationController : ControllerBase
         if (failure != null)
         {
             response.LastFailurePhase = failure.Phase;
-            response.LastFailureReason = failure.Reason;
+            response.LastFailureReason = ReasonText.Read(failure.Reason, Language);
             response.LastFailureTime = failure.Timestamp;
         }
     }
@@ -281,7 +282,10 @@ public partial class ConfigurationController : ControllerBase
     /// <summary>
     /// Gets a string in the language the page asked in, with its placeholders filled.
     /// </summary>
-    private string Text(string key, params object?[] args) => StolonTranslations.Format(key, StolonTranslations.RequestLanguage(Request), args);
+    private string Text(string key, params object?[] args) => StolonTranslations.Format(key, Language, args);
+
+    /// <summary>Gets the language of the page that asked.</summary>
+    private string Language => StolonTranslations.RequestLanguage(Request);
 
     /// <summary>
     /// Makes text from a request safe to log.

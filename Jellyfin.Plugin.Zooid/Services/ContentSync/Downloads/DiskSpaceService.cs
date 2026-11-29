@@ -10,6 +10,7 @@ using Jellyfin.Plugin.Zooid.Models.ContentSync;
 using Siphonophore.Stolon;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Services.ContentSync.Downloads;
 
@@ -349,9 +350,9 @@ public static class DiskSpaceService
     /// <param name="path">The path that is short of space.</param>
     /// <param name="availableBytes">The bytes free on its volume.</param>
     /// <param name="minimumReserveGb">The free space in GB the settings require.</param>
-    /// <returns>The message shown for the failed check.</returns>
+    /// <returns>The kept text of the message shown for the failed check.</returns>
     public static string FormatInsufficientSpaceMessage(string path, long availableBytes, int minimumReserveGb)
     {
-        return $"Insufficient disk space on {path}: {FormatUtilities.FormatBytes(availableBytes)} free, {minimumReserveGb} GB required";
+        return ReasonText.Of(TranslationKeys.RowNoSpaceDetail, path, FormatUtilities.FormatBytes(availableBytes), minimumReserveGb);
     }
 }

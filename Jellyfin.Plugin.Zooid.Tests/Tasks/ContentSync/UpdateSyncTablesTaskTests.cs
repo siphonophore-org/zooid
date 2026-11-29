@@ -17,11 +17,12 @@ using Jellyfin.Plugin.Zooid.Tasks.ContentSync;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Tasks.ContentSync;
 
 /// <summary>
-/// The prune of Scan Content, run against a real <see cref="ContentSyncTableManager"/>
+/// The prune of Scan content, run against a real <see cref="ContentSyncTableManager"/>
 /// and real files in a temp library. This is where "gone from the source" turns into a scheduled
 /// file deletion, a hidden title, or a cancelled deletion, so every decision is checked against the
 /// table and the disk afterwards.
@@ -444,7 +445,7 @@ public sealed class UpdateSyncTablesTaskTests : IDisposable
     [Fact]
     public void DecidedElsewhere_AFileThatCameFromHere_IsNeverTakenBack()
     {
-        Assert.Equal("this server", UpdateSyncTablesTask.DecidedElsewhere(Mesh(), "cccc-3333", "sibling", "CCCC3333", "/media/Movies/Film/Film.mkv"));
+        Assert.Equal("this server", ReasonText.English(UpdateSyncTablesTask.DecidedElsewhere(Mesh(), "cccc-3333", "sibling", "CCCC3333", "/media/Movies/Film/Film.mkv")));
     }
 
     /// <summary>

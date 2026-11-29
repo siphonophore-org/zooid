@@ -12,6 +12,7 @@ using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.TV;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Services.Queue;
 
@@ -179,7 +180,7 @@ public sealed class HintActivityLog : IDisposable
 
     /// <summary>Records that delivery to a peer is paused.</summary>
     /// <param name="peerName">The peer's display name.</param>
-    /// <param name="reason">Why the peer cannot take changes.</param>
+    /// <param name="reason">Why the peer cannot take changes, as kept text or plain words.</param>
     /// <param name="waiting">The changes waiting to go to the peer.</param>
     /// <param name="until">When delivery resumes.</param>
     /// <returns>A task that ends when the entry is written.</returns>
@@ -187,6 +188,7 @@ public sealed class HintActivityLog : IDisposable
     {
         ArgumentNullException.ThrowIfNull(waiting);
         var at = until.ToLocalTime().ToString("t", System.Globalization.CultureInfo.CurrentCulture);
+        reason = ReasonText.Read(reason, Language);
         var overview = waiting.Count == 0
             ? Text(TranslationKeys.ActivityPausedOverview, peerName, at, reason)
             : Text(TranslationKeys.ActivityPausedWaiting, peerName, at, reason, CountChanges(waiting.Count, Language));

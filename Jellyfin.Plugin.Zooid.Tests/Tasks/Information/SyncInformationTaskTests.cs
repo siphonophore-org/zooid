@@ -23,7 +23,7 @@ using Xunit;
 namespace Jellyfin.Plugin.Zooid.Tests.Tasks.Information;
 
 /// <summary>
-/// Sync Information runs a scan then an apply for each sync type that is on, skips the apply after a failed scan, goes on to the next sync type, and ends as failed when any step failed.
+/// Sync information runs a scan then an apply for each sync type that is on, skips the apply after a failed scan, goes on to the next sync type, and ends as failed when any step failed.
 /// </summary>
 public sealed class SyncInformationTaskTests : IDisposable
 {
@@ -194,7 +194,7 @@ public sealed class SyncInformationTaskTests : IDisposable
 
     /// <summary>
     /// The task is visible, enabled, logged, and keeps its stored key.
-    /// True: Sync Information appears in the scheduled task list under the key its schedule was saved with.
+    /// True: Sync information appears in the scheduled task list under the key its schedule was saved with.
     /// False: the task is hidden, or loses its schedule on upgrade.
     /// </summary>
     [Fact]
@@ -206,7 +206,7 @@ public sealed class SyncInformationTaskTests : IDisposable
         Assert.True(task.IsEnabled);
         Assert.True(task.IsLogged);
         Assert.Equal("ZooidInformation", task.Key);
-        Assert.Equal("Sync Information", task.Name);
+        Assert.Equal("Sync information", task.Name);
     }
 
     /// <summary>

@@ -4,6 +4,8 @@ using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.Zooid.Utilities;
+using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Services.Connections;
 
@@ -71,7 +73,7 @@ public sealed class ZooidSigningHandler : DelegatingHandler
             if (response.IsSuccessStatusCode && !streamed && response.Content.Headers.ContentLength is not 0)
             {
                 response.Dispose();
-                throw new HttpRequestException("The connected server's answer was not signed.");
+                throw new ReasonHttpException(TranslationKeys.ErrorAnswerNotSigned);
             }
 
             return response;
@@ -82,7 +84,7 @@ public sealed class ZooidSigningHandler : DelegatingHandler
         if (!signer.VerifyAnswer(response, connection, nonce, bytes))
         {
             response.Dispose();
-            throw new HttpRequestException("The connected server's answer did not match its signature.");
+            throw new ReasonHttpException(TranslationKeys.ErrorAnswerBadSignature);
         }
 
         return response;

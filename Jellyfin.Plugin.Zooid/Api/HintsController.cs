@@ -19,6 +19,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
 using Siphonophore.Stolon;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Api;
 
@@ -150,7 +151,7 @@ public class HintsController : ControllerBase
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
-                result.Message = Tr(lang, TranslationKeys.PeerCheckUnreachable, ex.Message);
+                result.Message = Tr(lang, TranslationKeys.PeerCheckUnreachable, ReasonText.Read(ReasonText.Of(ex), lang));
                 return Ok(result);
             }
 
@@ -361,7 +362,7 @@ public class HintsController : ControllerBase
                 Name = peer.DisplayName,
                 LastAttempt = state?.LastAttempt,
                 PausedUntil = state?.PausedUntil,
-                Reason = state?.Reason,
+                Reason = ReasonText.Read(state?.Reason, StolonTranslations.RequestLanguage(Request)),
                 Sends = state?.Accepts?.Select(k => k.ToString()).OrderBy(k => k, StringComparer.Ordinal).ToList()
             });
         }
@@ -419,6 +420,7 @@ public class HintsController : ControllerBase
     private List<QueueRow> AllRows()
     {
         var config = _configManager.Configuration;
+        var language = StolonTranslations.RequestLanguage(Request);
         var rows = new List<QueueRow>();
         var index = 0;
         foreach (var change in _observer.Gathering().Take(LaneRows))
@@ -466,7 +468,7 @@ public class HintsController : ControllerBase
                 At = row.SentAt ?? row.CreatedAt,
                 NextAttempt = row.NextAttempt,
                 Attempts = row.Attempts,
-                LastError = row.LastError,
+                LastError = ReasonText.Read(row.LastError, language),
                 Recorded = row.Recorded
             });
         }
@@ -490,7 +492,7 @@ public class HintsController : ControllerBase
                 At = row.ReceivedAt,
                 NextAttempt = row.NextAttempt,
                 Attempts = row.Attempts,
-                LastError = row.LastError,
+                LastError = ReasonText.Read(row.LastError, language),
                 Recorded = row.Recorded,
                 Parked = row.ParkedPath is not null
             });

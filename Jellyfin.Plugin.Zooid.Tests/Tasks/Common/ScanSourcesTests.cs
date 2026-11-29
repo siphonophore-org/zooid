@@ -12,6 +12,7 @@ using Jellyfin.Plugin.Zooid.Tasks.Common;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Tasks.Common;
 
@@ -82,7 +83,7 @@ public sealed class ScanSourcesTests
         var only = Assert.Single(sources);
         Assert.Equal("b", only.Key);
         Assert.Equal(1, only.Priority);
-        Assert.Equal(new[] { "server 'a' is unreachable" }, reported);
+        Assert.Equal(new[] { "a could not be reached." }, reported.Select(r => ReasonText.English(r)));
         DisposeAll(sources);
     }
 
@@ -102,7 +103,7 @@ public sealed class ScanSourcesTests
         var sources = await ConnectAsync(reported.Add);
 
         Assert.Equal("b", Assert.Single(sources).Key);
-        Assert.Equal(new[] { "server 'a' has an invalid URL" }, reported);
+        Assert.Equal(new[] { "a has an address that cannot be used." }, reported.Select(r => ReasonText.English(r)));
         DisposeAll(sources);
     }
 

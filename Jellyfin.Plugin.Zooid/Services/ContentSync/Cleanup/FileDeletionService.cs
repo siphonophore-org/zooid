@@ -384,18 +384,18 @@ public static class FileDeletionService
     {
         if (string.IsNullOrEmpty(filePath))
         {
-            return new DeletionResult(false, "File path is empty");
+            return new DeletionResult(false, ReasonText.Of(TranslationKeys.RowDeleteNoPath));
         }
 
         if (string.IsNullOrEmpty(recyclingBinPath))
         {
-            return new DeletionResult(false, "Recycling bin path is empty");
+            return new DeletionResult(false, ReasonText.Of(TranslationKeys.RowDeleteNoBin));
         }
 
         var success = RecyclingBinService.MoveWithCompanionsToRecyclingBin(filePath, recyclingBinPath, logger);
         return success
             ? new DeletionResult(true)
-            : new DeletionResult(false, "Failed to move file to recycling bin");
+            : new DeletionResult(false, ReasonText.Of(TranslationKeys.RowDeleteBinFailed));
     }
 
     /// <summary>
@@ -431,7 +431,7 @@ public static class FileDeletionService
         catch (Exception ex)
         {
             logger.LogError(ex, "Failed to delete item via Jellyfin API: {ItemName}", FormatUtilities.SanitizeForLog(localItem.Name));
-            return new DeletionResult(false, ex.Message);
+            return new DeletionResult(false, ReasonText.Of(ex));
         }
     }
 
@@ -485,7 +485,7 @@ public static class FileDeletionService
             }
             else if (!DeleteWithCompanions(path!, logger, config.RemoveEmptyFoldersOnDelete, FileValidationService.GetContainingLibraryRoot(path, config), clearTitleFiles: true))
             {
-                return new DeletionResult(false, "Failed to delete file");
+                return new DeletionResult(false, ReasonText.Of(TranslationKeys.RowDeleteFailed));
             }
 
             return DeleteViaJellyfinApi(localItem, libraryManager, deleteFileLocation: false, logger);
@@ -500,7 +500,7 @@ public static class FileDeletionService
 
             return DeleteWithCompanions(filePath, logger)
                 ? new DeletionResult(true)
-                : new DeletionResult(false, "Failed to delete file");
+                : new DeletionResult(false, ReasonText.Of(TranslationKeys.RowDeleteFailed));
         }
 
         return new DeletionResult(true);
@@ -530,38 +530,38 @@ public static class FileDeletionService
         ArgumentNullException.ThrowIfNull(config);
         if (string.IsNullOrEmpty(path))
         {
-            return "Deletion refused: the item has no path";
+            return ReasonText.Of(TranslationKeys.RowDeleteNoPath);
         }
 
         if (Directory.Exists(path))
         {
-            return "Deletion refused: the item is a folder (a DVD or Blu-ray structure), and only single files are deleted here. Delete it from Jellyfin instead";
+            return ReasonText.Of(TranslationKeys.RowDeleteFolder);
         }
 
         if (localItem is Video { IsStacked: true } stacked)
         {
-            return $"Deletion refused: the item is split into {stacked.AdditionalParts.Length + 1} parts, and only single files are deleted here. Delete it from Jellyfin instead";
+            return ReasonText.Of(TranslationKeys.RowDeleteParts, stacked.AdditionalParts.Length + 1);
         }
 
         if (!IsSingleFileItem(localItem))
         {
-            return "Deletion refused: the item is a disc structure, and only single files are deleted here. Delete it from Jellyfin instead";
+            return ReasonText.Of(TranslationKeys.RowDeleteDisc);
         }
 
         if (!File.Exists(path))
         {
-            return "Deletion refused: the file is not on disk, so nothing was deleted";
+            return ReasonText.Of(TranslationKeys.RowDeleteNotOnDisk);
         }
 
         var root = FileValidationService.GetContainingLibraryRoot(path, config);
         if (root is null)
         {
-            return "Deletion refused: path is outside all configured library roots";
+            return ReasonText.Of(TranslationKeys.RowDeleteOutside);
         }
 
         if (FileValidationService.HasSymlinkedDirectoryComponent(path, root))
         {
-            return "Deletion refused: path traverses a symlinked directory";
+            return ReasonText.Of(TranslationKeys.RowDeleteSymlink);
         }
 
         return null;
@@ -639,14 +639,14 @@ public static class FileDeletionService
                 var containingRoot = FileValidationService.GetContainingLibraryRoot(localPath, config);
                 if (containingRoot == null)
                 {
-                    failedItems.Add((item.SourceItemId, "Deletion refused: path is outside all configured library roots"));
+                    failedItems.Add((item.SourceItemId, ReasonText.Of(TranslationKeys.RowDeleteOutside)));
                     logger.LogError("Refused to delete {FileName}: {Path} is outside all configured library roots", FormatUtilities.SanitizeForLog(fileName), FormatUtilities.SanitizeForLog(localPath));
                     continue;
                 }
 
                 if (FileValidationService.HasSymlinkedDirectoryComponent(localPath, containingRoot))
                 {
-                    failedItems.Add((item.SourceItemId, "Deletion refused: path traverses a symlinked directory"));
+                    failedItems.Add((item.SourceItemId, ReasonText.Of(TranslationKeys.RowDeleteSymlink)));
                     logger.LogError("Refused to delete {FileName}: {Path} traverses a symlinked directory, so the physical file may live outside the library", FormatUtilities.SanitizeForLog(fileName), FormatUtilities.SanitizeForLog(localPath));
                     continue;
                 }
@@ -680,8 +680,8 @@ public static class FileDeletionService
                 }
                 else
                 {
-                    failedItems.Add((item.SourceItemId, $"Deletion failed: {result.ErrorMessage}"));
-                    logger.LogError("Failed to delete {FileName}: {Error}", FormatUtilities.SanitizeForLog(fileName), FormatUtilities.SanitizeForLog(result.ErrorMessage, 300));
+                    failedItems.Add((item.SourceItemId, ReasonText.Of(TranslationKeys.RowDeleteFailedWith, result.ErrorMessage)));
+                    logger.LogError("Failed to delete {FileName}: {Error}", FormatUtilities.SanitizeForLog(fileName), FormatUtilities.SanitizeForLog(ReasonText.English(result.ErrorMessage), 300));
                 }
             }
             else

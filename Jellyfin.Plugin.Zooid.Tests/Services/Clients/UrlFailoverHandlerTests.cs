@@ -45,7 +45,7 @@ public sealed class UrlFailoverHandlerTests
     {
         using var invoker = Invoker(_ => throw new TaskCanceledException("slow"));
 
-        await Assert.ThrowsAsync<HttpRequestException>(() => invoker.SendAsync(new HttpRequestMessage(HttpMethod.Post, "https://main.test/Zooid/Peer/Queue"), CancellationToken.None));
+        await Assert.ThrowsAnyAsync<HttpRequestException>(() => invoker.SendAsync(new HttpRequestMessage(HttpMethod.Post, "https://main.test/Zooid/Peer/Queue"), CancellationToken.None));
         Assert.Equal(new[] { "private:main.test" }, _asked.ToArray());
     }
 

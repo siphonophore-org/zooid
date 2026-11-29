@@ -14,6 +14,7 @@ using Jellyfin.Plugin.Zooid.Services.Links;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Links;
 
@@ -113,7 +114,7 @@ public sealed class LinkAccessTests
         var choice = await Access(factory, new LinkHealth(), Server("a")).ChooseAsync(Link, LocalUser, new[] { "A" }, CancellationToken.None);
 
         Assert.Null(choice.Route);
-        Assert.Equal("the server this link streams from failed", choice.Refusal);
+        Assert.Equal("The server this link streams from failed.", ReasonText.English(choice.Refusal));
         Assert.Equal(0, factory.Requests);
     }
 
@@ -126,9 +127,9 @@ public sealed class LinkAccessTests
     /// <param name="down">Whether it is remembered as down.</param>
     /// <param name="refusal">The refusal the play ends with.</param>
     [Theory]
-    [InlineData("unreachable", true, "Server a could not be reached")]
+    [InlineData("unreachable", true, "Server a could not be reached.")]
     [InlineData("refuses", false, "your account is not mapped to a user on the source")]
-    [InlineData("error", false, "the source answered 500: ")]
+    [InlineData("error", false, "The source answered 500: No detail")]
     public async Task ChooseAsync_ServerDoesNotAllow_RemembersOnlyAnOutage(string answer, bool down, string refusal)
     {
         using var handler = new StubHandler(_ => answer switch
@@ -142,7 +143,7 @@ public sealed class LinkAccessTests
         var choice = await Access(new LinkStubClientFactory(handler), health, Server("a")).ChooseAsync(Link, LocalUser, null, CancellationToken.None);
 
         Assert.Null(choice.Route);
-        Assert.Equal(refusal, choice.Refusal);
+        Assert.Equal(refusal, ReasonText.English(choice.Refusal));
         Assert.Equal(down, health.IsDown("a"));
     }
 
@@ -158,7 +159,7 @@ public sealed class LinkAccessTests
 
         var choice = await Access(new LinkStubClientFactory(handler), new LinkHealth(), Server("a")).ChooseAsync(Link, LocalUser, null, CancellationToken.None);
 
-        Assert.Equal("the source refused", choice.Refusal);
+        Assert.Equal("The source refused.", ReasonText.English(choice.Refusal));
     }
 
     /// <summary>
@@ -179,7 +180,7 @@ public sealed class LinkAccessTests
         using var body = JsonDocument.Parse(Assert.Single(handler.Bodies));
         Assert.True(body.RootElement.GetProperty("Download").GetBoolean());
         Assert.Equal(checkedHere ? new LinkRoute("a", "aaaa") : null, choice.Route);
-        Assert.Equal(checkedHere ? null : "Server a needs a newer Zooid to allow downloads", choice.Refusal);
+        Assert.Equal(checkedHere ? null : "Server a needs a newer Zooid to allow downloads.", ReasonText.English(choice.Refusal));
     }
 
     /// <summary>

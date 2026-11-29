@@ -117,7 +117,7 @@ public class DownloadService
 
         if (string.IsNullOrEmpty(item.LocalPath))
         {
-            return new DownloadResult(false, "No local path configured");
+            return new DownloadResult(false, ReasonText.Of(TranslationKeys.RowNoLocalPathSet));
         }
 
         var tempFileName = FileNameSanitizer.SanitizeTempFileName(item.SourceItemId, item.LocalPath);
@@ -163,7 +163,7 @@ public class DownloadService
                     var downloadedInfo = new FileInfo(tempFilePath);
                     if (download.TotalLength.HasValue && downloadedInfo.Length != download.TotalLength.Value)
                     {
-                        var errorMsg = $"Truncated download: expected {download.TotalLength.Value} bytes, got {downloadedInfo.Length} bytes";
+                        var expected = download.TotalLength.Value;
                         // Bytes past the stated length cannot belong to the file, so none are kept.
                         if (downloadedInfo.Length > download.TotalLength.Value)
                         {
@@ -171,7 +171,7 @@ public class DownloadService
                             CleanupTempFile(tempFilePath);
                         }
 
-                        throw new IOException(errorMsg);
+                        throw new ReasonIOException(TranslationKeys.RowDownloadCutShort, null, expected, downloadedInfo.Length);
                     }
 
                     // With no stated length, a size mismatch must never replace a file already here.
@@ -180,7 +180,7 @@ public class DownloadService
                     {
                         validator = null;
                         CleanupTempFile(tempFilePath);
-                        throw new InvalidDataException($"The source gave no length and sent {downloadedInfo.Length} bytes where {item.SourceSize} were expected, so the file already here is kept");
+                        throw new ReasonIOException(TranslationKeys.RowDownloadWrongSize, null, downloadedInfo.Length, item.SourceSize);
                     }
 
                     if (item.SourceSize > 0 && downloadedInfo.Length != item.SourceSize)
@@ -202,7 +202,7 @@ public class DownloadService
             if (pieces.Mismatch)
             {
                 CleanupTempFile(tempFilePath);
-                return new DownloadResult(false, "The file that arrived does not match the source's piece list");
+                return new DownloadResult(false, ReasonText.Of(TranslationKeys.RowPiecesMismatch));
             }
 
             var targetDir = Path.GetDirectoryName(item.LocalPath);
@@ -332,7 +332,7 @@ public class DownloadService
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             CleanupTempFile(tempFilePath);
-            return new DownloadResult(false, ex.Message);
+            return new DownloadResult(false, ReasonText.Of(ex));
         }
     }
 
@@ -410,7 +410,7 @@ public class DownloadService
 
                             if (stream == null)
                             {
-                                throw new InvalidOperationException($"No response for companion file {companion.FileName}");
+                                throw new ReasonException(TranslationKeys.RowCompanionNoAnswer, companion.FileName);
                             }
 
                             CleanupTempFile(tempFilePath);
@@ -477,12 +477,12 @@ public class DownloadService
 
         if (!DiskSpaceService.HasSufficientSpaceForFile(item.LocalPath, item.SourceSize, config.MinimumFreeDiskSpaceGb))
         {
-            return (false, "Insufficient disk space");
+            return (false, ReasonText.Of(TranslationKeys.RowNoSpace));
         }
 
         if (!FileValidationService.HasWritePermission(item.LocalPath))
         {
-            return (false, "No write permission to target directory");
+            return (false, ReasonText.Of(TranslationKeys.RowNoWritePermission));
         }
 
         return (true, null);
@@ -612,8 +612,7 @@ public class DownloadService
             if (totalLength.Value > item.SourceSize
                 && !DiskSpaceService.HasSufficientSpaceForFile(item.LocalPath, totalLength.Value, config.MinimumFreeDiskSpaceGb))
             {
-                throw new InvalidOperationException(
-                    $"The source sends {FormatUtilities.FormatBytes(totalLength.Value)}, more than the {FormatUtilities.FormatBytes(item.SourceSize)} it listed, and the library has no room for it");
+                throw new ReasonException(TranslationKeys.RowSourceSendsMore, FormatUtilities.FormatBytes(totalLength.Value), FormatUtilities.FormatBytes(item.SourceSize));
             }
         }
         else if (item.SourceSize > 0)
@@ -633,8 +632,7 @@ public class DownloadService
             }
             else if (most > tempFree)
             {
-                throw new InvalidOperationException(
-                    $"The temporary download folder has {FormatUtilities.FormatBytes(tempFree)} free, less than the {FormatUtilities.FormatBytes(most)} still to download");
+                throw new ReasonException(TranslationKeys.RowTempFolderFull, FormatUtilities.FormatBytes(tempFree), FormatUtilities.FormatBytes(most));
             }
         }
 

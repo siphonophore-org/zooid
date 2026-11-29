@@ -28,6 +28,7 @@ using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Links;
 
@@ -768,7 +769,7 @@ public sealed class LinkRouteTests : IDisposable
         Assert.Equal(allowed, verdict.Allowed);
         if (!allowed)
         {
-            Assert.Contains("is a link on the source", verdict.Reason, StringComparison.Ordinal);
+            Assert.Contains("is a link on the source", ReasonText.English(verdict.Reason), StringComparison.Ordinal);
         }
     }
 

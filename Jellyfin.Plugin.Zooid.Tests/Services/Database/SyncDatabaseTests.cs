@@ -53,7 +53,7 @@ public sealed class SyncDatabaseTests : IDisposable
 
     /// <summary>
     /// A database from before signed connections starts fresh at the current schema, with every table, and none of its old rows or tables.
-    /// True: upgrading from paired servers leaves a working database, so Sync Content runs.
+    /// True: upgrading from paired servers leaves a working database, so Sync content runs.
     /// False: the new tables would be missing and every scan would fail, or rows naming gone servers would linger.
     /// </summary>
     [Fact]

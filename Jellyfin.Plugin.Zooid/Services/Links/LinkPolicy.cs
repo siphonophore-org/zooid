@@ -8,6 +8,7 @@ using Jellyfin.Plugin.Zooid.Services.Catalog;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using Microsoft.Extensions.DependencyInjection;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Services.Links;
 
@@ -60,29 +61,29 @@ public sealed class LinkPolicy
         ArgumentNullException.ThrowIfNull(peer);
         if (!peer.OffersLinks)
         {
-            return LinkVerdict.Refuse($"linking is not allowed for {peer.DisplayName} here");
+            return LinkVerdict.Refuse(ReasonText.Of(TranslationKeys.LinkNotAllowedFor, peer.DisplayName));
         }
 
         if (download && probe)
         {
-            return LinkVerdict.Refuse("a media probe cannot download a file");
+            return LinkVerdict.Refuse(ReasonText.Of(TranslationKeys.LinkProbeNoDownload));
         }
 
         var item = _libraryManager.GetItemById(itemId);
         if (item is null || item is Folder || string.IsNullOrEmpty(item.Path) || !File.Exists(item.Path))
         {
-            return LinkVerdict.Refuse("the file is no longer on the source");
+            return LinkVerdict.Refuse(ReasonText.Of(TranslationKeys.LinkFileGoneFromSource));
         }
 
         // Following a link here would chain one server's stream through another.
         if (item.Path.EndsWith(LinkPaths.Extension, StringComparison.OrdinalIgnoreCase))
         {
-            return LinkVerdict.Refuse("the item is a link on the source, not a file");
+            return LinkVerdict.Refuse(ReasonText.Of(TranslationKeys.LinkIsLinkOnSource));
         }
 
         if (!_catalog.IsOffered(peer, item.Id))
         {
-            return LinkVerdict.Refuse("the file is in a library the source does not offer you");
+            return LinkVerdict.Refuse(ReasonText.Of(TranslationKeys.LinkLibraryNotOffered));
         }
 
         var playsAs = _catalog.PlaysAsId(peer);
@@ -91,12 +92,12 @@ public sealed class LinkPolicy
         {
             if (user is null || user.HasPermission(PermissionKind.IsDisabled))
             {
-                return LinkVerdict.Refuse("the account you play as on the source is missing or disabled");
+                return LinkVerdict.Refuse(ReasonText.Of(TranslationKeys.LinkAccountMissing));
             }
 
             if (!item.IsVisible(user))
             {
-                return LinkVerdict.Refuse("the account you play as on the source cannot see this item");
+                return LinkVerdict.Refuse(ReasonText.Of(TranslationKeys.LinkAccountCannotSee));
             }
         }
 
@@ -107,19 +108,19 @@ public sealed class LinkPolicy
 
         if (string.IsNullOrEmpty(viewerId) || viewerId.Length > LinkViewer.Length * 2)
         {
-            return LinkVerdict.Refuse("the request names no viewer");
+            return LinkVerdict.Refuse(ReasonText.Of(TranslationKeys.LinkNoViewer));
         }
 
         if (user is not null)
         {
             if (!user.HasPermission(PermissionKind.EnableMediaPlayback))
             {
-                return LinkVerdict.Refuse("the account you play as on the source may not play media");
+                return LinkVerdict.Refuse(ReasonText.Of(TranslationKeys.LinkAccountMayNotPlay));
             }
 
             if (download && !user.HasPermission(PermissionKind.EnableContentDownloading))
             {
-                return LinkVerdict.Refuse("the account you play as on the source may not download media");
+                return LinkVerdict.Refuse(ReasonText.Of(TranslationKeys.LinkAccountMayNotDownload));
             }
 
             if (peer.LinkHonorBitrateLimit
@@ -127,7 +128,7 @@ public sealed class LinkPolicy
                 && item.TotalBitrate is > 0 and var bitrate
                 && bitrate > limit)
             {
-                return LinkVerdict.Refuse($"the file's bitrate is above the {limit / 1_000_000.0:0.#} Mbps the source allows your account");
+                return LinkVerdict.Refuse(ReasonText.Of(TranslationKeys.LinkBitrateAbove, (limit / 1_000_000.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)));
             }
         }
 
@@ -136,7 +137,7 @@ public sealed class LinkPolicy
         {
             if (peer.LinkMaxStreams > 0 && _sessions.CountForPeer(peer.Key) >= peer.LinkMaxStreams)
             {
-                return LinkVerdict.Refuse($"the source allows {ActivityText.Count(peer.LinkMaxStreams, "link stream")} at once and all are in use");
+                return LinkVerdict.Refuse(peer.LinkMaxStreams == 1 ? ReasonText.Of(TranslationKeys.LinkStreamInUseOne) : ReasonText.Of(TranslationKeys.LinkStreamsInUse, peer.LinkMaxStreams));
             }
         }
 

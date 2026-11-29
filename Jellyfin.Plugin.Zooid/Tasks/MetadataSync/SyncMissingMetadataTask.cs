@@ -77,16 +77,16 @@ public class SyncMissingMetadataTask : SyncQueueTaskBase<MetadataSyncItem, (stri
     }
 
     /// <inheritdoc />
-    public override string Name => "Sync Metadata";
+    public override string Name => ServerWording.Get(TranslationKeys.TaskSyncMetadata);
 
     /// <inheritdoc />
     public override string Key => "ZooidMissingMetadata";
 
     /// <inheritdoc />
-    public override string Description => "Applies queued metadata changes from the sync table to the local server.";
+    public override string Description => ServerWording.Get(TranslationKeys.TaskSyncMetadataDescription);
 
     /// <inheritdoc />
-    public override string Category => "Metadata Sync";
+    public override string Category => ServerWording.Get(TranslationKeys.LabelMetadataSync);
 
     /// <inheritdoc />
     protected override Models.Queue.HintKind? SyncKind => Models.Queue.HintKind.Metadata;
@@ -223,7 +223,7 @@ public class SyncMissingMetadataTask : SyncQueueTaskBase<MetadataSyncItem, (stri
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 Logger.LogDebug(ex, "Metadata apply threw for {ItemName}", FormatUtilities.SanitizeForLog(record.ItemName));
-                failures.Add($"Metadata: apply threw, {ex.Message}");
+                failures.Add(ReasonText.Of(TranslationKeys.ApplyPartFailed, ReasonText.Of(TranslationKeys.LabelMetadata), ReasonText.Of(ex)));
             }
         }
 
@@ -237,7 +237,7 @@ public class SyncMissingMetadataTask : SyncQueueTaskBase<MetadataSyncItem, (stri
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 Logger.LogDebug(ex, "Images apply threw for {ItemName}", FormatUtilities.SanitizeForLog(record.ItemName));
-                failures.Add($"Images: apply threw, {ex.Message}");
+                failures.Add(ReasonText.Of(TranslationKeys.ApplyPartFailed, ReasonText.Of(TranslationKeys.Images), ReasonText.Of(ex)));
             }
         }
 
@@ -253,7 +253,7 @@ public class SyncMissingMetadataTask : SyncQueueTaskBase<MetadataSyncItem, (stri
                 anyApplyAttempted = true;
                 if (!localItem.SupportsPeople)
                 {
-                    failures.Add($"People: item type {localItem.GetType().Name} does not accept manual people writes");
+                    failures.Add(ReasonText.Of(TranslationKeys.ApplyNoPeopleOnType, localItem.GetType().Name));
                     Logger.LogDebug(
                         "Cannot sync people for {ItemName} ({ItemType}): SupportsPeople is false. Local id {LocalItemId}",
                         FormatUtilities.SanitizeForLog(record.ItemName),
@@ -269,7 +269,7 @@ public class SyncMissingMetadataTask : SyncQueueTaskBase<MetadataSyncItem, (stri
                     catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                     {
                         Logger.LogDebug(ex, "People apply threw for {ItemName}", FormatUtilities.SanitizeForLog(record.ItemName));
-                        failures.Add($"People: apply threw, {ex.Message}");
+                        failures.Add(ReasonText.Of(TranslationKeys.ApplyPartFailed, ReasonText.Of(TranslationKeys.People), ReasonText.Of(ex)));
                     }
                 }
             }
@@ -284,7 +284,7 @@ public class SyncMissingMetadataTask : SyncQueueTaskBase<MetadataSyncItem, (stri
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     Logger.LogDebug(ex, "Studios apply threw for {ItemName}", FormatUtilities.SanitizeForLog(record.ItemName));
-                    failures.Add($"Studios: apply threw, {ex.Message}");
+                    failures.Add(ReasonText.Of(TranslationKeys.ApplyPartFailed, ReasonText.Of(TranslationKeys.Studios), ReasonText.Of(ex)));
                 }
             }
 
@@ -293,13 +293,13 @@ public class SyncMissingMetadataTask : SyncQueueTaskBase<MetadataSyncItem, (stri
                 anyApplyAttempted = true;
                 try
                 {
-                    var value = MediaSegmentsValue.FromJson(record.Segments.Source) ?? throw new InvalidOperationException("the media segments could not be read");
+                    var value = MediaSegmentsValue.FromJson(record.Segments.Source) ?? throw new ReasonException(TranslationKeys.ApplySegmentsUnread);
                     _segments!.Save(new[] { value.ToRow(record.LocalItemId!, DateTime.UtcNow) });
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     Logger.LogDebug(ex, "Media segments apply threw for {ItemName}", FormatUtilities.SanitizeForLog(record.ItemName));
-                    failures.Add($"Media segments: apply threw, {ex.Message}");
+                    failures.Add(ReasonText.Of(TranslationKeys.ApplyPartFailed, ReasonText.Of(TranslationKeys.HeaderMediaSegments), ReasonText.Of(ex)));
                 }
             }
 
@@ -324,7 +324,7 @@ public class SyncMissingMetadataTask : SyncQueueTaskBase<MetadataSyncItem, (stri
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             Logger.LogDebug(ex, "UpdateToRepositoryAsync(MetadataEdit) threw for {ItemName}", FormatUtilities.SanitizeForLog(pending.Record.ItemName));
-            pending.Failures.Add($"Persist: UpdateToRepositoryAsync threw, {ex.Message}");
+            pending.Failures.Add(ReasonText.Of(TranslationKeys.ApplySaveFailed, ReasonText.Of(ex)));
         }
     }
 
@@ -352,11 +352,11 @@ public class SyncMissingMetadataTask : SyncQueueTaskBase<MetadataSyncItem, (stri
 
         if (!Guid.TryParse(record.LocalItemId!, out var localItemId))
         {
-            throw new InvalidOperationException("Invalid item ID");
+            throw new ReasonException(TranslationKeys.ApplyItemIdInvalid);
         }
 
         var freshLocal = _libraryManager.GetItemById(localItemId)
-            ?? throw new InvalidOperationException("Verify: local item disappeared after apply");
+            ?? throw new ReasonException(TranslationKeys.ApplyItemGoneAfter);
 
         var failures = new List<string>();
         var synced = new List<string>();
@@ -372,8 +372,8 @@ public class SyncMissingMetadataTask : SyncQueueTaskBase<MetadataSyncItem, (stri
             }
             else
             {
-                failures.Add($"Metadata: {reason}");
-                Logger.LogDebug("Apply Metadata failed verification for {ItemName}: {Reason}", FormatUtilities.SanitizeForLog(record.ItemName), FormatUtilities.SanitizeForLog(reason, 300));
+                failures.Add(ReasonText.Of(TranslationKeys.ApplyVerifyFailed, ReasonText.Of(TranslationKeys.LabelMetadata), reason));
+                Logger.LogDebug("Apply Metadata failed verification for {ItemName}: {Reason}", FormatUtilities.SanitizeForLog(record.ItemName), FormatUtilities.SanitizeForLog(ReasonText.English(reason), 300));
             }
         }
 
@@ -388,8 +388,8 @@ public class SyncMissingMetadataTask : SyncQueueTaskBase<MetadataSyncItem, (stri
             }
             else
             {
-                failures.Add($"Images: {reason}");
-                Logger.LogDebug("Apply Images failed verification for {ItemName}: {Reason}", FormatUtilities.SanitizeForLog(record.ItemName), FormatUtilities.SanitizeForLog(reason, 300));
+                failures.Add(ReasonText.Of(TranslationKeys.ApplyVerifyFailed, ReasonText.Of(TranslationKeys.Images), reason));
+                Logger.LogDebug("Apply Images failed verification for {ItemName}: {Reason}", FormatUtilities.SanitizeForLog(record.ItemName), FormatUtilities.SanitizeForLog(ReasonText.English(reason), 300));
             }
         }
 
@@ -404,8 +404,8 @@ public class SyncMissingMetadataTask : SyncQueueTaskBase<MetadataSyncItem, (stri
             }
             else
             {
-                failures.Add($"People: {reason}");
-                Logger.LogDebug("Apply People failed verification for {ItemName}: {Reason}", FormatUtilities.SanitizeForLog(record.ItemName), FormatUtilities.SanitizeForLog(reason, 300));
+                failures.Add(ReasonText.Of(TranslationKeys.ApplyVerifyFailed, ReasonText.Of(TranslationKeys.People), reason));
+                Logger.LogDebug("Apply People failed verification for {ItemName}: {Reason}", FormatUtilities.SanitizeForLog(record.ItemName), FormatUtilities.SanitizeForLog(ReasonText.English(reason), 300));
             }
         }
 
@@ -422,8 +422,8 @@ public class SyncMissingMetadataTask : SyncQueueTaskBase<MetadataSyncItem, (stri
             }
             else
             {
-                failures.Add($"Studios: {reason}");
-                Logger.LogDebug("Apply Studios failed verification for {ItemName}: {Reason}", FormatUtilities.SanitizeForLog(record.ItemName), FormatUtilities.SanitizeForLog(reason, 300));
+                failures.Add(ReasonText.Of(TranslationKeys.ApplyVerifyFailed, ReasonText.Of(TranslationKeys.Studios), reason));
+                Logger.LogDebug("Apply Studios failed verification for {ItemName}: {Reason}", FormatUtilities.SanitizeForLog(record.ItemName), FormatUtilities.SanitizeForLog(ReasonText.English(reason), 300));
             }
         }
 
@@ -437,14 +437,14 @@ public class SyncMissingMetadataTask : SyncQueueTaskBase<MetadataSyncItem, (stri
             }
             else
             {
-                failures.Add("Media segments: the local segment table does not hold the source's segments after apply");
+                failures.Add(ReasonText.Of(TranslationKeys.ApplySegmentsDiffer));
             }
         }
 
         if (failures.Count > 0)
         {
             // Categories that passed keep their synced state, so the next run skips them.
-            throw new InvalidOperationException(string.Join("; ", failures));
+            throw ReasonException.FromReason(ReasonText.Join(failures));
         }
 
         if (synced.Count > 0)
@@ -574,7 +574,7 @@ public class SyncMissingMetadataTask : SyncQueueTaskBase<MetadataSyncItem, (stri
         {
             if (pending.Failures.Count > 0)
             {
-                failures[pending.Record] = new InvalidOperationException(string.Join("; ", pending.Failures));
+                failures[pending.Record] = ReasonException.FromReason(ReasonText.Join(pending.Failures));
             }
         }
     }
@@ -628,16 +628,16 @@ public class SyncMissingMetadataTask : SyncQueueTaskBase<MetadataSyncItem, (stri
     {
         if (string.IsNullOrEmpty(record.LocalItemId))
         {
-            throw new InvalidOperationException("Local item not found");
+            throw new ReasonException(TranslationKeys.ApplyNoLocalItem);
         }
 
         if (!Guid.TryParse(record.LocalItemId, out var localItemId))
         {
-            throw new InvalidOperationException("Invalid item ID");
+            throw new ReasonException(TranslationKeys.ApplyItemIdInvalid);
         }
 
         return _libraryManager.GetItemById(localItemId)
-            ?? throw new InvalidOperationException("Local item not found in library");
+            ?? throw new ReasonException(TranslationKeys.ApplyNoLocalItem);
     }
 
     /// <summary>
@@ -692,7 +692,7 @@ public class SyncMissingMetadataTask : SyncQueueTaskBase<MetadataSyncItem, (stri
 
         if (!Guid.TryParse(item.SourceItemId, out var sourceItemGuid))
         {
-            throw new InvalidOperationException($"Invalid source item ID for image sync: {item.SourceItemId}");
+            throw new ReasonException(TranslationKeys.ApplySourceIdInvalid, item.SourceItemId);
         }
 
         var work = new List<ImageToApply>();
@@ -724,8 +724,7 @@ public class SyncMissingMetadataTask : SyncQueueTaskBase<MetadataSyncItem, (stri
         // Without the throw, a half applied image set would be marked synced.
         if (result.Errors.Count > 0)
         {
-            throw new InvalidOperationException(
-                $"Image apply incomplete for {item.ItemName}: {string.Join(" | ", result.Errors)}");
+            throw new ReasonException(TranslationKeys.ApplyImagesIncomplete, item.ItemName, string.Join(" | ", result.Errors));
         }
     }
 
@@ -745,7 +744,7 @@ public class SyncMissingMetadataTask : SyncQueueTaskBase<MetadataSyncItem, (stri
         var peopleList = JsonSerializer.Deserialize<List<Dictionary<string, string>>>(item.People.Source);
         if (peopleList == null)
         {
-            throw new InvalidOperationException("People source blob deserialized to null");
+            throw new ReasonException(TranslationKeys.ApplySourceUnread, ReasonText.Of(TranslationKeys.People));
         }
 
         var people = new List<PersonInfo>();
@@ -795,7 +794,7 @@ public class SyncMissingMetadataTask : SyncQueueTaskBase<MetadataSyncItem, (stri
         var studiosList = JsonSerializer.Deserialize<List<string>>(item.Studios.Source);
         if (studiosList == null)
         {
-            throw new InvalidOperationException("Studios source blob deserialized to null");
+            throw new ReasonException(TranslationKeys.ApplySourceUnread, ReasonText.Of(TranslationKeys.Studios));
         }
 
         var newStudios = studiosList.ToArray();
@@ -947,7 +946,7 @@ public class SyncMissingMetadataTask : SyncQueueTaskBase<MetadataSyncItem, (stri
         {
             if (Failures.Count > 0)
             {
-                throw new InvalidOperationException(string.Join("; ", Failures));
+                throw ReasonException.FromReason(ReasonText.Join(Failures));
             }
         }
     }

@@ -8,6 +8,7 @@ using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Siphonophore.Stolon;
 using Microsoft.Extensions.Logging;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Tasks.Common;
 
@@ -54,7 +55,7 @@ internal static class ScanSources
             catch (ArgumentException ex)
             {
                 logger.LogError(ex, "{Task}: server '{Server}' rejected", taskName, server.DisplayName);
-                onUnavailable?.Invoke($"server '{server.DisplayName}' has an invalid URL");
+                onUnavailable?.Invoke(ReasonText.Of(TranslationKeys.RunBadAddress, server.DisplayName));
                 continue;
             }
 
@@ -80,7 +81,7 @@ internal static class ScanSources
                 if (!result.Success)
                 {
                     logger.LogError("{Task}: connection to '{Server}' failed: {Error}", taskName, server.DisplayName, FormatUtilities.SanitizeForLog(result.ErrorMessage ?? "unknown", 300));
-                    onUnavailable?.Invoke($"server '{server.DisplayName}' is unreachable");
+                    onUnavailable?.Invoke(ReasonText.Of(TranslationKeys.LinkUnreachable, server.DisplayName));
                     continue;
                 }
 

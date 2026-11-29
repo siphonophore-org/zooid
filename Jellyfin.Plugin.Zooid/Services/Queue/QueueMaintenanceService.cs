@@ -174,14 +174,14 @@ public sealed class QueueMaintenanceService : IHostedService, IDisposable
         foreach (var failure in standing)
         {
             var phase = failure.Phase.ToLowerInvariant();
-            _logger.LogWarning("{Module} {Phase} has been held up on every run for a day: {Reason}", failure.ModuleKey, phase, FormatUtilities.SanitizeForLog(failure.Reason, 1000));
+            _logger.LogWarning("{Module} {Phase} has been held up on every run for a day: {Reason}", failure.ModuleKey, phase, FormatUtilities.SanitizeForLog(ReasonText.English(failure.Reason), 1000));
             if (_services.GetService<Siphonophore.Stolon.ActivityLogger>() is { } activity)
             {
                 var language = ActivityLanguage();
                 _ = activity.LogAndWaitAsync(
                     StolonTranslations.Get(TranslationKeys.AttentionHeldName, language),
                     ActivityFeed.AttentionType,
-                    ActivityText.Sentence(StolonTranslations.Format(TranslationKeys.AttentionHeldOverview, language, failure.ModuleKey, phase, failure.Reason)),
+                    ActivityText.Sentence(StolonTranslations.Format(TranslationKeys.AttentionHeldOverview, language, failure.ModuleKey, phase, ReasonText.Read(failure.Reason, language))),
                     LogLevel.Warning);
             }
         }
@@ -248,7 +248,7 @@ public sealed class QueueMaintenanceService : IHostedService, IDisposable
         return removed;
     }
 
-    /// <summary>Removes or recycles the backups a finished file replacement left behind, unless Sync Content is running.</summary>
+    /// <summary>Removes or recycles the backups a finished file replacement left behind, unless Sync content is running.</summary>
     private int RemoveFinishedReplacementBackups()
     {
         var content = SyncModuleMutex.ForModule("Content");

@@ -13,6 +13,7 @@ using MediaBrowser.Model.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Api;
 
@@ -107,7 +108,7 @@ public partial class ConfigurationController
                     PendingType = i.PendingType?.ToString(),
                     StatusDate = i.StatusDate,
                     LastSyncTime = i.LastSyncTime,
-                    ErrorMessage = i.Reason,
+                    ErrorMessage = ReasonText.Read(i.Reason, Language),
                     RetryCount = i.RetryCount,
                     SourceServerUrl = rowServer?.Url,
                     SourceServerId = rowServer?.PeerId,

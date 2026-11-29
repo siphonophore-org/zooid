@@ -16,6 +16,7 @@ using Siphonophore.Stolon;
 using MediaBrowser.Controller.Library;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Services.Links;
 
@@ -27,8 +28,12 @@ namespace Jellyfin.Plugin.Zooid.Services.Links;
 [PluginService(ServiceLifetime.Singleton)]
 public sealed class LinkVerifier
 {
-    /// <summary>How a row's reason starts when this check, rather than writing the link, set it.</summary>
-    public const string Prefix = "Link check: ";
+    /// <summary>
+    /// The reason a row carries when this check, rather than writing the link, flagged it.
+    /// </summary>
+    /// <param name="refusal">Why the link cannot play, as kept text or plain words.</param>
+    /// <returns>The kept text of the reason.</returns>
+    public static string CheckReason(string refusal) => ReasonText.Of(TranslationKeys.LinkCheckFailed, refusal);
 
     /// <summary>A retry count past any allowance, so the sync run never takes a flagged link for a failed write.</summary>
     private const int NoRetry = 1_000_000;
@@ -61,7 +66,7 @@ public sealed class LinkVerifier
     public static bool Flagged(SyncItem row)
     {
         ArgumentNullException.ThrowIfNull(row);
-        return row.Status == SyncStatus.Errored && row.Reason?.StartsWith(Prefix, StringComparison.Ordinal) == true;
+        return row.Status == SyncStatus.Errored && ReasonText.Is(row.Reason, TranslationKeys.LinkCheckFailed);
     }
 
     /// <summary>
@@ -104,7 +109,7 @@ public sealed class LinkVerifier
                 {
                     // The source refused every link at once, as with linking switched off.
                     answer = new PeerLinkDescribeResponse();
-                    refusal = FormatUtilities.SanitizeForLog(ex.Message, 300);
+                    refusal = ReasonText.Clean(ReasonText.Of(ex), 300);
                 }
                 catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
                 {
@@ -154,10 +159,11 @@ public sealed class LinkVerifier
                         continue;
                     }
 
-                    var reason = Prefix + (refusal ?? (string.IsNullOrWhiteSpace(found?.Reason) ? "the file is no longer on the source" : FormatUtilities.SanitizeForLog(found!.Reason, 300)));
+                    var refused = refusal ?? (string.IsNullOrWhiteSpace(found?.Reason) ? ReasonText.Of(TranslationKeys.LinkFileGoneFromSource) : ReasonText.Clean(found!.Reason, 300));
+                    var reason = CheckReason(refused);
                     if (!Flagged(row) || !string.Equals(row.Reason, reason, StringComparison.Ordinal))
                     {
-                        _logger.LogWarning("The link {Path} cannot play: {Reason}", FormatUtilities.SanitizeForLog(row.LocalPath), FormatUtilities.SanitizeForLog(reason[Prefix.Length..], 300));
+                        _logger.LogWarning("The link {Path} cannot play: {Reason}", FormatUtilities.SanitizeForLog(row.LocalPath), FormatUtilities.SanitizeForLog(ReasonText.English(refused), 300));
                         row.Status = SyncStatus.Errored;
                         row.Reason = reason;
                         row.RetryCount = NoRetry;
@@ -192,7 +198,7 @@ public sealed class LinkVerifier
         {
             var answer = await client.DescribeLinksAsync(Request(new[] { row }, details: false), cancellationToken).ConfigureAwait(false);
             return answer?.Items.FirstOrDefault(i => string.Equals(i.ItemId, row.SourceItemId, StringComparison.OrdinalIgnoreCase)) is { Exists: false } found
-                && !string.Equals(found.Reason, PeerLinkDescription.Unreadable, StringComparison.Ordinal);
+                && !ReasonText.Is(found.Reason, TranslationKeys.LinkSourceCannotRead);
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {

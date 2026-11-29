@@ -19,6 +19,7 @@ using Jellyfin.Plugin.Zooid.Utilities;
 using Jellyfin.Sdk.Generated.Models;
 using MediaBrowser.Controller.Entities;
 using Microsoft.Extensions.Logging;
+using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Tasks.MetadataSync;
 
@@ -203,16 +204,16 @@ public class RefreshMetadataSyncTableTask
         => record?.ServerKey is { } key && _versionedServers.Contains(key);
 
     /// <inheritdoc />
-    public override string Name => "Scan Metadata";
+    public override string Name => ServerWording.Get(TranslationKeys.TaskScanMetadata);
 
     /// <inheritdoc />
     public override string Key => "ZooidRefreshMetadataTable";
 
     /// <inheritdoc />
-    public override string Description => "Scans source and local servers for metadata differences and updates the metadata sync table.";
+    public override string Description => ServerWording.Get(TranslationKeys.TaskScanMetadataDescription);
 
     /// <inheritdoc />
-    public override string Category => "Metadata Sync";
+    public override string Category => ServerWording.Get(TranslationKeys.LabelMetadataSync);
 
     /// <inheritdoc />
     protected override string ModuleMutexKey => "Metadata";
@@ -550,7 +551,7 @@ public class RefreshMetadataSyncTableTask
                 Logger.LogWarning(pageError, "Discovery page failed for library {Library} at index {Index}", mapping.SourceLibraryName, startIndex);
 
                 // A source error skips the prune, and a few more pages are still tried.
-                MarkSourceUnavailable($"source server unavailable during '{mapping.SourceLibraryName}' discovery");
+                MarkSourceUnavailable(ReasonText.Of(TranslationKeys.RunLibraryUnread, mapping.SourceLibraryName));
 
                 if (++consecutiveErrors >= maxConsecutiveErrors)
                 {

@@ -19,6 +19,7 @@ using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Session;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Links;
 
@@ -123,7 +124,7 @@ public sealed class LinkPlaybackSessionsTests
 
         var refusal = await _sessions.ApplyAsync(peer, Report(), "1.2.3.4");
 
-        Assert.Equal("linking is not allowed for Peer here", refusal);
+        Assert.Equal("Linking is not allowed for Peer here.", ReasonText.English(refusal));
         Assert.Empty(_managerStub.Calls);
     }
 
@@ -145,7 +146,7 @@ public sealed class LinkPlaybackSessionsTests
 
         var refusal = await _sessions.ApplyAsync(Peer(), report, "1.2.3.4");
 
-        Assert.Equal("no such item here", refusal);
+        Assert.Equal("No such item here.", ReasonText.English(refusal));
         Assert.Empty(_managerStub.Calls);
     }
 
@@ -162,7 +163,7 @@ public sealed class LinkPlaybackSessionsTests
 
         var refusal = await _sessions.ApplyAsync(peer, Report(), "1.2.3.4");
 
-        Assert.Equal("no such item here", refusal);
+        Assert.Equal("No such item here.", ReasonText.English(refusal));
         Assert.Empty(_managerStub.Calls);
     }
 
@@ -179,7 +180,7 @@ public sealed class LinkPlaybackSessionsTests
 
         var refusal = await _sessions.ApplyAsync(peer, Report(), "1.2.3.4");
 
-        Assert.Equal("the Plays as user for that server is missing here", refusal);
+        Assert.Equal("The Plays as user for that server is missing here.", ReasonText.English(refusal));
         Assert.Empty(_managerStub.Calls);
     }
 
@@ -216,7 +217,7 @@ public sealed class LinkPlaybackSessionsTests
 
         var refusal = await _sessions.ApplyAsync(Peer(), report, "1.2.3.4");
 
-        Assert.Equal("the report names no session", refusal);
+        Assert.Equal("The report names no session.", ReasonText.English(refusal));
         Assert.Empty(_managerStub.Calls);
     }
 
@@ -334,7 +335,7 @@ public sealed class LinkPlaybackSessionsTests
 
         var refusal = await _sessions.ApplyAsync(Peer(), report, "1.2.3.4");
 
-        Assert.Equal("unknown playback event", refusal);
+        Assert.Equal("Unknown playback event.", ReasonText.English(refusal));
     }
 
     /// <summary>

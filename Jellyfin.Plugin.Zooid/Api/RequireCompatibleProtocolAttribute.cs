@@ -27,7 +27,7 @@ public sealed class RequireCompatibleProtocolAttribute : ActionFilterAttribute
         var peerMin = ReadInt(headers, Services.Connections.RequestSignature.MinProtocolHeader);
         if (!HintProtocol.Compatible(peerProtocol, peerMin))
         {
-            context.Result = new ObjectResult(HintProtocol.ProtocolMismatch(peerProtocol, peerMin, peerVersion, thisVersion)) { StatusCode = HintProtocol.VersionMismatchStatus };
+            context.Result = new ObjectResult(HintProtocol.ProtocolMismatchText(peerProtocol, peerMin, peerVersion, thisVersion)) { StatusCode = HintProtocol.VersionMismatchStatus };
         }
     }
 

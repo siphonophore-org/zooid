@@ -339,7 +339,7 @@ public sealed class OutboundHintWorker : IHostedService, IDisposable
         {
             if (due.Count > 0)
             {
-                await PauseAsync(peer, state, due, "its address cannot be used: " + ex.Message).ConfigureAwait(false);
+                await PauseAsync(peer, state, due, ReasonText.Of(TranslationKeys.HintPeerAddressUnusable, ex.Message)).ConfigureAwait(false);
             }
 
             return false;
@@ -448,7 +448,7 @@ public sealed class OutboundHintWorker : IHostedService, IDisposable
                     _suppression.Note(peer.Key, row.Kind, row.Key, answer.Code, revision, now);
 
                     declined[answer.Code] = declined.GetValueOrDefault(answer.Code) + 1;
-                    _logger.LogDebug("'{Peer}' answered {Code} for hint {Hint}: {Reason}", FormatUtilities.SanitizeForLog(peer.DisplayName), answer.Code, row.HintId, FormatUtilities.SanitizeForLog(answer.Reason, 300));
+                    _logger.LogDebug("'{Peer}' answered {Code} for hint {Hint}: {Reason}", FormatUtilities.SanitizeForLog(peer.DisplayName), answer.Code, row.HintId, FormatUtilities.SanitizeForLog(ReasonText.English(answer.Reason), 300));
                 }
 
                 _outbound.MarkSent(accepted, now);
@@ -465,20 +465,20 @@ public sealed class OutboundHintWorker : IHostedService, IDisposable
             case DeliveryOutcome.Malformed:
                 foreach (var row in due)
                 {
-                    _outbound.MarkFailed(row, "peer rejected the request as malformed: " + Trim(body));
+                    _outbound.MarkFailed(row, ReasonText.Of(TranslationKeys.HintPeerMalformed, ReasonText.FromBody(body)));
                 }
 
                 await _activity.RejectedBatchAsync(peer.DisplayName, due.ToList()).ConfigureAwait(false);
 
-                _logger.LogError("'{Peer}' rejected {Count} hint(s) as malformed: {Body}", FormatUtilities.SanitizeForLog(peer.DisplayName), due.Count, FormatUtilities.SanitizeForLog(Trim(body), 300));
+                _logger.LogError("'{Peer}' rejected {Count} hint(s) as malformed: {Body}", FormatUtilities.SanitizeForLog(peer.DisplayName), due.Count, FormatUtilities.SanitizeForLog(ReasonText.English(ReasonText.FromBody(body)), 300));
                 break;
 
             case DeliveryOutcome.PausePeer:
-                await PauseAsync(peer, state, due, HintDelivery.PauseReason(status, Trim(body))).ConfigureAwait(false);
+                await PauseAsync(peer, state, due, HintDelivery.PauseReason(status, ReasonText.FromBody(body))).ConfigureAwait(false);
                 break;
 
             default:
-                var error = status == 0 ? "no answer: " + Trim(body) : $"peer answered {status}: {Trim(body)}";
+                var error = status == 0 ? ReasonText.Of(TranslationKeys.HintPeerNoAnswer, ReasonText.FromBody(body)) : ReasonText.Of(TranslationKeys.HintPeerAnswered, status, ReasonText.FromBody(body));
                 var config = _configManager.Configuration;
                 var retry = GiveUp(peer, due, config.HintMaxRetries, error);
 
@@ -488,7 +488,7 @@ public sealed class OutboundHintWorker : IHostedService, IDisposable
                 }
 
                 state.Reason = error;
-                _logger.LogDebug("Could not deliver {Count} hint(s) to '{Peer}', will retry: {Error}", due.Count, FormatUtilities.SanitizeForLog(peer.DisplayName), FormatUtilities.SanitizeForLog(error, 300));
+                _logger.LogDebug("Could not deliver {Count} hint(s) to '{Peer}', will retry: {Error}", due.Count, FormatUtilities.SanitizeForLog(peer.DisplayName), FormatUtilities.SanitizeForLog(ReasonText.English(error), 300));
                 break;
         }
     }
@@ -502,7 +502,7 @@ public sealed class OutboundHintWorker : IHostedService, IDisposable
         {
             if (HintProtocol.OutOfRetries(maxRetries, row.Attempts + 1))
             {
-                _outbound.MarkFailed(row, $"gave up after {row.Attempts + 1} attempts: {error}");
+                _outbound.MarkFailed(row, ReasonText.Of(TranslationKeys.HintGaveUpAfter, row.Attempts + 1, error));
                 failed++;
             }
             else
@@ -513,7 +513,7 @@ public sealed class OutboundHintWorker : IHostedService, IDisposable
 
         if (failed > 0)
         {
-            _logger.LogWarning("Gave up on {Count} hint(s) to '{Peer}' after {Max} attempts: {Error}", failed, FormatUtilities.SanitizeForLog(peer.DisplayName), maxRetries, FormatUtilities.SanitizeForLog(error, 300));
+            _logger.LogWarning("Gave up on {Count} hint(s) to '{Peer}' after {Max} attempts: {Error}", failed, FormatUtilities.SanitizeForLog(peer.DisplayName), maxRetries, FormatUtilities.SanitizeForLog(ReasonText.English(error), 300));
         }
 
         return retry;
@@ -533,7 +533,7 @@ public sealed class OutboundHintWorker : IHostedService, IDisposable
         state.PausedFor = EntrySignature(peer);
         state.Reason = reason;
         _outbound.Defer(GiveUp(peer, due, config.HintRefusedMaxRetries, reason), until, reason);
-        _logger.LogWarning("Hints to '{Peer}' are paused until {Until:u}: {Reason}", FormatUtilities.SanitizeForLog(peer.DisplayName), until, FormatUtilities.SanitizeForLog(reason, 300));
+        _logger.LogWarning("Hints to '{Peer}' are paused until {Until:u}: {Reason}", FormatUtilities.SanitizeForLog(peer.DisplayName), until, FormatUtilities.SanitizeForLog(ReasonText.English(reason), 300));
         if (!alreadyPaused)
         {
             await _activity.PausedAsync(peer.DisplayName, reason, due.ToList(), until).ConfigureAwait(false);
@@ -555,10 +555,10 @@ public sealed class OutboundHintWorker : IHostedService, IDisposable
             var capabilities = await client.GetPeerCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
             if (capabilities is not null && !HintProtocol.Compatible(capabilities))
             {
-                var reason = HintProtocol.ProtocolMismatch(capabilities, _configManager.PluginVersion);
+                var reason = HintProtocol.ProtocolMismatchText(capabilities.ProtocolVersion, capabilities.MinProtocolVersion, capabilities.PluginVersion, _configManager.PluginVersion);
                 if (!state.VersionBlocked)
                 {
-                    _logger.LogWarning("'{Peer}': {Reason}, so changes for it wait here until the two are compatible", FormatUtilities.SanitizeForLog(peer.DisplayName), FormatUtilities.SanitizeForLog(reason, 300));
+                    _logger.LogWarning("'{Peer}': {Reason}, so changes for it wait here until the two are compatible", FormatUtilities.SanitizeForLog(peer.DisplayName), FormatUtilities.SanitizeForLog(ReasonText.English(reason), 300));
                 }
 
                 state.VersionBlocked = true;
@@ -678,17 +678,5 @@ public sealed class OutboundHintWorker : IHostedService, IDisposable
             _logger.LogWarning("'{Peer}' lost {Count} hint(s) before completing them, sending again", FormatUtilities.SanitizeForLog(peer.DisplayName), lost.Count);
             await _activity.ResentAsync(peer.DisplayName, lost).ConfigureAwait(false);
         }
-    }
-
-    /// <summary>Cuts a peer's answer body to 200 characters, or names it as having no detail.</summary>
-    private static string Trim(string? body)
-    {
-        if (string.IsNullOrWhiteSpace(body))
-        {
-            return "(no detail)";
-        }
-
-        var text = body.Trim();
-        return text.Length > 200 ? text[..200] : text;
     }
 }

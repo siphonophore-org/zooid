@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Text.Json;
+using Jellyfin.Plugin.Zooid.Utilities;
+using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Services.Queue;
 
@@ -53,7 +55,7 @@ public static class HintDelivery
 
     /// <summary>Words the reason shown when the peer refused this server's signed request, with the peer's own message when it sent one.</summary>
     /// <param name="body">The peer's answer body.</param>
-    /// <returns>The reason.</returns>
+    /// <returns>The kept text of the reason.</returns>
     public static string RefusalReason(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -62,7 +64,7 @@ public static class HintDelivery
             using var doc = JsonDocument.Parse(body);
             if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("Message", out var message) && message.GetString() is { Length: > 0 } text)
             {
-                return "the peer refused this server's connection: " + text + ". Check that the connection is accepted there";
+                return ReasonText.Of(TranslationKeys.HintPeerRefusedWith, ReasonText.Clean(text));
             }
         }
         // A body that is not JSON carries no message, so the plain reason stands.
@@ -70,18 +72,18 @@ public static class HintDelivery
         {
         }
 
-        return "the peer refused this server's connection. Check that the connection is accepted there";
+        return ReasonText.Of(TranslationKeys.HintPeerRefused);
     }
 
     /// <summary>Words the reason shown for a paused peer, by status.</summary>
     /// <param name="statusCode">The HTTP status.</param>
-    /// <param name="body">The peer's answer body, trimmed.</param>
-    /// <returns>The reason.</returns>
+    /// <param name="body">The peer's answer body, as kept text.</param>
+    /// <returns>The kept text of the reason.</returns>
     public static string PauseReason(int statusCode, string body) => statusCode switch
     {
-        401 or 403 => RefusalReason(body),
-        404 => "Zooid is not installed on the peer",
+        401 or 403 => RefusalReason(ReasonText.English(body)),
+        404 => ReasonText.Of(TranslationKeys.HintPeerNoZooid),
         426 => body,
-        _ => "the connection's direction or types there do not take these changes: " + body
+        _ => ReasonText.Of(TranslationKeys.HintPeerDoesNotTake, body)
     };
 }

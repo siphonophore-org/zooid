@@ -99,7 +99,7 @@ public sealed class HiddenTaskScheduleCleanerTests
 
     /// <summary>
     /// A hidden task of this plugin that still has a schedule loses it, and is counted.
-    /// True: a per sync type task no longer runs on its own beside Sync Content and Sync Information.
+    /// True: a per sync type task no longer runs on its own beside Sync content and Sync information.
     /// False: a stale timer runs each sync type twice as often as the administrator set.
     /// </summary>
     [Fact]
@@ -133,7 +133,7 @@ public sealed class HiddenTaskScheduleCleanerTests
 
     /// <summary>
     /// A visible task of this plugin keeps its schedule.
-    /// True: Sync Content and Sync Information keep running on the schedule the administrator set.
+    /// True: Sync content and Sync information keep running on the schedule the administrator set.
     /// False: the plugin's own scheduled tasks stop running after a restart.
     /// </summary>
     [Fact]

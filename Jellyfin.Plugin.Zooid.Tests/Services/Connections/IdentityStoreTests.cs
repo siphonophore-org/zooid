@@ -53,7 +53,7 @@ public sealed class IdentityStoreTests : IDisposable
         Directory.CreateDirectory(_folder);
         File.WriteAllText(FilePath, "not json at all");
 
-        Assert.Throws<InvalidOperationException>(() => Store().Get());
+        Assert.ThrowsAny<InvalidOperationException>(() => Store().Get());
         Assert.Equal("not json at all", File.ReadAllText(FilePath));
     }
 

@@ -2,6 +2,7 @@ using System;
 using Jellyfin.Plugin.Zooid.Models.Common;
 using Jellyfin.Plugin.Zooid.Models.Common.Comparators;
 using Jellyfin.Plugin.Zooid.Models.PeopleSync;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Models.Extensions;
 
@@ -13,8 +14,9 @@ public static class PeopleSyncItemExtensions
     /// <summary>Projects a people sync item to its API DTO.</summary>
     /// <param name="item">The row to show.</param>
     /// <param name="sourceServerUrl">The source's URL the browser loads images and links from.</param>
+    /// <param name="language">The language the row's reason is read in, or null for US English.</param>
     /// <returns>The row as the dashboard reads it.</returns>
-    public static PeopleSyncItemDto ToDto(this PeopleSyncItem item, string? sourceServerUrl)
+    public static PeopleSyncItemDto ToDto(this PeopleSyncItem item, string? sourceServerUrl, string? language = null)
     {
         ArgumentNullException.ThrowIfNull(item);
 
@@ -40,7 +42,7 @@ public static class PeopleSyncItemExtensions
             Status = item.Status.ToString(),
             StatusDate = item.StatusDate,
             LastSyncTime = item.LastSyncTime,
-            ErrorMessage = item.Reason,
+            ErrorMessage = ReasonText.Read(item.Reason, language),
             SourceServerUrl = sourceServerUrl,
             ServerKey = item.ServerKey,
         };

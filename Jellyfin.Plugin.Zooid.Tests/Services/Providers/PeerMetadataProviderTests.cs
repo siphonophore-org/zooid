@@ -79,6 +79,6 @@ public sealed class PeerMetadataProviderTests
         using var response = await provider.GetImageResponse("https://a.example/Zooid/Metadata/Images/1/Primary", CancellationToken.None);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        await Assert.ThrowsAsync<HttpRequestException>(() => provider.GetImageResponse("https://elsewhere.example/Zooid/Metadata/Images/1/Primary", CancellationToken.None));
+        await Assert.ThrowsAnyAsync<HttpRequestException>(() => provider.GetImageResponse("https://elsewhere.example/Zooid/Metadata/Images/1/Primary", CancellationToken.None));
     }
 }

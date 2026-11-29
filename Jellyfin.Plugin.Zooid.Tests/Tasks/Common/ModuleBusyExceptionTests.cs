@@ -19,7 +19,7 @@ public sealed class ModuleBusyExceptionTests
     {
         var exception = new ModuleBusyException();
 
-        Assert.Equal("the module is busy with a scheduled run", exception.Message);
+        Assert.Equal("The sync type is busy with a scheduled run.", exception.Message);
         Assert.Null(exception.InnerException);
     }
 
@@ -31,9 +31,9 @@ public sealed class ModuleBusyExceptionTests
     [Fact]
     public void Constructor_Message_KeepsIt()
     {
-        var exception = new ModuleBusyException("Sync People is running");
+        var exception = new ModuleBusyException("Sync people is running");
 
-        Assert.Equal("Sync People is running", exception.Message);
+        Assert.Equal("Sync people is running", exception.Message);
     }
 
     /// <summary>

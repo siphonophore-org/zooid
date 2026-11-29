@@ -100,7 +100,7 @@ public sealed class LinkWriterTests : IDisposable
 
         var act = () => _writer.Write(row, _store.Table, Config());
 
-        Assert.Throws<InvalidOperationException>(act);
+        Assert.ThrowsAny<InvalidOperationException>(act);
         Assert.Equal(0, _registry.Invalidations);
         Assert.False(path is not null && File.Exists(path));
     }

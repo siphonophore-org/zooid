@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Siphonophore.Stolon;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Api;
 
@@ -88,7 +89,7 @@ public class ConnectionsController : ControllerBase
         var now = _time.GetUtcNow().ToUnixTimeSeconds();
         overview.Codes.AddRange(state.Codes.Where(c => c.ExpiresUnix > now).Select(c => new CodeRow(c.CodeId, c.ExpiresUnix, c.AcceptOnUse, c.UsedBy.Length > 0)));
         overview.Outgoing.AddRange(state.Outgoing.Select(o => (o, JoinCode.Decode(o.Code))).Where(t => t.Item2 is not null).Select(t => new OutgoingRow(
-            t.Item2!.ServerId, ServerIds.Fingerprint(t.Item2.ServerId), t.Item2.Url, t.o.LastAnswer, t.o.LastAskedUnix, t.Item2.ExpiresUnix)));
+            t.Item2!.ServerId, ServerIds.Fingerprint(t.Item2.ServerId), t.Item2.Url, ReasonText.Read(t.o.LastAnswer, Language), t.o.LastAskedUnix, t.Item2.ExpiresUnix)));
         return Ok(overview);
     }
 
@@ -138,11 +139,11 @@ public class ConnectionsController : ControllerBase
         ArgumentNullException.ThrowIfNull(request);
         try
         {
-            return Ok(new ConnectResult(200, _joins.MakeCode(request.Url, request.AcceptOnUse).Encode()));
+            return Ok(Said(200, _joins.MakeCode(request.Url, request.AcceptOnUse).Encode()));
         }
         catch (InvalidOperationException ex)
         {
-            return Ok(new ConnectResult(400, ex.Message));
+            return Ok(Said(400, ReasonText.Of(ex)));
         }
     }
 
@@ -171,8 +172,8 @@ public class ConnectionsController : ControllerBase
     {
         ArgumentNullException.ThrowIfNull(request);
         var outcome = await _joins.JoinAsync(request.Code, request.AllowPrivateNetwork, cancellationToken).ConfigureAwait(false);
-        var message = outcome.Status == 200 ? "Connected to " + outcome.Answer!.Name + "." : outcome.Reason ?? string.Empty;
-        return Ok(new ConnectResult(outcome.Status, message));
+        var message = outcome.Status == 200 ? ReasonText.Of(TranslationKeys.ConnectConnectedTo, outcome.Answer!.Name) : outcome.Reason ?? string.Empty;
+        return Ok(Said(outcome.Status, message));
     }
 
     /// <summary>
@@ -192,8 +193,8 @@ public class ConnectionsController : ControllerBase
             return NotFound();
         }
 
-        var message = outcome.Status == 200 ? "Connected to " + outcome.Answer!.Name + "." : outcome.Reason ?? string.Empty;
-        return Ok(new ConnectResult(outcome.Status, message));
+        var message = outcome.Status == 200 ? ReasonText.Of(TranslationKeys.ConnectConnectedTo, outcome.Answer!.Name) : outcome.Reason ?? string.Empty;
+        return Ok(Said(outcome.Status, message));
     }
 
     /// <summary>
@@ -225,34 +226,34 @@ public class ConnectionsController : ControllerBase
                 case PendingKind.Join:
                     var state = _store.Load();
                     var pending = state.Pending.FirstOrDefault(p => p.Kind == PendingKind.Join && p.ServerId == serverId)
-                        ?? throw new InvalidOperationException("No join from that server is waiting.");
+                        ?? throw new ReasonException(TranslationKeys.JoinNoneWaiting);
 
                     // The joiner finishes with its code, so a join whose code ran out could never finish on its side.
                     var code = state.Codes.FirstOrDefault(c => c.CodeId == pending.CodeId);
                     if (code is null || code.ExpiresUnix <= _time.GetUtcNow().ToUnixTimeSeconds())
                     {
                         _store.Update(s => s.Pending.RemoveAll(p => p.Kind == PendingKind.Join && p.ServerId == serverId));
-                        throw new InvalidOperationException("That join's code has run out or was withdrawn. Make a new join code for that server.");
+                        throw new ReasonException(TranslationKeys.JoinCodeGone);
                     }
 
                     _book.Accept(new PublicIdentity(pending.ServerId, pending.SigningPublicKey, pending.ExchangePublicKey, pending.InstallMarker), pending.Name, pending.Role, pending.Urls, pending.AllowPrivateNetwork);
                     _store.Update(s => s.Pending.RemoveAll(p => p.Kind == PendingKind.Join && p.ServerId == serverId));
-                    return Ok(new ConnectResult(200, "Accepted. The join finishes the next time that server asks."));
+                    return Ok(Said(200, ReasonText.Of(TranslationKeys.JoinAccepted)));
                 case PendingKind.IntroduceAsk:
                     await _introductions.AgreeAsync(serverId, introducerId ?? string.Empty, cancellationToken).ConfigureAwait(false);
-                    return Ok(new ConnectResult(200, "Agreed. The introduction goes on."));
+                    return Ok(Said(200, ReasonText.Of(TranslationKeys.IntroduceAgreed)));
                 default:
                     var connected = await _introductions.AcceptIntroductionAsync(serverId, cancellationToken).ConfigureAwait(false);
-                    return Ok(new ConnectResult(connected ? 200 : 502, connected ? "Connected." : "The introduced server did not answer. Try again later."));
+                    return Ok(Said(connected ? 200 : 502, connected ? ReasonText.Of(TranslationKeys.ConnectConnected) : ReasonText.Of(TranslationKeys.IntroduceNoAnswer)));
             }
         }
         catch (InvalidOperationException ex)
         {
-            return Ok(new ConnectResult(400, ex.Message));
+            return Ok(Said(400, ReasonText.Of(ex)));
         }
         catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException)
         {
-            return Ok(new ConnectResult(502, "That server could not be reached. Try again later."));
+            return Ok(Said(502, ReasonText.Of(TranslationKeys.ErrorUnreachableTryLater)));
         }
     }
 
@@ -304,15 +305,15 @@ public class ConnectionsController : ControllerBase
         ArgumentNullException.ThrowIfNull(request);
         try
         {
-            return Ok(new ConnectResult(200, await _introductions.IntroduceAsync(request.ServerId, request.ToServerId, cancellationToken).ConfigureAwait(false)));
+            return Ok(Said(200, await _introductions.IntroduceAsync(request.ServerId, request.ToServerId, cancellationToken).ConfigureAwait(false)));
         }
         catch (InvalidOperationException ex)
         {
-            return Ok(new ConnectResult(400, ex.Message));
+            return Ok(Said(400, ReasonText.Of(ex)));
         }
         catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException)
         {
-            return Ok(new ConnectResult(502, "That server could not be reached. Try again later."));
+            return Ok(Said(502, ReasonText.Of(TranslationKeys.ErrorUnreachableTryLater)));
         }
     }
 
@@ -363,6 +364,17 @@ public class ConnectionsController : ControllerBase
         return NoContent();
     }
 
+    /// <summary>Gets the language of the page that asked.</summary>
+    private string Language => HttpContext is null ? StolonTranslations.FallbackLanguage : StolonTranslations.RequestLanguage(Request);
+
+    /// <summary>
+    /// Builds an answer for the page, with kept text read in the page's language.
+    /// </summary>
+    /// <param name="status">The outcome's status.</param>
+    /// <param name="text">The message, as kept text or plain words.</param>
+    /// <returns>The answer.</returns>
+    private ConnectResult Said(int status, string? text) => new(status, ReasonText.Read(text, Language) ?? string.Empty);
+
     /// <summary>
     /// Makes a new identity for this server. Every connection must accept it again by hand.
     /// </summary>
@@ -373,7 +385,7 @@ public class ConnectionsController : ControllerBase
     {
         var made = _identity.Renew();
         _keys.Clear();
-        return Ok(new ConnectResult(200, ServerIds.Fingerprint(PublicIdentity.Of(made).ServerId)));
+        return Ok(Said(200, ServerIds.Fingerprint(PublicIdentity.Of(made).ServerId)));
     }
 
     private bool DisconnectAndForget(string serverId)
@@ -444,7 +456,7 @@ public class ConnectionsController : ControllerBase
                 Fingerprint = Print(code.ServerId),
                 Name = code.Url,
                 Url = code.Url,
-                LastAnswer = join.LastAnswer,
+                LastAnswer = ReasonText.Read(join.LastAnswer, Language),
                 AtUnix = join.LastAskedUnix,
                 ExpiresUnix = code.ExpiresUnix,
             });

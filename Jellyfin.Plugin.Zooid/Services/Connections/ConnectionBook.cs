@@ -7,6 +7,7 @@ using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Siphonophore.Stolon;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Services.Connections;
 
@@ -73,7 +74,7 @@ public sealed class ConnectionBook
                 && (!string.Equals(known.ExchangePublicKey, identity.ExchangePublicKey, StringComparison.Ordinal)
                     || !string.Equals(known.InstallMarker, identity.InstallMarker, StringComparison.Ordinal)))
             {
-                throw new InvalidOperationException("A server with this ID is already connected with other keys.");
+                throw new ReasonException(TranslationKeys.JoinOtherKeys);
             }
 
             entry = existing ?? new SourceServer { Mode = ServerMode.Sync, IsEnabled = true, OfferDefaultLibraries = true, OfferedLibraryIds = new List<string>(config.DefaultOfferedLibraryIds) };

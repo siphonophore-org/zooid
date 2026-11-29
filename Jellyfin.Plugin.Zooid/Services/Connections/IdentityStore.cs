@@ -6,6 +6,7 @@ using MediaBrowser.Common.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Siphonophore.Stolon;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Services.Connections;
 
@@ -81,7 +82,7 @@ public sealed class IdentityStore
             if (File.Exists(_path) && new FileInfo(_path).Length > 0)
             {
                 _logger.LogError("This server's identity file {Path} cannot be read. Make a new identity under Troubleshooting to connect again", _path);
-                throw new InvalidOperationException("This server's identity cannot be read. Make a new identity under Troubleshooting.");
+                throw new ReasonException(TranslationKeys.ErrorIdentityUnreadable);
             }
 
             var made = IdentityKeys.Create(_time.GetUtcNow().UtcDateTime);

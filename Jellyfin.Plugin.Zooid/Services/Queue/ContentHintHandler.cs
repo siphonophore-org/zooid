@@ -23,7 +23,7 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Zooid.Services.Queue;
 
 /// <summary>
-/// Applies a content hint through Sync Content's own refresh and download, so the file arrives the way a scan would bring it.
+/// Applies a content hint through Sync content's own refresh and download, so the file arrives the way a scan would bring it.
 /// A file a higher ranked server already tracks is left to that server.
 /// </summary>
 [PluginService(ServiceLifetime.Singleton)]
@@ -67,18 +67,18 @@ public sealed class ContentHintHandler
         var config = _configManager.Configuration;
         if (!config.EnableContentSync)
         {
-            return HintApplyResult.Dropped(HintCode.ModuleOff, "content sync is off on this server");
+            return HintApplyResult.Dropped(HintCode.ModuleOff, ReasonText.Of(TranslationKeys.HintContentSyncOff));
         }
 
         if (!Guid.TryParse(hint.Key, out var originItemId))
         {
-            return HintApplyResult.Dropped(HintCode.Invalid, "the hint's key is not an item id");
+            return HintApplyResult.Dropped(HintCode.Invalid, ReasonText.Of(TranslationKeys.HintKeyNotItemId));
         }
 
         var mapping = HintMapping.FindBySourcePath(origin, hint.ItemPath);
         if (mapping is null)
         {
-            return HintApplyResult.Dropped(HintCode.NotMapped, $"path '{hint.ItemPath}' on '{origin.DisplayName}' is not in a mapped library here");
+            return HintApplyResult.Dropped(HintCode.NotMapped, ReasonText.Of(TranslationKeys.HintPathNotMappedFrom, hint.ItemPath, origin.DisplayName));
         }
 
         var dto = await client.FindItemDetailsAsync(originItemId, cancellationToken).ConfigureAwait(false);
@@ -86,7 +86,7 @@ public sealed class ContentHintHandler
         // A list by ids leaves out a film's other versions, which the film's own hint brings.
         if (dto is null && await client.HoldsItemAsync(originItemId, cancellationToken).ConfigureAwait(false))
         {
-            return HintApplyResult.Kept(HintCode.Unchanged, $"the file is another version of a film on '{origin.DisplayName}', which arrives with the film");
+            return HintApplyResult.Kept(HintCode.Unchanged, ReasonText.Of(TranslationKeys.HintOtherVersion, origin.DisplayName));
         }
 
         // An answer with no item means the file is gone. A failed read throws.
@@ -106,12 +106,12 @@ public sealed class ContentHintHandler
                 if (movedTo is not null)
                 {
                     RefreshFolders(new[] { held.LocalPath });
-                    return HintApplyResult.Dropped(HintCode.SourceGone, $"the file left '{origin.DisplayName}', so its link here now streams from '{movedTo}'");
+                    return HintApplyResult.Dropped(HintCode.SourceGone, ReasonText.Of(TranslationKeys.HintFileLeftLinkMoved, origin.DisplayName, movedTo));
                 }
 
                 FileDeletionService.ProcessPendingDeletions(_table, config, _logger, removedPaths, cancellationToken);
                 RefreshFolders(removedPaths);
-                return HintApplyResult.Dropped(HintCode.SourceGone, $"the file left '{origin.DisplayName}' and no other server holds it, so its link here was removed");
+                return HintApplyResult.Dropped(HintCode.SourceGone, ReasonText.Of(TranslationKeys.HintFileLeftLinkRemoved, origin.DisplayName));
             }
 
             // A copy follows Removed files as soon as its source says the file left, without waiting for a scan.
@@ -127,37 +127,37 @@ public sealed class ContentHintHandler
                 }
 
                 RefreshFolders(removedPaths.Append(held.LocalPath));
-                return HintApplyResult.Dropped(HintCode.SourceGone, $"the file left '{origin.DisplayName}', so {outcome}");
+                return HintApplyResult.Dropped(HintCode.SourceGone, ReasonText.Of(TranslationKeys.HintFileLeftOutcome, origin.DisplayName, outcome));
             }
 
             return HintApplyResult.Dropped(HintCode.SourceGone, HintProtocol.IsContentRemoval(hint.ItemType)
-                ? $"the file left '{origin.DisplayName}', and nothing here tracks it"
-                : $"the item no longer exists on '{origin.DisplayName}'");
+                ? ReasonText.Of(TranslationKeys.HintFileLeftUntracked, origin.DisplayName)
+                : ReasonText.Of(TranslationKeys.HintItemGoneFrom, origin.DisplayName));
         }
 
         if (string.IsNullOrEmpty(dto.Path))
         {
-            return HintApplyResult.Dropped(HintCode.Unreadable, $"'{origin.DisplayName}' did not say where the file is, which happens when the key for it is not an administrator's");
+            return HintApplyResult.Dropped(HintCode.Unreadable, ReasonText.Of(TranslationKeys.HintNoFilePath, origin.DisplayName));
         }
 
         mapping = HintMapping.FindBySourcePath(origin, dto.Path);
         if (mapping is null)
         {
-            return HintApplyResult.Dropped(HintCode.NotMapped, $"'{origin.DisplayName}' has the item at '{dto.Path}', which is not in a library mapped here");
+            return HintApplyResult.Dropped(HintCode.NotMapped, ReasonText.Of(TranslationKeys.HintItemPathNotMapped, origin.DisplayName, dto.Path));
         }
 
         // A filtered file that arrived by hint would be removed by the next scan.
         if (PathUtilities.IsItemFiltered(dto.Path, mapping.SourceRootFor(dto.Path), mapping.FilterMode, mapping.FilteredItems))
         {
             return HintApplyResult.Dropped(HintCode.Filtered, mapping.FilterMode == LibraryFilterMode.Whitelist
-                ? "the file is not on the library mapping's allow list"
-                : "the file is on the library mapping's block list");
+                ? ReasonText.Of(TranslationKeys.HintNotOnAllowList)
+                : ReasonText.Of(TranslationKeys.HintOnBlockList));
         }
 
         // A .strm points at a file the origin does not hold.
         if (UpdateSyncTablesTask.IsStrm(dto))
         {
-            return HintApplyResult.Dropped(HintCode.Filtered, "the item is a .strm on the origin, which points at a file it does not hold");
+            return HintApplyResult.Dropped(HintCode.Filtered, ReasonText.Of(TranslationKeys.HintStrm));
         }
 
         var localPath = LocalPathOf(origin, mapping, dto);
@@ -165,7 +165,7 @@ public sealed class ContentHintHandler
         var originIndex = scanServers.FindIndex(s => string.Equals(s.Key, origin.Key, StringComparison.OrdinalIgnoreCase));
         if (HigherPriorityServer(scanServers, originIndex, origin, localPath) is { } owner)
         {
-            return HintApplyResult.Dropped(HintCode.Priority, $"'{owner}' has priority for this file");
+            return HintApplyResult.Dropped(HintCode.Priority, ReasonText.Of(TranslationKeys.HintPriority, owner));
         }
 
         var firstFrom = await client.OriginOfAsync(dto.Path, cancellationToken).ConfigureAwait(false);
@@ -175,7 +175,7 @@ public sealed class ContentHintHandler
         if (Links.AlwaysKeep.StorageFor(mapping, dto.Path) != StorageMode.Link
             && UpdateSyncTablesTask.DecidedElsewhere(config, localServerId, origin.Key, firstFrom, localPath) is { } decider)
         {
-            return HintApplyResult.Dropped(HintCode.Priority, $"the file first came from {decider}, which decides about it");
+            return HintApplyResult.Dropped(HintCode.Priority, ReasonText.Of(TranslationKeys.HintDecidedElsewhere, decider));
         }
 
         var source = new ScanSource(origin, client, Math.Max(0, originIndex));
@@ -213,8 +213,8 @@ public sealed class ContentHintHandler
         if (record is null)
         {
             return refresh.LinkingRefusedBy(origin.Key)
-                ? HintApplyResult.Dropped(HintCode.Filtered, $"'{origin.DisplayName}' does not offer links to this server, so the file waits until linking is allowed there")
-                : HintApplyResult.Dropped(HintCode.Filtered, "the item is filtered out or has no path");
+                ? HintApplyResult.Dropped(HintCode.Filtered, ReasonText.Of(TranslationKeys.HintNoLinksOffered, origin.DisplayName))
+                : HintApplyResult.Dropped(HintCode.Filtered, ReasonText.Of(TranslationKeys.HintFilteredOrNoPath));
         }
 
         var others = new List<ContentRefreshWork>();
@@ -245,7 +245,7 @@ public sealed class ContentHintHandler
             }
             else
             {
-                failure ??= row!.Reason ?? (StorageModes.IsLink(row.StorageMode) ? "the link could not be written" : "the download failed");
+                failure ??= row!.Reason ?? (StorageModes.IsLink(row.StorageMode) ? ReasonText.Of(TranslationKeys.HintLinkNotWritten) : ReasonText.Of(TranslationKeys.HintDownloadFailed));
             }
         }
 
@@ -259,8 +259,8 @@ public sealed class ContentHintHandler
         {
             return record.Status switch
             {
-                SyncStatus.Pending => HintApplyResult.Kept(HintCode.AwaitingApproval, "waiting for approval on this server"),
-                SyncStatus.Ignored => HintApplyResult.Dropped(HintCode.Ignored, "the row is ignored on this server"),
+                SyncStatus.Pending => HintApplyResult.Kept(HintCode.AwaitingApproval, ReasonText.Of(TranslationKeys.HintAwaitingApproval)),
+                SyncStatus.Ignored => HintApplyResult.Dropped(HintCode.Ignored, ReasonText.Of(TranslationKeys.HintRowIgnored)),
                 _ => HintApplyResult.Unchanged
             };
         }

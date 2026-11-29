@@ -4,6 +4,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Connections;
+using Jellyfin.Plugin.Zooid.Utilities;
+using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Services.Clients;
 
@@ -68,7 +70,7 @@ public sealed class UrlFailoverHandler : HttpMessageHandler
             catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
             {
                 _urls.Failed(url);
-                last = new HttpRequestException("The server did not answer in time.", ex);
+                last = new ReasonHttpException(TranslationKeys.ErrorNoAnswerInTime, ex);
                 if (!UrlChooser.MayMoveOn(request.Method, connected: true, idempotent: false))
                 {
                     throw last;
@@ -76,7 +78,7 @@ public sealed class UrlFailoverHandler : HttpMessageHandler
             }
         }
 
-        throw last ?? new HttpRequestException("The server has no address.");
+        throw last ?? new ReasonHttpException(TranslationKeys.ErrorServerNoAddress);
     }
 
     /// <inheritdoc />

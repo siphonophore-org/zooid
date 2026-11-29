@@ -3,6 +3,8 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Services.Connections;
+using Jellyfin.Plugin.Zooid.Utilities;
+using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Services.Clients;
 
@@ -31,7 +33,7 @@ public sealed class ConnectionOptionHandler : DelegatingHandler
         if (!request.Options.TryGetValue(ZooidSigningHandler.Connection, out _))
         {
             // An unsigned request would be refused anyway, so a gone connection is not sent at all.
-            var keys = _keys() ?? throw new HttpRequestException("The server is not connected.");
+            var keys = _keys() ?? throw new ReasonHttpException(TranslationKeys.ErrorNotConnected);
             request.Options.Set(ZooidSigningHandler.Connection, keys);
         }
 

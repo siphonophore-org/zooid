@@ -62,7 +62,7 @@ public sealed class ConnectionOptionHandlerTests
         var sent = 0;
         using var client = Client(() => null, _ => sent++);
 
-        await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync(new Uri("https://peer.example/Zooid/Peer/Capabilities")));
+        await Assert.ThrowsAnyAsync<HttpRequestException>(() => client.GetAsync(new Uri("https://peer.example/Zooid/Peer/Capabilities")));
 
         Assert.Equal(0, sent);
     }

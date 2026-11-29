@@ -134,7 +134,7 @@ public sealed class SourceServerClientPeopleTests
         var server = Paged(total, index => repeats && (index == 0 || index == SourceServerClient.PersonPageSize) ? again : Person("Person " + index.ToString(CultureInfo.InvariantCulture)), held: SourceServerClient.PersonPageSize + 1);
         using var client = server.Client();
 
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => client.GetAllPersonsAsync());
+        var failure = await Assert.ThrowsAnyAsync<InvalidOperationException>(() => client.GetAllPersonsAsync());
 
         Assert.Contains("changed while it was read", failure.Message, StringComparison.Ordinal);
     }
@@ -167,9 +167,9 @@ public sealed class SourceServerClientPeopleTests
         var server = new ClientStubServer().OnJson("/Zooid/Catalog/Items", body);
         using var client = server.Client();
 
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => client.GetAllPersonsAsync());
+        var failure = await Assert.ThrowsAnyAsync<InvalidOperationException>(() => client.GetAllPersonsAsync());
 
-        Assert.Contains("no response", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("no answer", failure.Message, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -185,7 +185,7 @@ public sealed class SourceServerClientPeopleTests
         using var broken = new ClientStubServer().OnThrow("/Zooid/Catalog/Items", new HttpRequestException("down")).Client();
 
         var refused = await Assert.ThrowsAnyAsync<HttpRequestException>(() => refusing.GetAllPersonsAsync());
-        var down = await Assert.ThrowsAsync<HttpRequestException>(() => broken.GetAllPersonsAsync());
+        var down = await Assert.ThrowsAnyAsync<HttpRequestException>(() => broken.GetAllPersonsAsync());
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, refused.StatusCode);
         Assert.Equal("down", down.Message);

@@ -6,6 +6,8 @@ using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Cleanup;
 using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.Logging;
+using Jellyfin.Plugin.Zooid.Utilities;
+using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Tasks.ContentSync;
 
@@ -30,16 +32,16 @@ public class EmptyRecyclingBinTask : IScheduledTask
     }
 
     /// <inheritdoc />
-    public string Name => "Empty Recycling Bin";
+    public string Name => ServerWording.Get(TranslationKeys.TaskEmptyRecyclingBin);
 
     /// <inheritdoc />
     public string Key => "ZooidEmptyRecyclingBin";
 
     /// <inheritdoc />
-    public string Description => "Deletes files kept in the recycling bin longer than Keep for (days).";
+    public string Description => ServerWording.Get(TranslationKeys.TaskEmptyRecyclingBinDescription);
 
     /// <inheritdoc />
-    public string Category => "Zooid";
+    public string Category => ServerWording.Get(TranslationKeys.TaskCategoryZooid);
 
     /// <inheritdoc />
     public Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)

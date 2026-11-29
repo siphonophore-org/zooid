@@ -9,6 +9,7 @@ using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Library;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Services.ContentSync.Cleanup;
 
@@ -470,7 +471,7 @@ public sealed class FileDeletionServiceTests : IDisposable
         var result = FileDeletionService.DeleteLocalFile(part1, movie, libraryManager, Config(), NullLogger.Instance);
 
         Assert.False(result.Success);
-        Assert.Contains("2 parts", result.ErrorMessage, StringComparison.Ordinal);
+        Assert.Contains("2 parts", ReasonText.English(result.ErrorMessage), StringComparison.Ordinal);
         Assert.True(File.Exists(part1));
         Assert.True(File.Exists(part2));
         Assert.Empty(stub.Calls);
@@ -514,9 +515,9 @@ public sealed class FileDeletionServiceTests : IDisposable
         var stacked = FileDeletionService.DeleteLocalFile(missingPart, new Movie { Name = "Title", Path = missingPart, AdditionalParts = new[] { Path.Combine(_movieDir, "Title (2020)-cd2.avi") } }, libraryManager, Config(), NullLogger.Instance);
 
         Assert.False(disc.Success);
-        Assert.Contains("disc structure", disc.ErrorMessage, StringComparison.Ordinal);
+        Assert.Contains("disc structure", ReasonText.English(disc.ErrorMessage), StringComparison.Ordinal);
         Assert.False(stacked.Success);
-        Assert.Contains("2 parts", stacked.ErrorMessage, StringComparison.Ordinal);
+        Assert.Contains("2 parts", ReasonText.English(stacked.ErrorMessage), StringComparison.Ordinal);
         Assert.Empty(stub.Calls);
     }
 
@@ -546,7 +547,7 @@ public sealed class FileDeletionServiceTests : IDisposable
         var result = FileDeletionService.DeleteLocalFile(null, new Movie { Name = "Linked", Path = throughLink }, libraryManager, Config(), NullLogger.Instance);
 
         Assert.False(result.Success);
-        Assert.Contains("symlinked", result.ErrorMessage, StringComparison.Ordinal);
+        Assert.Contains("symlinked", ReasonText.English(result.ErrorMessage), StringComparison.Ordinal);
         Assert.True(File.Exists(target));
         Assert.Empty(stub.Calls);
     }

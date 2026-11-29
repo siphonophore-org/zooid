@@ -10,6 +10,7 @@ using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Siphonophore.Stolon;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Services.Connections;
 
@@ -74,7 +75,7 @@ public sealed class JoinService
         var address = string.IsNullOrWhiteSpace(url) ? _config.Configuration.OwnUrls.FirstOrDefault() : url.Trim();
         if (string.IsNullOrWhiteSpace(address))
         {
-            throw new InvalidOperationException("Set this server's address under Settings first.");
+            throw new ReasonException(TranslationKeys.ErrorSetAddressFirst);
         }
 
         var now = _time.GetUtcNow();
@@ -100,37 +101,37 @@ public sealed class JoinService
         var code = _store.Load().Codes.FirstOrDefault(c => string.Equals(c.CodeId, request.CodeId, StringComparison.Ordinal));
         if (code is null || code.ExpiresUnix <= now)
         {
-            return JoinOutcome.Refused("no open join code has that ID");
+            return JoinOutcome.Refused(ReasonText.Of(TranslationKeys.JoinRefusedNoCode));
         }
 
         if (code.UsedBy.Length > 0 && !string.Equals(code.UsedBy, request.ServerId, StringComparison.Ordinal))
         {
-            return JoinOutcome.Refused("the code was already used by another server");
+            return JoinOutcome.Refused(ReasonText.Of(TranslationKeys.JoinRefusedCodeUsed));
         }
 
         var joiner = new PublicIdentity(request.ServerId, request.SigningPublicKey, request.ExchangePublicKey, request.InstallMarker);
         if (!joiner.IsGenuine)
         {
-            return JoinOutcome.Refused("the joiner's ID does not belong to its key");
+            return JoinOutcome.Refused(ReasonText.Of(TranslationKeys.JoinRefusedWrongKey));
         }
 
         if (_config.Configuration.BlockedServerIds.Contains(joiner.ServerId, StringComparer.Ordinal))
         {
-            return JoinOutcome.Refused("the joiner is blocked");
+            return JoinOutcome.Refused(ReasonText.Of(TranslationKeys.JoinRefusedBlocked));
         }
 
         var host = PublicIdentity.Of(_identity.Get());
         var secret = Encoding.ASCII.GetBytes(code.Secret);
         if (!JoinProof.Same(JoinProof.Joiner(secret, host.ServerId, joiner), request.Proof))
         {
-            return JoinOutcome.Refused("the joiner's proof does not match the code");
+            return JoinOutcome.Refused(ReasonText.Of(TranslationKeys.JoinRefusedBadProof));
         }
 
         var accepted = code.AcceptOnUse || _book.Find(joiner.ServerId)?.Identity?.Accepted == true;
         if (!accepted)
         {
             Hold(request, now, fromPrivateAddress);
-            return new JoinOutcome(202, null, "waiting for the admin to accept");
+            return new JoinOutcome(202, null, ReasonText.Of(TranslationKeys.JoinWaitingForAdmin));
         }
 
         try
@@ -139,7 +140,7 @@ public sealed class JoinService
         }
         catch (InvalidOperationException ex)
         {
-            return JoinOutcome.Refused(ex.Message);
+            return JoinOutcome.Refused(ReasonText.Of(ex));
         }
 
         _store.Update(s =>
@@ -178,21 +179,21 @@ public sealed class JoinService
         var code = JoinCode.Decode(codeText);
         if (code is null)
         {
-            return JoinOutcome.Refused("That is not a join code.");
+            return JoinOutcome.Refused(ReasonText.Of(TranslationKeys.JoinNotACode));
         }
 
         var now = _time.GetUtcNow();
         if (code.Expired(now))
         {
             Forget(codeText);
-            return JoinOutcome.Refused("That join code has run out. Ask for a new one.");
+            return JoinOutcome.Refused(ReasonText.Of(TranslationKeys.JoinCodeRanOut));
         }
 
         var identity = _identity.Get();
         var me = PublicIdentity.Of(identity);
         if (string.Equals(code.ServerId, me.ServerId, StringComparison.Ordinal))
         {
-            return JoinOutcome.Refused("That join code is this server's own.");
+            return JoinOutcome.Refused(ReasonText.Of(TranslationKeys.JoinCodeOwn));
         }
 
         var config = _config.Configuration;
@@ -200,7 +201,7 @@ public sealed class JoinService
         // The other server calls back at these addresses, so a join without one would leave it unable to reach this server.
         if (config.OwnUrls.Count == 0)
         {
-            return JoinOutcome.Refused("Set this server's address under Settings first.");
+            return JoinOutcome.Refused(ReasonText.Of(TranslationKeys.ErrorSetAddressFirst));
         }
 
         var request = new JoinRequest
@@ -225,33 +226,33 @@ public sealed class JoinService
         var (status, answer) = await _transport.SendAsync(code.Url, allowPrivateNetwork, request, cancellationToken).ConfigureAwait(false);
         if (status == 202)
         {
-            Note(codeText, now, "Waiting for the other server's admin to accept.");
-            return new JoinOutcome(202, null, "Waiting for the other server's admin to accept.");
+            Note(codeText, now, ReasonText.Of(TranslationKeys.JoinWaitingForOtherAdmin));
+            return new JoinOutcome(202, null, ReasonText.Of(TranslationKeys.JoinWaitingForOtherAdmin));
         }
 
         if (status is 400 or 503)
         {
-            Note(codeText, now, "The other server could not be reached.");
-            return new JoinOutcome(503, null, "The other server could not be reached. This server tries again every few minutes.");
+            Note(codeText, now, ReasonText.Of(TranslationKeys.JoinOtherUnreachable));
+            return new JoinOutcome(503, null, ReasonText.Of(TranslationKeys.JoinOtherUnreachableRetry));
         }
 
         if (status != 200 || answer is null)
         {
-            Note(codeText, now, "The other server refused the join.");
-            return JoinOutcome.Refused("The other server refused the join.");
+            Note(codeText, now, ReasonText.Of(TranslationKeys.JoinOtherRefused));
+            return JoinOutcome.Refused(ReasonText.Of(TranslationKeys.JoinOtherRefused));
         }
 
         var host = new PublicIdentity(answer.ServerId, answer.SigningPublicKey, answer.ExchangePublicKey, answer.InstallMarker);
         if (!host.IsGenuine || !string.Equals(host.ServerId, code.ServerId, StringComparison.Ordinal))
         {
             _logger.LogWarning("The server at {Url} answered a join with an ID its code did not name", FormatUtilities.SanitizeForLog(code.Url));
-            return JoinOutcome.Refused("The server that answered is not the one that made the code.");
+            return JoinOutcome.Refused(ReasonText.Of(TranslationKeys.JoinWrongServer));
         }
 
         if (!JoinProof.Same(JoinProof.Host(code.SecretBytes(), host, me), answer.Proof))
         {
             _logger.LogWarning("The server at {Url} answered a join without a valid proof", FormatUtilities.SanitizeForLog(code.Url));
-            return JoinOutcome.Refused("The server that answered could not prove it made the code.");
+            return JoinOutcome.Refused(ReasonText.Of(TranslationKeys.JoinUnproven));
         }
 
         var urls = answer.Urls.Count > 0 ? answer.Urls : new() { code.Url };

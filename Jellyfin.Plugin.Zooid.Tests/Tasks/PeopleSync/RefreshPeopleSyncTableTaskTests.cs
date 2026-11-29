@@ -199,7 +199,7 @@ public sealed class RefreshPeopleSyncTableTaskTests : IDisposable
     /// <summary>
     /// A source that answers the person list with an error, or with no persons at all, gives no work and no exception.
     /// True: a failing source is tolerated for this run.
-    /// False: the scan throws and takes Sync Information down with it.
+    /// False: the scan throws and takes Sync information down with it.
     /// </summary>
     [Theory]
     [InlineData(true)]

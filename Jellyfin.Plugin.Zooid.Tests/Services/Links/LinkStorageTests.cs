@@ -25,6 +25,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Links;
 
@@ -216,12 +217,12 @@ public sealed class LinkStorageTests : IDisposable
 
         var beside = Row("b", Media("B.strm"), StorageMode.Link, sourcePath: "/src/B.mkv");
         File.WriteAllText(Media("B.mkv"), "real");
-        Assert.Throws<InvalidOperationException>(() => writer.Write(beside, _table, Config()));
+        Assert.ThrowsAny<InvalidOperationException>(() => writer.Write(beside, _table, Config()));
         Assert.False(File.Exists(beside.LocalPath));
 
         var users = Row("c", Media("C.strm"), StorageMode.Link, sourcePath: "/src/C.mkv");
         File.WriteAllText(users.LocalPath!, "http://example.com/stream\n");
-        Assert.Throws<InvalidOperationException>(() => writer.Write(users, _table, Config()));
+        Assert.ThrowsAny<InvalidOperationException>(() => writer.Write(users, _table, Config()));
         Assert.Equal("http://example.com/stream\n", File.ReadAllText(users.LocalPath!));
     }
 
@@ -237,7 +238,7 @@ public sealed class LinkStorageTests : IDisposable
         var row = Row("d", Media("D.strm"), StorageMode.Link, sourcePath: "/src/D.mkv");
         File.WriteAllText(Media("D.mkv"), "kept");
 
-        Assert.Throws<InvalidOperationException>(() => writer.Write(row, _table, Config(), Media("Other.mkv")));
+        Assert.ThrowsAny<InvalidOperationException>(() => writer.Write(row, _table, Config(), Media("Other.mkv")));
         writer.Write(row, _table, Config(), Media("D.mkv"));
         Assert.True(_files.IsCurrent(row.LocalPath!, "d"));
         Assert.True(File.Exists(Media("D.mkv")));
@@ -257,7 +258,7 @@ public sealed class LinkStorageTests : IDisposable
         writer.Write(first, _table, Config());
 
         var second = Row("b", Media("Movie.strm"), StorageMode.Link, sourcePath: "/src/Movie.mp4");
-        var error = Assert.Throws<InvalidOperationException>(() => writer.Write(second, _table, Config()));
+        var error = Assert.ThrowsAny<InvalidOperationException>(() => writer.Write(second, _table, Config()));
 
         Assert.Contains("differ only by their extension", error.Message, StringComparison.Ordinal);
         Assert.True(_files.IsCurrent(first.LocalPath!, "a"));
@@ -362,7 +363,7 @@ public sealed class LinkStorageTests : IDisposable
         var outside = Path.Combine(_dir, "elsewhere", "Movie.strm");
         var row = Row("x", outside, StorageMode.Link);
 
-        Assert.Throws<InvalidOperationException>(() => writer.Write(row, _table, Config()));
+        Assert.ThrowsAny<InvalidOperationException>(() => writer.Write(row, _table, Config()));
         Assert.False(File.Exists(outside));
     }
 
@@ -650,7 +651,7 @@ public sealed class LinkStorageTests : IDisposable
         Assert.Equal(new LinkVerification(2, 1, 0, 0), found);
         var gone = _table.GetBySourceItemId("aaaa")!;
         Assert.Equal(SyncStatus.Errored, gone.Status);
-        Assert.Equal(LinkVerifier.Prefix + "the file is no longer on the source", gone.Reason);
+        Assert.Equal("Link check: the file is no longer on the source", ReasonText.English(gone.Reason));
         Assert.Empty(_table.GetErroredItemsForRetry(3));
         Assert.Equal(SyncStatus.Synced, _table.GetBySourceItemId("bbbb")!.Status);
         Assert.Equal(4321, _table.GetBySourceItemId("bbbb")!.SourceSize);
@@ -681,7 +682,7 @@ public sealed class LinkStorageTests : IDisposable
         var path = Media("Flagged.strm");
         _files.Write(path, "id", replace: false);
         var flagged = Row("id", path, StorageMode.Link, status: SyncStatus.Errored);
-        flagged.Reason = LinkVerifier.Prefix + "the file is no longer on the source";
+        flagged.Reason = LinkVerifier.CheckReason(ReasonText.Of("LinkFileGoneFromSource"));
         _table.Upsert(flagged);
         var failed = Row("other", Media("Failed.strm"), StorageMode.Link, status: SyncStatus.Errored);
         failed.Reason = "A .strm that Zooid did not write is already there";
@@ -717,7 +718,7 @@ public sealed class LinkStorageTests : IDisposable
         Assert.Equal(expected, row.Status);
         if (expected == SyncStatus.Errored)
         {
-            Assert.Equal(LinkVerifier.Prefix + "linking is not allowed for local here", row.Reason);
+            Assert.Equal("Link check: The source answered 403: linking is not allowed for local here", ReasonText.English(row.Reason));
         }
     }
 

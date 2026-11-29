@@ -12,6 +12,7 @@ using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Siphonophore.Stolon;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Services.Connections;
 
@@ -83,11 +84,11 @@ public sealed class IntroductionService
     /// <returns>A message for the admin.</returns>
     public async Task<string> IntroduceAsync(string serverId, string toServerId, CancellationToken cancellationToken)
     {
-        var introduced = _book.Find(serverId) ?? throw new InvalidOperationException("That server is not connected.");
-        var target = _book.Find(toServerId) ?? throw new InvalidOperationException("That server is not connected.");
+        var introduced = _book.Find(serverId) ?? throw new ReasonException(TranslationKeys.ErrorServerNotConnected);
+        var target = _book.Find(toServerId) ?? throw new ReasonException(TranslationKeys.ErrorServerNotConnected);
         if (string.Equals(serverId, toServerId, StringComparison.Ordinal))
         {
-            throw new InvalidOperationException("Pick two different servers.");
+            throw new ReasonException(TranslationKeys.IntroducePickTwo);
         }
 
         using var response = await _peers.SendAsync(introduced, HttpMethod.Post, AskPath, new IntroduceAsk { ForServerId = toServerId, ForName = target.DisplayName }, cancellationToken).ConfigureAwait(false);
@@ -98,13 +99,13 @@ public sealed class IntroductionService
 
         if (!response.IsSuccessStatusCode)
         {
-            return introduced.DisplayName + " refused the introduction.";
+            return ReasonText.Of(TranslationKeys.IntroduceRefusedBy, introduced.DisplayName);
         }
 
         var message = await response.Content.ReadFromJsonAsync<IntroductionMessage>(cancellationToken).ConfigureAwait(false);
         return await CarryAsync(serverId, message, cancellationToken).ConfigureAwait(false)
-            ? "Introduced " + introduced.DisplayName + " to " + target.DisplayName + "."
-            : target.DisplayName + " refused the introduction.";
+            ? ReasonText.Of(TranslationKeys.IntroduceDone, introduced.DisplayName, target.DisplayName)
+            : ReasonText.Of(TranslationKeys.IntroduceRefusedBy, target.DisplayName);
     }
 
     /// <summary>
@@ -152,7 +153,7 @@ public sealed class IntroductionService
     /// <returns>A task that ends when the ticket is sent.</returns>
     public async Task AgreeAsync(string forServerId, string introducerId, CancellationToken cancellationToken)
     {
-        var introducer = _book.Find(introducerId) ?? throw new InvalidOperationException("The server that asked is no longer connected.");
+        var introducer = _book.Find(introducerId) ?? throw new ReasonException(TranslationKeys.IntroduceAskerGone);
         var message = Ticket(forServerId, introducerId);
         using var response = await _peers.SendAsync(introducer, HttpMethod.Post, TicketPath, message, cancellationToken).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
@@ -173,13 +174,13 @@ public sealed class IntroductionService
         var me = _identity.ServerId();
         if (ticket is null || !string.Equals(ticket.IssuerId, fromServerId, StringComparison.Ordinal) || !string.Equals(ticket.IntroducerId, me, StringComparison.Ordinal))
         {
-            throw new InvalidOperationException("The ticket was not issued for this introduction.");
+            throw new ReasonException(TranslationKeys.IntroduceTicketNotIssued);
         }
 
-        var target = _book.Find(ticket.ForServerId) ?? throw new InvalidOperationException("The server to introduce to is no longer connected.");
+        var target = _book.Find(ticket.ForServerId) ?? throw new ReasonException(TranslationKeys.IntroduceTargetGone);
         if (!ticket.Check(ticket.ForServerId, _time.GetUtcNow()))
         {
-            throw new InvalidOperationException("The ticket does not check out.");
+            throw new ReasonException(TranslationKeys.IntroduceTicketBad);
         }
 
         using var response = await _peers.SendAsync(target, HttpMethod.Post, IntroducePath, message, cancellationToken).ConfigureAwait(false);
@@ -250,15 +251,15 @@ public sealed class IntroductionService
     public async Task<bool> AcceptIntroductionAsync(string serverId, CancellationToken cancellationToken)
     {
         var pending = _store.Load().Pending.FirstOrDefault(p => p.Kind == PendingKind.Introduction && p.ServerId == serverId)
-            ?? throw new InvalidOperationException("No introduction from that server is waiting.");
+            ?? throw new ReasonException(TranslationKeys.IntroduceNoneWaiting);
         var ticket = System.Text.Json.JsonSerializer.Deserialize<IntroductionTicket>(pending.Ticket)
-            ?? throw new InvalidOperationException("The introduction's ticket cannot be read.");
+            ?? throw new ReasonException(TranslationKeys.IntroduceTicketUnreadable);
         var identity = _identity.Get();
         var me = PublicIdentity.Of(identity);
         var config = _config.Configuration;
         if (config.OwnUrls.Count == 0)
         {
-            throw new InvalidOperationException("Set this server's address under Settings first.");
+            throw new ReasonException(TranslationKeys.ErrorSetAddressFirst);
         }
 
         var join = new TicketJoin
@@ -274,7 +275,7 @@ public sealed class IntroductionService
             Signature = IdentityKeys.Sign(identity, Encoding.UTF8.GetBytes(TicketJoinText(ticket, me))),
         };
 
-        var url = pending.Urls.FirstOrDefault() ?? throw new InvalidOperationException("The introduced server sent no address.");
+        var url = pending.Urls.FirstOrDefault() ?? throw new ReasonException(TranslationKeys.IntroduceNoAddress);
         // An address from an introduction may be private only when the introducer's own entry allows private addresses.
         var privateOk = _book.Find(pending.IntroducerId)?.AllowPrivateNetwork ?? false;
         var sent = await _joins.SendTicketJoinAsync(url, privateOk, join, cancellationToken).ConfigureAwait(false);

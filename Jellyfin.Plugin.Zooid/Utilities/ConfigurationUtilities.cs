@@ -15,8 +15,6 @@ namespace Jellyfin.Plugin.Zooid.Utilities;
 /// </summary>
 public static class ConfigurationUtilities
 {
-    private const string PathRefusal = "URL contains invalid path sequences";
-
     private static readonly SsrfGuard PublicGuard = new(allowPrivateNetwork: false, requireHttpsForPublic: true);
 
     private static readonly SsrfGuard PrivateGuard = new(allowPrivateNetwork: true, requireHttpsForPublic: true);
@@ -40,7 +38,7 @@ public static class ConfigurationUtilities
     /// <param name="allowPrivateNetwork">Whether a loopback, LAN, or carrier NAT address is allowed.</param>
     /// <returns>Why the URL is refused, as a sentence, or <c>null</c> when it may be called.</returns>
     public static string? ValidateServerUrlForSsrf(string url, bool allowPrivateNetwork = true)
-        => ClimbsOut(url) ? PathRefusal : Sentence(Guard(allowPrivateNetwork).ValidateUrl(url));
+        => ClimbsOut(url) ? PathRefusal() : Sentence(Guard(allowPrivateNetwork).ValidateUrl(url));
 
     /// <summary>
     /// Checks a Server URL as <see cref="ValidateServerUrlForSsrf"/> does, and also every address its name resolves to.
@@ -50,7 +48,7 @@ public static class ConfigurationUtilities
     /// <param name="cancellationToken">Cancels the name lookup.</param>
     /// <returns>Why the URL is refused, as a sentence, or <c>null</c> when it may be called.</returns>
     public static async Task<string?> ValidateServerUrlForSsrfAsync(string url, bool allowPrivateNetwork, CancellationToken cancellationToken = default)
-        => ClimbsOut(url) ? PathRefusal : Sentence(await Guard(allowPrivateNetwork).ValidateUrlAsync(url, allowUnresolved: allowPrivateNetwork, cancellationToken).ConfigureAwait(false));
+        => ClimbsOut(url) ? PathRefusal() : Sentence(await Guard(allowPrivateNetwork).ValidateUrlAsync(url, allowUnresolved: allowPrivateNetwork, cancellationToken).ConfigureAwait(false));
 
     /// <summary>
     /// Connects for the client that reaches public addresses only, checking each address at the moment of connecting.
@@ -78,4 +76,7 @@ public static class ConfigurationUtilities
 
     private static string? Sentence(string? refusal)
         => string.IsNullOrEmpty(refusal) ? null : char.ToUpperInvariant(refusal[0]) + refusal[1..];
+
+    // Why a URL that climbs out of its path is refused, in the language Stolon's own refusals take.
+    private static string PathRefusal() => StolonTranslations.Get(TranslationKeys.UrlBadPath, StolonTranslations.CurrentLanguage);
 }

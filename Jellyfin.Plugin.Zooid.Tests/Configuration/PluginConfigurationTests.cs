@@ -133,7 +133,7 @@ public class PluginConfigurationTests
 
     /// <summary>
     /// Collection whitelist entries carry Type="BoxSet". The marker decides
-    /// whether the Sync Collections task mirrors them, so it must survive the
+    /// whether the Sync collections task mirrors them, so it must survive the
     /// XML round-trip, and configs written before the field existed must
     /// deserialize with a null Type, not fail.
     /// </summary>

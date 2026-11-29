@@ -177,7 +177,7 @@ public sealed class SourceServerClientLinksTests
             : ClientStubServer.Json("{\"Copies\":[{\"Path\":\"/m/a.mkv\",\"OriginServerId\":\"origin-1\"}]}"));
         using var client = server.Client();
 
-        var failure = await Assert.ThrowsAsync<HttpRequestException>(() => client.OriginOfAsync("/m/a.mkv", CancellationToken.None));
+        var failure = await Assert.ThrowsAnyAsync<HttpRequestException>(() => client.OriginOfAsync("/m/a.mkv", CancellationToken.None));
         failing = false;
         var origin = await client.OriginOfAsync("/m/a.mkv", CancellationToken.None);
 

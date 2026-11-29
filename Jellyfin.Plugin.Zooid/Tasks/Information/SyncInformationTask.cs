@@ -8,6 +8,8 @@ using Jellyfin.Plugin.Zooid.Tasks.PeopleSync;
 using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Jellyfin.Plugin.Zooid.Utilities;
+using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Tasks.Information;
 
@@ -39,16 +41,16 @@ public class SyncInformationTask : IScheduledTask, IConfigurableScheduledTask
     }
 
     /// <inheritdoc />
-    public string Name => "Sync Information";
+    public string Name => ServerWording.Get(TranslationKeys.TaskSyncInformation);
 
     /// <inheritdoc />
     public string Key => "ZooidInformation";
 
     /// <inheritdoc />
-    public string Description => "Compares metadata and people with each Pull or Sync server and applies the differences.";
+    public string Description => ServerWording.Get(TranslationKeys.TaskSyncInformationDescription);
 
     /// <inheritdoc />
-    public string Category => "Zooid";
+    public string Category => ServerWording.Get(TranslationKeys.TaskCategoryZooid);
 
     /// <inheritdoc />
     public bool IsHidden => false;
@@ -108,7 +110,7 @@ public class SyncInformationTask : IScheduledTask, IConfigurableScheduledTask
 
         if (failures.Count > 0)
         {
-            throw new AggregateException($"{Name}: {Siphonophore.Stolon.ActivityText.Count(failures.Count, "step")} failed, see the log for each", failures);
+            throw new AggregateException(ServerWording.Format(failures.Count == 1 ? TranslationKeys.TaskStepFailed : TranslationKeys.TaskStepsFailed, Name, failures.Count), failures);
         }
     }
 

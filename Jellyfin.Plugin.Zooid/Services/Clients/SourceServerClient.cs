@@ -8,6 +8,7 @@ using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Sdk.Generated.Models;
 using Microsoft.Extensions.Logging;
 using Siphonophore.Stolon;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Services.Clients;
 
@@ -106,14 +107,14 @@ public partial class SourceServerClient : IDisposable
         }
         catch (HttpRequestException ex)
         {
-            var errorMsg = StolonTranslations.Format(TranslationKeys.ErrorHttp, language, ex.Message);
+            var errorMsg = StolonTranslations.Format(TranslationKeys.ErrorHttp, language, ReasonText.Read(ReasonText.Of(ex), language));
             _logger.LogError(ex, "HTTP error connecting to {Url}", FormatUtilities.SanitizeForLog(_serverUrl));
             return new ConnectionTestResult { Success = false, ErrorMessage = errorMsg, Message = errorMsg };
         }
         // A cancelled test propagates, since a failed result would blame the connection.
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            var errorMsg = StolonTranslations.Format(TranslationKeys.ErrorConnectionFailed, language, ex.Message);
+            var errorMsg = StolonTranslations.Format(TranslationKeys.ErrorConnectionFailed, language, ReasonText.Read(ReasonText.Of(ex), language));
             _logger.LogError(ex, "Failed to connect to {Url}", FormatUtilities.SanitizeForLog(_serverUrl));
             return new ConnectionTestResult { Success = false, ErrorMessage = errorMsg, Message = errorMsg };
         }

@@ -7,6 +7,8 @@ using Jellyfin.Plugin.Zooid.Tasks.ContentSync;
 using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Jellyfin.Plugin.Zooid.Utilities;
+using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Tasks.Information;
 
@@ -38,16 +40,16 @@ public class SyncContentTask : IScheduledTask, IConfigurableScheduledTask
     }
 
     /// <inheritdoc />
-    public string Name => "Sync Content";
+    public string Name => ServerWording.Get(TranslationKeys.TaskSyncContent);
 
     /// <inheritdoc />
     public string Key => "ZooidContent";
 
     /// <inheritdoc />
-    public string Description => "Finds added, changed, and removed files on each Pull or Sync server, then downloads, removes, and updates collections to match.";
+    public string Description => ServerWording.Get(TranslationKeys.TaskSyncContentDescription);
 
     /// <inheritdoc />
-    public string Category => "Zooid";
+    public string Category => ServerWording.Get(TranslationKeys.TaskCategoryZooid);
 
     /// <inheritdoc />
     public bool IsHidden => false;
@@ -87,7 +89,7 @@ public class SyncContentTask : IScheduledTask, IConfigurableScheduledTask
 
         if (failures.Count > 0)
         {
-            throw new AggregateException($"{Name}: {Siphonophore.Stolon.ActivityText.Count(failures.Count, "step")} failed, see the log for each", failures);
+            throw new AggregateException(ServerWording.Format(failures.Count == 1 ? TranslationKeys.TaskStepFailed : TranslationKeys.TaskStepsFailed, Name, failures.Count), failures);
         }
     }
 

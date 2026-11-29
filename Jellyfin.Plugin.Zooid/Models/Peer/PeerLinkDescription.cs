@@ -1,5 +1,7 @@
 using System.Collections.Generic;
+using Jellyfin.Plugin.Zooid.Utilities;
 using MediaBrowser.Model.Entities;
+using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Models.Peer;
 
@@ -9,7 +11,7 @@ public class PeerLinkDescription
     /// <summary>
     /// The reason a source gives when the file is still its item but could not be read. It alone does not say the file is gone.
     /// </summary>
-    public const string Unreadable = "the source cannot read the file";
+    public static readonly string Unreadable = ReasonText.Of(TranslationKeys.LinkSourceCannotRead);
 
     /// <summary>Gets or sets the source's id of the item.</summary>
     public string ItemId { get; set; } = string.Empty;

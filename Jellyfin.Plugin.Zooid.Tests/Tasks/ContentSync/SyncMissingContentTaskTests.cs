@@ -23,11 +23,12 @@ using Siphonophore.Stolon;
 using MediaBrowser.Controller.Library;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Tasks.ContentSync;
 
 /// <summary>
-/// Sync Content's per-row bookkeeping, driven through the public single-row apply against a real
+/// Sync content's per-row bookkeeping, driven through the public single-row apply against a real
 /// <see cref="ContentSyncTableManager"/>: what a failure, a circuit-breaker skip, a pre-flight abort and
 /// a success each do to the row's retry count. The retry count is what eventually stops a download
 /// that can never succeed, so getting it wrong either retries forever or gives up on a row that was
@@ -180,7 +181,7 @@ public sealed class SyncMissingContentTaskTests : IDisposable
         Assert.False(ok);
         Assert.Equal(SyncStatus.Errored, stored.Status);
         Assert.Equal(2, stored.RetryCount);
-        Assert.Contains("no local path", stored.Reason, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("no local path", ReasonText.English(stored.Reason), StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -201,7 +202,7 @@ public sealed class SyncMissingContentTaskTests : IDisposable
         Assert.False(skipped);
         Assert.Equal(SyncStatus.Errored, afterSkip.Status);
         Assert.Equal(1, afterSkip.RetryCount);
-        Assert.StartsWith("Skipped:", afterSkip.Reason, StringComparison.Ordinal);
+        Assert.StartsWith("Skipped:", ReasonText.English(afterSkip.Reason), StringComparison.Ordinal);
 
         var (skippedAgain, afterSecondSkip) = await ApplyRow(afterSkip);
         Assert.False(skippedAgain);
@@ -212,7 +213,7 @@ public sealed class SyncMissingContentTaskTests : IDisposable
 
         Assert.False(failed);
         Assert.Equal(2, afterFailure.RetryCount);
-        Assert.Contains("no local path", afterFailure.Reason, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("no local path", ReasonText.English(afterFailure.Reason), StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -280,7 +281,7 @@ public sealed class SyncMissingContentTaskTests : IDisposable
         Assert.False(ok);
         Assert.Equal(SyncStatus.Errored, stored.Status);
         Assert.Equal(1, stored.RetryCount);
-        Assert.Contains("disk space", stored.Reason, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("free space", ReasonText.English(stored.Reason), StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

@@ -5,6 +5,8 @@ using System.Net.Http;
 using Jellyfin.Plugin.Zooid.Services;
 using Jellyfin.Plugin.Zooid.Services.Queue;
 using Microsoft.Extensions.DependencyInjection;
+using Jellyfin.Plugin.Zooid.Utilities;
+using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Services.Connections;
 
@@ -51,7 +53,7 @@ public sealed class RequestSigner
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(body);
         var key = _keys.Get(connection.ServerId, connection.ExchangePublicKey, PairKeys.Requests)
-            ?? throw new InvalidOperationException("The connection's key cannot be worked out.");
+            ?? throw new ReasonException(TranslationKeys.ErrorConnectionKey);
         var me = _identity.ServerId();
         var nonce = RequestSignature.NewNonce();
         var time = _clocks.TheirTime(connection.ServerId, _time.GetUtcNow().ToUnixTimeSeconds());

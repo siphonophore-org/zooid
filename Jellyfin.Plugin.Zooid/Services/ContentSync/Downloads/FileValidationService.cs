@@ -52,18 +52,18 @@ public static class FileValidationService
 
         if (string.IsNullOrEmpty(localPath))
         {
-            return new PathValidationResult(false, "No local path configured");
+            return new PathValidationResult(false, ReasonText.Of(TranslationKeys.RowNoLocalPathSet));
         }
 
         var normalizedPath = Path.GetFullPath(localPath);
         if (!IsPathWithinLibrary(normalizedPath, config))
         {
-            return new PathValidationResult(false, "Path traversal detected - path escapes library boundaries");
+            return new PathValidationResult(false, ReasonText.Of(TranslationKeys.RowPathEscapes));
         }
 
         if (manager.CheckPathCollision(localPath, sourceItemId))
         {
-            return new PathValidationResult(false, "Path collision - another item is already using this path");
+            return new PathValidationResult(false, ReasonText.Of(TranslationKeys.RowPathTaken));
         }
 
         return new PathValidationResult(true, null);

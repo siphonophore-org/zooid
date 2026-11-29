@@ -7,6 +7,7 @@ using Jellyfin.Plugin.Zooid.Services.ContentSync.Tables;
 using Siphonophore.Stolon;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Services.Links;
 
@@ -68,25 +69,25 @@ public sealed class LinkWriter
         var path = row.LocalPath;
         if (string.IsNullOrEmpty(path) || !path.EndsWith(LinkPaths.Extension, StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidOperationException($"The link has no .strm path (source: {row.SourcePath})");
+            throw new ReasonException(TranslationKeys.LinkNoStrmPath, row.SourcePath);
         }
 
         // A link is only ever written inside a mapped library, as a copy is.
         if (!FileValidationService.IsPathWithinLibrary(Path.GetFullPath(path), config))
         {
-            throw new InvalidOperationException($"{path} is outside every mapped library, so no link is written there");
+            throw new ReasonException(TranslationKeys.LinkOutsideLibraries, path);
         }
 
         // A real copy at the same name always wins over a link.
         if (LinkPaths.CopiedPathOf(row) is { } copied && File.Exists(copied)
             && !string.Equals(replacing, copied, StringComparison.Ordinal))
         {
-            throw new InvalidOperationException($"A full copy is already at {copied}, so no link is written beside it");
+            throw new ReasonException(TranslationKeys.LinkCopyBeside, copied);
         }
 
         if (table.CheckPathCollision(path, row.SourceItemId))
         {
-            throw new InvalidOperationException($"Another source file would link to {path}. Two source files differ only by their extension, so only one of them can be linked");
+            throw new ReasonException(TranslationKeys.LinkExtensionClash, path);
         }
 
         var replace = false;
@@ -102,7 +103,7 @@ public sealed class LinkWriter
             // A .strm with no address holds nothing, so only another address is left alone.
             if (address is not null && !LinkFiles.PointsAtLinkRoute(address))
             {
-                throw new InvalidOperationException($"A .strm that Zooid did not write is already at {path}, so it is left alone");
+                throw new ReasonException(TranslationKeys.LinkForeignStrm, path);
             }
 
             replace = true;

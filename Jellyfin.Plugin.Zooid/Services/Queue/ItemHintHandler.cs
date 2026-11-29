@@ -22,6 +22,7 @@ using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Services.Queue;
 
@@ -84,29 +85,29 @@ public sealed class ItemHintHandler
         var config = _configManager.Configuration;
         if (!config.EnableMetadataSync)
         {
-            return HintApplyResult.Dropped(HintCode.ModuleOff, "metadata sync is off on this server");
+            return HintApplyResult.Dropped(HintCode.ModuleOff, ReasonText.Of(TranslationKeys.HintMetadataSyncOff));
         }
 
         if (!Guid.TryParse(hint.Key, out var originItemId))
         {
-            return HintApplyResult.Dropped(HintCode.Invalid, "the hint's key is not an item id");
+            return HintApplyResult.Dropped(HintCode.Invalid, ReasonText.Of(TranslationKeys.HintKeyNotItemId));
         }
 
         var mapping = HintMapping.FindBySourcePath(origin, hint.ItemPath);
         if (mapping is null)
         {
-            return HintApplyResult.Dropped(HintCode.NotMapped, $"path '{hint.ItemPath}' on '{origin.DisplayName}' is not in a mapped library here");
+            return HintApplyResult.Dropped(HintCode.NotMapped, ReasonText.Of(TranslationKeys.HintPathNotMappedFrom, hint.ItemPath, origin.DisplayName));
         }
 
         if (_triage.MissingLocal(origin, HintKind.Metadata, hint.ItemPath, hint.Key) is { } waitFor)
         {
-            return HintApplyResult.Park(waitFor, "no local item at the mapped path yet. It applies when the item arrives");
+            return HintApplyResult.Park(waitFor, ReasonText.Of(TranslationKeys.HintNoLocalItemYet));
         }
 
         // An item the worker's page read without an id is gone, and the origin is not asked again.
         if (prefetched is { Id: null })
         {
-            return HintApplyResult.Dropped(HintCode.SourceGone, $"the item no longer exists on '{origin.DisplayName}'");
+            return HintApplyResult.Dropped(HintCode.SourceGone, ReasonText.Of(TranslationKeys.HintItemGoneFrom, origin.DisplayName));
         }
 
         var source = Connect(origin, client);
@@ -115,7 +116,7 @@ public sealed class ItemHintHandler
         var before = await OriginStampAsync(source, HintKind.Metadata, HintProtocol.MetadataKey(originItemId), hint.Recorded, cancellationToken).ConfigureAwait(false);
         if (!before.Read)
         {
-            return HintApplyResult.RetryLater($"could not read the item's version from '{origin.DisplayName}'");
+            return HintApplyResult.RetryLater(ReasonText.Of(TranslationKeys.HintItemVersionUnread, origin.DisplayName));
         }
 
         // An item read in a page before a newer edit landed on the origin is read again.
@@ -131,7 +132,7 @@ public sealed class ItemHintHandler
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
-                return HintApplyResult.RetryLater($"could not read the item from '{origin.DisplayName}': {ex.Message}");
+                return HintApplyResult.RetryLater(ReasonText.Of(TranslationKeys.HintItemUnread, origin.DisplayName, ReasonText.Of(ex)));
             }
 
             dto = fetched.FirstOrDefault();
@@ -139,24 +140,24 @@ public sealed class ItemHintHandler
 
         if (dto is null || !dto.Id.HasValue)
         {
-            return HintApplyResult.Dropped(HintCode.SourceGone, $"the item no longer exists on '{origin.DisplayName}'");
+            return HintApplyResult.Dropped(HintCode.SourceGone, ReasonText.Of(TranslationKeys.HintItemGoneFrom, origin.DisplayName));
         }
 
         mapping = HintMapping.FindBySourcePath(origin, dto.Path);
         if (mapping is null)
         {
-            return HintApplyResult.Dropped(HintCode.NotMapped, $"'{origin.DisplayName}' has the item at '{dto.Path}', which is not in a library mapped here");
+            return HintApplyResult.Dropped(HintCode.NotMapped, ReasonText.Of(TranslationKeys.HintItemPathNotMapped, origin.DisplayName, dto.Path));
         }
 
         if (HintTriage.IsFiltered(mapping, dto.Path))
         {
-            return HintApplyResult.Dropped(HintCode.Filtered, $"'{dto.Path}' is left out by the library mapping's filter here");
+            return HintApplyResult.Dropped(HintCode.Filtered, ReasonText.Of(TranslationKeys.HintItemPathFiltered, dto.Path));
         }
 
         var after = await OriginStampAsync(source, HintKind.Metadata, HintProtocol.MetadataKey(originItemId), hint.Recorded, cancellationToken).ConfigureAwait(false);
         if (!after.Read || !SameStamp(before.Stamp, after.Stamp))
         {
-            return HintApplyResult.RetryLater($"the item changed on '{origin.DisplayName}' while it was read");
+            return HintApplyResult.RetryLater(ReasonText.Of(TranslationKeys.HintItemChangedWhileRead, origin.DisplayName));
         }
 
         var refresh = ActivatorUtilities.CreateInstance<RefreshMetadataSyncTableTask>(_services);
@@ -164,8 +165,8 @@ public sealed class ItemHintHandler
         if (record is null)
         {
             return _triage.MissingLocal(origin, HintKind.Metadata, dto.Path, hint.Key) is { } missing
-                ? HintApplyResult.Park(missing, "no local item at the mapped path yet. It applies when the item arrives")
-                : HintApplyResult.Dropped(HintCode.NotMapped, $"the local item at the path mapped from '{dto.Path}' could not be matched here");
+                ? HintApplyResult.Park(missing, ReasonText.Of(TranslationKeys.HintNoLocalItemYet))
+                : HintApplyResult.Dropped(HintCode.NotMapped, ReasonText.Of(TranslationKeys.HintLocalItemUnmatched, dto.Path));
         }
 
         var localItemId = Guid.Parse(record.LocalItemId!);
@@ -196,17 +197,17 @@ public sealed class ItemHintHandler
 
         if (!_configManager.Configuration.EnablePeopleSync)
         {
-            return HintApplyResult.Dropped(HintCode.ModuleOff, "people sync is off on this server");
+            return HintApplyResult.Dropped(HintCode.ModuleOff, ReasonText.Of(TranslationKeys.HintPeopleSyncOff));
         }
 
         if (string.IsNullOrWhiteSpace(hint.Key))
         {
-            return HintApplyResult.Dropped(HintCode.Invalid, "the hint carries no person name");
+            return HintApplyResult.Dropped(HintCode.Invalid, ReasonText.Of(TranslationKeys.HintNoPersonName));
         }
 
         if (_triage.MissingLocal(origin, HintKind.People, null, hint.Key) is { } waitFor)
         {
-            return HintApplyResult.Park(waitFor, "the person does not exist on this server yet. It applies when the person arrives");
+            return HintApplyResult.Park(waitFor, ReasonText.Of(TranslationKeys.HintNoPersonYet));
         }
 
         var source = Connect(origin, client);
@@ -214,7 +215,7 @@ public sealed class ItemHintHandler
         var before = await OriginStampAsync(source, HintKind.People, peopleKey, hint.Recorded, cancellationToken).ConfigureAwait(false);
         if (!before.Read)
         {
-            return HintApplyResult.RetryLater($"could not read the person's version from '{origin.DisplayName}'");
+            return HintApplyResult.RetryLater(ReasonText.Of(TranslationKeys.HintPersonVersionUnread, origin.DisplayName));
         }
 
         BaseItemDto? dto;
@@ -224,18 +225,18 @@ public sealed class ItemHintHandler
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            return HintApplyResult.RetryLater($"could not read the person from '{origin.DisplayName}': {ex.Message}");
+            return HintApplyResult.RetryLater(ReasonText.Of(TranslationKeys.HintPersonUnread, origin.DisplayName, ReasonText.Of(ex)));
         }
 
         if (dto is null || string.IsNullOrEmpty(dto.Name))
         {
-            return HintApplyResult.Dropped(HintCode.SourceGone, $"it no longer exists on '{origin.DisplayName}'");
+            return HintApplyResult.Dropped(HintCode.SourceGone, ReasonText.Of(TranslationKeys.HintPersonGoneFrom, origin.DisplayName));
         }
 
         var after = await OriginStampAsync(source, HintKind.People, peopleKey, hint.Recorded, cancellationToken).ConfigureAwait(false);
         if (!after.Read || !SameStamp(before.Stamp, after.Stamp))
         {
-            return HintApplyResult.RetryLater($"Person {hint.Key} changed on '{origin.DisplayName}' while it was read");
+            return HintApplyResult.RetryLater(ReasonText.Of(TranslationKeys.HintPersonChangedWhileRead, hint.Key, origin.DisplayName));
         }
 
         var refresh = ActivatorUtilities.CreateInstance<RefreshPeopleSyncTableTask>(_services);
@@ -243,8 +244,8 @@ public sealed class ItemHintHandler
         if (record is null || string.IsNullOrEmpty(record.LocalPersonId))
         {
             return _triage.MissingLocal(origin, HintKind.People, null, hint.Key) is { } missing
-                ? HintApplyResult.Park(missing, $"Person {hint.Key} does not exist on this server yet. It applies when the person arrives")
-                : HintApplyResult.Dropped(HintCode.NotMapped, $"Person {hint.Key} could not be matched on this server");
+                ? HintApplyResult.Park(missing, ReasonText.Of(TranslationKeys.HintNamedPersonNotYet, hint.Key))
+                : HintApplyResult.Dropped(HintCode.NotMapped, ReasonText.Of(TranslationKeys.HintPersonUnmatched, hint.Key));
         }
 
         return await SettleAndApplyAsync(
@@ -281,14 +282,14 @@ public sealed class ItemHintHandler
 
         if (record.Status == SyncStatus.Ignored)
         {
-            return HintApplyResult.Dropped(HintCode.Ignored, "the row is ignored on this server");
+            return HintApplyResult.Dropped(HintCode.Ignored, ReasonText.Of(TranslationKeys.HintRowIgnored));
         }
 
         record.RetryIfErrored();
 
         if (record.Status == SyncStatus.Pending)
         {
-            return HintApplyResult.Kept(HintCode.AwaitingApproval, "waiting for approval on this server");
+            return HintApplyResult.Kept(HintCode.AwaitingApproval, ReasonText.Of(TranslationKeys.HintAwaitingApproval));
         }
 
         // A row that is not queued already matches, so the hint's stamp applies here.
@@ -308,7 +309,7 @@ public sealed class ItemHintHandler
             record.MarkKept($"kept: the item is locked here, so a provider's work on '{origin.DisplayName}' does not replace it");
             StoreKept(record, kind);
             _logger.LogDebug("Kept {Kind} for {Name}: the item is locked here and the change from '{Origin}' is a provider's work", kind, FormatUtilities.SanitizeForLog(name), FormatUtilities.SanitizeForLog(origin.DisplayName));
-            return HintApplyResult.Kept(HintCode.Locked, "the item is locked here");
+            return HintApplyResult.Kept(HintCode.Locked, ReasonText.Of(TranslationKeys.HintItemLocked));
         }
 
         // A stamped edit here beats provider work there, and beats an older edit there.
@@ -327,12 +328,12 @@ public sealed class ItemHintHandler
             }
 
             _logger.LogDebug("Kept this server's {Kind} for {Name}, newer than '{Origin}'", kind, FormatUtilities.SanitizeForLog(name), FormatUtilities.SanitizeForLog(origin.DisplayName));
-            return HintApplyResult.Kept(HintCode.Superseded, "this server's edit is newer");
+            return HintApplyResult.Kept(HintCode.Superseded, ReasonText.Of(TranslationKeys.HintEditNewerHere));
         }
 
         if (!await apply().ConfigureAwait(false))
         {
-            return HintApplyResult.RetryLater(record.Reason ?? "the apply failed");
+            return HintApplyResult.RetryLater(record.Reason ?? ReasonText.Of(TranslationKeys.HintApplyFailed));
         }
 
         // Provider work leaves no stamp, so a later edit anywhere still wins over it.

@@ -96,9 +96,9 @@ public sealed class SourceServerClientLibraryTests
     {
         using var client = new ClientStubServer().OnJson(Items, ClientJson.Page(0)).Client();
 
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => client.GetWhitelistedItemLeavesAsync(Root));
+        var failure = await Assert.ThrowsAnyAsync<InvalidOperationException>(() => client.GetWhitelistedItemLeavesAsync(Root));
 
-        Assert.Contains("no longer exists", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("is gone from the source", failure.Message, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -107,8 +107,8 @@ public sealed class SourceServerClientLibraryTests
     /// False: an item skipped by a shifted page would read as removed.
     /// </summary>
     [Theory]
-    [InlineData(true, "duplicate item across pages")]
-    [InlineData(false, "expected 5, fetched 2")]
+    [InlineData(true, "so an item came twice")]
+    [InlineData(false, "from 5 to 2 items")]
     public async Task GetWhitelistedItemLeavesAsync_ListingShifted_Throws(bool repeat, string expected)
     {
         var child = Guid.NewGuid();
@@ -118,7 +118,7 @@ public sealed class SourceServerClientLibraryTests
             : ClientJson.PageOf(2, 5)));
         using var client = server.Client();
 
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => client.GetWhitelistedItemLeavesAsync(Root));
+        var failure = await Assert.ThrowsAnyAsync<InvalidOperationException>(() => client.GetWhitelistedItemLeavesAsync(Root));
 
         Assert.Contains(expected, failure.Message, StringComparison.Ordinal);
     }
@@ -391,7 +391,7 @@ public sealed class SourceServerClientLibraryTests
         await cancelled.CancelAsync();
 
         await Assert.ThrowsAnyAsync<HttpRequestException>(() => refusing.GetItemsByIdsAsync(ids, fields));
-        await Assert.ThrowsAsync<HttpRequestException>(() => broken.GetItemsByIdsAsync(ids, fields));
+        await Assert.ThrowsAnyAsync<HttpRequestException>(() => broken.GetItemsByIdsAsync(ids, fields));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => idleClient.GetItemsByIdsAsync(ids, fields, cancellationToken: cancelled.Token));
         Assert.Empty(idle.Seen);
         await Assert.ThrowsAsync<ArgumentNullException>(() => idleClient.GetItemsByIdsAsync(null!, fields));
@@ -565,7 +565,7 @@ public sealed class SourceServerClientLibraryTests
     {
         using var client = new ClientStubServer().On(DownloadPath, _ => File("789", HttpStatusCode.PartialContent, new ContentRangeHeaderValue(7, 9, 10))).Client();
 
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => client.DownloadFileFromAsync(Root, from, validator));
+        var failure = await Assert.ThrowsAnyAsync<InvalidOperationException>(() => client.DownloadFileFromAsync(Root, from, validator));
 
         Assert.Contains("a range this server did not ask for", failure.Message, StringComparison.Ordinal);
     }

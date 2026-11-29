@@ -16,6 +16,7 @@ using Jellyfin.Plugin.Zooid.Models.Depots;
 using Siphonophore.Stolon;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Services.Links;
 
@@ -126,7 +127,7 @@ public sealed class LinkAccess : ILinkAccess
         // This server's own limit on links streamed at once comes first.
         if (config.LinkMaxStreamsTotal > 0 && streaming >= config.LinkMaxStreamsTotal)
         {
-            return new LinkChoice(null, $"this server is already streaming {streaming} link(s), the most it streams at once");
+            return new LinkChoice(null, ReasonText.Of(TranslationKeys.LinkAtMostHere, streaming));
         }
 
         // While every server rates this one Medium and nobody holds the file, rank and room decide as they always have.
@@ -138,11 +139,11 @@ public sealed class LinkAccess : ILinkAccess
 
         if (primary is null)
         {
-            firstRefusal = "the server this link streams from is no longer set up here";
+            firstRefusal = ReasonText.Of(TranslationKeys.LinkServerGone);
         }
         else if (!Skipped(primary) && Full(primary))
         {
-            firstRefusal = $"this server is already streaming {Taking(primary)} link(s) from {primary.DisplayName}, the most it takes from it";
+            firstRefusal = ReasonText.Of(TranslationKeys.LinkAtMostFrom, Taking(primary), primary.DisplayName);
         }
         else if (!Skipped(primary))
         {
@@ -150,7 +151,7 @@ public sealed class LinkAccess : ILinkAccess
             if (_health.IsDown(primary.Key))
             {
                 primaryPassedOver = true;
-                firstRefusal = $"{primary.DisplayName} could not be reached";
+                firstRefusal = ReasonText.Of(TranslationKeys.LinkUnreachable, primary.DisplayName);
             }
             else
             {
@@ -181,9 +182,9 @@ public sealed class LinkAccess : ILinkAccess
         var alsoTried = new List<string>();
         var alternates = LinkFallback.Alternates(config, link).Where(a => !Skipped(a.Server)).ToList();
         var asks = alternates.Select(a => _health.IsDown(a.Server.Key)
-            ? Task.FromResult(new LinkStreamCheckResponse { Reason = $"{a.Server.DisplayName} could not be reached" })
+            ? Task.FromResult(new LinkStreamCheckResponse { Reason = ReasonText.Of(TranslationKeys.LinkUnreachable, a.Server.DisplayName) })
             : Full(a.Server)
-                ? Task.FromResult(new LinkStreamCheckResponse { Reason = $"this server is already streaming {Taking(a.Server)} link(s) from {a.Server.DisplayName}, the most it takes from it" })
+                ? Task.FromResult(new LinkStreamCheckResponse { Reason = ReasonText.Of(TranslationKeys.LinkAtMostFrom, Taking(a.Server), a.Server.DisplayName) })
                 : AskAlternateAsync(a, link, userId, download, cancellationToken)).ToList();
 
         // The first idle server takes the play, else one with strictly more room.
@@ -238,7 +239,7 @@ public sealed class LinkAccess : ILinkAccess
             }
             else
             {
-                firstRefusal = $"{primary!.DisplayName} was slow to answer";
+                firstRefusal = ReasonText.Of(TranslationKeys.LinkSlow, primary!.DisplayName);
             }
         }
 
@@ -248,14 +249,14 @@ public sealed class LinkAccess : ILinkAccess
                 "Playing the link {Path} from '{Server}' instead: {Reason}",
                 FormatUtilities.SanitizeForLog(link.LinkPath),
                 found.Server.DisplayName,
-                FormatUtilities.SanitizeForLog(firstRefusal ?? "the server it streamed from failed", 300));
+                FormatUtilities.SanitizeForLog(ReasonText.English(firstRefusal ?? ReasonText.Of(TranslationKeys.LinkServerFailed)), 300));
             return new LinkChoice(found.Route, null);
         }
 
         for (var i = 0; i < alternates.Count; i++)
         {
             var answer = await asks[i].ConfigureAwait(false);
-            _logger.LogDebug("'{Server}' cannot stand in for the link {Path}: {Reason}", FormatUtilities.SanitizeForLog(alternates[i].Server.DisplayName), FormatUtilities.SanitizeForLog(link.LinkPath), FormatUtilities.SanitizeForLog(answer.Reason, 300));
+            _logger.LogDebug("'{Server}' cannot stand in for the link {Path}: {Reason}", FormatUtilities.SanitizeForLog(alternates[i].Server.DisplayName), FormatUtilities.SanitizeForLog(link.LinkPath), FormatUtilities.SanitizeForLog(ReasonText.English(answer.Reason), 300));
             alsoTried.Add(alternates[i].Server.DisplayName);
             firstRefusal ??= answer.Reason;
         }
@@ -272,8 +273,8 @@ public sealed class LinkAccess : ILinkAccess
             firstRefusal = answer.Reason;
         }
 
-        var refusal = firstRefusal ?? "the server this link streams from failed";
-        return new LinkChoice(null, alsoTried.Count == 0 ? refusal : $"{refusal} (also tried {string.Join(", ", alsoTried)})");
+        var refusal = firstRefusal ?? ReasonText.Of(TranslationKeys.LinkServerFailed);
+        return new LinkChoice(null, alsoTried.Count == 0 ? refusal : ReasonText.Of(TranslationKeys.LinkAlsoTried, refusal, string.Join(", ", alsoTried)));
 
         bool Skipped(SourceServer server) => skip?.Contains(server.Key, StringComparer.OrdinalIgnoreCase) == true;
 
@@ -357,9 +358,9 @@ public sealed class LinkAccess : ILinkAccess
         // The link's own server is asked even when this server takes all it can from it, since its answer decides whether a holder may stand in.
         var holdersWait = holders.Count > 0 && primary is not null;
         var answers = await Task.WhenAll(tries.Select(t => Full(t.Server) && !(holdersWait && t.Path is null && ReferenceEquals(t.Server, primary))
-            ? Task.FromResult(new LinkStreamCheckResponse { Reason = $"this server is already streaming {Taking(t.Server)} link(s) from {t.Server.DisplayName}, the most it takes from it" })
+            ? Task.FromResult(new LinkStreamCheckResponse { Reason = ReasonText.Of(TranslationKeys.LinkAtMostFrom, Taking(t.Server), t.Server.DisplayName) })
             : _health.IsDown(t.Server.Key)
-                ? Task.FromResult(new LinkStreamCheckResponse { Reason = $"{t.Server.DisplayName} could not be reached" })
+                ? Task.FromResult(new LinkStreamCheckResponse { Reason = ReasonText.Of(TranslationKeys.LinkUnreachable, t.Server.DisplayName) })
                 : t.Path is null
                     ? AskAsync(t.Server, link.LinkId, null, userId, download, cancellationToken)
                     : AskAlternateAsync(new LinkAlternate(t.Server, t.Path), link, userId, download, cancellationToken))).ConfigureAwait(false);
@@ -405,10 +406,10 @@ public sealed class LinkAccess : ILinkAccess
             answers[0] = answer;
         }
 
-        var refusal = primary is null ? "the server this link streams from is no longer set up here" : null;
-        refusal ??= answers.Select(a => a.Reason).FirstOrDefault(r => !string.IsNullOrEmpty(r)) ?? "the server this link streams from failed";
+        var refusal = primary is null ? ReasonText.Of(TranslationKeys.LinkServerGone) : null;
+        refusal ??= answers.Select(a => a.Reason).FirstOrDefault(r => !string.IsNullOrEmpty(r)) ?? ReasonText.Of(TranslationKeys.LinkServerFailed);
         var others = tries.Where(t => t.Path is not null).Select(t => t.Server.DisplayName).ToList();
-        return new LinkChoice(null, others.Count == 0 ? refusal : $"{refusal} (also tried {string.Join(", ", others)})");
+        return new LinkChoice(null, others.Count == 0 ? refusal : ReasonText.Of(TranslationKeys.LinkAlsoTried, refusal, string.Join(", ", others)));
 
         int Taking(SourceServer server) => Grants?.Streaming(server.Key, link.LinkId, userId) ?? 0;
 
@@ -429,12 +430,12 @@ public sealed class LinkAccess : ILinkAccess
         var answer = await AskAsync(alternate.Server, string.Empty, alternate.SourcePath, userId, download, cancellationToken).ConfigureAwait(false);
         if (answer.Allowed && string.IsNullOrEmpty(answer.ItemId))
         {
-            return new LinkStreamCheckResponse { Reason = "it did not say which item holds the file" };
+            return new LinkStreamCheckResponse { Reason = ReasonText.Of(TranslationKeys.LinkNoItemNamed) };
         }
 
         if (answer.Allowed && link.Size > 0 && answer.Size != link.Size)
         {
-            return new LinkStreamCheckResponse { Reason = answer.Size > 0 ? "its copy of the file is a different size" : "it did not say how large its copy of the file is" };
+            return new LinkStreamCheckResponse { Reason = answer.Size > 0 ? ReasonText.Of(TranslationKeys.LinkCopyOtherSize) : ReasonText.Of(TranslationKeys.LinkCopyNoSize) };
         }
 
         return answer;
@@ -464,12 +465,12 @@ public sealed class LinkAccess : ILinkAccess
             // A source that did not check download permission cannot allow a download.
             if (download && answer.Allowed && !answer.DownloadAllowed)
             {
-                return new LinkStreamCheckResponse { Reason = $"{server.DisplayName} needs a newer Zooid to allow downloads" };
+                return new LinkStreamCheckResponse { Reason = ReasonText.Of(TranslationKeys.LinkNeedsNewerForDownload, server.DisplayName) };
             }
 
             if (!answer.Allowed)
             {
-                answer.Reason = FormatUtilities.SanitizeForLog(answer.Reason ?? "the source refused", 300);
+                answer.Reason = ReasonText.Clean(answer.Reason ?? ReasonText.Of(TranslationKeys.LinkSourceRefused), 300);
             }
 
             return answer;
@@ -478,7 +479,7 @@ public sealed class LinkAccess : ILinkAccess
         {
             _health.Failed(server.Key);
             _logger.LogWarning(ex, "Could not ask '{Server}' whether a link may play", server.DisplayName);
-            return new LinkStreamCheckResponse { Reason = $"{server.DisplayName} could not be reached" };
+            return new LinkStreamCheckResponse { Reason = ReasonText.Of(TranslationKeys.LinkUnreachable, server.DisplayName) };
         }
     }
 }

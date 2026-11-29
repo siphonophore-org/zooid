@@ -16,6 +16,7 @@ using MediaBrowser.Controller.Session;
 using MediaBrowser.Model.Session;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Services.Links;
 
@@ -78,24 +79,24 @@ public sealed class LinkPlaybackSessions
     /// <param name="report">The playback report to apply.</param>
     /// <param name="remoteEndPoint">The reporting server's address, shown on the session.</param>
     /// <param name="peerVersion">The reporting server's Zooid version, shown on the session. This server's own shows when it sends none.</param>
-    /// <returns>Null when applied, otherwise why the report is refused.</returns>
+    /// <returns>Null when applied, otherwise why the report is refused, as kept text.</returns>
     public async Task<string?> ApplyAsync(SourceServer peer, PeerPlaybackReport report, string remoteEndPoint, string? peerVersion = null)
     {
         ArgumentNullException.ThrowIfNull(peer);
         ArgumentNullException.ThrowIfNull(report);
         if (!peer.OffersLinks)
         {
-            return $"linking is not allowed for {peer.DisplayName} here";
+            return ReasonText.Of(TranslationKeys.LinkNotAllowedFor, peer.DisplayName);
         }
 
         if (!Guid.TryParse(report.ItemId, out var itemId) || _libraryManager.GetItemById(itemId) is not { } item || !_catalog.IsOffered(peer, item.Id))
         {
-            return "no such item here";
+            return ReasonText.Of(TranslationKeys.LinkNoSuchItem);
         }
 
         if (string.IsNullOrWhiteSpace(report.SessionKey))
         {
-            return "the report names no session";
+            return ReasonText.Of(TranslationKeys.LinkReportNoSession);
         }
 
         // With no Plays as user there is nobody to show the session under.
@@ -106,13 +107,13 @@ public sealed class LinkPlaybackSessions
 
         if (_userManager.GetUserById(userId) is not { } user)
         {
-            return "the Plays as user for that server is missing here";
+            return ReasonText.Of(TranslationKeys.LinkPlaysAsMissing);
         }
 
         // A report may only move played state the Plays as user could reach here.
         if (!item.IsVisible(user))
         {
-            return "the Plays as user cannot see that item here";
+            return ReasonText.Of(TranslationKeys.LinkPlaysAsCannotSee);
         }
 
         var session = await _sessionManager.LogSessionActivity(
@@ -191,7 +192,7 @@ public sealed class LinkPlaybackSessions
 
                 break;
             default:
-                return "unknown playback event";
+                return ReasonText.Of(TranslationKeys.LinkUnknownEvent);
         }
 
         return null;

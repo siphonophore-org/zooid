@@ -5,6 +5,7 @@ using Jellyfin.Plugin.Zooid.Services.Queue;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Queue;
 
@@ -141,7 +142,7 @@ public sealed class HintTriageTests : IDisposable
 
         var assessment = Assess(hint);
 
-        Assert.Equal((HintCode.Invalid, "a hint's origin must be the connection that signed it"), (assessment.Code, assessment.Reason));
+        Assert.Equal((HintCode.Invalid, "A hint's origin must be the connection that signed it."), (assessment.Code, ReasonText.English(assessment.Reason)));
     }
 
     /// <summary>

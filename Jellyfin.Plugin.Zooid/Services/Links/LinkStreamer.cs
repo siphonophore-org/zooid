@@ -18,6 +18,7 @@ using MediaBrowser.Model.Net;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Services.Links;
 
@@ -317,7 +318,7 @@ public sealed class LinkStreamer
             && to == window.End
             && (window.Total is null || range.Length is null || range.Length == window.Total);
 
-    /// <summary>Reads the start of a refusal's text, up to <see cref="MaxReasonBytes"/>.</summary>
+    /// <summary>Reads the start of a refusal's text, up to <see cref="MaxReasonBytes"/>, in US English for the server log.</summary>
     private static async Task<string> ReadReasonAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
         var buffer = new byte[MaxReasonBytes];
@@ -327,7 +328,7 @@ public sealed class LinkStreamer
             await using (stream.ConfigureAwait(false))
             {
                 var read = await stream.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
-                return Encoding.UTF8.GetString(buffer, 0, read);
+                return ReasonText.English(ReasonText.FromBody(Encoding.UTF8.GetString(buffer, 0, read), MaxReasonBytes));
             }
         }
         catch (Exception ex) when (ex is IOException or HttpRequestException)

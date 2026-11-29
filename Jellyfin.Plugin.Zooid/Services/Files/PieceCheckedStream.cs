@@ -3,6 +3,8 @@ using System.Buffers;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.Zooid.Utilities;
+using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Services.Files;
 
@@ -142,7 +144,7 @@ public sealed class PieceCheckedStream : Stream
     {
         if (_index >= _pieces.Count)
         {
-            throw new IOException("The server sent more than the file holds.");
+            throw new ReasonIOException(TranslationKeys.PiecesTooMuch);
         }
 
         return _pieces.LengthOf(_index);
@@ -153,7 +155,7 @@ public sealed class PieceCheckedStream : Stream
     {
         if (read < length)
         {
-            throw new IOException($"The server stopped partway through piece {_index}.");
+            throw new ReasonIOException(TranslationKeys.PiecesStopped, null, _index);
         }
 
         if (!_pieces.Matches(_index, _piece.AsSpan(0, length)))

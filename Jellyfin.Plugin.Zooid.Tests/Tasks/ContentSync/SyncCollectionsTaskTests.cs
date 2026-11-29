@@ -230,7 +230,7 @@ public sealed class SyncCollectionsTaskTests
     /// <summary>
     /// A server that answers the connection test with an error is skipped, its collections count as handled, and nothing changes here.
     /// True: a source being down leaves every mirror as it is and the bar still finishes.
-    /// False: an unreachable source empties its mirrors, or the step fails Sync Content.
+    /// False: an unreachable source empties its mirrors, or the step fails Sync content.
     /// </summary>
     [Fact]
     public async Task ExecuteAsync_ServerAnswersWithError_SkipsItAndChangesNothing()
@@ -329,7 +329,7 @@ public sealed class SyncCollectionsTaskTests
 
     /// <summary>
     /// A cancelled token stops the step before any server is asked.
-    /// True: stopping Sync Content ends this step as cancelled.
+    /// True: stopping Sync content ends this step as cancelled.
     /// False: a stopped task goes on creating collections.
     /// </summary>
     [Fact]
@@ -348,7 +348,7 @@ public sealed class SyncCollectionsTaskTests
 
     /// <summary>
     /// The step is hidden, has no schedule of its own, and keeps its stored key.
-    /// True: it runs only as the last step of Sync Content.
+    /// True: it runs only as the last step of Sync content.
     /// False: it also runs on a timer of its own, beside the scan that feeds it.
     /// </summary>
     [Fact]
@@ -377,7 +377,7 @@ public sealed class SyncCollectionsTaskTests
     /// <summary>
     /// Each missing dependency is refused by name.
     /// True: a wiring mistake fails when the step is built.
-    /// False: the step fails part way through a Sync Content run.
+    /// False: the step fails part way through a Sync content run.
     /// </summary>
     [Theory]
     [InlineData("logger")]

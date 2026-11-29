@@ -126,16 +126,16 @@ public class RefreshPeopleSyncTableTask : RefreshSyncTaskBase<PeopleSyncItem, Pe
         => record?.ServerKey is { } key && _versionedServers.Contains(key);
 
     /// <inheritdoc />
-    public override string Name => "Scan People";
+    public override string Name => ServerWording.Get(TranslationKeys.TaskScanPeople);
 
     /// <inheritdoc />
     public override string Key => "ZooidRefreshPeopleTable";
 
     /// <inheritdoc />
-    public override string Description => "Scans source persons, matches against local persons, and stores snapshots in the people sync table.";
+    public override string Description => ServerWording.Get(TranslationKeys.TaskScanPeopleDescription);
 
     /// <inheritdoc />
-    public override string Category => "People Sync";
+    public override string Category => ServerWording.Get(TranslationKeys.LabelPeopleSync);
 
     /// <inheritdoc />
     protected override string ModuleMutexKey => "People";
@@ -204,8 +204,7 @@ public class RefreshPeopleSyncTableTask : RefreshSyncTaskBase<PeopleSyncItem, Pe
             // Jellyfin empties the people table during a rescan, so this is not a removal.
             if (Manager.Count() > 0)
             {
-                MarkSourceUnavailable(
-                    "no Person items found on this server while tracking rows exist, local catalog is likely mid rescan, so pruning is skipped");
+                MarkSourceUnavailable(ReasonText.Of(TranslationKeys.RunNoPeopleHere));
             }
 
             return Array.Empty<PersonWork>();
@@ -219,7 +218,7 @@ public class RefreshPeopleSyncTableTask : RefreshSyncTaskBase<PeopleSyncItem, Pe
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             // A source error skips the prune, so persons that still exist are kept.
-            MarkSourceUnavailable($"server '{source.Name}' unavailable bulk-fetching persons");
+            MarkSourceUnavailable(ReasonText.Of(TranslationKeys.RunPeopleUnread, source.Name));
             Logger.LogWarning(ex, "Failed to bulk-fetch persons from {Server}. Skipping prune this run", source.Name);
             return Array.Empty<PersonWork>();
         }
@@ -227,8 +226,7 @@ public class RefreshPeopleSyncTableTask : RefreshSyncTaskBase<PeopleSyncItem, Pe
         if (sourcePersons.Count == 0)
         {
             // An overlapping server always has persons, so an empty list is no answer.
-            MarkSourceUnavailable(
-                $"server '{source.Name}' returned 0 persons while {_localPersonsByName.Count} exist locally, treating as an unreliable answer");
+            MarkSourceUnavailable(ReasonText.Of(TranslationKeys.RunNoPeopleThere, source.Name, _localPersonsByName.Count));
             return Array.Empty<PersonWork>();
         }
 

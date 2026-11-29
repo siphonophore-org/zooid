@@ -1,5 +1,6 @@
 using Jellyfin.Plugin.Zooid.Services.Queue;
 using Xunit;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Queue;
 
@@ -39,11 +40,11 @@ public class HintDeliveryTests
     [Fact]
     public void PauseReason_NamesTheFix()
     {
-        Assert.Contains("connection is accepted", HintDelivery.PauseReason(403, ""), System.StringComparison.Ordinal);
-        Assert.Contains("The connection is turned off", HintDelivery.PauseReason(403, "{\"Message\":\"The connection is turned off\"}"), System.StringComparison.Ordinal);
-        Assert.Contains("not installed", HintDelivery.PauseReason(404, ""), System.StringComparison.Ordinal);
-        Assert.Contains("direction or types", HintDelivery.PauseReason(409, "server x is disabled"), System.StringComparison.Ordinal);
-        Assert.Contains("server x is disabled", HintDelivery.PauseReason(409, "server x is disabled"), System.StringComparison.Ordinal);
+        Assert.Contains("connection is accepted", ReasonText.English(HintDelivery.PauseReason(403, "")), System.StringComparison.Ordinal);
+        Assert.Contains("The connection is turned off", ReasonText.English(HintDelivery.PauseReason(403, "{\"Message\":\"The connection is turned off\"}")), System.StringComparison.Ordinal);
+        Assert.Contains("not installed", ReasonText.English(HintDelivery.PauseReason(404, "")), System.StringComparison.Ordinal);
+        Assert.Contains("direction or types", ReasonText.English(HintDelivery.PauseReason(409, "server x is disabled")), System.StringComparison.Ordinal);
+        Assert.Contains("server x is disabled", ReasonText.English(HintDelivery.PauseReason(409, "server x is disabled")), System.StringComparison.Ordinal);
     }
 
     /// <summary>

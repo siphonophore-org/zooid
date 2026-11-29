@@ -7,6 +7,7 @@ using Siphonophore.Stolon;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Plugins;
 using Microsoft.Extensions.DependencyInjection;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid;
 
@@ -16,9 +17,6 @@ namespace Jellyfin.Plugin.Zooid;
 /// </summary>
 public class PluginServiceRegistrator : IPluginServiceRegistrator
 {
-    /// <summary>What a refused redirect tells the administrator to do.</summary>
-    private const string RedirectAdvice = "Set the server URL to the address it redirects to.";
-
     /// <inheritdoc />
     public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
     {
@@ -64,7 +62,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
                 ConnectCallback = Utilities.ConfigurationUtilities.ConnectPrivateAllowedAsync
             })
             .AddHttpMessageHandler(() => new Siphonophore.Stolon.StolonRetryHandler())
-            .AddHttpMessageHandler(() => new RedirectRefusingHandler(RedirectAdvice))
+            .AddHttpMessageHandler(() => new RedirectRefusingHandler(ServerWording.Get(TranslationKeys.AdviceRedirect)))
             .AddHttpMessageHandler(sp => new Services.Connections.ZooidSigningHandler(() => sp.GetRequiredService<Services.Connections.RequestSigner>()))
             .SetHandlerLifetime(TimeSpan.FromMinutes(5));
 
@@ -80,7 +78,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
                 ConnectCallback = Utilities.ConfigurationUtilities.ConnectPublicOnlyAsync
             })
             .AddHttpMessageHandler(() => new Siphonophore.Stolon.StolonRetryHandler())
-            .AddHttpMessageHandler(() => new RedirectRefusingHandler(RedirectAdvice))
+            .AddHttpMessageHandler(() => new RedirectRefusingHandler(ServerWording.Get(TranslationKeys.AdviceRedirect)))
             .AddHttpMessageHandler(sp => new Services.Connections.ZooidSigningHandler(() => sp.GetRequiredService<Services.Connections.RequestSigner>()))
             .SetHandlerLifetime(TimeSpan.FromMinutes(5));
     }

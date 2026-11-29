@@ -77,16 +77,16 @@ public class SyncMissingPeopleTask : SyncQueueTaskBase<PeopleSyncItem, string>
     }
 
     /// <inheritdoc />
-    public override string Name => "Sync People";
+    public override string Name => ServerWording.Get(TranslationKeys.TaskSyncPeople);
 
     /// <inheritdoc />
     public override string Key => "ZooidMissingPeople";
 
     /// <inheritdoc />
-    public override string Description => "Applies queued people sync changes (metadata, images) to local person entities.";
+    public override string Description => ServerWording.Get(TranslationKeys.TaskSyncPeopleDescription);
 
     /// <inheritdoc />
-    public override string Category => "People Sync";
+    public override string Category => ServerWording.Get(TranslationKeys.LabelPeopleSync);
 
     /// <inheritdoc />
     protected override string ModuleMutexKey => "People";
@@ -119,7 +119,7 @@ public class SyncMissingPeopleTask : SyncQueueTaskBase<PeopleSyncItem, string>
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 Logger.LogDebug(ex, "Metadata apply threw for {PersonName}", FormatUtilities.SanitizeForLog(record.PersonName));
-                failures.Add($"Metadata: apply threw, {ex.Message}");
+                failures.Add(ReasonText.Of(TranslationKeys.ApplyPartFailed, ReasonText.Of(TranslationKeys.LabelMetadata), ReasonText.Of(ex)));
             }
         }
 
@@ -133,7 +133,7 @@ public class SyncMissingPeopleTask : SyncQueueTaskBase<PeopleSyncItem, string>
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 Logger.LogDebug(ex, "UpdateToRepositoryAsync threw for {PersonName}", FormatUtilities.SanitizeForLog(record.PersonName));
-                failures.Add($"Persist: UpdateToRepositoryAsync threw, {ex.Message}");
+                failures.Add(ReasonText.Of(TranslationKeys.ApplySaveFailed, ReasonText.Of(ex)));
             }
         }
 
@@ -141,11 +141,11 @@ public class SyncMissingPeopleTask : SyncQueueTaskBase<PeopleSyncItem, string>
         {
             if (!Guid.TryParse(record.SourcePersonId, out var sourceGuid))
             {
-                failures.Add($"Images: invalid source person ID {record.SourcePersonId}");
+                failures.Add(ReasonText.Of(TranslationKeys.ApplySourceIdInvalid, record.SourcePersonId));
             }
             else if (SourceFor(record) is not { } imageSource)
             {
-                failures.Add("Images: source server is not available this run");
+                failures.Add(ReasonText.Of(TranslationKeys.ApplySourceUnavailable));
             }
             else
             {
@@ -156,14 +156,14 @@ public class SyncMissingPeopleTask : SyncQueueTaskBase<PeopleSyncItem, string>
                 catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                 {
                     Logger.LogDebug(ex, "Images apply threw for {PersonName}", FormatUtilities.SanitizeForLog(record.PersonName));
-                    failures.Add($"Images: apply threw, {ex.Message}");
+                    failures.Add(ReasonText.Of(TranslationKeys.ApplyPartFailed, ReasonText.Of(TranslationKeys.Images), ReasonText.Of(ex)));
                 }
             }
         }
 
         if (failures.Count > 0)
         {
-            throw new InvalidOperationException(string.Join("; ", failures));
+            throw ReasonException.FromReason(ReasonText.Join(failures));
         }
     }
 
@@ -189,7 +189,7 @@ public class SyncMissingPeopleTask : SyncQueueTaskBase<PeopleSyncItem, string>
         var (localPersonId, _) = ResolveLocalPerson(record);
 
         var freshPerson = _libraryManager.GetItemById(localPersonId)
-            ?? throw new InvalidOperationException("Verify: person entity disappeared after apply");
+            ?? throw new ReasonException(TranslationKeys.ApplyPersonGoneAfter);
 
         var failures = new List<string>();
         var synced = new List<string>();
@@ -205,8 +205,8 @@ public class SyncMissingPeopleTask : SyncQueueTaskBase<PeopleSyncItem, string>
             }
             else
             {
-                failures.Add($"Metadata: {reason}");
-                Logger.LogDebug("Apply Metadata failed verification for person {PersonName}: {Reason}", FormatUtilities.SanitizeForLog(record.PersonName), FormatUtilities.SanitizeForLog(reason, 300));
+                failures.Add(ReasonText.Of(TranslationKeys.ApplyVerifyFailed, ReasonText.Of(TranslationKeys.LabelMetadata), reason));
+                Logger.LogDebug("Apply Metadata failed verification for person {PersonName}: {Reason}", FormatUtilities.SanitizeForLog(record.PersonName), FormatUtilities.SanitizeForLog(ReasonText.English(reason), 300));
             }
         }
 
@@ -221,14 +221,14 @@ public class SyncMissingPeopleTask : SyncQueueTaskBase<PeopleSyncItem, string>
             }
             else
             {
-                failures.Add($"Images: {reason}");
-                Logger.LogDebug("Apply Images failed verification for person {PersonName}: {Reason}", FormatUtilities.SanitizeForLog(record.PersonName), FormatUtilities.SanitizeForLog(reason, 300));
+                failures.Add(ReasonText.Of(TranslationKeys.ApplyVerifyFailed, ReasonText.Of(TranslationKeys.Images), reason));
+                Logger.LogDebug("Apply Images failed verification for person {PersonName}: {Reason}", FormatUtilities.SanitizeForLog(record.PersonName), FormatUtilities.SanitizeForLog(ReasonText.English(reason), 300));
             }
         }
 
         if (failures.Count > 0)
         {
-            throw new InvalidOperationException(string.Join("; ", failures));
+            throw ReasonException.FromReason(ReasonText.Join(failures));
         }
 
         if (synced.Count > 0)
@@ -274,7 +274,7 @@ public class SyncMissingPeopleTask : SyncQueueTaskBase<PeopleSyncItem, string>
 
         if (string.IsNullOrEmpty(record.PersonName))
         {
-            throw new InvalidOperationException("Local person not found: the row has no person name");
+            throw new ReasonException(TranslationKeys.ApplyRowNoPersonName);
         }
 
         var found = _libraryManager.GetItemList(new InternalItemsQuery
@@ -285,7 +285,7 @@ public class SyncMissingPeopleTask : SyncQueueTaskBase<PeopleSyncItem, string>
         });
         if (found is not { Count: > 0 } || !string.Equals(found[0].Name, record.PersonName, StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidOperationException($"Local person not found: {record.PersonName}");
+            throw new ReasonException(TranslationKeys.ApplyNoLocalPerson, record.PersonName);
         }
 
         return (found[0].Id, found[0]);
@@ -320,7 +320,7 @@ public class SyncMissingPeopleTask : SyncQueueTaskBase<PeopleSyncItem, string>
         }
 
         var metadata = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(item.Metadata.Source)
-            ?? throw new InvalidOperationException("Person metadata source blob deserialized to null");
+            ?? throw new ReasonException(TranslationKeys.ApplySourceUnread, ReasonText.Of(TranslationKeys.LabelMetadata));
 
         var hasChanges = false;
 

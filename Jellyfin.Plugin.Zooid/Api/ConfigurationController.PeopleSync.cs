@@ -10,6 +10,7 @@ using Siphonophore.Stolon;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Api;
 
@@ -64,7 +65,7 @@ public partial class ConfigurationController
             }
         }
 
-        return Ok(item.ToDto(ServerUrlFor(item.ServerKey)));
+        return Ok(item.ToDto(ServerUrlFor(item.ServerKey), Language));
     }
 
     /// <summary>
@@ -98,7 +99,7 @@ public partial class ConfigurationController
         var result = manager.SearchPaginated(search, statusFilter, skip, take);
 
         return Ok(new PagedResult<PeopleSyncItemDto>(
-            result.Items.Select(i => i.ToDto(ServerUrlFor(i.ServerKey))).ToList(),
+            result.Items.Select(i => i.ToDto(ServerUrlFor(i.ServerKey), Language)).ToList(),
             result.TotalCount,
             skip,
             take));

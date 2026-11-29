@@ -16,6 +16,7 @@ using Jellyfin.Sdk.Generated.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Services.Queue;
 
@@ -131,7 +132,7 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
             return false;
         }
 
-        Remember(new CompletedHint { HintId = row.HintId, VersionTimestamp = row.VersionTimestamp, Code = HintCode.GaveUp, Reason = "dismissed on the receiving server" });
+        Remember(new CompletedHint { HintId = row.HintId, VersionTimestamp = row.VersionTimestamp, Code = HintCode.GaveUp, Reason = ReasonText.Of(TranslationKeys.HintDismissedThere) });
         return true;
     }
 
@@ -281,7 +282,7 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
                         continue;
                     }
 
-                    _inbound.Defer(row, DateTime.UtcNow + HintProtocol.NextDelay(row.Attempts + 1), $"server {row.OriginServerId} is not configured as a Pull or Sync server here, so its change cannot be pulled");
+                    _inbound.Defer(row, DateTime.UtcNow + HintProtocol.NextDelay(row.Attempts + 1), ReasonText.Of(TranslationKeys.HintOriginNotPulled, row.OriginServerId));
                     continue;
                 }
 
@@ -294,7 +295,7 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
                         continue;
                     }
 
-                    _inbound.Defer(row, DateTime.UtcNow + HintProtocol.NextDelay(row.Attempts + 1), $"server '{origin.DisplayName}' has an invalid URL: {clientError}");
+                    _inbound.Defer(row, DateTime.UtcNow + HintProtocol.NextDelay(row.Attempts + 1), ReasonText.Of(TranslationKeys.HintOriginBadUrl, origin.DisplayName, clientError));
                     continue;
                 }
 
@@ -420,13 +421,13 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
         }
         catch (Tasks.Common.ModuleBusyException ex)
         {
-            _inbound.Postpone(row, DateTime.UtcNow + TimeSpan.FromMinutes(1), ex.Message);
+            _inbound.Postpone(row, DateTime.UtcNow + TimeSpan.FromMinutes(1), ReasonText.Of(ex));
             _logger.LogDebug(ex, "Hint {Hint} from '{Origin}' waits", FormatUtilities.SanitizeForLog(row.HintId), FormatUtilities.SanitizeForLog(origin.DisplayName));
             return null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            return HintApplyResult.RetryLater(ex.Message);
+            return HintApplyResult.RetryLater(ReasonText.Of(ex));
         }
     }
 
@@ -438,7 +439,7 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
     {
         if (result.Outcome == HintApplyOutcome.Retry && row.Attempts + 1 >= HintProtocol.MaxInboundAttempts)
         {
-            result = HintApplyResult.Dropped(HintCode.GaveUp, $"{row.Attempts + 1} attempts failed, the last with {result.Reason ?? "no reason given"}");
+            result = HintApplyResult.Dropped(HintCode.GaveUp, ReasonText.Of(TranslationKeys.HintGaveUpAfter, row.Attempts + 1, result.Reason ?? ReasonText.Of(TranslationKeys.ReasonNoDetail)));
         }
 
         if (result.Outcome == HintApplyOutcome.Parked)
@@ -446,7 +447,7 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
             var until = row.ReceivedAt + HintProtocol.ParkWindow;
             if (DateTime.UtcNow < until && result.ParkKey is not null)
             {
-                _inbound.Park(row, result.ParkKey, until, result.Reason ?? "waiting for the local item");
+                _inbound.Park(row, result.ParkKey, until, result.Reason ?? ReasonText.Of(TranslationKeys.HintNoLocalItemYet));
                 if (_triage.Present(result.ParkKey, row.Kind == HintKind.People ? row.Key : null))
                 {
                     WakeParked(result.ParkKey);
@@ -461,25 +462,25 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
 
             _logger.LogDebug("Hint {Hint} from '{Origin}' dropped: its item never arrived", FormatUtilities.SanitizeForLog(row.HintId), FormatUtilities.SanitizeForLog(origin.DisplayName));
             neverArrived[origin.Key] = (origin, neverArrived.GetValueOrDefault(origin.Key).Count + 1);
-            return HintApplyResult.Dropped(HintCode.NoLocalItem, "the item never arrived");
+            return HintApplyResult.Dropped(HintCode.NoLocalItem, ReasonText.Of(TranslationKeys.HintNeverArrived));
         }
 
         switch (result.Outcome)
         {
             case HintApplyOutcome.Retry:
-                _inbound.Defer(row, DateTime.UtcNow + HintProtocol.NextDelay(row.Attempts + 1), result.Reason ?? "failed");
-                _logger.LogDebug("Hint {Hint} from '{Origin}' will be retried: {Reason}", FormatUtilities.SanitizeForLog(row.HintId), FormatUtilities.SanitizeForLog(origin.DisplayName), FormatUtilities.SanitizeForLog(result.Reason, 300));
+                _inbound.Defer(row, DateTime.UtcNow + HintProtocol.NextDelay(row.Attempts + 1), result.Reason ?? ReasonText.Of(TranslationKeys.HintApplyFailed));
+                _logger.LogDebug("Hint {Hint} from '{Origin}' will be retried: {Reason}", FormatUtilities.SanitizeForLog(row.HintId), FormatUtilities.SanitizeForLog(origin.DisplayName), FormatUtilities.SanitizeForLog(ReasonText.English(result.Reason), 300));
                 await _activity.RetryingAsync(row, origin.DisplayName, result.Reason).ConfigureAwait(false);
                 return null;
 
             case HintApplyOutcome.Dropped:
                 if (result.Code == HintCode.GaveUp)
                 {
-                    _logger.LogWarning("Gave up on hint {Hint} from '{Origin}': {Reason}", FormatUtilities.SanitizeForLog(row.HintId), FormatUtilities.SanitizeForLog(origin.DisplayName), FormatUtilities.SanitizeForLog(result.Reason, 300));
+                    _logger.LogWarning("Gave up on hint {Hint} from '{Origin}': {Reason}", FormatUtilities.SanitizeForLog(row.HintId), FormatUtilities.SanitizeForLog(origin.DisplayName), FormatUtilities.SanitizeForLog(ReasonText.English(result.Reason), 300));
                 }
                 else
                 {
-                    _logger.LogDebug("Hint {Hint} from '{Origin}' dropped as {Code}: {Reason}", FormatUtilities.SanitizeForLog(row.HintId), FormatUtilities.SanitizeForLog(origin.DisplayName), result.Code, FormatUtilities.SanitizeForLog(result.Reason, 300));
+                    _logger.LogDebug("Hint {Hint} from '{Origin}' dropped as {Code}: {Reason}", FormatUtilities.SanitizeForLog(row.HintId), FormatUtilities.SanitizeForLog(origin.DisplayName), result.Code, FormatUtilities.SanitizeForLog(ReasonText.English(result.Reason), 300));
                 }
 
                 if (row.Attempts > 0)
@@ -562,7 +563,7 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
             HintKind.Metadata => await _items.ApplyMetadataAsync(row, origin, client, cancellationToken, prefetched).ConfigureAwait(false),
             HintKind.People => await _items.ApplyPeopleAsync(row, origin, client, cancellationToken).ConfigureAwait(false),
             HintKind.Content => await _content.ApplyAsync(row, origin, client, cancellationToken).ConfigureAwait(false),
-            _ => HintApplyResult.Dropped(HintCode.Unsupported, $"this server does not apply {row.Kind} hints")
+            _ => HintApplyResult.Dropped(HintCode.Unsupported, ReasonText.Of(TranslationKeys.HintKindNotApplied, HintText.Kind(row.Kind)))
         };
     }
 

@@ -5,6 +5,7 @@ using Jellyfin.Plugin.Zooid.Models.Common;
 using Jellyfin.Plugin.Zooid.Models.Common.Comparators;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.MetadataSync;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Models.Extensions;
 
@@ -18,12 +19,14 @@ public static class MetadataSyncItemExtensions
     /// <param name="libraryMappings">The library mappings, used to resolve library names.</param>
     /// <param name="sourceServerUrl">The source's URL the browser loads images and links from.</param>
     /// <param name="includeBlobs">Whether to include the large JSON blobs, which list views leave out.</param>
+    /// <param name="language">The language the row's reason is read in, or null for US English.</param>
     /// <returns>The row as the dashboard reads it.</returns>
     public static MetadataSyncItemDto ToDto(
         this MetadataSyncItem item,
         List<LibraryMapping>? libraryMappings,
         string? sourceServerUrl,
-        bool includeBlobs = true)
+        bool includeBlobs = true,
+        string? language = null)
     {
         ArgumentNullException.ThrowIfNull(item);
 
@@ -75,7 +78,7 @@ public static class MetadataSyncItemExtensions
             Status = item.Status.ToString(),
             StatusDate = item.StatusDate,
             LastSyncTime = item.LastSyncTime,
-            ErrorMessage = item.Reason
+            ErrorMessage = ReasonText.Read(item.Reason, language)
         };
     }
 }

@@ -7,6 +7,8 @@ using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Services;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Microsoft.Extensions.DependencyInjection;
+using Jellyfin.Plugin.Zooid.Utilities;
+using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Services.Connections;
 
@@ -49,7 +51,7 @@ public sealed class PeerCaller
         ArgumentNullException.ThrowIfNull(method);
         ArgumentException.ThrowIfNullOrEmpty(path);
         var keys = ConfigConnectionDirectory.KeysOf(server)
-            ?? throw new InvalidOperationException("The server is not connected.");
+            ?? throw new ReasonException(TranslationKeys.ErrorNotConnected);
         HttpRequestException? last = null;
         foreach (var (url, allowPrivate) in _urls.Order(server))
         {
@@ -77,13 +79,13 @@ public sealed class PeerCaller
                 _urls.Failed(url);
                 if (!UrlChooser.MayMoveOn(method, connected: true, idempotent))
                 {
-                    throw new HttpRequestException("The server did not answer in time.", ex);
+                    throw new ReasonHttpException(TranslationKeys.ErrorNoAnswerInTime, ex);
                 }
 
-                last = new HttpRequestException("The server did not answer in time.", ex);
+                last = new ReasonHttpException(TranslationKeys.ErrorNoAnswerInTime, ex);
             }
         }
 
-        throw last ?? new HttpRequestException("The server has no address.");
+        throw last ?? new ReasonHttpException(TranslationKeys.ErrorServerNoAddress);
     }
 }

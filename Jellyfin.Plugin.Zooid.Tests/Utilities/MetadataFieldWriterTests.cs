@@ -57,7 +57,7 @@ public sealed class MetadataFieldWriterTests
     {
         var movie = Film();
 
-        Assert.Throws<InvalidOperationException>(() => MetadataFieldWriter.Apply(movie, "null", syncGenres: true, syncTags: true));
+        Assert.ThrowsAny<InvalidOperationException>(() => MetadataFieldWriter.Apply(movie, "null", syncGenres: true, syncTags: true));
         Assert.Throws<JsonException>(() => MetadataFieldWriter.Apply(movie, "{not json", syncGenres: true, syncTags: true));
         Assert.Equal("About it", movie.Overview);
     }

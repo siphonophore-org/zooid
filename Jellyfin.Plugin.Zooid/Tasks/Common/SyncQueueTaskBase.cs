@@ -11,6 +11,7 @@ using Jellyfin.Plugin.Zooid.Services.Database;
 using Siphonophore.Stolon;
 using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.Logging;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Tasks.Common;
 
@@ -100,12 +101,12 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : IScheduledTask, IConfig
         var server = string.IsNullOrEmpty(record.ServerKey)
             ? config.GetPullServers().FirstOrDefault()
             : config.FindServer(record.ServerKey);
-        var name = server?.DisplayName ?? (string.IsNullOrEmpty(record.ServerKey) ? "the first scan server" : record.ServerKey);
-        throw new InvalidOperationException($"Source server '{name}' is not available this run");
+        var name = server?.DisplayName ?? (string.IsNullOrEmpty(record.ServerKey) ? ReasonText.Of(TranslationKeys.RunFirstSource) : record.ServerKey);
+        throw new ReasonException(TranslationKeys.RunSourceUnavailable, name);
     }
 
     /// <summary>
-    /// The per sync type tasks run inside Sync Content and Sync Information and from the dashboard, so
+    /// The per sync type tasks run inside Sync content and Sync information and from the dashboard, so
     /// they stay registered but leave the scheduled task list.
     /// </summary>
     /// <inheritdoc />
@@ -221,7 +222,7 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : IScheduledTask, IConfig
         Sources = connected;
         if (connected.Count == 0)
         {
-            FailPreflight("no scan server is reachable or every configured key is invalid");
+            FailPreflight(ReasonText.Of(TranslationKeys.RunNoServerReachable));
             return false;
         }
 
@@ -232,10 +233,10 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : IScheduledTask, IConfig
     /// Records why the pre-flight is aborting, so the dashboard shows the real cause instead of the
     /// generic abort message. Call before returning <c>false</c> from <see cref="BeforeRunAsync"/>.
     /// </summary>
-    /// <param name="reason">The cause, in words an operator can act on.</param>
+    /// <param name="reason">The cause, in words an operator can act on, as kept text.</param>
     protected void FailPreflight(string reason)
     {
-        Logger.LogError("{Task}: {Reason}", Name, FormatUtilities.SanitizeForLog(reason, 300));
+        Logger.LogError("{Task}: {Reason}", Name, FormatUtilities.SanitizeForLog(ReasonText.English(reason), 300));
         _preflightFailureReason = reason;
     }
 
@@ -301,7 +302,7 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : IScheduledTask, IConfig
         var moduleMutex = SyncModuleMutex.ForModule(ModuleMutexKey);
         if (!await moduleMutex.WaitAsync(SyncModuleMutex.SingleRowWait, cancellationToken).ConfigureAwait(false))
         {
-            throw new ModuleBusyException($"{Name} is running");
+            throw ModuleBusyException.Running(Name);
         }
 
         try
@@ -311,7 +312,7 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : IScheduledTask, IConfig
             {
                 record.Status = SyncStatus.Errored;
                 record.StatusDate = DateTime.UtcNow;
-                record.Reason = _preflightFailureReason ?? "pre-flight failed";
+                record.Reason = _preflightFailureReason ?? ReasonText.Of(TranslationKeys.RunPreflightFailed);
                 Manager.Upsert(record);
                 return false;
             }
@@ -402,7 +403,7 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : IScheduledTask, IConfig
     }
 
     /// <summary>
-    /// Returns no triggers. The per sync type tasks run only as steps of Sync Content and Sync Information,
+    /// Returns no triggers. The per sync type tasks run only as steps of Sync content and Sync information,
     /// so a schedule of their own would run each twice as often as intended.
     /// </summary>
     /// <returns>No triggers.</returns>
@@ -488,7 +489,7 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : IScheduledTask, IConfig
         {
             // Recorded so the dashboard explains why queued rows did not drain.
             Logger.LogError("{Task}: pre-flight aborted run, see prior log entries for the specific check that failed", Name);
-            RecordRunFailure("Sync", _preflightFailureReason ?? "Pre-flight aborted (see log for cause: connection / disk space / circuit breaker)");
+            RecordRunFailure("Sync", _preflightFailureReason ?? ReasonText.Of(TranslationKeys.RunPreflightFailed));
             return;
         }
 
@@ -667,7 +668,7 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : IScheduledTask, IConfig
         // Any errored row makes the run unclean, which the dashboard shows.
         if (failures > 0)
         {
-            RecordRunFailure("Sync", $"{failures} of {Siphonophore.Stolon.ActivityText.Count(queued.Count, "item")} errored, open the table to see per-row reasons");
+            RecordRunFailure("Sync", ReasonText.Of(TranslationKeys.RunRowsErrored, failures, queued.Count));
         }
         else
         {
@@ -802,7 +803,7 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : IScheduledTask, IConfig
         OnApplyFailed(record);
         record.Status = SyncStatus.Errored;
         record.StatusDate = DateTime.UtcNow;
-        record.Reason = error.Message;
+        record.Reason = ReasonText.Of(error);
         try
         {
             Manager.Upsert(record);

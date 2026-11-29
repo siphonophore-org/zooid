@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
 using Xunit;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Connections;
 
@@ -69,7 +70,7 @@ public sealed class JoinServiceTests : IDisposable
         var outcome = await b.Joins.JoinAsync(a.Joins.MakeCode(null, acceptOnUse: true).Encode(), false, CancellationToken.None);
 
         Assert.Equal(403, outcome.Status);
-        Assert.Contains("Settings", outcome.Reason, System.StringComparison.Ordinal);
+        Assert.Contains("Settings", ReasonText.English(outcome.Reason), System.StringComparison.Ordinal);
         Assert.Null(a.Book.Find(b.ServerId));
     }
 
@@ -262,6 +263,6 @@ public sealed class JoinServiceTests : IDisposable
         await b.Joins.JoinAsync(a.Joins.MakeCode(null, true).Encode(), false, CancellationToken.None);
         _network.TamperAnswers = true;
 
-        await Assert.ThrowsAsync<System.Net.Http.HttpRequestException>(() => b.Peers.SendAsync(b.Book.Find(a.ServerId)!, System.Net.Http.HttpMethod.Post, "/Zooid/Test", new { x = 1 }, CancellationToken.None));
+        await Assert.ThrowsAnyAsync<System.Net.Http.HttpRequestException>(() => b.Peers.SendAsync(b.Book.Find(a.ServerId)!, System.Net.Http.HttpMethod.Post, "/Zooid/Test", new { x = 1 }, CancellationToken.None));
     }
 }

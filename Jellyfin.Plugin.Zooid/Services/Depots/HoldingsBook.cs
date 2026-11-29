@@ -15,7 +15,7 @@ using Siphonophore.Stolon;
 namespace Jellyfin.Plugin.Zooid.Services.Depots;
 
 /// <summary>
-/// Keeps what each connection's pool cache holds, read again every Sync Content run, so a play can find a holder of its file without asking.
+/// Keeps what each connection's pool cache holds, read again every Sync content run, so a play can find a holder of its file without asking.
 /// Each holder is told this server's connections and answers only titles from those sources. A connection that could not be asked keeps what it last answered.
 /// </summary>
 [PluginService(ServiceLifetime.Singleton)]

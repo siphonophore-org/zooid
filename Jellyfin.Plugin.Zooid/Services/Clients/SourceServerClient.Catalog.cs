@@ -6,6 +6,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Models.Catalog;
 using Jellyfin.Sdk.Generated.Models;
+using Jellyfin.Plugin.Zooid.Utilities;
+using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Services.Clients;
 
@@ -96,7 +98,7 @@ public partial class SourceServerClient
         };
         var bytes = await SendForBytesAsync(request, cancellationToken).ConfigureAwait(false);
         return JellyfinJson.Object(bytes, BaseItemDtoQueryResult.CreateFromDiscriminatorValue)
-            ?? throw new HttpRequestException("The connected server answered the catalog with nothing");
+            ?? throw new ReasonHttpException(TranslationKeys.PeerCatalogEmpty);
     }
 
     /// <summary>
@@ -119,7 +121,7 @@ public partial class SourceServerClient
         var content = await ReadCappedAsync(response, cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            throw new HttpRequestException($"The connected server answered {(int)response.StatusCode} to {request.RequestUri?.AbsolutePath}: {RefusalText(content)}", null, response.StatusCode);
+            throw new ReasonHttpException(TranslationKeys.PeerAnsweredPath, response.StatusCode, (int)response.StatusCode, request.RequestUri?.AbsolutePath, ReasonText.FromBody(RefusalText(content)));
         }
 
         return content;

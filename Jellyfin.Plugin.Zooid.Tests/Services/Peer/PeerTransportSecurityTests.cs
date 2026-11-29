@@ -70,7 +70,7 @@ public sealed class PeerTransportSecurityTests : IDisposable
 
         Assert.Equal(HintApplyOutcome.Dropped, result.Outcome);
         Assert.Contains("/media/private/secret.mkv", result.Reason, StringComparison.Ordinal);
-        Assert.Contains("not in a library mapped here", result.Reason, StringComparison.Ordinal);
+        Assert.Contains("not in a library mapped here", ReasonText.English(result.Reason), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -85,7 +85,7 @@ public sealed class PeerTransportSecurityTests : IDisposable
         var result = await handler.ApplyMetadataAsync(Hint(HintKind.Metadata, ItemId.ToString("N"), "/media/movies/claimed.mkv"), Origin(), client, CancellationToken.None, prefetched);
 
         Assert.Equal(HintApplyOutcome.Dropped, result.Outcome);
-        Assert.Contains("not in a library mapped here", result.Reason, StringComparison.Ordinal);
+        Assert.Contains("not in a library mapped here", ReasonText.English(result.Reason), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -295,7 +295,7 @@ public sealed class PeerTransportSecurityTests : IDisposable
 
         var refusal = Assert.IsType<ObjectResult>(context.Result);
         Assert.Equal(HintProtocol.VersionMismatchStatus, refusal.StatusCode);
-        Assert.Contains("protocol 0", (string)refusal.Value!, StringComparison.Ordinal);
+        Assert.Contains("protocol 0", ReasonText.English((string)refusal.Value!), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -317,7 +317,7 @@ public sealed class PeerTransportSecurityTests : IDisposable
 
         var refusal = Assert.IsType<ObjectResult>(context.Result);
         Assert.Equal(HintProtocol.VersionMismatchStatus, refusal.StatusCode);
-        Assert.Contains("protocol", (string)refusal.Value!, StringComparison.Ordinal);
+        Assert.Contains("protocol", ReasonText.English((string)refusal.Value!), StringComparison.Ordinal);
     }
 
     [Theory]

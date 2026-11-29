@@ -14,6 +14,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Siphonophore.Stolon;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Api;
 
@@ -85,7 +86,7 @@ public class ZooidDepotController : ControllerBase
 
         if (!pool.IsOnline())
         {
-            return StatusCode(StatusCodes.Status503ServiceUnavailable, "The pool cache's storage is offline.");
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, ReasonText.Of(TranslationKeys.PoolOffline));
         }
 
         // The holder cannot see the caller's connections, so the caller names them, and titles from any other source stay unsaid.
@@ -139,12 +140,12 @@ public class ZooidDepotController : ControllerBase
 
         if (string.IsNullOrEmpty(viewerId) || viewerId.Length > 256)
         {
-            return BadRequest("A viewer is required.");
+            return BadRequest(ReasonText.Of(TranslationKeys.PeerViewerRequired));
         }
 
         if (_cache.Pool() is not { } pool || !pool.IsOnline())
         {
-            return _cache.Pool() is null ? NotFound() : StatusCode(StatusCodes.Status503ServiceUnavailable, "The pool cache's storage is offline.");
+            return _cache.Pool() is null ? NotFound() : StatusCode(StatusCodes.Status503ServiceUnavailable, ReasonText.Of(TranslationKeys.PoolOffline));
         }
 
         if (pool.PathFor(fileId) is not { } path || pool.List().FirstOrDefault(e => e.FileId == fileId) is not { } entry)
@@ -161,7 +162,7 @@ public class ZooidDepotController : ControllerBase
 
         if (_allowance.Reached())
         {
-            return StatusCode(StatusCodes.Status503ServiceUnavailable, "This server has used up its Monthly data for this month.");
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, ReasonText.Of(TranslationKeys.PoolMonthlyDataUsed));
         }
 
         // A HEAD reads no bytes, so it opens no stream and does not count as a read.
@@ -170,7 +171,7 @@ public class ZooidDepotController : ControllerBase
             var handle = _sessions.TryOpen(caller.Key, viewerId, StreamIdOf(fileId), caller.LinkMaxStreams);
             if (handle is null)
             {
-                return StatusCode(StatusCodes.Status429TooManyRequests, "the holder's stream limit is reached");
+                return StatusCode(StatusCodes.Status429TooManyRequests, ReasonText.Of(TranslationKeys.PoolStreamLimitReached));
             }
 
             HttpContext.Response.RegisterForDispose(handle);

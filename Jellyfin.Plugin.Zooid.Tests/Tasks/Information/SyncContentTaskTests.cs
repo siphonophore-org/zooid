@@ -12,7 +12,7 @@ using Xunit;
 namespace Jellyfin.Plugin.Zooid.Tests.Tasks.Information;
 
 /// <summary>
-/// Sync Content runs its steps under one progress bar, never downloads after a failed scan, still runs the later steps, and ends as failed when any step failed.
+/// Sync content runs its steps under one progress bar, never downloads after a failed scan, still runs the later steps, and ends as failed when any step failed.
 /// </summary>
 public sealed class SyncContentTaskTests
 {
@@ -117,7 +117,7 @@ public sealed class SyncContentTaskTests
 
     /// <summary>
     /// The task is visible, enabled, logged, and keeps its stored key.
-    /// True: Sync Content appears in the scheduled task list under the key its schedule was saved with.
+    /// True: Sync content appears in the scheduled task list under the key its schedule was saved with.
     /// False: the one task an administrator schedules is hidden, or loses its schedule on upgrade.
     /// </summary>
     [Fact]
@@ -129,7 +129,7 @@ public sealed class SyncContentTaskTests
         Assert.True(task.IsEnabled);
         Assert.True(task.IsLogged);
         Assert.Equal("ZooidContent", task.Key);
-        Assert.Equal("Sync Content", task.Name);
+        Assert.Equal("Sync content", task.Name);
     }
 
     /// <summary>

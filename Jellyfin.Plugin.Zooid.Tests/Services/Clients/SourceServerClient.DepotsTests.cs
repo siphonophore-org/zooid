@@ -43,7 +43,7 @@ public sealed class SourceServerClientDepotsTests
     {
         using var client = new ClientStubServer().OnStatus(SourceServerClient.HoldingsPath, HttpStatusCode.ServiceUnavailable).Client();
 
-        var thrown = await Assert.ThrowsAsync<HttpRequestException>(() => client.GetHoldingsAsync());
+        var thrown = await Assert.ThrowsAnyAsync<HttpRequestException>(() => client.GetHoldingsAsync());
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, thrown.StatusCode);
     }
@@ -80,7 +80,7 @@ public sealed class SourceServerClientDepotsTests
     {
         using var client = new ClientStubServer().OnStatus(SourceServerClient.PlaysPath, HttpStatusCode.NotFound).Client();
 
-        await Assert.ThrowsAsync<HttpRequestException>(() => client.GetPlaysAsync(new[] { "a" }));
+        await Assert.ThrowsAnyAsync<HttpRequestException>(() => client.GetPlaysAsync(new[] { "a" }));
     }
 
     /// <summary>

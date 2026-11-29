@@ -15,6 +15,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Net.Http.Headers;
+using Jellyfin.Plugin.Zooid.Utilities;
+using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Api;
 
@@ -119,13 +121,13 @@ public class ZooidContentController : ControllerBase
 
         if (request?.ItemIds is null || request.ItemIds.Count > PlaysRequest.MaxItems)
         {
-            return BadRequest($"Name at most {PlaysRequest.MaxItems} items.");
+            return BadRequest(ReasonText.Of(TranslationKeys.PeerTooManyItems, PlaysRequest.MaxItems));
         }
 
         var since = time.GetUtcNow().UtcDateTime - Services.Depots.PoolTitles.Window;
         if (!_catalog.TryViewer(server, out var viewer))
         {
-            return StatusCode(StatusCodes.Status403Forbidden, "the user this server reads as is gone");
+            return StatusCode(StatusCodes.Status403Forbidden, ReasonText.Of(TranslationKeys.ReaderGone));
         }
 
         var everyone = users.GetUsers().ToList();
@@ -241,7 +243,7 @@ public class ZooidContentController : ControllerBase
 
         if (!_catalog.TryViewer(server, out var user))
         {
-            return (null, StatusCode(StatusCodes.Status403Forbidden, "the user this server reads as is gone"));
+            return (null, StatusCode(StatusCodes.Status403Forbidden, ReasonText.Of(TranslationKeys.ReaderGone)));
         }
 
         if (user is null)
@@ -254,6 +256,6 @@ public class ZooidContentController : ControllerBase
             return (null, NotFound());
         }
 
-        return user.HasPermission(PermissionKind.EnableContentDownloading) ? (item, null) : (null, StatusCode(StatusCodes.Status403Forbidden, "the user this server reads as may not download"));
+        return user.HasPermission(PermissionKind.EnableContentDownloading) ? (item, null) : (null, StatusCode(StatusCodes.Status403Forbidden, ReasonText.Of(TranslationKeys.ReaderMayNotDownload)));
     }
 }

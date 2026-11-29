@@ -14,6 +14,7 @@ using Jellyfin.Plugin.Zooid.Tests.Fakes;
 using MediaBrowser.Controller.Library;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Links;
 
@@ -58,17 +59,27 @@ public sealed class LinkVerifierTests : IDisposable
     /// False: a write error would be mistaken for a dead link, or a dead link retried for ever.
     /// </summary>
     /// <param name="status">The row's status.</param>
-    /// <param name="reason">The row's reason.</param>
+    /// <param name="reason">The row's reason: check for one the link check wrote, plain for words alone, other for another kept reason, or null.</param>
     /// <param name="expected">Whether the row is flagged.</param>
     [Theory]
-    [InlineData(SyncStatus.Errored, "Link check: the file is no longer on the source", true)]
-    [InlineData(SyncStatus.Errored, "link check: lower case", false)]
-    [InlineData(SyncStatus.Errored, "A .strm that Zooid did not write is already there", false)]
+    [InlineData(SyncStatus.Errored, "check", true)]
+    [InlineData(SyncStatus.Errored, "plain", false)]
+    [InlineData(SyncStatus.Errored, "other", false)]
     [InlineData(SyncStatus.Errored, null, false)]
-    [InlineData(SyncStatus.Synced, "Link check: stale reason", false)]
-    public void Flagged_NeedsErroredAndThePrefix(SyncStatus status, string? reason, bool expected)
+    [InlineData(SyncStatus.Synced, "check", false)]
+    public void Flagged_NeedsErroredAndTheCheckReason(SyncStatus status, string? reason, bool expected)
     {
-        var row = new SyncItem { Status = status, Reason = reason };
+        var row = new SyncItem
+        {
+            Status = status,
+            Reason = reason switch
+            {
+                "check" => LinkVerifier.CheckReason(ReasonText.Of("LinkFileGoneFromSource")),
+                "plain" => "Link check: the file is gone from the source.",
+                "other" => ReasonText.Of("LinkForeignStrm", "/media/A.strm"),
+                _ => null
+            }
+        };
 
         var flagged = LinkVerifier.Flagged(row);
 
@@ -108,7 +119,7 @@ public sealed class LinkVerifierTests : IDisposable
         var row = _store.Table.GetBySourceItemId("aaaa")!;
         Assert.Equal(new LinkVerification(1, 1, 0, 0), found);
         Assert.True(LinkVerifier.Flagged(row));
-        Assert.Equal(LinkVerifier.Prefix + "the file is no longer on the source", row.Reason);
+        Assert.Equal("Link check: The file is gone from the source.", ReasonText.English(row.Reason));
         Assert.Contains("\"Details\":false", Assert.Single(handler.Bodies), StringComparison.Ordinal);
     }
 
@@ -139,17 +150,16 @@ public sealed class LinkVerifierTests : IDisposable
     /// False: a source with a disk unmounted would lose every link to it.
     /// </summary>
     /// <param name="exists">Whether the source says the file exists.</param>
-    /// <param name="reason">The source's reason.</param>
+    /// <param name="unreadable">Whether the source says it cannot read the file.</param>
     /// <param name="expected">Whether the file is gone.</param>
     [Theory]
-    [InlineData(false, "the file is no longer on the source", true)]
-    [InlineData(false, null, true)]
-    [InlineData(false, PeerLinkDescription.Unreadable, false)]
-    [InlineData(true, null, false)]
-    public async Task GoneFromSourceAsync_OnlyWhenTheSourceSaysSo(bool exists, string? reason, bool expected)
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    public async Task GoneFromSourceAsync_OnlyWhenTheSourceSaysSo(bool exists, bool unreadable, bool expected)
     {
         var answer = new PeerLinkDescribeResponse();
-        answer.Items.Add(new PeerLinkDescription { ItemId = "AAAA", Exists = exists, Reason = reason });
+        answer.Items.Add(new PeerLinkDescription { ItemId = "AAAA", Exists = exists, Reason = unreadable ? PeerLinkDescription.Unreadable : null });
         using var handler = Answers(answer);
         using var client = Client(handler);
 

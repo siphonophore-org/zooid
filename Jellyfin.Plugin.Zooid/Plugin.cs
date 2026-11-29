@@ -6,7 +6,9 @@ using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Downloads;
 using Jellyfin.Plugin.Zooid.Services.Database;
 using Siphonophore.Stolon;
+using Jellyfin.Plugin.Zooid.Utilities;
 using MediaBrowser.Common.Configuration;
+using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Model.Plugins;
 using MediaBrowser.Model.Serialization;
 using Microsoft.Extensions.Logging;
@@ -30,14 +32,17 @@ public sealed class Plugin : PluginBase<Plugin, PluginConfiguration>
     /// </summary>
     /// <param name="applicationPaths">Gives the data and cache paths.</param>
     /// <param name="xmlSerializer">Reads and writes the settings file.</param>
+    /// <param name="serverConfig">Gives the server's display language, for the text the server writes for everyone.</param>
     /// <param name="logger">Writes log entries.</param>
     public Plugin(
         IApplicationPaths applicationPaths,
         IXmlSerializer xmlSerializer,
+        IServerConfigurationManager serverConfig,
         ILogger<Plugin> logger)
         : base(applicationPaths, xmlSerializer)
     {
         _logger = logger;
+        ServerWording.Use(serverConfig);
 
         DiskSpaceService.Logger = logger;
 

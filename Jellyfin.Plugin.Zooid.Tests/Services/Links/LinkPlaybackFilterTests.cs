@@ -93,7 +93,7 @@ public sealed class LinkPlaybackFilterTests
         var refused = Assert.IsType<ObjectResult>(context.Result);
         Assert.False(ran);
         Assert.Equal(StatusCodes.Status403Forbidden, refused.StatusCode);
-        Assert.Equal("This item streams from another server, which refused: this server could not tell who is playing", refused.Value);
+        Assert.Equal("This item streams from another server, which refused: This server could not tell who is playing.", refused.Value);
         Assert.Empty(_access.Calls);
         Assert.Null(_grants.Use("aaaa"));
     }
@@ -395,7 +395,7 @@ public sealed class LinkPlaybackFilterTests
         var ran = await Run(Filter(Streamer()), context);
 
         Assert.False(ran);
-        Assert.Equal("This item streams from another server, which refused: this server could not tell who is downloading", Assert.IsType<ObjectResult>(context.Result).Value);
+        Assert.Equal("This item streams from another server, which refused: This server could not tell who is downloading.", Assert.IsType<ObjectResult>(context.Result).Value);
         Assert.Empty(_access.Calls);
     }
 

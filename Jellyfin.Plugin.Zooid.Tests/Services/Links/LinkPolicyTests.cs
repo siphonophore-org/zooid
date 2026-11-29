@@ -13,6 +13,7 @@ using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Library;
 using Xunit;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Links;
 
@@ -101,7 +102,7 @@ public sealed class LinkPolicyTests : IDisposable
         var verdict = Policy().Check(Peer(), Guid.NewGuid(), null, probe: true);
 
         Assert.False(verdict.Allowed);
-        Assert.Equal("the file is no longer on the source", verdict.Reason);
+        Assert.Equal("The file is gone from the source.", ReasonText.English(verdict.Reason));
         Assert.Null(verdict.Item);
     }
 
@@ -122,7 +123,7 @@ public sealed class LinkPolicyTests : IDisposable
         var verdict = Policy().Check(peer, _movie.Id, Viewer, probe);
 
         Assert.False(verdict.Allowed);
-        Assert.Equal("the file is in a library the source does not offer you", verdict.Reason);
+        Assert.Equal("The file is in a library the source does not offer you.", ReasonText.English(verdict.Reason));
     }
 
     /// <summary>
@@ -156,7 +157,7 @@ public sealed class LinkPolicyTests : IDisposable
         var verdict = Policy().Check(Peer(), _movie.Id, viewer, probe: false);
 
         Assert.False(verdict.Allowed);
-        Assert.Equal("the request names no viewer", verdict.Reason);
+        Assert.Equal("The request names no viewer.", ReasonText.English(verdict.Reason));
     }
 
     /// <summary>
@@ -178,7 +179,7 @@ public sealed class LinkPolicyTests : IDisposable
         var verdict = Policy().Check(Peer(), _movie.Id, Viewer, probe);
 
         Assert.False(verdict.Allowed);
-        Assert.Equal("the account you play as on the source is missing or disabled", verdict.Reason);
+        Assert.Equal("The account you play as on the source is missing or turned off.", ReasonText.English(verdict.Reason));
     }
 
     /// <summary>
@@ -196,7 +197,7 @@ public sealed class LinkPolicyTests : IDisposable
 
         var verdict = Policy().Check(peer, _movie.Id, Viewer, probe: false);
 
-        Assert.Equal("the account you play as on the source may not play media", verdict.Reason);
+        Assert.Equal("The account you play as on the source may not play media.", ReasonText.English(verdict.Reason));
     }
 
     /// <summary>
@@ -212,7 +213,7 @@ public sealed class LinkPolicyTests : IDisposable
         var verdict = Check();
 
         Assert.False(verdict.Allowed);
-        Assert.Equal("the account you play as on the source may not play media", verdict.Reason);
+        Assert.Equal("The account you play as on the source may not play media.", ReasonText.English(verdict.Reason));
     }
 
     /// <summary>
@@ -234,7 +235,7 @@ public sealed class LinkPolicyTests : IDisposable
         var verdict = Policy().Check(Peer(), _movie.Id, Viewer, probe: false, download: download);
 
         Assert.Equal(allowed, verdict.Allowed);
-        Assert.Equal(allowed ? null : "the account you play as on the source may not download media", verdict.Reason);
+        Assert.Equal(allowed ? null : "The account you play as on the source may not download media.", ReasonText.English(verdict.Reason));
     }
 
     /// <summary>
@@ -248,7 +249,7 @@ public sealed class LinkPolicyTests : IDisposable
         var verdict = Policy().Check(Peer(), _movie.Id, null, probe: true, download: true);
 
         Assert.False(verdict.Allowed);
-        Assert.Equal("a media probe cannot download a file", verdict.Reason);
+        Assert.Equal("A media probe cannot download a file.", ReasonText.English(verdict.Reason));
     }
 
     /// <summary>
@@ -307,7 +308,7 @@ public sealed class LinkPolicyTests : IDisposable
         var verdict = Policy().Check(peer, _movie.Id, Viewer, probe: false);
 
         Assert.Equal(allowed, verdict.Allowed);
-        Assert.Equal(allowed ? null : "the file's bitrate is above the 8 Mbps the source allows your account", verdict.Reason);
+        Assert.Equal(allowed ? null : "The file's bitrate is above the 8 Mbps the source allows your account.", ReasonText.English(verdict.Reason));
     }
 
     /// <summary>
@@ -333,7 +334,7 @@ public sealed class LinkPolicyTests : IDisposable
         Assert.Equal(allowed, verdict.Allowed);
         if (!allowed)
         {
-            Assert.Contains("at once and all are in use", verdict.Reason, StringComparison.Ordinal);
+            Assert.Contains("at once and it is in use", ReasonText.English(verdict.Reason), StringComparison.Ordinal);
         }
     }
 

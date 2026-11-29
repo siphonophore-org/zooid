@@ -17,6 +17,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Api;
 
@@ -133,12 +134,12 @@ public partial class PeerController : ControllerBase
     {
         if (request is null || request.Items is null)
         {
-            return BadRequest("A request body with Items is required.");
+            return BadRequest(ReasonText.Of(TranslationKeys.PeerBodyItemsRequired));
         }
 
         if (request.Items.Count > HintProtocol.MaxHintsPerRequest)
         {
-            return BadRequest($"At most {HintProtocol.MaxHintsPerRequest} hints per request.");
+            return BadRequest(ReasonText.Of(TranslationKeys.PeerTooManyHints, HintProtocol.MaxHintsPerRequest));
         }
 
         var (origin, refusal) = Caller();
@@ -150,19 +151,19 @@ public partial class PeerController : ControllerBase
         var senderId = origin.PeerId;
         if (!origin.Pulls)
         {
-            return Conflict($"server {origin.DisplayName} is not configured on this server as a Pull or Sync server, so its changes cannot be pulled");
+            return Conflict(ReasonText.Of(TranslationKeys.PeerNotPulled, origin.DisplayName));
         }
 
         // The sender matches answers by ID, so a hint without one fails the request.
         if (request.Items.Any(h => h is null || string.IsNullOrWhiteSpace(h.HintId) || h.HintId.Length > HintTriage.MaxIdLength))
         {
-            return BadRequest($"Every hint needs a HintId of at most {HintTriage.MaxIdLength} characters.");
+            return BadRequest(ReasonText.Of(TranslationKeys.PeerHintIdTooLong, HintTriage.MaxIdLength));
         }
 
         // A full queue answers busy, so the sender waits and no row is dropped.
         if (_inbound.CountForOrigin(senderId) >= HintProtocol.MaxPendingPerPeer)
         {
-            return StatusCode(StatusCodes.Status503ServiceUnavailable, $"this server already holds {HintProtocol.MaxPendingPerPeer} hints from {origin.DisplayName}. Send again later");
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, ReasonText.Of(TranslationKeys.PeerHintsFull, HintProtocol.MaxPendingPerPeer, origin.DisplayName));
         }
 
         var response = new QueueResponse();
@@ -221,7 +222,7 @@ public partial class PeerController : ControllerBase
     {
         if (request is null || request.Items is null)
         {
-            return BadRequest("A request body with Items is required.");
+            return BadRequest(ReasonText.Of(TranslationKeys.PeerBodyItemsRequired));
         }
 
         var (peer, refusal) = Caller();
@@ -232,7 +233,7 @@ public partial class PeerController : ControllerBase
 
         if (request.Items.Count > HintProtocol.MaxHintsPerRequest || request.Items.Any(i => i is null))
         {
-            return BadRequest($"At most {HintProtocol.MaxHintsPerRequest} completions per request, none of them null.");
+            return BadRequest(ReasonText.Of(TranslationKeys.PeerTooManyCompletions, HintProtocol.MaxHintsPerRequest));
         }
 
         var removed = _outboundWorker.Complete(peer, request.Items);
@@ -296,13 +297,13 @@ public partial class PeerController : ControllerBase
     {
         if (request is null || (string.IsNullOrWhiteSpace(request.Path) && string.IsNullOrWhiteSpace(request.Name) && request.ProviderIds is not { Count: > 0 } && request.SeriesProviderIds is not { Count: > 0 }))
         {
-            return BadRequest("A request body with a Path, a Name, or provider ids is required.");
+            return BadRequest(ReasonText.Of(TranslationKeys.PeerBodyLookupRequired));
         }
 
         if (request.Path?.Length > 4096 || request.Name?.Length > 512 || request.ItemType?.Length > 128
             || request.ProviderIds?.Count > PeerItemLookup.MaxProviderIds || request.SeriesProviderIds?.Count > PeerItemLookup.MaxProviderIds)
         {
-            return BadRequest("The Path, Name, or ItemType is too long.");
+            return BadRequest(ReasonText.Of(TranslationKeys.PeerLookupTooLong));
         }
 
         var found = _lookup.Find(request);
@@ -330,12 +331,12 @@ public partial class PeerController : ControllerBase
         ArgumentNullException.ThrowIfNull(reader);
         if (request?.ItemIds is not { Count: > 0 } ids)
         {
-            return BadRequest("A request body with ItemIds is required.");
+            return BadRequest(ReasonText.Of(TranslationKeys.PeerBodyItemIdsRequired));
         }
 
         if (ids.Count > PeerSegmentsRequest.MaxItems || ids.Any(id => id is null || id.Length > 64))
         {
-            return BadRequest($"At most {PeerSegmentsRequest.MaxItems} ItemIds, each an item id, are allowed.");
+            return BadRequest(ReasonText.Of(TranslationKeys.PeerTooManyItemIds, PeerSegmentsRequest.MaxItems));
         }
 
         return Ok(await reader.ReadAsync(ids, ZooidCaller.ReadRule(HttpContext)).ConfigureAwait(false));
@@ -352,12 +353,12 @@ public partial class PeerController : ControllerBase
     {
         if (request is null || request.Keys is null)
         {
-            return BadRequest("A request body with Keys is required.");
+            return BadRequest(ReasonText.Of(TranslationKeys.PeerBodyKeysRequired));
         }
 
         if (request.Keys.Count > HintProtocol.MaxHintsPerRequest || request.Keys.Any(k => k is null))
         {
-            return BadRequest($"At most {HintProtocol.MaxHintsPerRequest} keys per request, none of them null.");
+            return BadRequest(ReasonText.Of(TranslationKeys.PeerTooManyKeys, HintProtocol.MaxHintsPerRequest));
         }
 
         return Ok(new VersionsResponse { Items = _versions.GetMany(request.Kind, request.Keys).ToList() });

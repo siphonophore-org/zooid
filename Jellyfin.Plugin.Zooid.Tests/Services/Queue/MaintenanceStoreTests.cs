@@ -183,7 +183,7 @@ public sealed class MaintenanceStoreTests : IDisposable
 
     /// <summary>
     /// An errored content row is never queued again here.
-    /// True: a download or a deletion is retried only by Sync Content's own rules.
+    /// True: a download or a deletion is retried only by Sync content's own rules.
     /// False: upkeep restarts a file operation that was stopped for a reason.
     /// </summary>
     [Fact]

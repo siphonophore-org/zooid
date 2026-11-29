@@ -75,7 +75,7 @@ public sealed class PoolStore
     }
 
     /// <summary>
-    /// Gets a value indicating whether the pool was set up, which the first Sync Content run with a pool share does.
+    /// Gets a value indicating whether the pool was set up, which the first Sync content run with a pool share does.
     /// </summary>
     public bool IsSetUp => _marker.Length > 0;
 

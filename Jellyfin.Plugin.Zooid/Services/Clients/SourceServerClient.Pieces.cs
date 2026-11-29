@@ -4,6 +4,8 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Services.Files;
+using Jellyfin.Plugin.Zooid.Utilities;
+using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Services.Clients;
 
@@ -36,12 +38,12 @@ public partial class SourceServerClient
         var bytes = await ReadCappedAsync(response, cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            throw new HttpRequestException($"The connected server answered {(int)response.StatusCode} to the piece list", null, response.StatusCode);
+            throw new ReasonHttpException(TranslationKeys.PeerAnsweredToNoBody, response.StatusCode, (int)response.StatusCode, "pieces");
         }
 
         var named = response.Headers.TryGetValues(Api.ZooidContentController.FileIdHeader, out var values) ? values.FirstOrDefault() : null;
         var list = PieceList.FromBytes(size, bytes, named)
-            ?? throw new HttpRequestException("The connected server sent a piece list that does not fit the file");
+            ?? throw new ReasonHttpException(TranslationKeys.PeerPiecesMisfit);
         var permit = response.Headers.TryGetValues(Connections.FilePermit.Header, out var permits) ? permits.FirstOrDefault() : null;
         return new SourcePieces(list, permit);
     }

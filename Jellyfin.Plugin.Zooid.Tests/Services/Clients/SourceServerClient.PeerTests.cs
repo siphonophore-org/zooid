@@ -17,6 +17,7 @@ using Jellyfin.Plugin.Zooid.Tests.Fakes;
 using Siphonophore.Stolon;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Clients;
 
@@ -41,7 +42,7 @@ public sealed class SourceServerClientPeerTests
 
         var none = await missing.GetPeerCapabilitiesAsync();
         var capabilities = await running.GetPeerCapabilitiesAsync();
-        var refused = await Assert.ThrowsAsync<HttpRequestException>(() => refusing.GetPeerCapabilitiesAsync());
+        var refused = await Assert.ThrowsAnyAsync<HttpRequestException>(() => refusing.GetPeerCapabilitiesAsync());
 
         Assert.Null(none);
         Assert.Equal("abc", capabilities!.ServerId);
@@ -156,7 +157,7 @@ public sealed class SourceServerClientPeerTests
         using var refusing = new ClientStubServer().OnStatus("/Zooid/Peer/Interest", HttpStatusCode.Forbidden, "no").Client();
 
         var interest = await client.GetPeerInterestAsync();
-        var refused = await Assert.ThrowsAsync<HttpRequestException>(() => refusing.GetPeerInterestAsync());
+        var refused = await Assert.ThrowsAnyAsync<HttpRequestException>(() => refusing.GetPeerInterestAsync());
 
         Assert.Equal(new[] { HintKind.Metadata, HintKind.People }, interest!.Kinds);
         Assert.Equal("r1", interest.Revision);
@@ -177,7 +178,7 @@ public sealed class SourceServerClientPeerTests
         using var refusing = new ClientStubServer().OnStatus("/Zooid/Peer/Lookup", HttpStatusCode.BadGateway).Client();
 
         var found = await client.LookupPeerItemAsync(new PeerLookupRequest { Path = "/m/a.mkv", ItemType = "Movie" });
-        var refused = await Assert.ThrowsAsync<HttpRequestException>(() => refusing.LookupPeerItemAsync(new PeerLookupRequest()));
+        var refused = await Assert.ThrowsAnyAsync<HttpRequestException>(() => refusing.LookupPeerItemAsync(new PeerLookupRequest()));
 
         Assert.True(found!.Found);
         Assert.Equal("abc", found.ItemId);
@@ -198,7 +199,7 @@ public sealed class SourceServerClientPeerTests
         using var refusing = new ClientStubServer().OnStatus("/Zooid/Peer/Segments", HttpStatusCode.NotFound).Client();
 
         var answer = await client.GetPeerSegmentsAsync(new[] { "abc" });
-        var refused = await Assert.ThrowsAsync<HttpRequestException>(() => refusing.GetPeerSegmentsAsync(new[] { "abc" }));
+        var refused = await Assert.ThrowsAnyAsync<HttpRequestException>(() => refusing.GetPeerSegmentsAsync(new[] { "abc" }));
 
         var item = Assert.Single(answer.Items);
         Assert.True(item.Found);
@@ -351,8 +352,8 @@ public sealed class SourceServerClientPeerTests
     /// </summary>
     [Theory]
     [InlineData(200, "{\"Allowed\":true,\"Size\":42}", true, null)]
-    [InlineData(403, "Allow linking is off", false, "the source answered 403: Allow linking is off")]
-    [InlineData(200, null, false, "the source answered 200: ")]
+    [InlineData(403, "Allow linking is off", false, "The source answered 403: Allow linking is off")]
+    [InlineData(200, null, false, "The source answered 200: No detail")]
     public async Task CheckLinkStreamAsync_Answer_IsAllowedOnlyOnAParsedSuccess(int status, string? body, bool expectedAllowed, string? expectedReason)
     {
         using var client = new ClientStubServer().OnStatus("/Zooid/Peer/Stream/Check", (HttpStatusCode)status, body).Client();
@@ -360,7 +361,7 @@ public sealed class SourceServerClientPeerTests
         var result = await client.CheckLinkStreamAsync(new LinkStreamCheckRequest { ItemId = "abc" });
 
         Assert.Equal(expectedAllowed, result.Allowed);
-        Assert.Equal(expectedReason, result.Reason);
+        Assert.Equal(expectedReason, ReasonText.English(result.Reason));
     }
 
     /// <summary>
@@ -391,7 +392,7 @@ public sealed class SourceServerClientPeerTests
     }
 
     /// <summary>
-    /// Describing links answers null when the peer has no such route, the peer's own reason when it refuses, and an empty list for an empty success.
+    /// Describing links answers null when the peer has no such route, the peer's status and own reason when it refuses, and an empty list for an empty success.
     /// True: the link check shows "Allow linking is off" as the peer wrote it.
     /// False: a refusal would read as links with no details, or a missing route as a refusal.
     /// </summary>
@@ -399,8 +400,8 @@ public sealed class SourceServerClientPeerTests
     [InlineData(404, null, true, null)]
     [InlineData(405, null, true, null)]
     [InlineData(200, null, false, null)]
-    [InlineData(403, "Allow linking is off for this server", false, "Allow linking is off for this server")]
-    [InlineData(500, null, false, "the source answered 500")]
+    [InlineData(403, "Allow linking is off for this server", false, "The source answered 403: Allow linking is off for this server")]
+    [InlineData(500, null, false, "The source answered 500: No detail")]
     public async Task DescribeLinksAsync_Answer_IsNullEmptyOrThePeersReason(int status, string? body, bool expectNull, string? expectedFailure)
     {
         using var client = new ClientStubServer().OnStatus("/Zooid/Peer/Links/Describe", (HttpStatusCode)status, body).Client();
@@ -408,7 +409,7 @@ public sealed class SourceServerClientPeerTests
 
         if (expectedFailure is not null)
         {
-            var failure = await Assert.ThrowsAsync<HttpRequestException>(() => client.DescribeLinksAsync(request));
+            var failure = await Assert.ThrowsAnyAsync<HttpRequestException>(() => client.DescribeLinksAsync(request));
             Assert.Equal(expectedFailure, failure.Message);
             return;
         }
@@ -453,7 +454,7 @@ public sealed class SourceServerClientPeerTests
 
         if (expectThrow)
         {
-            var failure = await Assert.ThrowsAsync<HttpRequestException>(() => client.GetPeerLinksAsync());
+            var failure = await Assert.ThrowsAnyAsync<HttpRequestException>(() => client.GetPeerLinksAsync());
             Assert.Equal((HttpStatusCode)status, failure.StatusCode);
             return;
         }
@@ -481,7 +482,7 @@ public sealed class SourceServerClientPeerTests
 
         if (expectThrow)
         {
-            await Assert.ThrowsAsync<HttpRequestException>(() => client.GetPeerChangesAsync(since));
+            await Assert.ThrowsAnyAsync<HttpRequestException>(() => client.GetPeerChangesAsync(since));
             return;
         }
 
@@ -512,7 +513,7 @@ public sealed class SourceServerClientPeerTests
 
         if (expectThrow)
         {
-            await Assert.ThrowsAsync<HttpRequestException>(() => client.GetPeerCopiesAsync());
+            await Assert.ThrowsAnyAsync<HttpRequestException>(() => client.GetPeerCopiesAsync());
             return;
         }
 
@@ -555,9 +556,9 @@ public sealed class SourceServerClientPeerTests
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
         }).Client();
 
-        var failure = await Assert.ThrowsAsync<HttpRequestException>(() => client.GetPeerCapabilitiesAsync());
+        var failure = await Assert.ThrowsAnyAsync<HttpRequestException>(() => client.GetPeerCapabilitiesAsync());
 
-        Assert.Contains("more than the " + HintProtocol.MaxPeerResponseBytes, failure.Message, StringComparison.Ordinal);
+        Assert.Contains("passed " + HintProtocol.MaxPeerResponseBytes, failure.Message, StringComparison.Ordinal);
         Assert.Equal(0, body.BytesRead);
     }
 
@@ -572,7 +573,7 @@ public sealed class SourceServerClientPeerTests
         var body = new ClientEndlessStream(long.MaxValue);
         using var client = new ClientStubServer().On("/Zooid/Peer/Capabilities", _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) }).Client();
 
-        var failure = await Assert.ThrowsAsync<HttpRequestException>(() => client.GetPeerCapabilitiesAsync());
+        var failure = await Assert.ThrowsAnyAsync<HttpRequestException>(() => client.GetPeerCapabilitiesAsync());
 
         Assert.Contains("passed " + HintProtocol.MaxPeerResponseBytes + " bytes", failure.Message, StringComparison.Ordinal);
         Assert.InRange(body.BytesRead, HintProtocol.MaxPeerResponseBytes + 1, HintProtocol.MaxPeerResponseBytes + (128 * 1024));

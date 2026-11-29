@@ -10,6 +10,7 @@ using MediaBrowser.Controller.Library;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Siphonophore.Stolon;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Services.ContentSync;
 
@@ -136,7 +137,7 @@ public sealed class FolderMover
 
             if (new FileInfo(target).Length != new FileInfo(source).Length)
             {
-                throw new IOException("The copy of " + Path.GetFileName(source) + " is not the size of the file.");
+                throw new ReasonIOException(TranslationKeys.MoveCopyWrongSize, null, Path.GetFileName(source));
             }
         }
     }

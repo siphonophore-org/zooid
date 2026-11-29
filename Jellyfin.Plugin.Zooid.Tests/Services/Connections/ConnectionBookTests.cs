@@ -67,7 +67,7 @@ public sealed class ConnectionBookTests : IDisposable
 
         var clone = new PublicIdentity(real.ServerId, real.SigningPublicKey, real.ExchangePublicKey, "other-marker");
 
-        Assert.Throws<InvalidOperationException>(() => a.Book.Accept(clone, "b", ServerRole.Server, Array.Empty<string>(), false));
+        Assert.ThrowsAny<InvalidOperationException>(() => a.Book.Accept(clone, "b", ServerRole.Server, Array.Empty<string>(), false));
     }
 
     /// <summary>

@@ -19,7 +19,7 @@ using Siphonophore.Stolon;
 namespace Jellyfin.Plugin.Zooid.Services.Depots;
 
 /// <summary>
-/// Runs the pool cache for one Sync Content run. It reads every connection's holdings, and on a holder plans the spread
+/// Runs the pool cache for one Sync content run. It reads every connection's holdings, and on a holder plans the spread
 /// across every known depot, this server included, the same way each of them does, then acts on this server's own part:
 /// drops first, then fills, best title first.
 /// </summary>

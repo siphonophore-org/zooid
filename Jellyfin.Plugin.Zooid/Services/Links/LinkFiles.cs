@@ -7,6 +7,7 @@ using Siphonophore.Stolon;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller;
 using Microsoft.Extensions.DependencyInjection;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Services.Links;
 
@@ -92,7 +93,7 @@ public sealed class LinkFiles
     {
         if (File.Exists(path) && !replace)
         {
-            throw new IOException($"A file already exists at {path}");
+            throw new ReasonIOException(TranslationKeys.LinkFileExists, null, path);
         }
 
         var folder = Path.GetDirectoryName(path);

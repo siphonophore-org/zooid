@@ -20,7 +20,6 @@ public static class SyncStateService
     /// <summary>
     /// Starts every reason for a rename that was not followed, so a later move clears only its own.
     /// </summary>
-    private const string RenameReasonPrefix = "Renamed on the source";
 
     /// <summary>
     /// Builds the row for an item first seen on the source, which the caller saves. A file already at the path with the source's size counts as the same file, and any other follows <paramref name="replaceMode"/>.
@@ -208,7 +207,7 @@ public static class SyncStateService
     /// <summary>
     /// The reason a row carries once its file is hidden.
     /// </summary>
-    public const string HiddenReason = "Hidden with a .ignore file because it is gone from the source";
+    public static readonly string HiddenReason = ReasonText.Of(TranslationKeys.RowHidden);
 
     /// <summary>
     /// Marks a row whose item is gone from the source as Ignored because its folder was hidden. A row whose file is gone is dropped instead.
@@ -225,7 +224,7 @@ public static class SyncStateService
         if (string.IsNullOrEmpty(item.LocalPath) || !File.Exists(item.LocalPath))
         {
             manager.DeleteByKey(item.SourceItemId);
-            return new TransitionResult(true, "Removed from tracking (no longer on source)");
+            return new TransitionResult(true, ReasonText.Of(TranslationKeys.RowForgottenGone));
         }
 
         item.Status = SyncStatus.Ignored;
@@ -233,7 +232,7 @@ public static class SyncStateService
         item.StatusDate = DateTime.UtcNow;
         item.Reason = HiddenReason;
         manager.Upsert(item);
-        return new TransitionResult(true, "Hidden with a .ignore file");
+        return new TransitionResult(true, ReasonText.Of(TranslationKeys.RowHiddenShort));
     }
 
     /// <summary>
@@ -261,7 +260,7 @@ public static class SyncStateService
             item.Status == SyncStatus.Deleting ||
             (item.Status == SyncStatus.Pending && item.PendingType == PendingType.Deletion))
         {
-            return new TransitionResult(false, "Already pending deletion or ignored");
+            return new TransitionResult(false, ReasonText.Of(TranslationKeys.RowAlreadySettled));
         }
 
         var localFileExists = !string.IsNullOrEmpty(item.LocalPath) && File.Exists(item.LocalPath);
@@ -271,7 +270,7 @@ public static class SyncStateService
         {
             manager.DeleteByKey(item.SourceItemId);
             logger.LogDebug("Kept {FileName}: it was on this server before it was matched to a source's file, so the source removing its own leaves it here", FormatUtilities.SanitizeForLog(Path.GetFileName(item.LocalPath)));
-            return new TransitionResult(true, "Kept, since the file was this server's own");
+            return new TransitionResult(true, ReasonText.Of(TranslationKeys.RowKeptOwn));
         }
 
         if (!localFileExists)
@@ -280,11 +279,11 @@ public static class SyncStateService
             if (item.Status == SyncStatus.Synced)
             {
                 logger.LogDebug("Removed tracking for {FileName} (gone from both source and local)", FormatUtilities.SanitizeForLog(Path.GetFileName(item.LocalPath)));
-                return new TransitionResult(true, "Removed from tracking (no longer on source or local)");
+                return new TransitionResult(true, ReasonText.Of(TranslationKeys.RowForgottenBoth));
             }
 
             logger.LogDebug("Removed tracking for {FileName} (no longer on source)", FormatUtilities.SanitizeForLog(Path.GetFileName(item.SourcePath)));
-            return new TransitionResult(true, "Removed from tracking (not synced)");
+            return new TransitionResult(true, ReasonText.Of(TranslationKeys.RowForgottenUnsynced));
         }
 
         var settled = ownLink || item.Status == SyncStatus.Synced || (item.StorageMode == StorageMode.Link && Links.LinkVerifier.Flagged(item));
@@ -296,7 +295,7 @@ public static class SyncStateService
             item.StatusDate = DateTime.UtcNow;
             manager.Upsert(item);
             logger.LogDebug("Marked {FileName} for pending deletion (requires approval)", FormatUtilities.SanitizeForLog(Path.GetFileName(item.LocalPath)));
-            return new TransitionResult(true, "Pending deletion approval");
+            return new TransitionResult(true, ReasonText.Of(TranslationKeys.RowAwaitingDeletion));
         }
 
         item.Status = SyncStatus.Deleting;
@@ -304,7 +303,7 @@ public static class SyncStateService
         item.StatusDate = DateTime.UtcNow;
         manager.Upsert(item);
         logger.LogDebug("Marked {FileName} for deletion (missing from source)", FormatUtilities.SanitizeForLog(Path.GetFileName(item.LocalPath)));
-        return new TransitionResult(true, "Marked for deletion");
+        return new TransitionResult(true, ReasonText.Of(TranslationKeys.RowMarkedForDeletion));
     }
 
     /// <summary>
@@ -488,7 +487,7 @@ public static class SyncStateService
             // A path differing only in case can name the same file, so it is not taken.
             if (!differsOnlyInCase && (File.Exists(newLocalPath) || Directory.Exists(newLocalPath)))
             {
-                item.Reason = $"{RenameReasonPrefix} to {newLocalPath}, but something already exists there. This row keeps tracking {oldLocalPath} until that is resolved.";
+                item.Reason = ReasonText.Of(TranslationKeys.RowRenameBlocked, newLocalPath, oldLocalPath);
                 logger.LogWarning("{Old} was renamed on the source to {New}, but that path is taken, so the local file stays where it is", FormatUtilities.SanitizeForLog(oldLocalPath), FormatUtilities.SanitizeForLog(newLocalPath));
                 return;
             }
@@ -505,7 +504,7 @@ public static class SyncStateService
             File.Move(oldLocalPath, newLocalPath);
             item.LocalPath = newLocalPath;
             item.LocalItemId = null;
-            if (item.Reason != null && item.Reason.StartsWith(RenameReasonPrefix, StringComparison.Ordinal))
+            if (ReasonText.Is(item.Reason, TranslationKeys.RowRenameBlocked) || ReasonText.Is(item.Reason, TranslationKeys.RowRenameFailed))
             {
                 item.Reason = null;
             }
@@ -516,7 +515,7 @@ public static class SyncStateService
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             item.LocalPath = File.Exists(oldLocalPath) ? oldLocalPath : newLocalPath;
-            item.Reason = $"{RenameReasonPrefix} to {newLocalPath}, but the local file could not be moved there: {ex.Message}";
+            item.Reason = ReasonText.Of(TranslationKeys.RowRenameFailed, newLocalPath, ReasonText.Of(ex));
             logger.LogWarning(ex, "Could not move {Old} to {New} to follow a rename on the source", FormatUtilities.SanitizeForLog(oldLocalPath), FormatUtilities.SanitizeForLog(newLocalPath));
         }
     }

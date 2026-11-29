@@ -72,7 +72,7 @@ public sealed class DepotRunnerTests : IDisposable
 
     /// <summary>
     /// A holder's first run sets up the pool, saves its marker, and fills the title it links to with why it is held.
-    /// True: a server given a pool share starts holding titles on its next Sync Content.
+    /// True: a server given a pool share starts holding titles on its next Sync content.
     /// False: the pool would never set up, or hold nothing.
     /// </summary>
     [Fact]

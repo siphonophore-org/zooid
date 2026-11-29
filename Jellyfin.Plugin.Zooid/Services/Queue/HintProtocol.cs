@@ -160,13 +160,22 @@ public static class HintProtocol
     /// <param name="language">The language of the reason, or <c>null</c> for US English, as the log and the peers read it.</param>
     /// <returns>The reason, for the dashboard and the log.</returns>
     public static string ProtocolMismatch(int? peerProtocol, int? peerMinProtocol, string? peerVersion, string thisVersion, string? language = null)
+        => ReasonText.Read(ProtocolMismatchText(peerProtocol, peerMinProtocol, peerVersion, thisVersion), language);
+
+    /// <summary>Keeps why a peer's protocol is not compatible with this build, so each reader sees it in their own language.</summary>
+    /// <param name="peerProtocol">The peer's protocol, or null when it sent none.</param>
+    /// <param name="peerMinProtocol">The oldest protocol the peer speaks.</param>
+    /// <param name="peerVersion">The peer's plugin version.</param>
+    /// <param name="thisVersion">This server's plugin version.</param>
+    /// <returns>The kept text of the reason.</returns>
+    public static string ProtocolMismatchText(int? peerProtocol, int? peerMinProtocol, string? peerVersion, string thisVersion)
     {
         var protocol = peerProtocol ?? 0;
         var peer = string.IsNullOrWhiteSpace(peerVersion)
-            ? StolonTranslations.Get(TranslationKeys.ProtocolPeerUnknown, language)
-            : StolonTranslations.Format(TranslationKeys.ProtocolPeerVersion, language, peerVersion.Trim());
-        var older = StolonTranslations.Get(protocol < MinProtocolVersion ? TranslationKeys.ProtocolThePeer : TranslationKeys.ServerThisServer, language);
-        return StolonTranslations.Format(TranslationKeys.ProtocolMismatch, language, peer, protocol, peerMinProtocol ?? protocol, thisVersion, ProtocolVersion, MinProtocolVersion, older);
+            ? ReasonText.Of(TranslationKeys.ProtocolPeerUnknown)
+            : ReasonText.Of(TranslationKeys.ProtocolPeerVersion, peerVersion.Trim());
+        var older = ReasonText.Of(protocol < MinProtocolVersion ? TranslationKeys.ProtocolThePeer : TranslationKeys.ServerThisServer);
+        return ReasonText.Of(TranslationKeys.ProtocolMismatch, peer, protocol, peerMinProtocol ?? protocol, thisVersion, ProtocolVersion, MinProtocolVersion, older);
     }
 
     /// <summary>Describes why a peer's capabilities are not compatible with this build.</summary>

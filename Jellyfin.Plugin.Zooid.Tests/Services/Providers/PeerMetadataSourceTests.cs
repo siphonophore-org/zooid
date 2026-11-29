@@ -142,7 +142,7 @@ public sealed class PeerMetadataSourceTests
         _harness.Config.Configuration.MetadataSyncProvider = false;
         _harness.Config.Configuration.PeopleSyncProvider = false;
 
-        await Assert.ThrowsAsync<HttpRequestException>(() => _harness.Source.GetImageResponseAsync("http://a:8096/Items/x/Images/Primary/0", CancellationToken.None));
+        await Assert.ThrowsAnyAsync<HttpRequestException>(() => _harness.Source.GetImageResponseAsync("http://a:8096/Items/x/Images/Primary/0", CancellationToken.None));
     }
 
     /// <summary>
@@ -472,7 +472,7 @@ public sealed class PeerMetadataSourceTests
     {
         var server = _harness.AddSource("a");
 
-        await Assert.ThrowsAsync<HttpRequestException>(() => _harness.Source.GetImageResponseAsync(url, CancellationToken.None));
+        await Assert.ThrowsAnyAsync<HttpRequestException>(() => _harness.Source.GetImageResponseAsync(url, CancellationToken.None));
 
         Assert.Empty(server.Seen);
         Assert.Empty(_harness.Factory.Created);

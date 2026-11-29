@@ -119,16 +119,16 @@ public class SyncMissingContentTask
     private readonly ConcurrentDictionary<string, byte> _movedToToday = new(StringComparer.Ordinal);
 
     /// <inheritdoc />
-    public override string Name => "Copy Content";
+    public override string Name => ServerWording.Get(TranslationKeys.TaskCopyContent);
 
     /// <inheritdoc />
     public override string Key => "ZooidDownloadContent";
 
     /// <inheritdoc />
-    public override string Description => "Downloads queued content from the source server, processes deletions, and triggers a library refresh.";
+    public override string Description => ServerWording.Get(TranslationKeys.TaskCopyContentDescription);
 
     /// <inheritdoc />
-    public override string Category => "Content Sync";
+    public override string Category => ServerWording.Get(TranslationKeys.LabelContentSync);
 
     /// <inheritdoc />
     protected override Models.Queue.HintKind? SyncKind => Models.Queue.HintKind.Content;
@@ -196,7 +196,7 @@ public class SyncMissingContentTask
             var diskInfo = DiskSpaceService.GetDiskSpaceInfo(config).FirstOrDefault(d => d.Path == insufficientPath);
             var message = diskInfo != null
                 ? DiskSpaceService.FormatInsufficientSpaceMessage(insufficientPath!, diskInfo.FreeBytes, config.MinimumFreeDiskSpaceGb)
-                : $"Insufficient disk space on {insufficientPath}";
+                : ReasonText.Of(TranslationKeys.RowNoSpaceOn, insufficientPath);
             FailPreflight(message);
             return false;
         }
@@ -244,7 +244,7 @@ public class SyncMissingContentTask
 
         if (allowed.Count == 0 && !OnlyLinksQueued())
         {
-            FailPreflight("the circuit breaker is open for every reachable server");
+            FailPreflight(ReasonText.Of(TranslationKeys.RunBreakerOpen));
             return false;
         }
 
@@ -269,7 +269,7 @@ public class SyncMissingContentTask
         // A link needs no disk space, so a full disk does not stop it.
         if (record.StorageMode != StorageMode.Link && !DiskSpaceService.HasSufficientSpace(config, out var insufficientPath))
         {
-            FailPreflight($"insufficient disk space on {insufficientPath}");
+            FailPreflight(ReasonText.Of(TranslationKeys.RowNoSpaceOn, insufficientPath));
             return Task.FromResult(false);
         }
 
@@ -368,7 +368,7 @@ public class SyncMissingContentTask
         if (record.StorageMode == StorageMode.Promoting)
         {
             var linkPath = record.LocalPath;
-            var copyPath = LinkPaths.CopiedPathOf(record) ?? throw new InvalidOperationException($"The link has no path (source: {record.SourcePath})");
+            var copyPath = LinkPaths.CopiedPathOf(record) ?? throw new ReasonException(TranslationKeys.RowLinkNoPath, record.SourcePath);
             record.LocalPath = copyPath;
 
             // A move out of the cache that was cut short leaves a useless file.
@@ -399,12 +399,12 @@ public class SyncMissingContentTask
             if (!File.Exists(copyPath))
             {
                 record.LocalPath = linkPath;
-                throw new InvalidOperationException($"The copy of {Path.GetFileName(copyPath)} did not arrive, so the link stays");
+                throw new ReasonException(TranslationKeys.RowCopyNotArrived, Path.GetFileName(copyPath));
             }
 
             if (!string.IsNullOrEmpty(linkPath))
             {
-                (_linkWriter ?? throw new InvalidOperationException("Links cannot be removed on this server")).Remove(linkPath);
+                (_linkWriter ?? throw new ReasonException(TranslationKeys.RowLinksOffHere)).Remove(linkPath);
                 _changedFiles.Enqueue(linkPath);
             }
 
@@ -422,7 +422,7 @@ public class SyncMissingContentTask
         // An .nfo gone while its link is still there was removed by the user.
         var linkWasThere = !string.IsNullOrEmpty(record.LocalPath) && File.Exists(record.LocalPath);
         await TakeOverLinkPathAsync(record, cancellationToken).ConfigureAwait(false);
-        (_linkWriter ?? throw new InvalidOperationException("Links cannot be written on this server")).Write(record, TypedManager, ConfigManager.Configuration, replacing);
+        (_linkWriter ?? throw new ReasonException(TranslationKeys.RowLinksOffHere)).Write(record, TypedManager, ConfigManager.Configuration, replacing);
 
         // Read before the companions replace the row's list, where a written .nfo is recorded.
         var nfoRecorded = LinkNfo.Recorded(record);
@@ -483,13 +483,13 @@ public class SyncMissingContentTask
     /// </summary>
     private async Task UnkeepAsync(SyncItem record, CancellationToken cancellationToken)
     {
-        var copyPath = record.LocalPath ?? throw new InvalidOperationException($"The copy has no path (source: {record.SourcePath})");
+        var copyPath = record.LocalPath ?? throw new ReasonException(TranslationKeys.RowCopyNoPath, record.SourcePath);
         var name = Path.GetFileName(copyPath);
-        var linkPath = LinkPaths.LinkPathFor(copyPath) ?? throw new InvalidOperationException($"{name} cannot be a link, so the copy stays");
+        var linkPath = LinkPaths.LinkPathFor(copyPath) ?? throw new ReasonException(TranslationKeys.RowCannotBeLink, name);
         var source = RequireSource(record);
         if (!Guid.TryParse(record.SourceItemId, out var itemId))
         {
-            throw new InvalidOperationException($"{name} has no source item, so the copy stays");
+            throw new ReasonException(TranslationKeys.RowNoSourceItem, name);
         }
 
         var item = await source.Client.FindItemDetailsAsync(itemId, cancellationToken).ConfigureAwait(false);
@@ -497,13 +497,13 @@ public class SyncMissingContentTask
             || item.Path.EndsWith(LinkPaths.Extension, StringComparison.OrdinalIgnoreCase)
             || MediaItemUtilities.GetItemSize(item) != record.SourceSize)
         {
-            throw new InvalidOperationException($"'{source.Name}' no longer has {name} as it was, so the copy stays");
+            throw new ReasonException(TranslationKeys.RowSourceChanged, source.Name, name);
         }
 
         var capabilities = await source.Client.GetPeerCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
         if (capabilities?.Features?.Contains(LinkFeature.Name, StringComparer.OrdinalIgnoreCase) != true)
         {
-            throw new InvalidOperationException($"'{source.Name}' does not offer links to this server, so the copy of {name} stays");
+            throw new ReasonException(TranslationKeys.RowNoLinksOffered, source.Name, name);
         }
 
         record.StorageMode = StorageMode.Link;
@@ -655,13 +655,12 @@ public class SyncMissingContentTask
         if (!breaker.AllowOperation(out var circuitReason))
         {
             _skippedByBreaker[record.Id] = 0;
-            throw new InvalidOperationException($"Skipped: {circuitReason}");
+            throw new ReasonException(TranslationKeys.RowSkipped, circuitReason);
         }
 
         if (string.IsNullOrEmpty(record.LocalPath))
         {
-            throw new InvalidOperationException(
-                $"Item has no local path configured (source: {record.SourcePath ?? record.SourceItemId})");
+            throw new ReasonException(TranslationKeys.RowNoLocalPath, record.SourcePath ?? record.SourceItemId);
         }
 
         var config = ConfigManager.Configuration;
@@ -671,13 +670,12 @@ public class SyncMissingContentTask
         // Held until the download ends, so parallel downloads cannot overfill the disk together.
         using var spaceHold = await DiskSpaceService.ReserveForFileAsync(record.LocalPath, record.SourceSize, config.MinimumFreeDiskSpaceGb, cancellationToken).ConfigureAwait(false)
             ?? await MoveAndReserveAsync(record, source, config.MinimumFreeDiskSpaceGb, cancellationToken).ConfigureAwait(false)
-            ?? throw new IOException($"Insufficient disk space for {fileName} ({fileSize}). Required: {fileSize} + {config.MinimumFreeDiskSpaceGb} GB reserve");
+            ?? throw new ReasonIOException(TranslationKeys.RowNoSpaceFor, null, fileName, fileSize, config.MinimumFreeDiskSpaceGb);
 
         var (isValid, validationError) = DownloadService.ValidateForDownload(record, config, TypedManager);
         if (!isValid)
         {
-            throw new InvalidOperationException(
-                $"Validation failed for {fileName}: {validationError ?? "unknown reason"} (source: {record.SourcePath ?? record.SourceItemId})");
+            throw new ReasonException(TranslationKeys.RowCheckFailed, fileName, validationError ?? ReasonText.Of(TranslationKeys.ReasonNoDetail));
         }
 
         // What an interrupted replacement set aside goes back first.
@@ -727,9 +725,8 @@ public class SyncMissingContentTask
             }
             else
             {
-                breaker.RecordFailure(result.ErrorMessage);
-                throw new InvalidOperationException(
-                    $"Download failed for {fileName} ({fileSize}): {result.ErrorMessage ?? "unknown error"} (source: {record.SourcePath ?? record.SourceItemId})");
+                breaker.RecordFailure(ReasonText.English(result.ErrorMessage));
+                throw new ReasonException(TranslationKeys.RowDownloadFailed, fileName, result.ErrorMessage ?? ReasonText.Of(TranslationKeys.ReasonNoDetail));
             }
         }
         finally

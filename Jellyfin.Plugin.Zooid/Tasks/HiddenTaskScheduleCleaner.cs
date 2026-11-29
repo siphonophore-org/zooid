@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Zooid.Tasks;
 
 /// <summary>
-/// Removes the schedules of this plugin's hidden per sync type tasks, whose stale timers would run them beside Sync Content and Sync Information.
+/// Removes the schedules of this plugin's hidden per sync type tasks, whose stale timers would run them beside Sync content and Sync information.
 /// The work waits in the background for startup to finish, since Jellyfin registers scheduled tasks after it starts hosted services.
 /// </summary>
 public sealed class HiddenTaskScheduleCleaner : IHostedService, IDisposable
@@ -116,7 +116,7 @@ public sealed class HiddenTaskScheduleCleaner : IHostedService, IDisposable
             var cleared = ClearHiddenSchedules();
             if (cleared > 0)
             {
-                _logger.LogInformation("Removed the schedules of {Count} per module task(s). Sync Content and Sync Information run them now", cleared);
+                _logger.LogInformation("Removed the schedules of {Count} per module task(s). Sync content and Sync information run them now", cleared);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)

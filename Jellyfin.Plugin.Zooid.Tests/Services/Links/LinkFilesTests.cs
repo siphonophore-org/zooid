@@ -185,7 +185,7 @@ public sealed class LinkFilesTests : IDisposable
 
         var act = () => files.Write(path, "abc", replace: false);
 
-        Assert.Throws<IOException>(act);
+        Assert.ThrowsAny<IOException>(act);
         Assert.Equal("http://example.invalid/mine", File.ReadAllText(path));
     }
 

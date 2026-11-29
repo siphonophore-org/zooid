@@ -16,6 +16,7 @@ using Siphonophore.Stolon;
 using MediaBrowser.Model.Tasks;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Tasks.Common;
 
@@ -136,7 +137,7 @@ public abstract class RefreshSyncTaskBase<TRecord, TSource, TKey> : IScheduledTa
     protected ScanSource? SourceFor(string? serverKey) => ScanSources.Find(Sources, _configManager, serverKey);
 
     /// <summary>
-    /// The per sync type tasks run inside Sync Content and Sync Information and from the dashboard, so
+    /// The per sync type tasks run inside Sync content and Sync information and from the dashboard, so
     /// they stay registered but leave the scheduled task list.
     /// </summary>
     /// <inheritdoc />
@@ -313,7 +314,7 @@ public abstract class RefreshSyncTaskBase<TRecord, TSource, TKey> : IScheduledTa
             {
                 // A partial list cannot be trusted, so none of it is used.
                 Logger.LogWarning(ex, "{Task}: listing '{Server}' failed. Its items are left out of this run", Name, source.Name);
-                MarkSourceUnavailable($"server '{source.Name}' failed while listing: {ex.Message}");
+                MarkSourceUnavailable(ReasonText.Of(TranslationKeys.RunListingFailed, source.Name, ReasonText.Of(ex)));
                 continue;
             }
             finally
@@ -470,7 +471,7 @@ public abstract class RefreshSyncTaskBase<TRecord, TSource, TKey> : IScheduledTa
         var moduleMutex = SyncModuleMutex.ForModule(ModuleMutexKey);
         if (!await moduleMutex.WaitAsync(SyncModuleMutex.SingleRowWait, cancellationToken).ConfigureAwait(false))
         {
-            throw new ModuleBusyException($"{Name} is running");
+            throw ModuleBusyException.Running(Name);
         }
 
         try
@@ -687,7 +688,7 @@ public abstract class RefreshSyncTaskBase<TRecord, TSource, TKey> : IScheduledTa
         _sourceUnavailable = true;
         Logger.LogWarning(
             "{Task}: {Reason}. Skipping prune this run so rows not re-confirmed on the source are left in place",
-            Name, FormatUtilities.SanitizeForLog(reason, 300));
+            Name, FormatUtilities.SanitizeForLog(ReasonText.English(reason), 300));
         RecordRunFailure("Refresh", reason);
     }
 
@@ -763,7 +764,7 @@ public abstract class RefreshSyncTaskBase<TRecord, TSource, TKey> : IScheduledTa
     }
 
     /// <summary>
-    /// Returns no triggers. The per sync type tasks run only as steps of Sync Content and Sync Information,
+    /// Returns no triggers. The per sync type tasks run only as steps of Sync content and Sync information,
     /// so a schedule of their own would run each twice as often as intended.
     /// </summary>
     /// <returns>No triggers.</returns>
@@ -838,7 +839,7 @@ public abstract class RefreshSyncTaskBase<TRecord, TSource, TKey> : IScheduledTa
         {
             // Recorded so the dashboard shows the scan failed.
             Logger.LogError("{Task}: connection check failed. Aborting refresh", Name);
-            RecordRunFailure("Refresh", "Connection check failed: no scan server is reachable or every configured key is invalid");
+            RecordRunFailure("Refresh", ReasonText.Of(TranslationKeys.RunNoServerReachable));
             return;
         }
 
@@ -1218,7 +1219,7 @@ public abstract class RefreshSyncTaskBase<TRecord, TSource, TKey> : IScheduledTa
         {
             run.ConflictsFailed = true;
             Logger.LogError(ex, "{Task}: resolving conflicts with peers failed, queued rows are kept as they are", Name);
-            RecordRunFailure("Refresh", $"Conflict resolution failed: {ex.Message}");
+            RecordRunFailure("Refresh", ReasonText.Of(TranslationKeys.RunConflictsFailed, ReasonText.Of(ex)));
         }
     }
 
@@ -1285,7 +1286,7 @@ public abstract class RefreshSyncTaskBase<TRecord, TSource, TKey> : IScheduledTa
             Logger.LogWarning(
                 "{Task}: refusing to prune {Stale} of {Existing} in-scope rows (>{Percent:P0}) in one run. This usually means the source answered with a truncated or empty catalog. If the removal is real, it will reconcile once the source returns a majority of the rows. To force it, reset this module's sync table from the dashboard",
                 Name, staleInScope, inScope, MaxPruneFraction);
-            MarkPruneBlocked($"The prune safety limit stopped a prune of {staleInScope} of {Siphonophore.Stolon.ActivityText.Count(inScope, "row")}. The source likely returned a truncated catalog.");
+            MarkPruneBlocked(ReasonText.Of(TranslationKeys.RunPruneLimit, staleInScope, inScope));
             return 0;
         }
 
@@ -1366,11 +1367,9 @@ public abstract class RefreshSyncTaskBase<TRecord, TSource, TKey> : IScheduledTa
             Logger.LogWarning(
                 "{Task} complete: {Processed} processed, {Pruned} pruned, {BuildFailed} build-failed, {PersistFailed} persist-failed, conflict resolution failed: {ConflictsFailed} (see prior errors for details)",
                 Name, run.Processed, pruned, run.BuildFailures, run.PersistFailures, run.ConflictsFailed);
-            var reason = $"{run.BuildFailures} build failures, {run.PersistFailures} persist failures (check log)";
-            if (run.ConflictsFailed)
-            {
-                reason += ", conflict resolution failed";
-            }
+            var reason = run.ConflictsFailed
+                ? ReasonText.Of(TranslationKeys.RunRowsFailedAndConflicts, run.BuildFailures, run.PersistFailures)
+                : ReasonText.Of(TranslationKeys.RunRowsFailed, run.BuildFailures, run.PersistFailures);
 
             RecordRunFailure("Refresh", reason);
         }
@@ -1456,7 +1455,7 @@ public abstract class RefreshSyncTaskBase<TRecord, TSource, TKey> : IScheduledTa
             Logger.LogWarning(
                 "{Task}: refusing to retire {Count} of {Total} rows tracked from one server in one run. Another server claimed them, which usually means it answered without the paths that tell items apart",
                 Name, tripped.Count(), inScopeByServer[tripped.Key]);
-            MarkPruneBlocked($"The prune safety limit stopped {Siphonophore.Stolon.ActivityText.Count(tripped.Count(), "row")} from moving to another server.");
+            MarkPruneBlocked(ReasonText.Of(TranslationKeys.RunMoveLimit, tripped.Count()));
             foreach (var kvp in candidates)
             {
                 seenKeySet.Add(kvp.Key);

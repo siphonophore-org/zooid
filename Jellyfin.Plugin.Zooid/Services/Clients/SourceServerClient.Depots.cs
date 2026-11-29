@@ -5,6 +5,8 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Models.Depots;
+using Jellyfin.Plugin.Zooid.Utilities;
+using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Services.Clients;
 
@@ -44,7 +46,7 @@ public partial class SourceServerClient
 
         if (status is < 200 or >= 300)
         {
-            throw new HttpRequestException($"The connected server answered {status} to the holdings: {body}", null, (System.Net.HttpStatusCode)status);
+            throw new ReasonHttpException(TranslationKeys.PeerAnsweredTo, (System.Net.HttpStatusCode)status, status, "holdings", ReasonText.FromBody(body));
         }
 
         return parsed;
@@ -67,7 +69,7 @@ public partial class SourceServerClient
             var (status, parsed, body) = await PeerRequestAsync<PlaysAnswer>(HttpMethod.Post, PlaysPath, new PlaysRequest { ItemIds = batch.ToList() }, cancellationToken).ConfigureAwait(false);
             if (status is < 200 or >= 300 || parsed is null)
             {
-                throw new HttpRequestException($"The connected server answered {status} to the plays: {body}", null, (System.Net.HttpStatusCode)status);
+                throw new ReasonHttpException(TranslationKeys.PeerAnsweredTo, (System.Net.HttpStatusCode)status, status, "plays", ReasonText.FromBody(body));
             }
 
             foreach (var (id, count) in parsed.Plays)

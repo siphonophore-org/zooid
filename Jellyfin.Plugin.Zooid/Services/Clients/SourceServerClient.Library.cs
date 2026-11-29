@@ -11,6 +11,7 @@ using Jellyfin.Plugin.Zooid.Models.ContentSync;
 using Jellyfin.Sdk.Generated.Models;
 using Siphonophore.Stolon;
 using Microsoft.Extensions.Logging;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Services.Clients;
 
@@ -77,8 +78,7 @@ public partial class SourceServerClient
         // An entry gone from the source fails, so its files are not read as removed.
         if (rootItem == null || !rootItem.Id.HasValue)
         {
-            throw new InvalidOperationException(
-                $"Whitelist entry {whitelistedId} no longer exists on the source server, remove it from the mapping's whitelist to resume pruning");
+            throw new ReasonException(TranslationKeys.SourceAllowListGone, whitelistedId);
         }
 
         if (leafTypes.Contains(rootItem.Type))
@@ -146,8 +146,7 @@ public partial class SourceServerClient
                     // A repeat within one folder means the pages shifted and an item was skipped.
                     if (!parentSeen.Add(child.Id.Value))
                     {
-                        throw new InvalidOperationException(
-                            $"Whitelist children of {parentId} changed during enumeration (duplicate item across pages)");
+                        throw new ReasonException(TranslationKeys.SourceListRepeated, parentId);
                     }
 
                     // A collection's children may rightly repeat across whitelist entries.
@@ -166,7 +165,7 @@ public partial class SourceServerClient
                     }
                 },
                 PageEnd.NullOrEmptyEnds,
-                (expected, fetched) => $"Whitelist children of {parentId} changed during enumeration (expected {expected}, fetched {fetched})",
+                (expected, fetched) => ReasonText.Of(TranslationKeys.SourceListChanged, parentId, expected, fetched),
                 cancellationToken).ConfigureAwait(false);
         }
 
@@ -266,7 +265,7 @@ public partial class SourceServerClient
                 }
             },
             PageEnd.NullOrEmptyEnds,
-            (expected, fetched) => $"Playlist {playlistId} changed during enumeration (expected {expected} members, fetched {fetched})",
+            (expected, fetched) => ReasonText.Of(TranslationKeys.SourceListChanged, playlistId, expected, fetched),
             cancellationToken,
             stopAtTotal: false).ConfigureAwait(false);
 
@@ -404,10 +403,10 @@ public partial class SourceServerClient
         }
         catch (Exception ex) when (ex is not OperationCanceledException && !Answered(ex))
         {
-            throw new InvalidOperationException($"Failed to get item paths from library {libraryId} at index {startIndex}: {ex.Message}", ex);
+            throw new ReasonException(TranslationKeys.SourcePageFailed, ex, libraryId, startIndex, ReasonText.Of(ex));
         }
 
-        return await WithPeerLinksAsync(page, cancellationToken).ConfigureAwait(false) ?? throw new InvalidOperationException($"Source server returned no page for library {libraryId} at index {startIndex}");
+        return await WithPeerLinksAsync(page, cancellationToken).ConfigureAwait(false) ?? throw new ReasonException(TranslationKeys.SourcePageMissing, libraryId, startIndex);
     }
 
     /// <summary>
@@ -536,7 +535,7 @@ public partial class SourceServerClient
             var offset = resume && response.StatusCode == System.Net.HttpStatusCode.PartialContent && range?.From == from ? from : 0;
             if (response.StatusCode == System.Net.HttpStatusCode.PartialContent && offset == 0)
             {
-                throw new InvalidOperationException($"the source answered a range this server did not ask for ({range})");
+                throw new ReasonException(TranslationKeys.SourceWrongRange, range);
             }
 
             var contentLength = response.Content.Headers.ContentLength;
@@ -548,9 +547,7 @@ public partial class SourceServerClient
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            throw new InvalidOperationException(
-                $"Source download failed for item {itemId}: {ex.GetType().Name}: {ex.Message}",
-                ex);
+            throw new ReasonException(TranslationKeys.SourceDownloadFailed, ex, itemId, ReasonText.Of(ex));
         }
         finally
         {
@@ -681,7 +678,7 @@ public partial class SourceServerClient
     /// <param name="pageSize">The page size.</param>
     /// <param name="onItem">Handles each item, in order. It may throw to abort the walk.</param>
     /// <param name="end">How an answer with no items is read.</param>
-    /// <param name="describeShift">Describes a changed listing from the expected and fetched counts, or null to skip the check.</param>
+    /// <param name="describeShift">Describes a changed listing from the expected and fetched counts as kept text, or null to skip the check.</param>
     /// <param name="cancellationToken">Cancels the walk between pages.</param>
     /// <param name="stopAtTotal">Whether reaching the reported total ends the walk before a short page does.</param>
     /// <returns>A task that completes when the walk ends.</returns>
@@ -705,7 +702,7 @@ public partial class SourceServerClient
             {
                 if (page is null && end == PageEnd.EmptyEnds)
                 {
-                    throw new InvalidOperationException($"No answer for the page at index {startIndex}");
+                    throw new ReasonException(TranslationKeys.SourcePageMissingAt, startIndex);
                 }
 
                 break;
@@ -729,7 +726,7 @@ public partial class SourceServerClient
 
         if (describeShift is not null && expectedTotal.HasValue && rawFetched != expectedTotal.Value)
         {
-            throw new InvalidOperationException(describeShift(expectedTotal.Value, rawFetched));
+            throw ReasonException.FromReason(describeShift(expectedTotal.Value, rawFetched));
         }
     }
 }

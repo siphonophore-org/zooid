@@ -72,19 +72,19 @@ public class SyncCollectionsTask : IScheduledTask, IConfigurableScheduledTask
     }
 
     /// <inheritdoc />
-    public string Name => "Sync Collections";
+    public string Name => ServerWording.Get(TranslationKeys.TaskSyncCollections);
 
     /// <inheritdoc />
     public string Key => "ZooidCollections";
 
     /// <inheritdoc />
-    public string Description => "Mirrors whitelisted source collections locally, containing the synced counterparts of their members.";
+    public string Description => ServerWording.Get(TranslationKeys.TaskSyncCollectionsDescription);
 
     /// <inheritdoc />
-    public string Category => "Content Sync";
+    public string Category => ServerWording.Get(TranslationKeys.LabelContentSync);
 
     /// <summary>
-    /// Runs as the last step of Sync Content, so it leaves the task list like the other sync type steps.
+    /// Runs as the last step of Sync content, so it leaves the task list like the other sync type steps.
     /// </summary>
     /// <inheritdoc />
     public bool IsHidden => true;
@@ -168,7 +168,7 @@ public class SyncCollectionsTask : IScheduledTask, IConfigurableScheduledTask
                 catch (ArgumentException ex)
                 {
                     // One server's bad URL must not stop the other servers' collections.
-                    _logger.LogError(ex, "Sync Collections: server '{Server}' rejected", server.DisplayName);
+                    _logger.LogError(ex, "Sync collections: server '{Server}' rejected", server.DisplayName);
                     processed += collectionsByIdN.Count;
                     progress.Report(100.0 * processed / total);
                     continue;
@@ -178,7 +178,7 @@ public class SyncCollectionsTask : IScheduledTask, IConfigurableScheduledTask
                 var connection = await client.TestConnectionAsync(cancellationToken).ConfigureAwait(false);
                 if (!connection.Success)
                 {
-                    _logger.LogError("Sync Collections: connection to '{Server}' failed: {Error}", server.DisplayName, FormatUtilities.SanitizeForLog(connection.ErrorMessage ?? "unknown", 300));
+                    _logger.LogError("Sync collections: connection to '{Server}' failed: {Error}", server.DisplayName, FormatUtilities.SanitizeForLog(connection.ErrorMessage ?? "unknown", 300));
                     processed += collectionsByIdN.Count;
                     progress.Report(100.0 * processed / total);
                     continue;
@@ -194,7 +194,7 @@ public class SyncCollectionsTask : IScheduledTask, IConfigurableScheduledTask
                     catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                     {
                         // One dead collection must not stop the rest.
-                        _logger.LogWarning(ex, "Sync Collections: failed to mirror collection {Id} from '{Server}'. Leaving the local mirror untouched", sourceIdN, server.DisplayName);
+                        _logger.LogWarning(ex, "Sync collections: failed to mirror collection {Id} from '{Server}'. Leaving the local mirror untouched", sourceIdN, server.DisplayName);
                     }
 
                     processed++;
@@ -223,7 +223,7 @@ public class SyncCollectionsTask : IScheduledTask, IConfigurableScheduledTask
         var root = roots.FirstOrDefault(r => r.Id == sourceId);
         if (root == null || string.IsNullOrWhiteSpace(root.Name))
         {
-            throw new InvalidOperationException($"Source collection {sourceIdN} no longer exists (remove it from the whitelist to stop mirroring)");
+            throw new ReasonException(TranslationKeys.CollectionGone, sourceIdN);
         }
 
         var leaves = await client.GetWhitelistedItemLeavesAsync(sourceId, cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -265,7 +265,7 @@ public class SyncCollectionsTask : IScheduledTask, IConfigurableScheduledTask
             if (targetIds.Count == 0)
             {
                 _logger.LogDebug(
-                    "Sync Collections: no synced members for '{Name}' yet. The collection will be created once content sync has downloaded some",
+                    "Sync collections: no synced members for '{Name}' yet. The collection will be created once content sync has downloaded some",
                     FormatUtilities.SanitizeForLog(root.Name));
                 return;
             }
@@ -278,7 +278,7 @@ public class SyncCollectionsTask : IScheduledTask, IConfigurableScheduledTask
             }).ConfigureAwait(false);
 
             await _collectionManager.AddToCollectionAsync(created.Id, targetIds).ConfigureAwait(false);
-            _logger.LogDebug("Sync Collections: created '{Name}' with {Count} member(s)", FormatUtilities.SanitizeForLog(root.Name), targetIds.Count);
+            _logger.LogDebug("Sync collections: created '{Name}' with {Count} member(s)", FormatUtilities.SanitizeForLog(root.Name), targetIds.Count);
             return;
         }
 
@@ -297,7 +297,7 @@ public class SyncCollectionsTask : IScheduledTask, IConfigurableScheduledTask
         if (targetIds.Count == 0 && leaves.Count > 0 && toRemove.Count > 0)
         {
             _logger.LogWarning(
-                "Sync Collections: '{Name}' has {Count} source member(s) but none resolved to local items. Leaving the local mirror unchanged this run",
+                "Sync collections: '{Name}' has {Count} source member(s) but none resolved to local items. Leaving the local mirror unchanged this run",
                 existing.Name, leaves.Count);
             return;
         }
@@ -315,7 +315,7 @@ public class SyncCollectionsTask : IScheduledTask, IConfigurableScheduledTask
         if (toAdd.Count > 0 || toRemove.Count > 0)
         {
             _logger.LogDebug(
-                "Sync Collections: '{Name}' updated (+{Added}/-{Removed}, {Total} member(s))",
+                "Sync collections: '{Name}' updated (+{Added}/-{Removed}, {Total} member(s))",
                 existing.Name, toAdd.Count, toRemove.Count, targetIds.Count);
         }
     }
@@ -349,7 +349,7 @@ public class SyncCollectionsTask : IScheduledTask, IConfigurableScheduledTask
         {
             nameConflict = true;
             _logger.LogWarning(
-                "Sync Collections: a local collection named '{Name}' already exists with its own members. Mirroring is skipped for it. Rename or empty the local collection to let the mirror take over",
+                "Sync collections: a local collection named '{Name}' already exists with its own members. Mirroring is skipped for it. Rename or empty the local collection to let the mirror take over",
                 FormatUtilities.SanitizeForLog(sourceName));
             return null;
         }

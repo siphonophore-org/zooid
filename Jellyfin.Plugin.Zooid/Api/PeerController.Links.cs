@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Siphonophore.Stolon;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Api;
 
@@ -63,7 +64,7 @@ public partial class PeerController
         var verdict = policy.Check(peer, itemId, viewerId, probe, watching: !fill, download: download);
         if (!verdict.Allowed || verdict.Item is null)
         {
-            _logger.LogWarning("Refused a link stream to '{Server}': {Reason}", Siphonophore.Stolon.FormatUtilities.SanitizeForLog(peer.DisplayName), Siphonophore.Stolon.FormatUtilities.SanitizeForLog(verdict.Reason, 300));
+            _logger.LogWarning("Refused a link stream to '{Server}': {Reason}", Siphonophore.Stolon.FormatUtilities.SanitizeForLog(peer.DisplayName), Siphonophore.Stolon.FormatUtilities.SanitizeForLog(ReasonText.English(verdict.Reason), 300));
             return StatusCode(StatusCodes.Status403Forbidden, verdict.Reason);
         }
 
@@ -77,7 +78,7 @@ public partial class PeerController
             var handle = sessions.TryOpen(peer.Key, viewer, verdict.Item.Id, peer.LinkMaxStreams, out var started);
             if (handle is null)
             {
-                return StatusCode(StatusCodes.Status403Forbidden, "the source's link stream limit is reached");
+                return StatusCode(StatusCodes.Status403Forbidden, ReasonText.Of(TranslationKeys.LinkSourceLimitReached));
             }
 
             if (started)
@@ -94,7 +95,7 @@ public partial class PeerController
             var filling = sessions.TryOpenFill(peer.Key);
             if (filling is null)
             {
-                return StatusCode(StatusCodes.Status429TooManyRequests, "this server is already sending that server as many cache downloads as it may at once");
+                return StatusCode(StatusCodes.Status429TooManyRequests, ReasonText.Of(TranslationKeys.LinkFillsFull));
             }
 
             HttpContext.Response.RegisterForDispose(filling);
@@ -108,7 +109,7 @@ public partial class PeerController
             var probed = verdict.Item.Id;
             if (!sessions.TakeProbe(peer.Key, probed, 0))
             {
-                return StatusCode(StatusCodes.Status429TooManyRequests, "that server has read as much of this file as a probe may. A stream for a viewer is not limited this way");
+                return StatusCode(StatusCodes.Status429TooManyRequests, ReasonText.Of(TranslationKeys.LinkProbeSpent));
             }
 
             var probeFile = new FileStream(verdict.Item.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.Asynchronous | FileOptions.SequentialScan);
@@ -174,7 +175,7 @@ public partial class PeerController
         var itemId = Guid.Empty;
         if (request is null || (!byPath && !Guid.TryParse(request.ItemId, out itemId)) || request.Path?.Length > 4096)
         {
-            return BadRequest("A request body with an ItemId or a Path is required.");
+            return BadRequest(ReasonText.Of(TranslationKeys.PeerBodyItemOrPathRequired));
         }
 
         var (peer, refusal) = Caller();
@@ -188,7 +189,7 @@ public partial class PeerController
             var found = libraryManager.FindByPath(request.Path!, false);
             if (found is null)
             {
-                return Ok(new LinkStreamCheckResponse { Allowed = false, Reason = "the file is not on this server", ReaderRating = peer.ReaderRating });
+                return Ok(new LinkStreamCheckResponse { Allowed = false, Reason = ReasonText.Of(TranslationKeys.LinkFileNotHere), ReaderRating = peer.ReaderRating });
             }
 
             itemId = found.Id;
@@ -238,7 +239,7 @@ public partial class PeerController
         ArgumentNullException.ThrowIfNull(sessions);
         if (report is null || report.SessionKey?.Length > 256 || report.ClientType?.Length > 256 || report.ViewerId?.Length > 256)
         {
-            return BadRequest("A playback report is required.");
+            return BadRequest(ReasonText.Of(TranslationKeys.PeerReportRequired));
         }
 
         var (peer, refusal) = Caller();
@@ -254,7 +255,7 @@ public partial class PeerController
             Request.Headers[Services.Queue.HintProtocol.VersionHeader].ToString()).ConfigureAwait(false);
         if (why is not null)
         {
-            _logger.LogDebug("Ignored a playback report from '{Server}': {Reason}", Siphonophore.Stolon.FormatUtilities.SanitizeForLog(peer.DisplayName), Siphonophore.Stolon.FormatUtilities.SanitizeForLog(why, 300));
+            _logger.LogDebug("Ignored a playback report from '{Server}': {Reason}", Siphonophore.Stolon.FormatUtilities.SanitizeForLog(peer.DisplayName), Siphonophore.Stolon.FormatUtilities.SanitizeForLog(ReasonText.English(why), 300));
             return StatusCode(StatusCodes.Status403Forbidden, why);
         }
 
@@ -289,7 +290,7 @@ public partial class PeerController
         ArgumentNullException.ThrowIfNull(grants);
         if (request is null || string.IsNullOrWhiteSpace(request.SessionKey) || request.Text?.Length > 1024 || request.Header?.Length > 256)
         {
-            return BadRequest("A control request with a SessionKey is required.");
+            return BadRequest(ReasonText.Of(TranslationKeys.PeerControlRequired));
         }
 
         var (peer, refusal) = Caller();
@@ -304,7 +305,7 @@ public partial class PeerController
         if (session is null || playing is null || links.Find(playing) is not { } link
             || !string.Equals(LinkFallback.ReportedTo(link, grants.RouteFor(link.LinkId, session.UserId)).ServerKey, peer.Key, StringComparison.OrdinalIgnoreCase))
         {
-            return NotFound("no session here is playing a link to that server");
+            return NotFound(ReasonText.Of(TranslationKeys.LinkNoSession));
         }
 
         var aborted = HttpContext.RequestAborted;
@@ -312,7 +313,7 @@ public partial class PeerController
         {
             if (!Enum.TryParse<MediaBrowser.Model.Session.PlaystateCommand>(request.Command, true, out var command))
             {
-                return BadRequest("Unknown command.");
+                return BadRequest(ReasonText.Of(TranslationKeys.PeerUnknownCommand));
             }
 
             await sessionManager.SendPlaystateCommand(null!, session.Id, new MediaBrowser.Model.Session.PlaystateRequest { Command = command, SeekPositionTicks = request.SeekPositionTicks }, aborted).ConfigureAwait(false);
@@ -355,7 +356,7 @@ public partial class PeerController
         ArgumentNullException.ThrowIfNull(trickplay);
         if (request?.ItemIds is null || request.ItemIds.Count > PeerLinkDescribeRequest.MaxItems)
         {
-            return BadRequest($"A request body naming at most {PeerLinkDescribeRequest.MaxItems} items is required.");
+            return BadRequest(ReasonText.Of(TranslationKeys.PeerTooManyItems, PeerLinkDescribeRequest.MaxItems));
         }
 
         var (peer, refusal) = Caller();
@@ -366,7 +367,7 @@ public partial class PeerController
 
         if (!peer.OffersLinks)
         {
-            return StatusCode(StatusCodes.Status403Forbidden, $"linking is not allowed for {peer.DisplayName} here");
+            return StatusCode(StatusCodes.Status403Forbidden, ReasonText.Of(TranslationKeys.LinkNotAllowedFor, peer.DisplayName));
         }
 
         var mayRead = ZooidCaller.ReadRule(HttpContext);
@@ -378,13 +379,13 @@ public partial class PeerController
             var item = Guid.TryParse(requestedId, out var itemId) ? libraryManager.GetItemById(itemId) : null;
             if (item is null || item is Folder || string.IsNullOrEmpty(item.Path) || !mayRead(item))
             {
-                answer.Reason = "the file is no longer on the source";
+                answer.Reason = ReasonText.Of(TranslationKeys.LinkFileGoneFromSource);
                 continue;
             }
 
             if (item.Path.EndsWith(LinkPaths.Extension, StringComparison.OrdinalIgnoreCase))
             {
-                answer.Reason = "the item is a link on the source, not a file";
+                answer.Reason = ReasonText.Of(TranslationKeys.LinkIsLinkOnSource);
                 continue;
             }
 
@@ -393,7 +394,7 @@ public partial class PeerController
                 var file = new FileInfo(item.Path);
                 if (!file.Exists)
                 {
-                    answer.Reason = "the file is no longer on the source";
+                    answer.Reason = ReasonText.Of(TranslationKeys.LinkFileGoneFromSource);
                     continue;
                 }
 
@@ -482,7 +483,7 @@ public partial class PeerController
 
         if (!peer.OffersLinks)
         {
-            return StatusCode(StatusCodes.Status403Forbidden, $"linking is not allowed for {peer.DisplayName} here");
+            return StatusCode(StatusCodes.Status403Forbidden, ReasonText.Of(TranslationKeys.LinkNotAllowedFor, peer.DisplayName));
         }
 
         var item = libraryManager.GetItemById(itemId);
@@ -531,7 +532,7 @@ public partial class PeerController
         // An empty list would tell the peer every .strm here is a file.
         if (table.TryGetLinks() is not { } rows)
         {
-            return StatusCode(StatusCodes.Status503ServiceUnavailable, "this server could not read its links");
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, ReasonText.Of(TranslationKeys.LinkLinksUnread));
         }
 
         var links = rows
@@ -559,7 +560,7 @@ public partial class PeerController
         ArgumentNullException.ThrowIfNull(libraryManager);
         if (since is not { } from)
         {
-            return BadRequest("A since time is required.");
+            return BadRequest(ReasonText.Of(TranslationKeys.PeerSinceRequired));
         }
 
         from = from.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(from, DateTimeKind.Utc) : from.ToUniversalTime();
@@ -589,7 +590,7 @@ public partial class PeerController
         // An empty list would tell the peer every file here is this server's own.
         if (table.TryGetCopiesWithOrigin() is not { } rows)
         {
-            return StatusCode(StatusCodes.Status503ServiceUnavailable, "this server could not read its copies");
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, ReasonText.Of(TranslationKeys.LinkCopiesUnread));
         }
 
         var copies = rows

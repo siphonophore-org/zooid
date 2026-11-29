@@ -17,6 +17,7 @@ using Jellyfin.Plugin.Zooid.Services.Links;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Siphonophore.Stolon;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Services.Depots;
 
@@ -284,13 +285,13 @@ public sealed class PoolFiller
                 }
                 catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
                 {
-                    throw new IOException($"The source sent nothing for {StallTimeout.TotalSeconds:0} seconds", ex);
+                    throw new ReasonIOException(TranslationKeys.PoolSourceStalled, ex, StallTimeout.TotalSeconds.ToString("0", System.Globalization.CultureInfo.InvariantCulture));
                 }
 
                 stall.CancelAfter(Timeout.InfiniteTimeSpan);
                 if (read == 0)
                 {
-                    return written == size ? PoolFill.Filled : throw new IOException($"The source sent {written} of {size} bytes");
+                    return written == size ? PoolFill.Filled : throw new ReasonIOException(TranslationKeys.PoolSourceShort, null, written, size);
                 }
 
                 written += read;

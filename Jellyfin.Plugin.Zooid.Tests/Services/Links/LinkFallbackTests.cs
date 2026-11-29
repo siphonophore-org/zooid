@@ -16,6 +16,7 @@ using Jellyfin.Plugin.Zooid.Services.Links;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Links;
 
@@ -198,7 +199,7 @@ public class LinkFallbackTests
         var choice = await Access(peers, Server("a", "/src/a"), Server("b", "/src/b", name: "Bee"), Server("c", "/src/c", name: "Old")).ChooseAsync(Link, Guid.NewGuid(), null, CancellationToken.None);
 
         Assert.Null(choice.Route);
-        Assert.Equal("the source allows 2 link streams at once and all are in use (also tried Bee, Old)", choice.Refusal);
+        Assert.Equal("the source allows 2 link streams at once and all are in use Also tried Bee, Old.", ReasonText.English(choice.Refusal));
     }
 
     /// <summary>
@@ -431,7 +432,7 @@ public class LinkFallbackTests
         Assert.Equal("b", withOther.Route!.ServerKey);
         Assert.Equal("a", alone.Route!.ServerKey);
         Assert.Null(nobody.Route);
-        Assert.Equal("all link streams are in use (also tried b)", nobody.Refusal);
+        Assert.Equal("all link streams are in use Also tried b.", ReasonText.English(nobody.Refusal));
     }
 
     private static HttpResponseMessage Rated(string itemId, ReaderRating rating, int inUse = 0, int limit = 0)
@@ -519,7 +520,7 @@ public class LinkFallbackTests
         Play(grants, "third-film", "b");
         var refused = await capped.ChooseAsync(Link, Guid.NewGuid(), null, CancellationToken.None);
         Assert.Null(refused.Route);
-        Assert.Contains("the most it streams at once", refused.Refusal, StringComparison.Ordinal);
+        Assert.Contains("the most it streams at once", ReasonText.English(refused.Refusal), StringComparison.Ordinal);
     }
 
     private static HttpResponseMessage Refused(string reason)

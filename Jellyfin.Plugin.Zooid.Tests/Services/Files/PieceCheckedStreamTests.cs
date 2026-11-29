@@ -89,7 +89,7 @@ public sealed class PieceCheckedStreamTests
     {
         using var stream = new PieceCheckedStream(new MemoryStream(Data, 0, 100), await ListAsync(), 0, 0, Data.Length - 1);
 
-        var thrown = await Assert.ThrowsAsync<IOException>(() => stream.ReadAsync(new byte[16]).AsTask());
+        var thrown = await Assert.ThrowsAnyAsync<IOException>(() => stream.ReadAsync(new byte[16]).AsTask());
 
         Assert.IsNotType<PieceMismatchException>(thrown);
     }

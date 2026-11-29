@@ -8,6 +8,7 @@ using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Sdk.Generated.Models;
 using Siphonophore.Stolon;
 using Microsoft.Extensions.Logging;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Services.Clients;
 
@@ -41,7 +42,7 @@ public partial class SourceServerClient
 
         if (status is < 200 or >= 300)
         {
-            throw new HttpRequestException($"The peer answered {status} to the capabilities request: {body}", null, (System.Net.HttpStatusCode)status);
+            throw new ReasonHttpException(TranslationKeys.PeerAnsweredTo, (System.Net.HttpStatusCode)status, status, "capabilities", ReasonText.FromBody(body));
         }
 
         return parsed;
@@ -123,7 +124,7 @@ public partial class SourceServerClient
         var (status, parsed, body) = await PeerRequestAsync<PeerInterest>(HttpMethod.Get, "/Zooid/Peer/Interest", null, cancellationToken).ConfigureAwait(false);
         if (status is < 200 or >= 300)
         {
-            throw new HttpRequestException($"The peer answered {status} to the interest request: {body}", null, (System.Net.HttpStatusCode)status);
+            throw new ReasonHttpException(TranslationKeys.PeerAnsweredTo, (System.Net.HttpStatusCode)status, status, "interest", ReasonText.FromBody(body));
         }
 
         return parsed;
@@ -141,7 +142,7 @@ public partial class SourceServerClient
         var (status, parsed, body) = await PeerRequestAsync<PeerLookupResponse>(HttpMethod.Post, "/Zooid/Peer/Lookup", lookupRequest, cancellationToken).ConfigureAwait(false);
         if (status is < 200 or >= 300)
         {
-            throw new HttpRequestException($"The peer answered {status} to the lookup: {body}", null, (System.Net.HttpStatusCode)status);
+            throw new ReasonHttpException(TranslationKeys.PeerAnsweredTo, (System.Net.HttpStatusCode)status, status, "lookup", ReasonText.FromBody(body));
         }
 
         return parsed;
@@ -160,7 +161,7 @@ public partial class SourceServerClient
         var (status, parsed, body) = await PeerRequestAsync<PeerSegmentsResponse>(HttpMethod.Post, "/Zooid/Peer/Segments", request, cancellationToken).ConfigureAwait(false);
         if (status is < 200 or >= 300 || parsed is null)
         {
-            throw new HttpRequestException($"The peer answered {status} to the media segment read: {body}", null, (System.Net.HttpStatusCode)status);
+            throw new ReasonHttpException(TranslationKeys.PeerAnsweredTo, (System.Net.HttpStatusCode)status, status, "segments", ReasonText.FromBody(body));
         }
 
         return parsed;
@@ -231,7 +232,7 @@ public partial class SourceServerClient
         var (status, parsed, body) = await PeerRequestAsync<LinkStreamCheckResponse>(HttpMethod.Post, "/Zooid/Peer/Stream/Check", request, cancellationToken).ConfigureAwait(false);
         if (status is < 200 or >= 300 || parsed is null)
         {
-            return new LinkStreamCheckResponse { Allowed = false, Reason = $"the source answered {status}: {body}" };
+            return new LinkStreamCheckResponse { Allowed = false, Reason = ReasonText.Of(TranslationKeys.LinkSourceAnswered, status, ReasonText.FromBody(body)) };
         }
 
         return parsed;
@@ -250,7 +251,7 @@ public partial class SourceServerClient
         var (status, _, body) = await PeerRequestAsync<object>(HttpMethod.Post, "/Zooid/Peer/Playback", report, cancellationToken).ConfigureAwait(false);
         if (status is < 200 or >= 300)
         {
-            throw new HttpRequestException($"The peer answered {status} to a playback report: {body}", null, (System.Net.HttpStatusCode)status);
+            throw new ReasonHttpException(TranslationKeys.PeerAnsweredTo, (System.Net.HttpStatusCode)status, status, "playback report", ReasonText.FromBody(body));
         }
     }
 
@@ -267,7 +268,7 @@ public partial class SourceServerClient
         var (status, _, body) = await PeerRequestAsync<object>(HttpMethod.Post, "/Zooid/Peer/Control", request, cancellationToken).ConfigureAwait(false);
         if (status is < 200 or >= 300)
         {
-            throw new HttpRequestException($"The peer answered {status} to a remote control command: {body}", null, (System.Net.HttpStatusCode)status);
+            throw new ReasonHttpException(TranslationKeys.PeerAnsweredTo, (System.Net.HttpStatusCode)status, status, "control", ReasonText.FromBody(body));
         }
     }
 
@@ -290,7 +291,7 @@ public partial class SourceServerClient
 
         if (status is < 200 or >= 300)
         {
-            throw new HttpRequestException(string.IsNullOrWhiteSpace(body) ? $"the source answered {status}" : body, null, (System.Net.HttpStatusCode)status);
+            throw new ReasonHttpException(TranslationKeys.LinkSourceAnswered, (System.Net.HttpStatusCode)status, status, ReasonText.FromBody(body));
         }
 
         return parsed ?? new PeerLinkDescribeResponse();
@@ -354,7 +355,7 @@ public partial class SourceServerClient
 
         if (status is < 200 or >= 300)
         {
-            throw new HttpRequestException($"The peer answered {status} to the links request", null, (System.Net.HttpStatusCode)status);
+            throw new ReasonHttpException(TranslationKeys.PeerAnsweredToNoBody, (System.Net.HttpStatusCode)status, status, "links");
         }
 
         return parsed ?? new PeerLinksResponse();
@@ -378,7 +379,7 @@ public partial class SourceServerClient
 
         if (status is < 200 or >= 300)
         {
-            throw new HttpRequestException($"The peer answered {status} to the changes request", null, (System.Net.HttpStatusCode)status);
+            throw new ReasonHttpException(TranslationKeys.PeerAnsweredToNoBody, (System.Net.HttpStatusCode)status, status, "changes");
         }
 
         return parsed;
@@ -400,7 +401,7 @@ public partial class SourceServerClient
 
         if (status is < 200 or >= 300)
         {
-            throw new HttpRequestException($"The peer answered {status} to the copies request", null, (System.Net.HttpStatusCode)status);
+            throw new ReasonHttpException(TranslationKeys.PeerAnsweredToNoBody, (System.Net.HttpStatusCode)status, status, "copies");
         }
 
         return parsed ?? new PeerCopiesResponse();
@@ -434,7 +435,7 @@ public partial class SourceServerClient
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new HttpRequestException($"The peer at {_serverUrl} did not finish answering {pathAndQuery.Split('?')[0]} within {Services.Queue.HintProtocol.PeerCallTimeout.TotalMinutes:0} minutes", ex);
+            throw new ReasonHttpException(TranslationKeys.PeerTooSlow, ex, _serverUrl, pathAndQuery.Split('?')[0], Services.Queue.HintProtocol.PeerCallTimeout.TotalMinutes.ToString("0", System.Globalization.CultureInfo.InvariantCulture));
         }
     }
 
@@ -499,7 +500,7 @@ public partial class SourceServerClient
         var cap = Services.Queue.HintProtocol.MaxPeerResponseBytes;
         if (response.Content.Headers.ContentLength > cap)
         {
-            throw new HttpRequestException($"The peer's answer is {response.Content.Headers.ContentLength} bytes, more than the {cap} this plugin reads");
+            throw new ReasonHttpException(TranslationKeys.PeerAnswerTooLarge, null, response.Content.Headers.ContentLength, cap);
         }
 
         var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
@@ -513,7 +514,7 @@ public partial class SourceServerClient
                 await buffer.WriteAsync(chunk.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
                 if (buffer.Length > cap)
                 {
-                    throw new HttpRequestException($"The peer's answer passed {cap} bytes, more than this plugin reads");
+                    throw new ReasonHttpException(TranslationKeys.PeerAnswerTooLarge, null, cap, cap);
                 }
             }
 

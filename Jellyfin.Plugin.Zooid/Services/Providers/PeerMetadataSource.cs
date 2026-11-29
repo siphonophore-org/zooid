@@ -484,10 +484,10 @@ public sealed class PeerMetadataSource
     {
         if (!Answers(nameof(Person)) && !Answers(null))
         {
-            throw new HttpRequestException("Zooid's metadata provider is off");
+            throw new ReasonHttpException(TranslationKeys.ProviderOff);
         }
 
-        var parent = _parents.FindByUrl(url) ?? throw new HttpRequestException("The image address is not on a server this one pulls from");
+        var parent = _parents.FindByUrl(url) ?? throw new ReasonHttpException(TranslationKeys.ProviderImageElsewhere);
         using var client = _clientFactory.Create(parent);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(LookupTimeout);

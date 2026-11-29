@@ -10,6 +10,7 @@ using Jellyfin.Plugin.Zooid.Services.ContentSync.Downloads;
 using Siphonophore.Stolon;
 using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.Logging;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Tasks.ContentSync;
 
@@ -45,16 +46,16 @@ public class CleanupTempFilesTask : IScheduledTask
     }
 
     /// <inheritdoc />
-    public string Name => "Clean Temporary Directory";
+    public string Name => ServerWording.Get(TranslationKeys.TaskCleanTemporaryFolder);
 
     /// <inheritdoc />
     public string Key => "ZooidCleanupTempFiles";
 
     /// <inheritdoc />
-    public string Description => "Deletes leftover files from failed downloads.";
+    public string Description => ServerWording.Get(TranslationKeys.TaskCleanTemporaryFolderDescription);
 
     /// <inheritdoc />
-    public string Category => "Zooid";
+    public string Category => ServerWording.Get(TranslationKeys.TaskCategoryZooid);
 
     /// <inheritdoc />
     public Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)

@@ -193,7 +193,7 @@ public class UpdateSyncTablesTask
         try
         {
             return sourceSize > 0 && new FileInfo(localPath).Length != sourceSize
-                ? $"This server's own file, which differs from the one on {source.Source.Name}. Queue it to take theirs"
+                ? ReasonText.Of(TranslationKeys.RowOwnFileDiffers, source.Source.Name)
                 : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -358,7 +358,7 @@ public class UpdateSyncTablesTask
 
         if (SameServer(originServerId, localServerId))
         {
-            return "this server";
+            return ReasonText.Of(TranslationKeys.ServerThisServer);
         }
 
         foreach (var server in config.GetPullServers())
@@ -411,7 +411,7 @@ public class UpdateSyncTablesTask
                 && DecidedElsewhere(config, _localServerId, item.Source.Key, origin, here, ListedCleanly) is { } decider)
             {
                 _notTheirs.Add(item.SourceItem.Id!.Value.ToString("N", CultureInfo.InvariantCulture));
-                Logger.LogDebug("Left out {Path} offered by '{Server}': the file first came from {Decider}, which decides about it", FormatUtilities.SanitizeForLog(path), item.Source.Name, decider);
+                Logger.LogDebug("Left out {Path} offered by '{Server}': the file first came from {Decider}, which decides about it", FormatUtilities.SanitizeForLog(path), item.Source.Name, ReasonText.English(decider));
                 continue;
             }
 
@@ -609,16 +609,16 @@ public class UpdateSyncTablesTask
     }
 
     /// <inheritdoc />
-    public override string Name => "Scan Content";
+    public override string Name => ServerWording.Get(TranslationKeys.TaskScanContent);
 
     /// <inheritdoc />
     public override string Key => "ZooidUpdateTables";
 
     /// <inheritdoc />
-    public override string Description => "Fetches item list from source server and updates the sync tracking table.";
+    public override string Description => ServerWording.Get(TranslationKeys.TaskScanContentDescription);
 
     /// <inheritdoc />
-    public override string Category => "Content Sync";
+    public override string Category => ServerWording.Get(TranslationKeys.LabelContentSync);
 
     /// <inheritdoc />
     protected override string ModuleMutexKey => "Content";
@@ -757,7 +757,7 @@ public class UpdateSyncTablesTask
                     catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                     {
                         // One failed entry skips the prune, and the remaining entries are still read.
-                        MarkSourceUnavailable($"source server unavailable resolving a whitelist entry in '{mapping.SourceLibraryName}'");
+                        MarkSourceUnavailable(ReasonText.Of(TranslationKeys.RunAllowListUnread, mapping.SourceLibraryName));
                         Logger.LogWarning(ex,
                             "Whitelist lookup failed for ID {Id} in {Library}. Continuing with remaining entries",
                             whitelistedId, mapping.SourceLibraryName);
@@ -857,7 +857,7 @@ public class UpdateSyncTablesTask
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                     {
-                        MarkSourceUnavailable($"failed to expand blacklisted {fi.Type} '{fi.Name}' in '{mapping.SourceLibraryName}'");
+                        MarkSourceUnavailable(ReasonText.Of(TranslationKeys.RunBlockListUnread, fi.Name, mapping.SourceLibraryName));
                         Logger.LogWarning(ex,
                             "Blacklisted container {Id} in {Library} could not be expanded. Skipping this mapping's discovery so excluded items aren't synced",
                             fi.ItemId, mapping.SourceLibraryName);
@@ -923,7 +923,7 @@ public class UpdateSyncTablesTask
 
             if (!outcome.CompletedFully)
             {
-                MarkSourceUnavailable($"source server unavailable during '{mapping.SourceLibraryName}' discovery");
+                MarkSourceUnavailable(ReasonText.Of(TranslationKeys.RunLibraryUnread, mapping.SourceLibraryName));
             }
 
             RecordMappingSeen(source.Key, mapping.SourceLibraryId, work.Count - workBefore);
@@ -1014,7 +1014,7 @@ public class UpdateSyncTablesTask
         }
 
         // A title that waited for room is taken as a new offer once a path has room.
-        if (existingItem is { Status: SyncStatus.Ignored, Reason: NoRoomReason })
+        if (existingItem is { Status: SyncStatus.Ignored } && ReasonText.Is(existingItem.Reason, TranslationKeys.RowNoRoom))
         {
             existingItem.Status = SyncStatus.Pending;
             existingItem.Reason = null;
@@ -1433,7 +1433,7 @@ public class UpdateSyncTablesTask
                     || (mapping.FilterMode == LibraryFilterMode.Whitelist && HasContainerEntry(mapping))));
 
     private static bool IsHiddenTitle(SyncItem row)
-        => row.Status == SyncStatus.Ignored && row.Reason == SyncStateService.HiddenReason;
+        => row.Status == SyncStatus.Ignored && ReasonText.Is(row.Reason, TranslationKeys.RowHidden);
 
     /// <summary>Builds a lookup from a row to its title's folder.</summary>
     private Func<SyncItem, string?> TitleFolders()
@@ -1518,7 +1518,7 @@ public class UpdateSyncTablesTask
     /// Keep leaves it, Ignore hides its title once every file in the title is gone, and Delete marks it for deletion, at once or after approval.
     /// </summary>
     /// <param name="row">The copy's row.</param>
-    /// <returns>What happened, as a phrase for the hint's outcome.</returns>
+    /// <returns>What happened, as kept text for the hint's outcome.</returns>
     public string SettleGoneCopy(SyncItem row)
     {
         ArgumentNullException.ThrowIfNull(row);
@@ -1527,18 +1527,18 @@ public class UpdateSyncTablesTask
         switch (config.EffectiveMissingContentAction)
         {
             case MissingContentAction.Keep:
-                return "the copy here stays, since Removed files keeps it";
+                return ReasonText.Of(TranslationKeys.SettleKept);
             case MissingContentAction.Ignore:
                 var mappingById = MappingsByKey(config.GetPullServers(), enabledOnly: true);
                 var hidden = HideGoneTitles(manager, manager.GetAllStrict(), new List<SyncItem> { row }, new HashSet<string>(StringComparer.OrdinalIgnoreCase), mappingById);
-                return hidden > 0 ? "its title here was hidden with a .ignore file" : "the copy here stays until the rest of its title is gone";
+                return hidden > 0 ? ReasonText.Of(TranslationKeys.SettleHidden) : ReasonText.Of(TranslationKeys.SettleWaitsForTitle);
             default:
                 var result = SyncStateService.ProcessMissingItem(manager, row, config.DeletionApproval, Logger);
                 return row.Status switch
                 {
-                    SyncStatus.Deleting => "the copy here is deleted",
-                    SyncStatus.Pending => "the copy here waits for approval to be deleted",
-                    _ => result.Message ?? "the copy here was settled"
+                    SyncStatus.Deleting => ReasonText.Of(TranslationKeys.SettleDeleted),
+                    SyncStatus.Pending => ReasonText.Of(TranslationKeys.SettleAwaitingApproval),
+                    _ => result.Message ?? ReasonText.Of(TranslationKeys.SettleDone)
                 };
         }
     }
@@ -1676,7 +1676,7 @@ public class UpdateSyncTablesTask
             Logger.LogWarning(
                 "Refusing to prune rows under {Count} mapping(s) the source reported no items for, a stale library ID or transient empty answer is indistinguishable from real removal. If the library really is empty (or was re-created with a new ID), fix or reset the mapping from the dashboard",
                 blockedMappings.Count);
-            MarkPruneBlocked($"Prune blocked for {Siphonophore.Stolon.ActivityText.Count(blockedMappings.Count, "library mapping")}. The source reported 0 items while local rows exist, so check the mapping's source library ID.");
+            MarkPruneBlocked(ReasonText.Of(TranslationKeys.RunEmptyLibraries, blockedMappings.Count));
         }
 
         // The snapshot passed in predates this run's writes, so the table is read again.
@@ -1789,10 +1789,10 @@ public class UpdateSyncTablesTask
     /// <summary>
     /// The reason a row shows for a file deleted here by hand.
     /// </summary>
-    public const string HandDeletedReason = "Deleted here by hand";
+    public static readonly string HandDeletedReason = ReasonText.Of(TranslationKeys.RowHandDeleted);
 
     /// <summary>The reason a title waits because no path of its split has room. The next scan with room takes it.</summary>
-    public const string NoRoomReason = "No room";
+    public static readonly string NoRoomReason = ReasonText.Of(TranslationKeys.RowNoRoom);
 
     /// <summary>
     /// Finds the mapping path a local file sits under, when that file or its title was deleted here by hand.

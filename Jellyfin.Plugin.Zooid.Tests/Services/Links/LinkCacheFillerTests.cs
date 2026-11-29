@@ -16,6 +16,7 @@ using MediaBrowser.Controller.Session;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
+using Jellyfin.Plugin.Zooid.Utilities;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Links;
 
@@ -269,7 +270,7 @@ public sealed class LinkCacheFillerTests : IDisposable
         if (state == "flagged")
         {
             row.Status = Jellyfin.Plugin.Zooid.Models.Common.SyncStatus.Errored;
-            row.Reason = LinkVerifier.Prefix + "the file is no longer on the source";
+            row.Reason = LinkVerifier.CheckReason(ReasonText.Of("LinkFileGoneFromSource"));
         }
 
         if (state != "gone")
