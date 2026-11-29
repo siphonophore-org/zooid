@@ -162,9 +162,11 @@ public class UpdateSyncTablesTask
         SyncStatisticsStore? statistics = null,
         MappingPaths? paths = null,
         HandDeletionStore? deletions = null,
-        MediaBrowser.Controller.Session.ISessionManager? sessions = null)
+        MediaBrowser.Controller.Session.ISessionManager? sessions = null,
+        ActivityLogger? activity = null)
         : base(logger, manager, clientFactory, configManager, watermarks, statistics)
     {
+        _activity = activity;
         _libraryManager = libraryManager;
         _linkFiles = linkFiles;
         _localServerId = identity?.ServerId();
@@ -175,6 +177,30 @@ public class UpdateSyncTablesTask
     }
 
     private readonly MediaBrowser.Controller.Session.ISessionManager? _sessions;
+
+    private readonly ActivityLogger? _activity;
+
+    /// <summary>
+    /// Writes an Activity page entry for folders a scan took because the source added them to a mapped library, since
+    /// the files in them start to sync without anyone saving the mapping.
+    /// </summary>
+    /// <param name="serverName">The source's name.</param>
+    /// <param name="mapping">The mapping that took them.</param>
+    /// <param name="taken">The folders it took.</param>
+    private void NoteTakenFolders(string serverName, LibraryMapping mapping, IReadOnlyList<string> taken)
+    {
+        Logger.LogInformation("{Library} on {Server} has new folders, which this server takes: {Folders}", FormatUtilities.SanitizeForLog(mapping.SourceLibraryName), FormatUtilities.SanitizeForLog(serverName), FormatUtilities.SanitizeForLog(string.Join(", ", taken)));
+        if (_activity is null)
+        {
+            return;
+        }
+
+        var language = ServerWording.Language;
+        _activity.Log(
+            StolonTranslations.Get(taken.Count == 1 ? TranslationKeys.ActivityFolderTakenName : TranslationKeys.ActivityFoldersTakenName, language),
+            Services.Activity.ActivityFeed.AttentionType,
+            ActivityText.Sentence(StolonTranslations.Format(TranslationKeys.ActivityFoldersTakenOverview, language, string.Join(", ", taken), mapping.SourceLibraryName, serverName)));
+    }
 
     private readonly LinkRehomer? _rehomer;
 
@@ -662,7 +688,7 @@ public class UpdateSyncTablesTask
         // A server that cannot say which files it was given fails its listing here.
         await client.OriginOfAsync("/", cancellationToken).ConfigureAwait(false);
         // The library's folders are read first, so a folder the source added is taken by this scan.
-        var relearned = await LearnSourceFoldersAsync(client, enabledMappings, cancellationToken).ConfigureAwait(false);
+        var relearned = await LearnSourceFoldersAsync(client, enabledMappings, cancellationToken, (mapping, taken) => NoteTakenFolders(source.Name, mapping, taken)).ConfigureAwait(false);
         foreach (var mapping in relearned)
         {
             Logger.LogDebug("{Library} on {Server} has the folders {Folders}", mapping.SourceLibraryName, source.Name,
@@ -958,8 +984,9 @@ public class UpdateSyncTablesTask
     /// <param name="client">The client for the server being scanned.</param>
     /// <param name="mappings">Its mappings, changed in place.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
+    /// <param name="onTaken">Called with each mapping that took a folder the source added, and those folders.</param>
     /// <returns>The mappings whose folders changed.</returns>
-    public static async Task<IReadOnlyList<LibraryMapping>> LearnSourceFoldersAsync(SourceServerClient client, IReadOnlyList<LibraryMapping> mappings, CancellationToken cancellationToken)
+    public static async Task<IReadOnlyList<LibraryMapping>> LearnSourceFoldersAsync(SourceServerClient client, IReadOnlyList<LibraryMapping> mappings, CancellationToken cancellationToken, Action<LibraryMapping, IReadOnlyList<string>>? onTaken = null)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(mappings);
@@ -973,9 +1000,13 @@ public class UpdateSyncTablesTask
         foreach (var mapping in mappings)
         {
             var library = libraries.FirstOrDefault(l => SameLibrary(l.ItemId, mapping.SourceLibraryId));
-            if (library is not null && mapping.LearnSourceFolders(library.Locations))
+            if (library is not null && mapping.LearnSourceFolders(library.Locations, out var taken))
             {
                 changed.Add(mapping);
+                if (taken.Count > 0)
+                {
+                    onTaken?.Invoke(mapping, taken);
+                }
             }
         }
 

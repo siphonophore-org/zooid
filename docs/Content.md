@@ -41,7 +41,7 @@ A library mapping pairs one offered library with a library here. Each mapping in
 
 * **Their library** is the offered library the files come from.
 * **Local library** is the library here that fills.
-* **Their folders** lists the folders of **Their library** on the other server, each with a checkbox. Every folder is taken unless you untick it. An unticked folder is left alone. A folder added to their library later is taken by the next **Scan content**, and shows here ticked. Unticking every folder takes nothing from that library.
+* **Their folders** lists the folders of **Their library** on the other server, each with a checkbox. Every folder is taken unless you untick it. An unticked folder is left alone. A folder added to their library later is taken by the next **Scan content**, which writes a "Source folders taken" entry on the **Activity** page, and shows here ticked. Unticking every folder takes nothing from that library, and a folder added to it later stays out too.
 * **Local folders** are the folders here the files go under, the main one first. With none, the files go under the local library's first folder. Two or more split the library across them. See [Splits](#splits).
 * **Split rule** is **Balanced** or **Fill in order**, and shows once a mapping has two local folders or more.
 * **Version rule** is **Highest quality**, **Smallest**, **Newest**, **Ranked**, or **Keep what I have**. See [Versions](#versions).

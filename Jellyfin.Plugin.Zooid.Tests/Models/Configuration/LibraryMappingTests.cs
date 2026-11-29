@@ -130,4 +130,40 @@ public class LibraryMappingTests
         Assert.False(mapping.HoldsSourcePath("/src/bb/Film/f.mkv"));
         Assert.False(mapping.HoldsSourcePath(null));
     }
+
+    /// <summary>
+    /// Learning the folders reports the folders the source added that the mapping takes, and none the first time.
+    /// True: the scan can say which folders it started taking on its own.
+    /// False: a folder would start syncing with nothing on the Activity page to say so.
+    /// </summary>
+    [Fact]
+    public void LearnSourceFolders_SourceAddsAFolder_ReportsItTaken()
+    {
+        var mapping = new LibraryMapping { SourceRootPath = "/src/a" };
+        Assert.True(mapping.LearnSourceFolders(new[] { "/src/a", "/src/b" }, out var first));
+        Assert.Empty(first);
+
+        mapping.ExcludedSourceFolders = new() { "/src/b" };
+        Assert.True(mapping.LearnSourceFolders(new[] { "/src/a", "/src/b", "/src/c" }, out var taken));
+
+        Assert.Equal(new[] { "/src/c" }, taken);
+        Assert.True(mapping.HoldsSourcePath("/src/c/Film/f.mkv"));
+    }
+
+    /// <summary>
+    /// A mapping that leaves out every folder it knew also leaves out a folder the source adds.
+    /// True: unticking every folder keeps the library out even as the source grows.
+    /// False: a new folder on the source would start syncing a library the admin turned away.
+    /// </summary>
+    [Fact]
+    public void LearnSourceFolders_EveryFolderLeftOut_LeavesTheNewOneOut()
+    {
+        var mapping = new LibraryMapping { SourceFolders = new() { "/src/a", "/src/b" }, ExcludedSourceFolders = new() { "/src/a", "/src/b" } };
+
+        Assert.True(mapping.LearnSourceFolders(new[] { "/src/a", "/src/b", "/src/c" }, out var taken));
+
+        Assert.Empty(taken);
+        Assert.Empty(mapping.SourceRoots());
+        Assert.Contains("/src/c", mapping.ExcludedSourceFolders!);
+    }
 }

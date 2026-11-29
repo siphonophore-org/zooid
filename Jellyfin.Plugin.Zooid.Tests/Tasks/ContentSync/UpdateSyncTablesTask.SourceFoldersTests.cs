@@ -76,9 +76,12 @@ public sealed class UpdateSyncTablesTaskSourceFoldersTests : IDisposable
         var (client, handler) = Client();
         handler.OnJson("/Zooid/Catalog/Libraries", "[{\"Name\":\"Films\",\"ItemId\":\"" + libraryId.ToString("D") + "\",\"Locations\":[\"/a\",\"/b\",\"/new\"]}]");
 
-        var changed = await UpdateSyncTablesTask.LearnSourceFoldersAsync(client, new[] { mapping }, CancellationToken.None);
+        var noted = new List<string>();
+
+        var changed = await UpdateSyncTablesTask.LearnSourceFoldersAsync(client, new[] { mapping }, CancellationToken.None, (m, taken) => noted.AddRange(taken));
 
         Assert.Same(mapping, Assert.Single(changed));
+        Assert.Equal(new[] { "/new" }, noted);
         Assert.True(mapping.HoldsSourcePath("/new/Film (2024)/film.mkv"));
         Assert.False(mapping.HoldsSourcePath("/b/Film (2024)/film.mkv"));
         Assert.Equal("/a", mapping.SourceRootPath);

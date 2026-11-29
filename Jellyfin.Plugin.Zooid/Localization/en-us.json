@@ -1,5 +1,8 @@
 {
   "AccessNotInstalled": "Zooid is not installed there",
+  "ActivityFolderTakenName": "Source folder taken",
+  "ActivityFoldersTakenName": "Source folders taken",
+  "ActivityFoldersTakenOverview": "Took {0} from {1} on {2}, which the source added",
   "ActivityNotSynced": "Did not sync {0} from {1}: {2}",
   "ActivityNotSyncedNameMany": "Items not synced",
   "ActivityNotSyncedNameOne": "Item not synced",

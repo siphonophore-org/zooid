@@ -115,12 +115,37 @@ public class LibraryMapping
     /// </summary>
     /// <param name="folders">The library's folders on the source, the first one first.</param>
     /// <returns><c>true</c> when the folders or the main folder changed.</returns>
-    public bool LearnSourceFolders(IEnumerable<string>? folders)
+    public bool LearnSourceFolders(IEnumerable<string>? folders) => LearnSourceFolders(folders, out _);
+
+    /// <summary>
+    /// Takes the library's folders as the source lists them now, and moves <see cref="SourceRootPath"/> to the first
+    /// folder still taken. A folder the source added is taken, unless the mapping leaves out every folder it knew, which
+    /// leaves the new one out too.
+    /// </summary>
+    /// <param name="folders">The library's folders on the source, the first one first.</param>
+    /// <param name="taken">The folders the source added that the mapping now takes, empty the first time the folders are read.</param>
+    /// <returns><c>true</c> when the folders or the main folder changed.</returns>
+    public bool LearnSourceFolders(IEnumerable<string>? folders, out IReadOnlyList<string> taken)
     {
+        taken = System.Array.Empty<string>();
         var learned = Clean(folders);
         if (learned.Count == 0)
         {
             return false;
+        }
+
+        var known = SourceFolders is { Count: > 0 } ? Clean(SourceFolders) : new List<string>();
+        var added = learned.Where(folder => !known.Contains(folder, System.StringComparer.OrdinalIgnoreCase)).ToList();
+        if (known.Count > 0 && added.Count > 0)
+        {
+            if (known.All(IsExcluded))
+            {
+                ExcludedSourceFolders = Clean((ExcludedSourceFolders ?? new List<string>()).Concat(added));
+            }
+            else
+            {
+                taken = added.Where(folder => !IsExcluded(folder)).ToList();
+            }
         }
 
         var before = SourceRootPath;
