@@ -151,7 +151,7 @@ A connection that joins starts as **Sync** and **Enabled**, takes the other serv
 
 ![Library mappings](screenshots/settings/Library%20Mapping.png)
 
-**Library mappings** maps that server's offered libraries to libraries and paths here. Each mapping has **Their library**, **Local library**, **Their folders**, **Local folders**, **Split rule**, **Version rule**, **Versions per title**, and **Enabled**. See [Content](Content.md#how-files-match). **Storage**, **Always keep**, and the library filter are on the **Storage** page.
+**Library mappings** maps that server's offered libraries to libraries and paths here. Each mapping has **Their library**, **Local library**, **Their folders**, **Local folders**, **Split rule**, **Version rule**, **Versions per title**, and **Enabled**. See [Content](Content.md#how-files-match). Each mapping takes every folder of their library but the ones unticked under **Their folders**, so a folder that server adds later is taken by the next **Scan content**. **Storage**, **Always keep**, and the library filter are on the **Storage** page.
 
 When that server cannot be read, the section says "Could not read that server's libraries. Its library mappings stay as they are." **Try again** reads them again.
 

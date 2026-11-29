@@ -50,12 +50,11 @@ export function pendingRoute(row, verb, ignored) {
 export function mappingRows(mappings) {
     return (mappings || []).map(function (m) {
         var local = [m.LocalRootPath].concat(m.SplitRootPaths || []).map(function (p) { return String(p || '').trim(); }).filter(Boolean);
-        // A mapping saved with no folder list took every item of the library, so its card picks every folder.
-        var source = (m.SourceRootPaths || []).map(function (p) { return String(p || '').trim(); }).filter(Boolean);
+        var excluded = (m.ExcludedSourceFolders || []).map(function (p) { return String(p || '').trim(); }).filter(Boolean);
         return Object.assign({}, m, {
             IsEnabled: m.IsEnabled !== false,
             LocalFolders: local,
-            SourceFolders: source,
+            ExcludedSourceFolders: excluded,
             SplitRule: m.SplitRule || 'Balanced',
             VersionRule: m.VersionRule || 'HighestQuality',
             VersionsPerTitle: String(m.VersionsPerTitle || 0),
@@ -73,7 +72,7 @@ function findLibrary(list, id) {
 // mappingsToSave
 // Turns the mapping editor's rows back into stored library mappings. Names and root folders come from the libraries
 // picked, an empty path takes the library's first folder, and a row moved to another of their libraries drops its
-// library filter and Always keep picks, which name items of the library it left.
+// library filter, its left out folders, and its Always keep picks, which name items of the library it left.
 //
 // Inputs
 // rows [object[]]: The editor's rows.
@@ -90,18 +89,18 @@ export function mappingsToSave(rows, theirs, locals) {
         var mapping = Object.assign({}, row);
         delete mapping.StoredSourceLibraryId;
         delete mapping.LocalFolders;
-        delete mapping.SourceFolders;
         var folders = (row.LocalFolders || []).map(function (p) { return String(p).trim(); }).filter(Boolean);
-        var theirFolders = (their && their.Locations) || [];
-        // Their folders the row picked, kept in the library's order. A row with none picked, or one moved to another
-        // library, takes every folder of the library.
-        var picked = moved ? [] : theirFolders.filter(function (f) { return (row.SourceFolders || []).indexOf(f) >= 0; });
         // Without their library's folders, the row keeps the folders it was saved with.
-        var source = picked.length ? picked : theirFolders.length ? theirFolders.slice() : (row.SourceFolders || []).slice();
+        var theirFolders = (their && their.Locations && their.Locations.length) ? their.Locations.slice() : moved ? [] : (row.SourceFolders || []).slice();
+        // Only folders their library still has stay left out. A row that leaves out every folder takes them all.
+        var excluded = moved ? [] : theirFolders.filter(function (f) { return (row.ExcludedSourceFolders || []).indexOf(f) >= 0; });
+        if (excluded.length === theirFolders.length) excluded = [];
+        var taken = theirFolders.filter(function (f) { return excluded.indexOf(f) < 0; });
         mapping.IsEnabled = row.IsEnabled !== false;
         mapping.SourceLibraryName = their ? their.Name : (row.SourceLibraryName || '');
-        mapping.SourceRootPath = source[0] || row.SourceRootPath || '';
-        mapping.SourceRootPaths = source.length ? source : null;
+        mapping.SourceFolders = theirFolders.length ? theirFolders : null;
+        mapping.ExcludedSourceFolders = excluded.length ? excluded : null;
+        mapping.SourceRootPath = taken[0] || (moved ? '' : row.SourceRootPath) || '';
         mapping.LocalLibraryName = local ? local.Name : (row.LocalLibraryName || '');
         mapping.LocalRootPath = folders[0] || (local && (local.Locations || [])[0]) || '';
         mapping.SplitRootPaths = folders.length > 1 ? folders.slice(1) : null;
@@ -931,26 +930,31 @@ export default function (view) {
                     var holder = make('div', null);
                     var shownFor = null;
                     var list = null;
-                    var picked = (value || []).slice();
+                    var locations = [];
+                    // The card's value is the folders left out, so every folder their library adds starts ticked.
+                    var excluded = (value || []).slice();
+                    function ticked() {
+                        return locations.filter(function (f) { return excluded.indexOf(f) < 0; });
+                    }
                     function showFor(libraryId) {
                         if (shownFor === libraryId && list) return;
-                        var locations = locationsOf(libraryId);
-                        // A new library starts with every folder picked. A library whose folders are not known keeps the picks it has.
-                        if (locations.length > 0) {
-                            if (shownFor !== null) picked = locations.slice();
-                            if (!picked.some(function (f) { return locations.indexOf(f) >= 0; })) picked = locations.slice();
-                        }
+                        // A new library starts with nothing left out.
+                        if (shownFor !== null) excluded = [];
+                        locations = locationsOf(libraryId);
                         shownFor = libraryId;
                         if (list) list.destroy();
                         holder.textContent = '';
                         list = zooidModule.createCheckboxList({
                             items: locations.map(function (f) { return { Id: f, Name: f }; }),
                             idKey: 'Id',
-                            value: picked,
+                            value: ticked(),
                             search: false,
                             emptyMessage: tr('EmptyTheirFolders'),
                             renderRow: function (f) { return { label: f.Name }; },
-                            onChange: function (ids) { picked = ids; change(); }
+                            onChange: function (ids) {
+                                excluded = locations.filter(function (f) { return (ids || []).indexOf(f) < 0; });
+                                change();
+                            }
                         });
                         holder.appendChild(list.element);
                     }
@@ -958,8 +962,8 @@ export default function (view) {
                         element: holder,
                         input: null,
                         showFor: showFor,
-                        getValue: function () { return picked.slice(); },
-                        setValue: function (v) { picked = (v || []).slice(); if (list) list.setValue(picked); },
+                        getValue: function () { return excluded.slice(); },
+                        setValue: function (v) { excluded = (v || []).slice(); if (list) list.setValue(ticked()); },
                         destroy: function () {
                             if (list) list.destroy();
                             folderPickers = folderPickers.filter(function (p) { return p !== picker; });
@@ -978,11 +982,11 @@ export default function (view) {
                     addText: tr('ButtonAddLibraryMapping'),
                     emptyText: tr('EmptyLibraryMappings'),
                     value: mappingRows(server.LibraryMappings),
-                    newItem: function () { return { IsEnabled: true, LocalFolders: [], SourceFolders: [], SplitRule: 'Balanced', VersionRule: 'HighestQuality', VersionsPerTitle: '0', FilterMode: 'AllowAll', FilteredItems: [] }; },
+                    newItem: function () { return { IsEnabled: true, LocalFolders: [], ExcludedSourceFolders: [], SplitRule: 'Balanced', VersionRule: 'HighestQuality', VersionsPerTitle: '0', FilterMode: 'AllowAll', FilteredItems: [] }; },
                     fields: [
                         { key: 'SourceLibraryId', label: tr('LabelTheirLibrary'), type: 'select', required: true, options: theirs.map(function (l) { return { value: l.Id, label: l.Name }; }) },
                         { key: 'LocalLibraryId', label: tr('LabelLocalLibrary'), type: 'select', required: true, options: localLibraries.map(function (l) { return { value: l.Id, label: l.Name }; }) },
-                        { key: 'SourceFolders', label: tr('LabelTheirFolders'), type: 'custom', render: function (value, change) { return sourceFolders(value, change); } },
+                        { key: 'ExcludedSourceFolders', label: tr('LabelTheirFolders'), type: 'custom', render: function (value, change) { return sourceFolders(value, change); } },
                         { key: 'LocalFolders', label: tr('LabelLocalFolders'), type: 'custom', render: function (value, change) {
                             var list = zooidModule.createStringList({ values: value || [], reorder: true, placeholder: '/media/movies', inputLabel: tr('LabelLocalFolders'), emptyText: tr('EmptyLocalFolders'), onChange: function () { change(); } });
                             return { element: list.element, input: null, getValue: list.getValue, setValue: list.setValue, destroy: list.destroy };

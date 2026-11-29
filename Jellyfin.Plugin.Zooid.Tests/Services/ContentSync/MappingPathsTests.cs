@@ -129,7 +129,7 @@ public sealed class MappingPathsTests : IDisposable
     public void TwoSourceFolders_TranslateBothWays()
     {
         var server = new SourceServer { Key = "a" };
-        var mapping = new LibraryMapping { SourceRootPath = "/src/a", SourceRootPaths = new() { "/src/a", "/src/b" }, LocalRootPath = "/media/films" };
+        var mapping = new LibraryMapping { SourceRootPath = "/src/a", SourceFolders = new() { "/src/a", "/src/b" }, LocalRootPath = "/media/films" };
 
         Assert.Equal("/media/films/Film (2020)/f.mkv", Paths().LocalPathFor(server, mapping, "/src/b/Film (2020)/f.mkv"));
         Assert.Equal("/media/films/Other (2021)/o.mkv", Paths().LocalPathFor(server, mapping, "/src/a/Other (2021)/o.mkv"));

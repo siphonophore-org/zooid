@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Tasks.Common;
@@ -13,12 +15,12 @@ using Xunit;
 namespace Jellyfin.Plugin.Zooid.Tests.Tasks.ContentSync;
 
 /// <summary>
-/// A mapping that takes several folders on the source must never name one file here from two of them.
+/// A mapping takes the folders its source library has now, less the ones it leaves out, and never names one file here from two of them.
 /// </summary>
 public sealed class UpdateSyncTablesTaskSourceFoldersTests : IDisposable
 {
     private readonly List<ScanSource> _sources = new();
-    private readonly LibraryMapping _mapping = new() { SourceLibraryId = "lib", LocalLibraryId = "films", SourceRootPath = "/a", SourceRootPaths = new() { "/a", "/b" }, LocalRootPath = "/films" };
+    private readonly LibraryMapping _mapping = new() { SourceLibraryId = "lib", LocalLibraryId = "films", SourceRootPath = "/a", SourceFolders = new() { "/a", "/b" }, LocalRootPath = "/films" };
 
     /// <inheritdoc />
     public void Dispose()
@@ -56,9 +58,63 @@ public sealed class UpdateSyncTablesTaskSourceFoldersTests : IDisposable
     [Fact]
     public void SameFileInTwoFolders_OneFolder_FindsNothing()
     {
-        _mapping.SourceRootPaths = null;
+        _mapping.SourceFolders = null;
 
         Assert.Empty(UpdateSyncTablesTask.SameFileInTwoFolders(new[] { Offer("/a/Film/film.mkv"), Offer("/a/Film/film.mkv") }));
+    }
+
+    /// <summary>
+    /// A scan reads the library's folders from the source, so a folder it added is taken and a folder left out stays out.
+    /// True: a folder added to the source library after the mapping was saved is synced by the next scan.
+    /// False: the new folder would stay out until the admin saved the mapping again.
+    /// </summary>
+    [Fact]
+    public async Task LearnSourceFoldersAsync_SourceAddsAFolder_TakesItAndKeepsExcludedOut()
+    {
+        var libraryId = Guid.NewGuid();
+        var mapping = new LibraryMapping { SourceLibraryId = libraryId.ToString("N"), SourceRootPath = "/a", SourceFolders = new() { "/a", "/b" }, ExcludedSourceFolders = new() { "/b" } };
+        var (client, handler) = Client();
+        handler.OnJson("/Zooid/Catalog/Libraries", "[{\"Name\":\"Films\",\"ItemId\":\"" + libraryId.ToString("D") + "\",\"Locations\":[\"/a\",\"/b\",\"/new\"]}]");
+
+        var changed = await UpdateSyncTablesTask.LearnSourceFoldersAsync(client, new[] { mapping }, CancellationToken.None);
+
+        Assert.Same(mapping, Assert.Single(changed));
+        Assert.True(mapping.HoldsSourcePath("/new/Film (2024)/film.mkv"));
+        Assert.False(mapping.HoldsSourcePath("/b/Film (2024)/film.mkv"));
+        Assert.Equal("/a", mapping.SourceRootPath);
+        Assert.Equal("/new", mapping.SourceRootFor("/new/Film (2024)/film.mkv"));
+    }
+
+    /// <summary>
+    /// A source that cannot list its libraries, or does not list the mapped one, leaves the mapping's folders as they are.
+    /// True: a failed read never takes folders away or saves the config.
+    /// False: a source that answered nothing would forget every folder the mapping knows.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LearnSourceFoldersAsync_LibraryNotListed_KeepsFolders(bool answers)
+    {
+        var mapping = new LibraryMapping { SourceLibraryId = Guid.NewGuid().ToString("N"), SourceRootPath = "/a", SourceFolders = new() { "/a", "/b" } };
+        var (client, handler) = Client();
+        if (answers)
+        {
+            handler.OnJson("/Zooid/Catalog/Libraries", "[{\"Name\":\"Other\",\"ItemId\":\"" + Guid.NewGuid().ToString("D") + "\",\"Locations\":[\"/x\"]}]");
+        }
+
+        var changed = await UpdateSyncTablesTask.LearnSourceFoldersAsync(client, new[] { mapping }, CancellationToken.None);
+
+        Assert.Empty(changed);
+        Assert.Equal(new[] { "/a", "/b" }, mapping.SourceFolders);
+    }
+
+    private (SourceServerClient Client, TaskSourceHandler Handler) Client()
+    {
+        var server = new SourceServer { Key = "s", Name = "s", Url = "https://s.test", Identity = new ConnectionIdentity { ServerId = "s", Accepted = true } };
+        var factory = new TaskClientFactory();
+        var source = new ScanSource(server, factory.ClientFor(server), 0);
+        _sources.Add(source);
+        return (source.Client, factory.HandlerFor(server.Key));
     }
 
     private ContentRefreshWork Offer(string path)

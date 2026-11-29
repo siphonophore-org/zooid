@@ -51,7 +51,7 @@ var SOURCE_LIBRARIES = {
 // One library mapping from a server's library to a local one.
 function libraryMapping(server, source, local, extra) {
     var s = SOURCE_LIBRARIES[server][source], l = LOCAL_LIBRARIES[local];
-    return Object.assign({ SourceLibraryId: s.Id, SourceLibraryName: s.Name, SourceRootPath: s.Locations[0], LocalLibraryId: l.ItemId, LocalLibraryName: l.Name,
+    return Object.assign({ SourceLibraryId: s.Id, SourceLibraryName: s.Name, SourceRootPath: s.Locations[0], SourceFolders: s.Locations.slice(), ExcludedSourceFolders: null, LocalLibraryId: l.ItemId, LocalLibraryName: l.Name,
         LocalRootPath: l.Locations[0], IsEnabled: true, FilterMode: 'AllowAll', FilteredItems: [], StorageMode: 'Copy', ExcludeFromLinkCache: false, PermanentItems: [],
         SplitRootPaths: [], SplitRule: 'Balanced', VersionRule: 'HighestQuality', VersionsPerTitle: 0 }, extra || {});
 }
@@ -72,7 +72,7 @@ var SERVERS = [
     server({ Key: 'e1000000000000000000000000000001', Name: 'Basement', Url: 'http://basement:8096', ServerName: 'Basement', ServerId: 'k7q2m4xwz5r3b6n2c4d5e6f7g2h3j4k5', Mode: 'Sync',
         AllowLinking: true, LinkMaxStreams: 4, ReaderRating: 'High', AlternativeUrls: [{ Url: 'http://10.0.0.20:8096', AllowPrivateNetwork: true }],
         LibraryMappings: [
-            libraryMapping('basement', 0, 0, { SourceRootPaths: ['/data/movies', '/data/movies-4k'], SplitRootPaths: ['/mnt/disk2/movies'] }),
+            libraryMapping('basement', 0, 0, { SplitRootPaths: ['/mnt/disk2/movies'] }),
             libraryMapping('basement', 1, 1, { StorageMode: 'Link',
                 PermanentItems: [{ ItemId: '71000000000000000000000000000001', Name: 'The Lighthouse Keepers', Year: 2021, Path: '/data/shows/The Lighthouse Keepers', Type: 'Series' }] }),
             libraryMapping('basement', 2, 2, { FilterMode: 'Blacklist', FilteredItems: [{ ItemId: '72000000000000000000000000000001', Name: 'Midnight Creatures', Year: 2019, Path: '/data/family/Midnight Creatures (2019)', Type: 'Movie' }] })

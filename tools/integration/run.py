@@ -3668,6 +3668,11 @@ def add_library(api, name, kind, paths):
     return found["ItemId"]
 
 
+def add_library_path(api, name, path):
+    """Adds one more folder to an existing library, without a scan."""
+    api.post("/Library/VirtualFolders/Paths?refreshLibrary=false", {"Name": name, "PathInfo": {"Path": path}}, expect=204)
+
+
 def offer(creds, api, peer, library_id):
     """Offers one more library of a server to a connection."""
     config = plugin_config(api)
@@ -3761,11 +3766,12 @@ def scenario_content_split_mapping(creds, apis):
 
 
 def scenario_content_source_folders(creds, apis):
-    """A mapping that takes two folders of a library on the source copies the films of both into one folder here, and a folder picked out is left alone."""
+    """A mapping copies the films of every folder of a library on the source into one folder here, leaves a folder picked out alone, and takes a folder the source adds later."""
     local, b = apis["local"], apis["source-b"]
     tag = uuid.uuid4().hex[:6]
     first, second, third = f"Folder A {tag} (2024)", f"Folder B {tag} (2024)", f"Folder Late {tag} (2024)"
-    roots = {name: os.path.join(STATE, "media", "source-b", name) for name in ("TwoA", "TwoB")}
+    added = f"Folder Added {tag} (2024)"
+    roots = {name: os.path.join(STATE, "media", "source-b", name) for name in ("TwoA", "TwoB", "TwoC")}
     here = os.path.join(STATE, "media", "local", "TwoHere")
 
     def film(root, title):
@@ -3796,29 +3802,46 @@ def scenario_content_source_folders(creds, apis):
         wait_until(lambda: len(listed()) == 2, 150, "source-b lists a film in each of the library's two folders")
         configure_local(creds, local, ["source-b"], FullScanIntervalHours=0)
 
-        def mapping(folders):
-            """Maps source-b's two-folder library onto the one folder here, taking the given folders."""
+        def mapping(excluded):
+            """Maps source-b's two-folder library onto the one folder here, as the editor saves it, leaving out the given folders."""
             config = plugin_config(local)
             entry_of(config, creds, "source-b")["LibraryMappings"] = [{
-                "SourceLibraryId": source_library, "SourceLibraryName": "TwoSrc", "SourceRootPath": folders[0], "SourceRootPaths": folders,
+                "SourceLibraryId": source_library, "SourceLibraryName": "TwoSrc", "SourceRootPath": "/media/TwoA",
+                "SourceFolders": ["/media/TwoA", "/media/TwoB"], "ExcludedSourceFolders": excluded or None,
                 "LocalLibraryId": local_library, "LocalLibraryName": "TwoHere", "LocalRootPath": "/media/TwoHere",
                 "IsEnabled": True, "FilterMode": "AllowAll", "FilteredItems": []}]
             save_plugin_config(local, config)
 
-        mapping(["/media/TwoA", "/media/TwoB"])
-        stored = entry_of(plugin_config(local), creds, "source-b")["LibraryMappings"][0]
-        expect(stored.get("SourceRootPaths") == ["/media/TwoA", "/media/TwoB"] and stored.get("SourceRootPath") == "/media/TwoA",
-               f"the mapping keeps both folders, the first as its main one ({stored.get('SourceRootPaths')}, {stored.get('SourceRootPath')})")
+        def stored():
+            """Returns the mapping as local stores it."""
+            return entry_of(plugin_config(local), creds, "source-b")["LibraryMappings"][0]
+
+        mapping([])
+        kept = stored()
+        expect(kept.get("SourceFolders") == ["/media/TwoA", "/media/TwoB"] and not kept.get("ExcludedSourceFolders") and kept.get("SourceRootPath") == "/media/TwoA",
+               f"the mapping keeps both folders and leaves none out, the first as its main one ({kept.get('SourceFolders')}, {kept.get('ExcludedSourceFolders')}, {kept.get('SourceRootPath')})")
         run_task(local, "ZooidContent")
         expect(copied(first) and copied(second), f"a film from each of their folders lands in the one folder here ({copied(first)}, {copied(second)})")
 
         # Picking the second folder out leaves a film added there later alone.
-        mapping(["/media/TwoA"])
+        mapping(["/media/TwoB"])
         film("TwoB", third)
         b.post("/Library/Refresh", None, expect=204)
         wait_until(lambda: len(listed()) == 3, 150, "source-b lists the film added later to its second folder")
         run_task(local, "ZooidContent")
-        expect(not copied(third), "a film in a folder the mapping no longer takes is not copied")
+        expect(not copied(third), "a film in a folder the mapping leaves out is not copied")
+
+        # A folder added to the source library after the mapping was saved is taken by the next scan.
+        film("TwoC", added)
+        add_library_path(b, "TwoSrc", "/media/TwoC")
+        b.post("/Library/Refresh", None, expect=204)
+        wait_until(lambda: len(listed()) == 4, 150, "source-b lists the film in the folder added to its library")
+        run_task(local, "ZooidContent")
+        learned = stored()
+        expect(learned.get("SourceFolders") == ["/media/TwoA", "/media/TwoB", "/media/TwoC"] and learned.get("ExcludedSourceFolders") == ["/media/TwoB"],
+               f"the scan stores the folder the source added and keeps the second folder left out ({learned.get('SourceFolders')}, {learned.get('ExcludedSourceFolders')})")
+        expect(copied(added), "a film in a folder added to the source library after the mapping was saved is copied")
+        expect(not copied(third), "a film in the folder left out stays out")
     finally:
         for root in roots.values():
             shutil.rmtree(root, ignore_errors=True)
@@ -3907,7 +3930,7 @@ SCENARIOS = [
     ("connections: a join code that waits, a used code, and an introduction", scenario_connections_join_introduce),
     ("connections: disconnecting ends it on both sides and keeps copies", scenario_connections_disconnect),
     ("content: a split mapping places title folders and keeps a show on one disk", scenario_content_split_mapping),
-    ("content: a mapping takes several folders of their library", scenario_content_source_folders),
+    ("content: a mapping takes every folder of their library but those left out", scenario_content_source_folders),
     ("content: a title deleted here by hand stays away", scenario_content_hand_deletion),
     ("content: the version rule takes the higher resolution", scenario_content_version_rule),
     ("metadata, images, and people carry over by type", scenario_metadata_by_type),

@@ -253,7 +253,7 @@ Every sync type follows the same path. A scan task reads the sources and fills a
 
 ### Library Mappings
 
-A `LibraryMapping` joins an offered library of a connection to a library and root folder here. `SourceRootPath` and `LocalRootPath` are the two roots, and files match by their path under them. `HintMapping` finds the mapping a hint travels through, from the same mappings the scan uses.
+A `LibraryMapping` joins an offered library of a connection to a library and root folder here. It takes the source library's `SourceFolders` less its `ExcludedSourceFolders`, with `SourceRootPath` the first folder taken, and `LocalRootPath` is the root here. Files match by their path under them. Each **Scan content** reads the source library's folders again and stores them on the mapping, so a folder the source adds is taken without the mapping being saved. `HintMapping` finds the mapping a hint travels through, from the same mappings the scan uses.
 
 ### Splits and Placement
 

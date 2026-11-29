@@ -226,23 +226,31 @@ public class PluginConfigurationTests
     }
 
     /// <summary>
-    /// A mapping's source folders are trimmed and kept once each, the first becomes its main folder, and an empty list is dropped.
-    /// True: a mapping always has a main folder that is one of its folders, and a blank folder never matches every path.
-    /// False: the main folder could point at a folder the mapping no longer takes, or a blank entry would take the whole server.
+    /// A mapping's source folders and left out folders are trimmed and kept once each, the first folder still taken becomes
+    /// its main folder, and an empty list is dropped.
+    /// True: a mapping always has a main folder that is one it takes, and a blank folder never matches every path.
+    /// False: the main folder could point at a folder the mapping leaves out, or a blank entry would take the whole server.
     /// </summary>
     [Fact]
-    public void SanitizeValues_SourceFolders_FirstIsTheMainOne()
+    public void SanitizeValues_SourceFolders_FirstTakenIsTheMainOne()
     {
         var config = new PluginConfiguration();
-        var several = new LibraryMapping { SourceRootPath = "/old", SourceRootPaths = new() { " /src/b ", "", "/SRC/B", "/src/a" } };
-        var none = new LibraryMapping { SourceRootPath = "/src/one", SourceRootPaths = new() };
+        var several = new LibraryMapping
+        {
+            SourceRootPath = "/old",
+            SourceFolders = new() { " /src/b ", "", "/SRC/B", "/src/a", "/src/c" },
+            ExcludedSourceFolders = new() { " /src/b", "/SRC/B", " " }
+        };
+        var none = new LibraryMapping { SourceRootPath = "/src/one", SourceFolders = new(), ExcludedSourceFolders = new() };
         config.Servers.Add(new SourceServer { Key = "s", Identity = new ConnectionIdentity { ServerId = "s" }, LibraryMappings = new() { several, none } });
 
         config.SanitizeValues();
 
-        Assert.Equal(new[] { "/src/b", "/src/a" }, several.SourceRootPaths);
-        Assert.Equal("/src/b", several.SourceRootPath);
-        Assert.Null(none.SourceRootPaths);
+        Assert.Equal(new[] { "/src/b", "/src/a", "/src/c" }, several.SourceFolders);
+        Assert.Equal(new[] { "/src/b" }, several.ExcludedSourceFolders);
+        Assert.Equal("/src/a", several.SourceRootPath);
+        Assert.Null(none.SourceFolders);
+        Assert.Null(none.ExcludedSourceFolders);
         Assert.Equal("/src/one", none.SourceRootPath);
     }
 

@@ -41,14 +41,14 @@ A library mapping pairs one offered library with a library here. Each mapping in
 
 * **Their library** is the offered library the files come from.
 * **Local library** is the library here that fills.
-* **Their folders** lists the folders of **Their library** on the other server, each with a checkbox. A new mapping, and one saved before the folders could be picked, takes every folder. A folder picked out is left alone. A folder added to their library later shows here unpicked, until it is picked and saved.
+* **Their folders** lists the folders of **Their library** on the other server, each with a checkbox. Every folder is taken unless you untick it. An unticked folder is left alone. A folder added to their library later is taken by the next **Scan content**, and shows here ticked. Unticking every folder takes them all.
 * **Local folders** are the folders here the files go under, the main one first. With none, the files go under the local library's first folder. Two or more split the library across them. See [Splits](#splits).
 * **Split rule** is **Balanced** or **Fill in order**, and shows once a mapping has two local folders or more.
 * **Version rule** is **Highest quality**, **Smallest**, **Newest**, **Ranked**, or **Keep what I have**. See [Versions](#versions).
 * **Versions per title** is **As they came**, or 1 to 5.
 * **Enabled** turns the mapping on or off. A mapping turned off keeps its rows and its files.
 
-Files match by their path under each library's root folder. On the other server that is whichever of **Their folders** holds the file, and here it is the main one of **Local folders**. A file at `Film (2020)/Film (2020).mkv` under any of their folders goes to `Film (2020)/Film (2020).mkv` under the local folder, so their folders fill one folder here. Both servers must keep the same folder and file structure under those roots. Keep each title in one of their folders. A path held by two of them names one file here, so only the file under the folder listed first syncs, and the server log warns about the other. Picking another library under **Their library** clears the mapping's library filter and **Always keep** picks, which name items of the library it left.
+Files match by their path under each library's root folder. On the other server that is whichever of **Their folders** holds the file, and here it is the main one of **Local folders**. A file at `Film (2020)/Film (2020).mkv` under any of their folders goes to `Film (2020)/Film (2020).mkv` under the local folder, so their folders fill one folder here. Both servers must keep the same folder and file structure under those roots. Keep each title in one of their folders. A path held by two of them names one file here, so only the file under the folder listed first syncs, and the server log warns about the other. Picking another library under **Their library** ticks every folder again and clears the mapping's library filter and **Always keep** picks, which name items of the library it left.
 
 A `.strm` on the other server is never copied or linked, whether Zooid wrote it or a user made it.
 

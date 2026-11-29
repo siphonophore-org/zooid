@@ -467,7 +467,7 @@ test('a connection that takes the default libraries hides its own list and saves
     assert.equal(list.closest('.stolon-hidden'), null);
 });
 
-test('a mapping card saved with no folder list picks every folder, saves a folder unticked, and picks every folder of a library it moves to', async function () {
+test('a mapping card ticks every folder not left out, saves an unticked folder as left out, and ticks every folder of a library it moves to', async function () {
     var opened = await openPage({
         routes: {
             'POST Zooid/GetSourceLibraries': [
@@ -488,7 +488,9 @@ test('a mapping card saved with no folder list picks every folder, saves a folde
     button(editor, 'Save').click();
     await settle(30);
     var mapping = opened.saves[opened.saves.length - 1].Servers.find(function (x) { return x.Key === 'den'; }).LibraryMappings[0];
-    assert.deepEqual(mapping.SourceRootPaths, ['/srv/movies']);
+    assert.deepEqual(mapping.ExcludedSourceFolders, ['/srv/movies2']);
+    assert.deepEqual(mapping.SourceFolders, ['/srv/movies', '/srv/movies2']);
+    assert.equal(mapping.SourceRootPath, '/srv/movies');
     var their = field(editor, 'Their library');
     type(their, 'their2');
     await settle(30);
@@ -545,18 +547,18 @@ test('mappingsToSave fills names and paths from the libraries, and a moved row d
     var mod = await loadScript('zooid_connections.js');
     var theirs = [{ Id: 'a', Name: 'Movies', Locations: ['/srv/a'] }, { Id: 'b', Name: 'Series', Locations: ['/srv/b'] }];
     var locals = [{ Id: 'l', Name: 'Films', Locations: ['/media/l'] }];
-    var rows = mod.mappingRows([{ SourceLibraryId: 'a', SourceRootPath: '/srv/a', LocalLibraryId: 'l', FilterMode: 'Whitelist', FilteredItems: [{ ItemId: 'x' }], PermanentItems: [{ ItemId: 'y' }], SplitRule: 'FillInOrder', VersionsPerTitle: 2 }]);
+    var rows = mod.mappingRows([{ SourceLibraryId: 'a', SourceRootPath: '/srv/a', ExcludedSourceFolders: ['/srv/a'], LocalLibraryId: 'l', FilterMode: 'Whitelist', FilteredItems: [{ ItemId: 'x' }], PermanentItems: [{ ItemId: 'y' }], SplitRule: 'FillInOrder', VersionsPerTitle: 2 }]);
     rows[0].SourceLibraryId = 'b';
     rows[0].LocalFolders = [' /media/main ', '/media/more', ''];
     var saved = mod.mappingsToSave(rows, theirs, locals)[0];
     assert.equal(saved.SourceLibraryName, 'Series');
     assert.equal(saved.SourceRootPath, '/srv/b');
-    assert.deepEqual(saved.SourceRootPaths, ['/srv/b']);
+    assert.deepEqual(saved.SourceFolders, ['/srv/b']);
+    assert.equal(saved.ExcludedSourceFolders, null);
     assert.equal(saved.LocalLibraryName, 'Films');
     assert.equal(saved.LocalRootPath, '/media/main');
     assert.deepEqual(saved.SplitRootPaths, ['/media/more']);
     assert.equal('LocalFolders' in saved, false);
-    assert.equal('SourceFolders' in saved, false);
     assert.equal(saved.SplitRule, 'FillInOrder');
     assert.equal(saved.VersionsPerTitle, 2);
     assert.deepEqual(saved.FilteredItems, []);
@@ -564,26 +566,46 @@ test('mappingsToSave fills names and paths from the libraries, and a moved row d
     assert.equal(saved.FilterMode, 'Whitelist');
 });
 
-test('mappingsToSave keeps the picked folders of their library in its order, takes every folder when none is picked, and defaults the local folder', async function () {
+test('mappingsToSave leaves out the unticked folders their library still has, takes a folder it adds, and defaults the local folder', async function () {
     installPage({});
     var mod = await loadScript('zooid_connections.js');
     var theirs = [{ Id: 'a', Name: 'Movies', Locations: ['/srv/a1', '/srv/a2', '/srv/a3'] }];
     var locals = [{ Id: 'l', Name: 'Films', Locations: ['/media/l'] }];
-    var rows = mod.mappingRows([{ SourceLibraryId: 'a', SourceRootPath: '/srv/a1', SourceRootPaths: ['/srv/a3', '/srv/a1'], LocalLibraryId: 'l' }]);
-    assert.deepEqual(rows[0].SourceFolders, ['/srv/a3', '/srv/a1']);
+    var rows = mod.mappingRows([{ SourceLibraryId: 'a', SourceRootPath: '/srv/a2', SourceFolders: ['/srv/a1', '/srv/a2'], ExcludedSourceFolders: [' /srv/a1 ', '/srv/gone'], LocalLibraryId: 'l' }]);
+    assert.deepEqual(rows[0].ExcludedSourceFolders, ['/srv/a1', '/srv/gone']);
     assert.deepEqual(rows[0].LocalFolders, []);
-    var picked = mod.mappingsToSave(rows, theirs, locals)[0];
-    assert.deepEqual(picked.SourceRootPaths, ['/srv/a1', '/srv/a3']);
-    assert.equal(picked.SourceRootPath, '/srv/a1');
-    assert.equal(picked.LocalRootPath, '/media/l');
-    assert.equal(picked.SplitRootPaths, null);
-    rows[0].SourceFolders = [];
+    var saved = mod.mappingsToSave(rows, theirs, locals)[0];
+    assert.deepEqual(saved.SourceFolders, ['/srv/a1', '/srv/a2', '/srv/a3'], 'the folder their library added is known');
+    assert.deepEqual(saved.ExcludedSourceFolders, ['/srv/a1'], 'a folder their library dropped is not kept');
+    assert.equal(saved.SourceRootPath, '/srv/a2');
+    assert.equal(saved.LocalRootPath, '/media/l');
+    assert.equal(saved.SplitRootPaths, null);
+    rows[0].ExcludedSourceFolders = ['/srv/a1', '/srv/a2', '/srv/a3'];
     var all = mod.mappingsToSave(rows, theirs, locals)[0];
-    assert.deepEqual(all.SourceRootPaths, ['/srv/a1', '/srv/a2', '/srv/a3']);
-    rows[0].SourceFolders = ['/srv/a3', '/srv/a1'];
+    assert.equal(all.ExcludedSourceFolders, null, 'a card with every folder unticked takes them all');
+    assert.equal(all.SourceRootPath, '/srv/a1');
+    rows[0].ExcludedSourceFolders = ['/srv/a1'];
     var unknown = mod.mappingsToSave(rows, [], locals)[0];
-    assert.deepEqual(unknown.SourceRootPaths, ['/srv/a3', '/srv/a1'], 'a library missing from their list keeps its saved folders');
-    assert.deepEqual(mod.mappingRows([{ SourceLibraryId: 'a', SourceRootPath: '/srv/a1' }])[0].SourceFolders, [], 'a mapping saved with no folder list picks none, so its card picks every folder');
+    assert.deepEqual(unknown.SourceFolders, ['/srv/a1', '/srv/a2'], 'a library missing from their list keeps its saved folders');
+    assert.deepEqual(unknown.ExcludedSourceFolders, ['/srv/a1']);
+    assert.deepEqual(mod.mappingRows([{ SourceLibraryId: 'a', SourceRootPath: '/srv/a1' }])[0].ExcludedSourceFolders, [], 'a mapping that leaves nothing out ticks every folder');
+});
+
+test('a mapping card leaves a left out folder unticked and ticks a folder their library added after it was saved', async function () {
+    var opened = await openPage({
+        edit: function (c) { var m = c.Servers[0].LibraryMappings[0]; m.SourceFolders = ['/srv/movies', '/srv/old']; m.ExcludedSourceFolders = ['/srv/old']; },
+        routes: { 'POST Zooid/GetSourceLibraries': [{ Id: 'their1', Name: 'Movies', Locations: ['/srv/old', '/srv/movies', '/srv/movies-new'] }] }
+    });
+    var editor = await openEditor(opened, 'Den');
+    await settle(30);
+    var rows = Array.from(editor.querySelectorAll('.stolon-check-row')).filter(function (r) { return /^\/srv\//.test(r.textContent.trim()); });
+    assert.deepEqual(rows.map(function (r) { return [r.textContent.trim(), r.querySelector('input').checked]; }), [['/srv/old', false], ['/srv/movies', true], ['/srv/movies-new', true]]);
+    button(editor, 'Save').click();
+    await settle(30);
+    var mapping = opened.saves[opened.saves.length - 1].Servers.find(function (x) { return x.Key === 'den'; }).LibraryMappings[0];
+    assert.deepEqual(mapping.SourceFolders, ['/srv/old', '/srv/movies', '/srv/movies-new']);
+    assert.deepEqual(mapping.ExcludedSourceFolders, ['/srv/old']);
+    assert.equal(mapping.SourceRootPath, '/srv/movies');
 });
 
 test('applyConnectionEdit moves a connection to its rank and leaves other entries in place', async function () {

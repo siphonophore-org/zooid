@@ -495,7 +495,7 @@ public sealed class HintPipelineTests : IDisposable
     public void Provider_TwoSourceFolders_AsksUnderEach()
     {
         var parent = Origin();
-        parent.LibraryMappings[0].SourceRootPaths = new List<string> { "/media/movies", "/media/movies-4k" };
+        parent.LibraryMappings[0].SourceFolders = new List<string> { "/media/movies", "/media/movies-4k" };
 
         var requests = PeerMetadataSource.LookupsFor(parent, Keys(nameof(Movie), "/local/movies/Film/film.mkv", "Film"));
 

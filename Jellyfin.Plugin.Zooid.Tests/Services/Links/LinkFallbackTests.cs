@@ -70,7 +70,7 @@ public class LinkFallbackTests
     public void Alternates_TwoSourceFolders_GiveAPathUnderEach()
     {
         var two = Server("b", "/src/b1");
-        two.LibraryMappings[0].SourceRootPaths = new List<string> { "/src/b1", "/src/b2" };
+        two.LibraryMappings[0].SourceFolders = new List<string> { "/src/b1", "/src/b2" };
 
         var alternates = LinkFallback.Alternates(Config(Server("a", "/src/a"), two), Link).ToList();
 

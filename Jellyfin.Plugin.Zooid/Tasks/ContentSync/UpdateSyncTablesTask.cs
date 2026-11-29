@@ -661,6 +661,18 @@ public class UpdateSyncTablesTask
 
         // A server that cannot say which files it was given fails its listing here.
         await client.OriginOfAsync("/", cancellationToken).ConfigureAwait(false);
+        // The library's folders are read first, so a folder the source added is taken by this scan.
+        var relearned = await LearnSourceFoldersAsync(client, enabledMappings, cancellationToken).ConfigureAwait(false);
+        foreach (var mapping in relearned)
+        {
+            Logger.LogDebug("{Library} on {Server} has the folders {Folders}", mapping.SourceLibraryName, source.Name,
+                FormatUtilities.SanitizeForLog(string.Join(", ", mapping.SourceFolders ?? new List<string>())));
+        }
+
+        if (relearned.Count > 0)
+        {
+            ConfigManager.SaveConfiguration();
+        }
 
         var libraryCounts = new Dictionary<string, int>(enabledMappings.Count);
         var totalExpected = 0;
@@ -776,7 +788,7 @@ public class UpdateSyncTablesTask
                         }
 
                         // A collection can hold items from other libraries, which belong to another mapping.
-                        if (mapping.SourceRoots().Count > 0 && !mapping.HoldsSourcePath(item.Path))
+                        if ((mapping.SourceFolders is { Count: > 0 } || mapping.SourceRoots().Count > 0) && !mapping.HoldsSourcePath(item.Path))
                         {
                             outsideRoot++;
                             continue;
@@ -893,8 +905,8 @@ public class UpdateSyncTablesTask
                         return Task.FromResult(false);
                     }
 
-                    // A mapping that names its folders takes only the files in them.
-                    if (mapping.SourceRootPaths is { Count: > 0 } && !mapping.HoldsSourcePath(item.Path))
+                    // A mapping that knows its library's folders takes only the files in the ones it does not leave out.
+                    if (mapping.SourceFolders is { Count: > 0 } && !mapping.HoldsSourcePath(item.Path))
                     {
                         return Task.FromResult(false);
                     }
@@ -938,6 +950,43 @@ public class UpdateSyncTablesTask
 
         return work;
     }
+
+    /// <summary>
+    /// Reads the folders of each mapped library from the source and stores them on its mappings. A library the source
+    /// does not list, or a source that cannot be read, keeps the folders it was saved with.
+    /// </summary>
+    /// <param name="client">The client for the server being scanned.</param>
+    /// <param name="mappings">Its mappings, changed in place.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The mappings whose folders changed.</returns>
+    public static async Task<IReadOnlyList<LibraryMapping>> LearnSourceFoldersAsync(SourceServerClient client, IReadOnlyList<LibraryMapping> mappings, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(mappings);
+        var changed = new List<LibraryMapping>();
+        if (mappings.Count == 0)
+        {
+            return changed;
+        }
+
+        var libraries = await client.GetLibrariesAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var mapping in mappings)
+        {
+            var library = libraries.FirstOrDefault(l => SameLibrary(l.ItemId, mapping.SourceLibraryId));
+            if (library is not null && mapping.LearnSourceFolders(library.Locations))
+            {
+                changed.Add(mapping);
+            }
+        }
+
+        return changed;
+    }
+
+    // Library ids are compared as GUIDs, since the source and the config may write them with or without dashes.
+    private static bool SameLibrary(string? a, string? b)
+        => Guid.TryParse(a, out var left) && Guid.TryParse(b, out var right)
+            ? left == right
+            : string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Finds the offers of a mapping that takes several folders on the source whose files sit at the same path under two of
