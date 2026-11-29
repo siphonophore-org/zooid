@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Microsoft.Data.Sqlite;
 
 #pragma warning disable CA2100 // SQL commands use only internal constants and safe parameterized queries
@@ -22,8 +23,9 @@ public static class SyncSchema
     public const int MinReaderVersion = 2;
 
     /// <summary>
-    /// Brings a database forward from an older version. Version 1 belongs to the paired servers before signed connections,
-    /// whose rows name server entries that are gone, so its tables are dropped and the schema starts fresh. Files on disk stay.
+    /// Brings a database forward from an older version. Version 1 written by paired servers before signed connections holds
+    /// <c>HistorySyncItems</c>, and its rows name server entries that are gone, so its tables are dropped and the schema starts
+    /// fresh. Files on disk stay. Version 1 without that table already has this layout and is kept.
     /// </summary>
     /// <param name="connection">The open database.</param>
     /// <param name="from">The version the database holds.</param>
@@ -45,6 +47,12 @@ public static class SyncSchema
             {
                 tables.Add(reader.GetString(0));
             }
+        }
+
+        if (!tables.Contains("HistorySyncItems", StringComparer.Ordinal))
+        {
+            Create(connection);
+            return true;
         }
 
         foreach (var table in tables)

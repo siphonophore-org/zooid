@@ -375,7 +375,7 @@ public class SyncDatabase : IDisposable
                     return;
 
                 case SchemaAction.Migrated:
-                    _logger.LogInformation("Sync database was from before signed connections. Its rows named servers that are gone, so it started fresh at v{Version}. Files on disk stay", SyncSchema.CurrentSchemaVersion);
+                    _logger.LogInformation("Sync database was brought forward to v{Version}. One from before signed connections starts fresh, and files on disk stay", SyncSchema.CurrentSchemaVersion);
                     return;
 
                 case SchemaAction.MigrationFailed:

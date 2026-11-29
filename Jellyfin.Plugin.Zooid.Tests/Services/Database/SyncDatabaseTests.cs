@@ -96,6 +96,37 @@ public sealed class SyncDatabaseTests : IDisposable
     }
 
     /// <summary>
+    /// A version 1 database already in this layout keeps its rows and is stamped at the current schema.
+    /// True: a server on a test build of this layout keeps what it tracked.
+    /// False: every row would be dropped as if it came from paired servers.
+    /// </summary>
+    [Fact]
+    public void Constructor_VersionOneInThisLayout_KeepsRows()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_folder.DatabaseFile)!);
+        using (var made = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={_folder.DatabaseFile};Pooling=False"))
+        {
+            made.Open();
+            SyncSchema.Create(made);
+            using var cmd = made.CreateCommand();
+            cmd.CommandText = "INSERT INTO HandDeletions (LocalRoot, TitleFolder) VALUES ('/media', 'Film (2001)')";
+            cmd.ExecuteNonQuery();
+            Siphonophore.Stolon.DatabaseSchema.Stamp(made, 1, 1);
+        }
+
+        using (new SyncDatabase(NullLogger<SyncDatabase>.Instance, _folder.DataPath))
+        {
+        }
+
+        using var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={_folder.DatabaseFile};Mode=ReadOnly;Pooling=False");
+        conn.Open();
+        Assert.Equal(SyncSchema.CurrentSchemaVersion, Siphonophore.Stolon.DatabaseSchema.GetVersion(conn));
+        using var count = conn.CreateCommand();
+        count.CommandText = "SELECT COUNT(*) FROM HandDeletions";
+        Assert.Equal(1L, (long)count.ExecuteScalar()!);
+    }
+
+    /// <summary>
     /// A data folder whose path holds a semicolon, a quote, and a space still opens.
     /// True: the path is passed to SQLite as one value.
     /// False: such a folder would break the connection string apart, and the plugin could not start there.
