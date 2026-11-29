@@ -58,6 +58,10 @@ jobs:
           set -euo pipefail
           git config user.name 'GitHub Action'
           git config user.email 'action@github.com'
+          if ! git ls-remote --exit-code --heads origin main >/dev/null; then
+            echo "There is no main yet, so there is nothing to merge."
+            exit 0
+          fi
           git fetch origin main
           if git merge-base --is-ancestor origin/main HEAD; then
             echo "unstable already has every commit on main."
@@ -65,13 +69,16 @@ jobs:
           fi
           if git merge --no-ff --no-edit -m "Merge main into unstable" origin/main; then
             git push origin HEAD:unstable
-            gh workflow run test.yaml --ref unstable || true
+            for WORKFLOW in build.yaml test.yaml scan-codeql.yaml; do
+              gh workflow run "${WORKFLOW}" --ref unstable || true
+            done
             exit 0
           fi
           git merge --abort
           BRANCH=sync/main-into-unstable
-          git push --force origin origin/main:refs/heads/${BRANCH}
+          # An open pull request may hold conflict fixes, so its branch is left alone.
           if [ -z "$(gh pr list --head "${BRANCH}" --base unstable --state open --json number --jq '.[].number')" ]; then
+            git push --force origin origin/main:refs/heads/${BRANCH}
             gh pr create --base unstable --head "${BRANCH}" \
               --title "Merge main into unstable" \
               --body "main and unstable conflict. Resolve the conflicts in this pull request and merge it. Delete the branch once it is merged."
@@ -92,6 +99,15 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          if ! git ls-remote --exit-code --heads origin main >/dev/null; then
+            git fetch origin unstable
+            git push origin origin/unstable:refs/heads/main
+            for WORKFLOW in changelog.yaml build.yaml test.yaml docs.yaml scan-codeql.yaml; do
+              gh workflow run "${WORKFLOW}" --ref main || true
+            done
+            echo "main is new, at $(git rev-parse --short origin/unstable)."
+            exit 0
+          fi
           git fetch origin main unstable
           if ! git merge-base --is-ancestor origin/main origin/unstable; then
             echo "::error::unstable is missing commits from main. Run this workflow with sync first, and merge its pull request if it opens one."
@@ -102,7 +118,7 @@ jobs:
             exit 0
           fi
           git push origin origin/unstable:refs/heads/main
-          for WORKFLOW in changelog.yaml build.yaml test.yaml; do
+          for WORKFLOW in changelog.yaml build.yaml test.yaml docs.yaml scan-codeql.yaml; do
             gh workflow run "${WORKFLOW}" --ref main || true
           done
           echo "main is at $(git rev-parse --short origin/unstable)."
