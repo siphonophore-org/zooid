@@ -33,7 +33,7 @@ The unstable channel, `https://repo.siphonophore.org/unstable`, lists only test 
 
 Each release carries three numbers besides its version.
 
-| Number | 12.4.2.0 | What it decides |
+| Number | 12.4.2.1 | What it decides |
 | :--- | :--- | :--- |
 | Protocol | 1, oldest 1 | Which connections this one exchanges signed calls, live changes, and conflict checks with |
 | Database schema | 2 | The layout of `zooid/sync.db` in the Jellyfin data folder |
