@@ -220,7 +220,7 @@ The kit crops out the Jellyfin header.
 
 ### When to Retake
 
-Retake a screenshot in the same commit as any change that alters what it shows, including a label, a tab, a layout, or the Jellyfin version in the header. A new Stolon version changes how every component looks, so retake every screenshot when it is raised. A screenshot that shows a tab or label the plugin does not have is a bug.
+Retake a screenshot in the same commit as any change that alters what it shows, including a label, a tab, a layout, or the Jellyfin version in the header. A new Stolon version can change how every component looks, so retake every screenshot when it is raised. Then compare each PNG with the one before it. The stand-in pool is dated from the day of the run, so dates and times differ on every run, and any other difference comes from Stolon or the plugin. A screenshot that shows a tab or label the plugin does not have is a bug.
 
 ## The Docker Pool
 

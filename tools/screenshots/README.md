@@ -41,6 +41,6 @@ Take only the named shots. A name is the file's path under `docs/screenshots/` w
 PLAYWRIGHT_CORE=/path/to/node_modules/playwright-core/index.mjs node shots.mjs "Queue,settings/Storage"
 ```
 
-`PORT` runs the shots against a server on another port. Each shot prints `ok`, or the page errors and any route the stand-in does not answer. Look at every PNG it writes before committing it. The queue and the dialogs show times relative to now, so their clock text changes on every run.
+`PORT` runs the shots against a server on another port. Each shot prints `ok`, or the page errors and any route the stand-in does not answer. Look at every PNG it writes before committing it. The stand-in pool is dated from the day of the run, so the dates and times on the queue, the dialogs, Statistics, and the Sync Table change on every run.
 
 A new subject is one more entry in the `shots` list of `shots.mjs`. A new route or sample data goes in `stub.js`.

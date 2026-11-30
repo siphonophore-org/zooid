@@ -29,7 +29,7 @@ A feature release is cut on `unstable`, then **Sync Branches** with `promote` mo
 
 1. **Stolon.** When the release needs a Stolon change, release Stolon first with its **Release** workflow, then raise `Siphonophore.Stolon` in `Jellyfin.Plugin.Zooid/Jellyfin.Plugin.Zooid.csproj` and delete any local copy Stolon replaces. Wait until GitHub Packages serves the version, and never release against a local package. Raise Stolon on a branch, and merge it once every check below has passed on it. To build locally when GitHub Packages answers `401`, as it does for a token without `read:packages`, download the same package from the Stolon release with `gh release download v<version> -p '*.nupkg' -D <folder>`, and restore once with `dotnet restore --source https://api.nuget.org/v3/index.json --source <folder>`. Keep the Stolon checkout that the JS tests read on the same tag.
 2. **Protocol.** When a hint, a peer route, or a conflict rule changes in a way a server on the previous protocol would misread, raise `HintProtocol.ProtocolVersion`. Raise `HintProtocol.MinProtocolVersion` only when the release cannot talk to the protocol before it.
-3. **Database.** When the schema changes, raise `SyncSchema.CurrentSchemaVersion` and add the step that brings the version before it forward. Raise `SyncSchema.MinReaderVersion` only when the change alters or removes something the code of an earlier schema relies on, never for added tables, nullable or defaulted columns, or indexes. Compare the tables against the last stable release, not the last commit, since every stable server updates from that one. Keep each step that brings a stable release's schema forward, even when no unstable build needs it.
+3. **Database.** When the schema changes, raise `SyncSchema.CurrentSchemaVersion` and add the step that brings the version before it forward. Raise `SyncSchema.MinReaderVersion` only when the change alters or removes something the code of an earlier schema relies on, never for added tables, nullable or defaulted columns, or indexes. Compare the tables against the last stable release, not the last commit, since every stable server updates from that one. Keep each step that brings a stable release's schema forward, even when no unstable build needs it. Unstable builds can write the stable release's schema number in a newer layout. Then the step tells the layouts apart by a table only one of them has, and keeps the rows an unstable build wrote.
 
     ```bash
     git diff v<last stable> HEAD -- Jellyfin.Plugin.Zooid/Services/Database/SyncSchema.cs
@@ -79,6 +79,9 @@ Edit `build.yaml`.
 
 1. Set `version` to the new version.
 2. Replace the whole `changelog` with this release's entries. Each release lists only its own changes. See [documentation.md](documentation.md#release-notes) for how to write them.
+
+    * List what changed since the last stable release, not since the last unstable build. A fix for a bug only unstable builds had stays out, and so does a feature added and removed again between two stable releases.
+    * Check each line against the code, such as a route or a controller the feature needs.
 3. Say in `changed` when the protocol changed, so a user knows to update every server in the pool.
 4. Name the Stolon version in `developer` when it changed, such as "Uses Siphonophore.Stolon 12.4.8", with what it replaced locally.
 5. Keep `description` and `overview` true for this release. The Siphonophore `plugins.json` holds the catalog's own copy, so update both together.
@@ -97,14 +100,14 @@ git push
 
 1. **Draft.** The **Create/Update Release Draft** workflow builds the zip and writes a draft release named `v<version>` with the changelog as its notes. It runs on `main` only. Draft builds run one at a time, so a push and a manual start that overlap build one after the other.
 2. **Check.** Wait until no draft build is queued or running, since each one replaces the zip. Then open the draft on GitHub. The notes must match `build.yaml`, and the zip and its `.md5` must be attached.
-3. **Release.** Publish the draft. The **Publish Plugin** workflow tells the Siphonophore repository, which rebuilds both manifests from this repository's releases. Without a `SIPHONOPHORE_DISPATCH_TOKEN` secret the manifests list it on their next scheduled rebuild, within six hours. A draft build never replaces the assets of a published release.
+3. **Release.** Publish the draft. The **Publish Plugin** workflow tells the Siphonophore repository, which rebuilds both manifests from this repository's releases and commits them. Pull that repository before committing `plugins.json` there. Without a `SIPHONOPHORE_DISPATCH_TOKEN` secret the manifests list it on their next scheduled rebuild, within six hours. A draft build never replaces the assets of a published release.
 4. **Pull.**
 
     ```bash
     git pull
     ```
 
-5. **Verify.** On a test server, add `https://repo.siphonophore.org/stable`, install the release from the catalog, restart, and open each tool.
+5. **Verify.** The stable URL redirects, so read it with `curl -L` and check that the release heads the plugin's versions. On a test server, add `https://repo.siphonophore.org/stable`, install the release from the catalog, restart, and open each tool.
 
 ## Unstable Build
 

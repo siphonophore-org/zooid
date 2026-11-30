@@ -42,3 +42,5 @@ To sync by hand, start **Sync Branches** from the Actions tab with `sync`.
 1. Commit the fix on `main`.
 2. Set the release on `main`, per [release.md](release.md), and publish it.
 3. The sync carries the fix and the manifest update to `unstable`.
+
+When `main` holds no commit that `unstable` lacks, and everything on `unstable` belongs in the bug release, such as a raised Stolon version, set the release on `unstable` and move `main` with `promote` instead.
