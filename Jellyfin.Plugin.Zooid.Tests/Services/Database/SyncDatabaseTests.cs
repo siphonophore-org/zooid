@@ -52,78 +52,34 @@ public sealed class SyncDatabaseTests : IDisposable
     }
 
     /// <summary>
-    /// A database from before signed connections starts fresh at the current schema, with every table, and none of its old rows or tables.
-    /// True: upgrading from paired servers leaves a working database, so Sync Content runs.
-    /// False: the new tables would be missing and every scan would fail, or rows naming gone servers would linger.
+    /// A database at an older schema is kept as an .older-* backup, and a fresh one starts at the current schema.
+    /// True: the plugin starts with a working database and the old file stays on disk.
+    /// False: the old layout would be used and every query on a missing table would fail.
     /// </summary>
     [Fact]
-    public void Constructor_VersionOneDatabase_StartsFresh()
+    public void Constructor_OlderSchema_SetsItAsideAndStartsFresh()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_folder.DatabaseFile)!);
         using (var old = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={_folder.DatabaseFile};Pooling=False"))
         {
             old.Open();
             using var cmd = old.CreateCommand();
-            cmd.CommandText = "CREATE TABLE HistorySyncItems (Id INTEGER PRIMARY KEY); CREATE TABLE SyncItems (Id INTEGER PRIMARY KEY, ServerKey TEXT); INSERT INTO SyncItems (ServerKey) VALUES ('old');";
+            cmd.CommandText = "CREATE TABLE SyncItems (Id INTEGER PRIMARY KEY, ServerKey TEXT); INSERT INTO SyncItems (ServerKey) VALUES ('old');";
             cmd.ExecuteNonQuery();
-            Siphonophore.Stolon.DatabaseSchema.Stamp(old, 1, 1);
+            Siphonophore.Stolon.DatabaseSchema.Stamp(old, SyncSchema.CurrentSchemaVersion - 1, SyncSchema.CurrentSchemaVersion - 1);
         }
 
         using (new SyncDatabase(NullLogger<SyncDatabase>.Instance, _folder.DataPath))
         {
         }
 
+        Assert.Single(Directory.GetFiles(_folder.DatabaseFolder, "sync.db.older-*"));
         using var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={_folder.DatabaseFile};Mode=ReadOnly;Pooling=False");
         conn.Open();
         Assert.Equal(SyncSchema.CurrentSchemaVersion, Siphonophore.Stolon.DatabaseSchema.GetVersion(conn));
-        using var tables = conn.CreateCommand();
-        tables.CommandText = "SELECT name FROM sqlite_master WHERE type = 'table'";
-        var names = new System.Collections.Generic.List<string>();
-        using (var reader = tables.ExecuteReader())
-        {
-            while (reader.Read())
-            {
-                names.Add(reader.GetString(0));
-            }
-        }
-
-        Assert.Contains("HandDeletions", names);
-        Assert.Contains("SyncItems", names);
-        Assert.DoesNotContain("HistorySyncItems", names);
         using var count = conn.CreateCommand();
         count.CommandText = "SELECT COUNT(*) FROM SyncItems";
         Assert.Equal(0L, (long)count.ExecuteScalar()!);
-    }
-
-    /// <summary>
-    /// A version 1 database already in this layout keeps its rows and is stamped at the current schema.
-    /// True: a server on a test build of this layout keeps what it tracked.
-    /// False: every row would be dropped as if it came from paired servers.
-    /// </summary>
-    [Fact]
-    public void Constructor_VersionOneInThisLayout_KeepsRows()
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(_folder.DatabaseFile)!);
-        using (var made = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={_folder.DatabaseFile};Pooling=False"))
-        {
-            made.Open();
-            SyncSchema.Create(made);
-            using var cmd = made.CreateCommand();
-            cmd.CommandText = "INSERT INTO HandDeletions (LocalRoot, TitleFolder) VALUES ('/media', 'Film (2001)')";
-            cmd.ExecuteNonQuery();
-            Siphonophore.Stolon.DatabaseSchema.Stamp(made, 1, 1);
-        }
-
-        using (new SyncDatabase(NullLogger<SyncDatabase>.Instance, _folder.DataPath))
-        {
-        }
-
-        using var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={_folder.DatabaseFile};Mode=ReadOnly;Pooling=False");
-        conn.Open();
-        Assert.Equal(SyncSchema.CurrentSchemaVersion, Siphonophore.Stolon.DatabaseSchema.GetVersion(conn));
-        using var count = conn.CreateCommand();
-        count.CommandText = "SELECT COUNT(*) FROM HandDeletions";
-        Assert.Equal(1L, (long)count.ExecuteScalar()!);
     }
 
     /// <summary>

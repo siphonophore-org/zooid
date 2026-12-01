@@ -385,7 +385,7 @@ The media segment provider answers only while `EnableMetadataSync` and `Metadata
 
 ## Database
 
-`sync.db` lives in `<Jellyfin data>/zooid/`. `Services/Database/SyncDatabase` opens it in WAL mode with one write connection and up to `SyncDatabase.MaxReadConnections` readers, which is four. It opens the schema through Stolon's `DatabaseSchema.Open`. A database a later build wrote is used as it is when that build allows this reader. A corrupt file, or a later one this build cannot read, is set aside with Stolon's `DatabaseSchema.SetAside` as a `.corrupt-*` or `.newer-*` backup, and a fresh database is started. The three newest backups of each kind stay.
+`sync.db` lives in `<Jellyfin data>/zooid/`. `Services/Database/SyncDatabase` opens it in WAL mode with one write connection and up to `SyncDatabase.MaxReadConnections` readers, which is four. It opens the schema through Stolon's `DatabaseSchema.Open`. A database a later build wrote is used as it is when that build allows this reader. A corrupt file, or a later one this build cannot read, is set aside with Stolon's `DatabaseSchema.SetAside` as a `.corrupt-*` or `.newer-*` backup, and a fresh database is started. No older schema is brought forward, so a database from one is kept as an `.older-*` backup and a fresh one started. The three newest backups of each kind stay.
 
 `Services/Database/SyncSchema` creates every table and holds the version.
 

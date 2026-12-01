@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using Microsoft.Data.Sqlite;
 
 #pragma warning disable CA2100 // SQL commands use only internal constants and safe parameterized queries
@@ -12,7 +11,7 @@ namespace Jellyfin.Plugin.Zooid.Services.Database;
 public static class SyncSchema
 {
     /// <summary>
-    /// The schema version. Raise it when the schema changes, and add the step that brings the version before it forward.
+    /// The schema version. Raise it when the schema changes.
     /// </summary>
     public const int CurrentSchemaVersion = 2;
 
@@ -21,50 +20,6 @@ public static class SyncSchema
     /// Raise it only when a change alters or removes something older code relies on, never for added tables, nullable or defaulted columns, or indexes.
     /// </summary>
     public const int MinReaderVersion = 2;
-
-    /// <summary>
-    /// Brings a database forward from an older version. Version 1 written by paired servers before signed connections holds
-    /// <c>HistorySyncItems</c>, and its rows name server entries that are gone, so its tables are dropped and the schema starts
-    /// fresh. Files on disk stay. Version 1 without that table already has this layout and is kept.
-    /// </summary>
-    /// <param name="connection">The open database.</param>
-    /// <param name="from">The version the database holds.</param>
-    /// <returns><c>true</c> when the database is at <see cref="CurrentSchemaVersion"/>.</returns>
-    public static bool Migrate(SqliteConnection connection, int from)
-    {
-        ArgumentNullException.ThrowIfNull(connection);
-        if (from != 1)
-        {
-            return false;
-        }
-
-        var tables = new System.Collections.Generic.List<string>();
-        using (var list = connection.CreateCommand())
-        {
-            list.CommandText = "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'SchemaInfo'";
-            using var reader = list.ExecuteReader();
-            while (reader.Read())
-            {
-                tables.Add(reader.GetString(0));
-            }
-        }
-
-        if (!tables.Contains("HistorySyncItems", StringComparer.Ordinal))
-        {
-            Create(connection);
-            return true;
-        }
-
-        foreach (var table in tables)
-        {
-            using var drop = connection.CreateCommand();
-            drop.CommandText = "DROP TABLE IF EXISTS \"" + table.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
-            drop.ExecuteNonQuery();
-        }
-
-        Create(connection);
-        return true;
-    }
 
     /// <summary>
     /// Creates every table of the schema in an empty database.

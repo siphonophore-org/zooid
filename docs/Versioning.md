@@ -49,7 +49,7 @@ When the protocols do not overlap, the peer routes answer `426`, and changes for
 
 ## The Database
 
-Zooid's database notes its schema and the oldest schema that can read it. A build that finds a database from a newer schema uses it unchanged when its own schema is at or above that minimum reader. Otherwise it keeps the file as a `.newer-*` backup and starts a fresh database.
+Zooid's database notes its schema and the oldest schema that can read it. A build that finds a database from a newer schema uses it unchanged when its own schema is at or above that minimum reader. Otherwise it keeps the file as a `.newer-*` backup and starts a fresh database. A database from an older schema is kept as an `.older-*` backup, and a fresh one is started.
 
 ## Links and Other Servers
 
