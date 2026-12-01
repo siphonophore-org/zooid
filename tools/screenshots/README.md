@@ -23,7 +23,7 @@ The pool is this server, Living Room, which syncs with Basement, pulls from Cabi
 
 ## Running
 
-Start the server from this folder.
+Start the server from this folder. Stop any kit server left running first, since one started before a Stolon bump keeps serving the old Stolon and the shots show it.
 
 ```bash
 python3 -I server.py 8874 &
