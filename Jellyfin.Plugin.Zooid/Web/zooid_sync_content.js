@@ -49,9 +49,9 @@ export function createContentSyncTableModule(ctx, kit) {
         bulkButtons: [
             { id: 'Ignore', title: t.tr('ButtonIgnore'), icon: 'block', method: 'bulkIgnore' },
             { id: 'MarkSynced', title: t.tr('ButtonMarkSynced'), icon: 'check_circle', method: 'bulkMarkSynced' },
-            { id: 'Queue', title: t.tr('ButtonQueue'), icon: 'playlist_add', className: 'stolon-button stolon-primary', method: 'bulkQueue' },
+            { id: 'Queue', title: t.tr('ButtonQueue'), icon: 'playlist_add', variant: 'primary', method: 'bulkQueue' },
             { id: 'MakeCopy', title: t.tr('ButtonKeepCopy'), icon: 'push_pin', method: 'bulkMakeCopy' },
-            { id: 'Delete', title: t.tr('ButtonDeleteLocalFile'), icon: 'delete', className: 'stolon-button stolon-destructive', method: 'bulkDelete' }
+            { id: 'Delete', title: t.tr('ButtonDeleteLocalFile'), icon: 'delete', variant: 'destructive', method: 'bulkDelete' }
         ],
         idKey: 'SourceItemId',
         tasks: {

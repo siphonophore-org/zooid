@@ -38,9 +38,11 @@ export function createSyncTableKit(ctx) {
     // The string key of each status the kit names.
     var STATUS_KEYS = { Synced: 'StatusSynced', Queued: 'StatusQueued', Errored: 'StatusErrored', Ignored: 'StatusIgnored', Pending: 'StatusPending', Deleting: 'StatusDeleting' };
 
+    // The bulk buttons of a table that names none. Each is an icon Stolon button in its variant, secondary unless it
+    // names one, so the bar's buttons share a narrow screen's line evenly.
     var DEFAULT_BULK_BUTTONS = [
         { id: 'Ignore', title: ZooidShared.t.tr('ButtonIgnore'), icon: 'block', method: 'bulkIgnore' },
-        { id: 'Queue', title: ZooidShared.t.tr('ButtonQueue'), icon: 'playlist_add', className: 'stolon-button stolon-primary', method: 'bulkQueue' }
+        { id: 'Queue', title: ZooidShared.t.tr('ButtonQueue'), icon: 'playlist_add', variant: 'primary', method: 'bulkQueue' }
     ];
 
     // statusName
@@ -207,8 +209,8 @@ export function createSyncTableKit(ctx) {
                 if (!container) return;
 
                 container.innerHTML = bulkButtons.map(function(b) {
-                    return '<button is="emby-button" type="button" id="' + ids.bulk(b.id) + '" class="raised ' + (b.className ? b.className + ' ' : '') +
-                        'zooid-bulk-icon-btn" title="' + ZooidShared.escapeHtml(b.title) + '" aria-label="' + ZooidShared.escapeHtml(b.title) + '" disabled><span class="material-icons" aria-hidden="true">' + b.icon + '</span></button>';
+                    return '<button is="emby-button" type="button" id="' + ids.bulk(b.id) + '" class="raised stolon-button stolon-' + (b.variant || 'secondary') +
+                        '" title="' + ZooidShared.escapeHtml(b.title) + '" aria-label="' + ZooidShared.escapeHtml(b.title) + '" disabled><span class="material-icons" aria-hidden="true">' + b.icon + '</span></button>';
                 }).join('');
                 bulkButtons.forEach(function(b) {
                     container.querySelector('#' + ids.bulk(b.id)).addEventListener('click', function() { self[b.method](); });

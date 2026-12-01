@@ -41,18 +41,6 @@
     gap: 6px;
 }
 
-/* zooid-bulk-icon-btn */
-/* Compact icon button in a table's bulk action bar. */
-/* Example: <button class="raised zooid-bulk-icon-btn"><span class="material-icons">block</span></button> */
-.zooid-bulk-icon-btn {
-    padding: 4px 8px !important;
-    min-width: 36px !important;
-    line-height: 1 !important;
-}
-.zooid-bulk-icon-btn .material-icons {
-    font-size: 20px;
-}
-
 /* zooid-item-info */
 /* Name, path, and error preview stacked beside a row's thumbnail, each cut to one line. */
 /* Example: <div class="zooid-item-info"><div class="zooid-item-name">Film.mkv</div><div class="zooid-item-path">Movies</div></div> */
