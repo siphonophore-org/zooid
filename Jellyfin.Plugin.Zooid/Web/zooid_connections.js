@@ -139,6 +139,48 @@ export function applyConnectionEdit(config, key, values, rank) {
 }
 
 // zooid_connections
+// lockEntryValid
+// Checks an address lock entry the way the server reads it: an address, a range such as 203.0.113.0/24, or a host name.
+//
+// Inputs
+// value [string]: The entry as typed.
+//
+// Output
+// [boolean]: Whether the lock can use the entry.
+export function lockEntryValid(value) {
+    var text = String(value || '').trim();
+    if (!text) return false;
+    var slash = text.indexOf('/');
+    var address = slash < 0 ? text : text.slice(0, slash);
+    var prefix = slash < 0 ? null : text.slice(slash + 1);
+    var v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(address);
+    if (v4) {
+        return v4.slice(1).every(function (n) { return Number(n) <= 255; }) && prefixValid(prefix, 32);
+    }
+    if (address.indexOf(':') >= 0) {
+        return /^[0-9a-f:]+(:\d{1,3}(\.\d{1,3}){3})?$/i.test(address) && (address.match(/::/g) || []).length <= 1 && prefixValid(prefix, 128);
+    }
+    if (prefix !== null) return false;
+    var host = text.toLowerCase().replace(/\.$/, '');
+    var labels = host.split('.');
+    return host.length <= 253
+        && labels.every(function (l) { return /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(l); })
+        && !/^\d+$/.test(labels[labels.length - 1]);
+}
+
+// prefixValid
+// Checks a range's prefix length, which may be left out.
+//
+// Inputs
+// prefix [string|null]: The digits after the slash, or null when there is no slash.
+// max [number]: The longest prefix the address family allows.
+//
+// Output
+// [boolean]: Whether the prefix is missing or a whole number from 0 to max.
+function prefixValid(prefix, max) {
+    return prefix === null || (/^\d{1,3}$/.test(prefix) && Number(prefix) <= max);
+}
+
 // Builds the Connections page. It draws each section once, fills them from the config and the overview each time the
 // page shows, and opens one connection at a time in an editor sidecar.
 //
@@ -901,8 +943,19 @@ export default function (view) {
             newItem: function () { return { Url: '', AllowPrivateNetwork: false }; }
         });
         addresses.content.appendChild(alternatives.element);
-        var lock = zooidModule.createStringList({ values: server.AddressLock || [], placeholder: '203.0.113.0/24', inputLabel: tr('LabelAddressLock'), emptyText: tr('EmptyAddressLock') });
+        var lock = zooidModule.createStringList({
+            values: server.AddressLock || [],
+            placeholder: '203.0.113.0/24',
+            inputLabel: tr('LabelAddressLock'),
+            emptyText: tr('EmptyAddressLock'),
+            validate: function (value) { return lockEntryValid(value) ? '' : tr('ErrorAddressLockEntry'); }
+        });
         addresses.content.appendChild(labeled(tr('LabelAddressLock'), lock.element, tr('HelpAddressLock')));
+        var lastCall = (overview.Connections || []).filter(function (r) { return r.ServerId === server.Identity.ServerId; })[0];
+        if (lastCall && lastCall.LastCallerAddress) {
+            var when = shared.formatRelativeTime(new Date(lastCall.LastCalledUnix * 1000));
+            addresses.content.appendChild(help(format(lastCall.LastCallRefused ? 'LastCalledFromRefused' : 'LastCalledFrom', lastCall.LastCallerAddress, when)));
+        }
 
         // Library mappings, drawn once the libraries that connection offers arrive.
         var mappingsSection = editorSection(body, tr('HeaderLibraryMappings'), 'video_library', false);

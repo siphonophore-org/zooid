@@ -62,6 +62,29 @@ public sealed class ConnectionsControllerTests : IDisposable
     }
 
     /// <summary>
+    /// Each connection in the overview carries the address it last called from and whether the lock refused it.
+    /// True: the editor can show the address to lock to.
+    /// False: an admin would have to guess the other server's address.
+    /// </summary>
+    [Fact]
+    public async System.Threading.Tasks.Task Get_Connection_CarriesLastCaller()
+    {
+        var (a, b) = await ConnectedAsync();
+        var controller = Controller(a);
+        Assert.Equal(string.Empty, Single(controller).LastCallerAddress);
+
+        a.Lock.Note(b.ServerId, System.Net.IPAddress.Parse("203.0.113.7"), refused: true);
+
+        var row = Single(controller);
+        Assert.Equal("203.0.113.7", row.LastCallerAddress);
+        Assert.True(row.LastCallRefused);
+        Assert.Equal(_network.Clock.GetUtcNow().ToUnixTimeSeconds(), row.LastCalledUnix);
+    }
+
+    private static ConnectionRow Single(ConnectionsController controller)
+        => Assert.Single(Assert.IsType<ConnectionsOverview>(Assert.IsType<OkObjectResult>(controller.Get().Result).Value).Connections);
+
+    /// <summary>
     /// The rows hold the connections in rank order, then what waits here, the joins this server started, and the blocked servers, and filter and search narrow them.
     /// True: the page lists every server it knows of in one table, and its filters find each kind.
     /// False: a waiting join or a blocked server would be missing from the page, or a filter would show the wrong rows.
@@ -281,5 +304,5 @@ public sealed class ConnectionsControllerTests : IDisposable
     /// Builds the controller over one simulated server, on the network's clock.
     /// </summary>
     private ConnectionsController Controller(ConnectNode node)
-        => new(node.Identity, node.Store, node.Book, node.Joins, node.Introductions, node.Config, node.Keys, _network.Clock, node.Disconnects);
+        => new(node.Identity, node.Store, node.Book, node.Joins, node.Introductions, node.Config, node.Keys, _network.Clock, node.Disconnects, node.Lock);
 }

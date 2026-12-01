@@ -45,7 +45,7 @@ function overview(pending, blocked) {
     return {
         ServerId: 'zzzz', Fingerprint: 'ZZZZ-YYYY-XXXX',
         Connections: [
-            { ServerId: DEN_ID, Fingerprint: 'AAAA-BBBB-CCCC', Name: 'Den', Role: 'Server', Url: 'https://den.example.com', Direction: 'Pull', Enabled: true, IsManager: false },
+            { ServerId: DEN_ID, Fingerprint: 'AAAA-BBBB-CCCC', Name: 'Den', Role: 'Server', Url: 'https://den.example.com', Direction: 'Pull', Enabled: true, IsManager: false, LastCallerAddress: '203.0.113.7', LastCalledUnix: 1800000000, LastCallRefused: true },
             { ServerId: LOFT_ID, Fingerprint: 'IIII-JJJJ-KKKK', Name: 'Loft', Role: 'Depot', Url: 'https://loft.example.com', Direction: 'Sync', Enabled: true, IsManager: false }
         ],
         Pending: pending || [],
@@ -627,4 +627,23 @@ test('pendingRoute adds the introducer to an accepted request and the choice to 
     assert.equal(mod.pendingRoute({ Kind: 'Join', ServerId: 's' }, 'Reject'), 'Connections/Pending/Join/s/Reject');
     assert.equal(mod.pendingRoute({ Kind: 'IntroduceAsk', ServerId: 's', IntroducerId: 'i' }, 'Accept'), 'Connections/Pending/IntroduceAsk/s/Accept?introducerId=i');
     assert.equal(mod.pendingRoute({ Kind: 'Introduction', ServerId: 's' }, 'Ignore', false), 'Connections/Pending/Introduction/s/Ignore?ignored=false');
+});
+
+test('lockEntryValid takes an address, a range, or a host name, and refuses a URL, a port, or a typo', async function () {
+    installPage({});
+    var mod = await loadScript('zooid_connections.js');
+    ['203.0.113.7', '203.0.113.0/24', '2001:db8::1', '2001:db8::/32', '::ffff:203.0.113.7', 'kelp.family', 'Kelp.Family.', 'nas', 'home-1.example.com'].forEach(function (entry) {
+        assert.equal(mod.lockEntryValid(entry), true, entry + ' is valid');
+    });
+    ['', ' ', 'https://kelp.family', 'kelp.family:8096', 'kelp.family/web', '-kelp.family', 'kelp..family', '203.0.113.300', '203.0.113.0/40', '2001:db8::/129', 'a::b::c', 'kelp.family/24'].forEach(function (entry) {
+        assert.equal(mod.lockEntryValid(entry), false, entry + ' is refused');
+    });
+});
+
+test('the editor shows where the connection last called from and that the address lock refused it', async function () {
+    var opened = await openPage();
+    var den = await openEditor(opened, 'Den');
+    assert.match(den.textContent, /Last called from 203\.0\.113\.7, .+\. The address lock refused it\./);
+    var loft = await openEditor(opened, 'Loft');
+    assert.doesNotMatch(loft.textContent, /Last called from/);
 });

@@ -145,7 +145,10 @@ A connection that joins starts as **Sync** and **Enabled**, takes the other serv
 * **Server URL** is the main address this server uses to reach that one.
 * **Allow private network address** lets the **Server URL** be a loopback or LAN address. Cloud metadata and link local ranges are always refused.
 * **Alternative URLs** are more addresses for that server, each with its own **Allow private network address**. Every call tries the **Server URL** first, then each alternative in order, and passes over an address that failed in the last minute. A write that timed out is not sent again to another address, since it may have arrived.
-* **Address lock** lists the addresses or ranges, such as `203.0.113.0/24`, that server may call this one from. A signed call from anywhere else is refused, except a disconnect. An empty list accepts any address.
+* **Address lock** lists the addresses, ranges such as `203.0.113.0/24`, and host names such as `example.com` that server may call this one from. A signed call from anywhere else is refused, except a disconnect. An empty list accepts any address.
+    * A host name allows the addresses it resolves to in DNS. Zooid looks it up again every 5 minutes, so a home address that changes is followed. A name that does not resolve allows nothing.
+    * The lock checks the address the call arrives from. That is the other server's outgoing address, which is not always the one its name points to, such as behind a tunnel or a CDN. Behind a reverse proxy, see [Reverse Proxy](ReverseProxy.md).
+    * Under the list, **Last called from** shows the address of the other server's last call since this server started, and says when the address lock refused it. Lock to that address when a host name does not match.
 
 ### Library Mappings
 
@@ -207,3 +210,4 @@ The routes and headers are in [API](API.md#signed-requests).
 | The introduced server did not answer. Try again later. | Accept the introduction again once that server is up |
 | A connection shows **Cannot be reached** on the **Dashboard** | Check its **Server URL** and **Allow private network address**, and that its **Address lock** on the other server covers this server's address |
 | Every call to a connection is refused | Check that both servers still accept each other, that neither is blocked or turned off, and that the address lock allows the address |
+| **Last called from** says the address lock refused it | Add that address to the connection's **Address lock**, or empty the lock. The server log names each refused address once an hour |

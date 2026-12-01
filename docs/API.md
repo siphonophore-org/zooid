@@ -83,10 +83,10 @@ A signed request is checked before the route runs, in this order.
 4. The sender must not be blocked. See `POST /zooid/connections/{serverid}/block`.
 5. The sender must be an accepted connection.
 6. The connection must be turned on, except on `POST /zooid/connect/disconnect`.
-7. The caller's address must be inside the connection's address lock, except on `POST /zooid/connect/disconnect`. An empty lock allows any address. Each entry is a single address or a network in CIDR form.
-8. The signature must match under the pair key.
-9. `X-Zooid-Time` must be within 300 seconds of this server's clock, either way. A time outside that window gets `412`.
-10. The nonce must not have been used by that sender in the last 10 minutes.
+7. The signature must match under the pair key.
+8. `X-Zooid-Time` must be within 300 seconds of this server's clock, either way. A time outside that window gets `412`.
+9. The nonce must not have been used by that sender in the last 10 minutes.
+10. The caller's address must be inside the connection's address lock, except on `POST /zooid/connect/disconnect`. An empty lock allows any address. Each entry is a single address, a network in CIDR form, or a host name, which allows the addresses it resolves to.
 
 Every refusal but the size and the clock answers `403` with no body, so a caller learns nothing about why. The server log holds the reason at debug level.
 
@@ -1041,7 +1041,10 @@ Gets this server's identity, its connections, and everything waiting.
       "Url": "http://source-a:8096",
       "Direction": "Pull",
       "Enabled": true,
-      "IsManager": false
+      "IsManager": false,
+      "LastCallerAddress": "203.0.113.7",
+      "LastCalledUnix": 1790000000,
+      "LastCallRefused": false
     }
   ],
   "Pending": [
@@ -1064,7 +1067,7 @@ Gets this server's identity, its connections, and everything waiting.
 }
 ```
 
-* `Connections` lists accepted connections only. `Direction` is `Pull`, `Push`, or `Sync`, and `Role` is `Server` or `Depot`.
+* `Connections` lists accepted connections only. `Direction` is `Pull`, `Push`, or `Sync`, and `Role` is `Server` or `Depot`. `LastCallerAddress` is the address of the connection's last signed call since this server started, empty before its first, and `LastCallRefused` says whether the address lock refused it.
 * `Pending` lists joins and introductions waiting here. `Kind` is `Join`, `IntroduceAsk`, or `Introduction`.
 * `Codes` lists the join codes that have not expired. `Outgoing` lists joins this server started that wait on the other server. Their codes stay on the server.
 

@@ -1855,6 +1855,36 @@ def scenario_reverse_proxy(creds, apis):
         film.teardown()
 
 
+def scenario_address_lock(creds, apis):
+    """source-a takes local's signed calls when its address lock names local's host name or address, refuses them from outside it, and shows the address local last called from."""
+    local, a = apis["local"], apis["source-a"]
+    key = entry_of(plugin_config(local), creds, "source-a")["Key"]
+    local_id = creds["servers"]["local"]["zooidId"]
+
+    def answered():
+        """Has local make a signed call to source-a and returns whether Zooid answered it."""
+        return bool(local.post("/Zooid/Hints/CheckPeer", {"ServerKey": key}, expect=200)[1].get("HasPlugin"))
+
+    def last_call():
+        """Returns source-a's row for local, with the address local last called from."""
+        return next(c for c in a.get("/Zooid/Connections")["Connections"] if c["ServerId"] == local_id)
+
+    try:
+        set_entry(a, "local", AddressLock=["203.0.113.0/24"])
+        expect(not answered(), "a call from outside the address lock is refused")
+        row = last_call()
+        expect(row["LastCallRefused"] and row["LastCallerAddress"], f"source-a shows the refused address local called from ({row})")
+
+        set_entry(a, "local", AddressLock=["local"])
+        expect(answered(), "a lock to local's host name takes its calls")
+        expect(not last_call()["LastCallRefused"], "the last call is no longer marked refused")
+
+        set_entry(a, "local", AddressLock=[row["LastCallerAddress"]])
+        expect(answered(), f"a lock to the address source-a showed takes local's calls ({row['LastCallerAddress']})")
+    finally:
+        set_entry(a, "local", AddressLock=[])
+
+
 def scenario_link_ranges(creds, apis):
     """Seeking reads exactly the bytes asked for, through local's stream route, the proxy, and source-a."""
     film = LinkedFilm(creds, apis, seconds=20, size="320x240").setup()
@@ -4043,6 +4073,7 @@ SCENARIOS = [
     ("pool: by rank, only the highest ranked server is heard", scenario_pool_rank),
     ("depot: a pool cache fills and serves a linking server", scenario_depot),
     ("reverse proxy: signed calls, links, and copies through nginx", scenario_reverse_proxy),
+    ("address lock: an address, a range, and a host name", scenario_address_lock),
 ]
 
 _failures = []

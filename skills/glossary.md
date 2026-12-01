@@ -29,7 +29,7 @@ The agreed name for every concept in this plugin. The UI, the docs, messages, an
 | Server URL | The address this server uses to reach another, and the addresses others use for this one | `Url`, `OwnUrls` | Address, host, endpoint |
 | Alternative URLs | More addresses for a connection, tried in order after its Server URL | `AlternativeUrls` | Fallback, mirror |
 | Allow private network address | Lets an address be a loopback, LAN, or WireGuard address | `AllowPrivateNetwork` | Allow LAN, local address |
-| Address lock | The addresses a connection may call this server from. None means anywhere | `AddressLock` | Whitelist, IP filter |
+| Address lock | The addresses, ranges, and host names a connection may call this server from. None means anywhere | `AddressLock` | Whitelist, IP filter |
 | Plays as | The local user a connection's plays and downloads show under | `PlaysAsUserId` | Guest, fallback user |
 | Reader rating | How this server rates a connection that reads from it: None, Low, Medium, or High | `ReaderRating` | Priority, weight |
 | Rank | A connection's place in the **Connections** table. Higher wins ties | Order in `Servers` | Priority, weight |

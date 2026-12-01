@@ -34,6 +34,7 @@ public class ConnectionsController : ControllerBase
     private readonly PairKeyCache _keys;
     private readonly TimeProvider _time;
     private readonly DisconnectService _disconnects;
+    private readonly AddressLock _lock;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ConnectionsController"/> class.
@@ -47,7 +48,8 @@ public class ConnectionsController : ControllerBase
     /// <param name="keys">Forgets keys after a new identity.</param>
     /// <param name="time">The clock that decides which codes have expired.</param>
     /// <param name="disconnects">Ends a connection on both servers.</param>
-    public ConnectionsController(IdentityStore identity, ConnectStore store, ConnectionBook book, JoinService joins, IntroductionService introductions, IPluginConfigurationManager config, PairKeyCache keys, TimeProvider time, DisconnectService disconnects)
+    /// <param name="addressLock">Knows where each connection last called from.</param>
+    public ConnectionsController(IdentityStore identity, ConnectStore store, ConnectionBook book, JoinService joins, IntroductionService introductions, IPluginConfigurationManager config, PairKeyCache keys, TimeProvider time, DisconnectService disconnects, AddressLock addressLock)
     {
         ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(store);
@@ -58,7 +60,9 @@ public class ConnectionsController : ControllerBase
         ArgumentNullException.ThrowIfNull(keys);
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(disconnects);
+        ArgumentNullException.ThrowIfNull(addressLock);
         _disconnects = disconnects;
+        _lock = addressLock;
         _identity = identity;
         _store = store;
         _book = book;
@@ -82,8 +86,9 @@ public class ConnectionsController : ControllerBase
         var me = _identity.ServerId();
         var names = config.Servers.Where(s => s.PeerId.Length > 0).ToDictionary(s => s.PeerId, s => s.DisplayName, StringComparer.Ordinal);
         var overview = new ConnectionsOverview { ServerId = me, Fingerprint = ServerIds.Fingerprint(me), Blocked = config.BlockedServerIds.ToList() };
-        overview.Connections.AddRange(config.Servers.Where(s => s.Identity?.Accepted == true).Select(s => new ConnectionRow(
-            s.PeerId, ServerIds.Fingerprint(s.PeerId), s.DisplayName, s.Identity!.Role.ToString(), s.Url, s.Mode.ToString(), s.IsEnabled, _book.IsManager(s.PeerId))));
+        overview.Connections.AddRange(config.Servers.Where(s => s.Identity?.Accepted == true).Select(s => (s, _lock.LastCallerOf(s.PeerId))).Select(t => new ConnectionRow(
+            t.s.PeerId, ServerIds.Fingerprint(t.s.PeerId), t.s.DisplayName, t.s.Identity!.Role.ToString(), t.s.Url, t.s.Mode.ToString(), t.s.IsEnabled, _book.IsManager(t.s.PeerId),
+            t.Item2?.Address ?? string.Empty, t.Item2?.CalledUnix ?? 0, t.Item2?.Refused ?? false)));
         overview.Pending.AddRange(state.Pending.Select(p => new PendingRow(
             p.Kind.ToString(), p.ServerId, ServerIds.WellFormed(p.ServerId) ? ServerIds.Fingerprint(p.ServerId) : string.Empty, p.Name,
             names.GetValueOrDefault(p.IntroducerId, string.Empty), p.IntroducerId, p.ArrivedUnix, p.Ignored)));

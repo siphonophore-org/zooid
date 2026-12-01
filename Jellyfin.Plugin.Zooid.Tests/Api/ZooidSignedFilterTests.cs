@@ -199,6 +199,42 @@ public sealed class ZooidSignedFilterTests : IDisposable
     }
 
     /// <summary>
+    /// A call the address lock refuses is remembered with its address, once its signature proves the sender.
+    /// True: the Connections page shows the address to lock to.
+    /// False: an admin locked out by a wrong entry could not tell where the calls come from.
+    /// </summary>
+    [Fact]
+    public async Task OtherRoute_LockedOut_RecordsAddress()
+    {
+        var (host, caller) = await ConnectedAsync();
+        host.Book.Find(caller.ServerId)!.AddressLock.Add("203.0.113.0/24");
+
+        await RunAsync(host, caller);
+
+        var last = host.Lock.LastCallerOf(caller.ServerId);
+        Assert.NotNull(last);
+        Assert.Equal("127.0.0.1", last!.Address);
+        Assert.True(last.Refused);
+    }
+
+    /// <summary>
+    /// A lock to a host name passes a call from an address that name resolves to.
+    /// True: a connection can be locked to the other server's DNS name.
+    /// False: a host name in the lock would refuse every call, as kelp.family did.
+    /// </summary>
+    [Fact]
+    public async Task OtherRoute_LockedToHostName_Passes()
+    {
+        var (host, caller) = await ConnectedAsync();
+        host.Book.Find(caller.ServerId)!.AddressLock.Add("localhost");
+
+        var (ran, _) = await RunAsync(host, caller);
+
+        Assert.True(ran);
+        Assert.False(host.Lock.LastCallerOf(caller.ServerId)!.Refused);
+    }
+
+    /// <summary>
     /// The route that ends a connection still refuses a blocked or unknown caller.
     /// True: only a server that is a connection here can end one.
     /// False: a blocked server or a stranger could reach the route.

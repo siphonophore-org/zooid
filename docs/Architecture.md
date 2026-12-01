@@ -78,7 +78,7 @@ A server's `Role` is `Server` or `Depot`. A depot is a server with no users that
 | `IsEnabled` | Whether the connection is on |
 | `Mode` | `Pull`, `Push`, or `Sync`. `Pulls` and `Pushes` read it |
 | `SyncContent`, `SyncMetadata`, `SyncPeople` | Which sync types travel over the connection. `Takes` reads them |
-| `AddressLock` | The addresses and ranges the server may call from |
+| `AddressLock` | The addresses, ranges, and host names the server may call from |
 | `PlaysAsUserId` | The local user its reads, plays, and downloads show under |
 | `ReaderRating` | How this server rates it as a reader of links |
 | `OfferedLibraryIds` | The libraries of this server it may map |
@@ -168,7 +168,7 @@ Two connected servers share a key that neither sends. `PairKeyCache` works it ou
 
 * `ZooidSigningHandler` signs every request that carries the `ZooidSigningHandler.Connection` option. `ConnectionOptionHandler` sets it on every `SourceServerClient` request, and `PeerCaller` sets it on its own.
 * `ZooidSignedAttribute` puts `ZooidSignedFilter` on a controller or route. The filter reads the body, up to 16 MiB, and asks `RequestVerifier.Check`.
-* The check passes when the request is addressed to this server, comes from an accepted and enabled connection that is not blocked, comes from inside the connection's address lock, carries a good signature, has a time inside the window, and uses a nonce not seen before.
+* The check passes when the request is addressed to this server, comes from an accepted and enabled connection that is not blocked, carries a good signature, has a time inside the window, uses a nonce not seen before, and comes from inside the connection's address lock. The lock is checked last, so only a call that proves its sender is recorded with its address.
 * A route marked `ZooidEndsConnectionAttribute` skips only the enabled and address lock checks. The filter passes the mark to `RequestVerifier.Check`. Only `POST /zooid/connect/disconnect` carries it, since it only removes the caller.
 * Every refusal answers `403` with no reason. The reason goes to the server log.
 * A route reads the sending connection with `ZooidSignedFilter.ConnectionOf`, or its entry and Plays as user with `ZooidCaller`. The signature says who sent a request.
@@ -183,7 +183,9 @@ Two connected servers share a key that neither sends. `PairKeyCache` works it ou
 
 ### Address Lock, Block, and Manager
 
-* **Address lock** is `AddressLock`, a list of addresses and CIDR ranges. `RequestVerifier.AddressAllowed` refuses a signed call from outside it. An empty list allows any address.
+* **Address lock** is `SourceServer.AddressLock`, a list of addresses, CIDR ranges, and host names, which `AddressLockEntry` reads. The `AddressLock` service refuses a signed call from outside it. An empty list allows any address.
+    * A host name allows the addresses DNS gives for it. `AddressLock` keeps them for `AddressLock.Fresh`, 5 minutes, then looks the name up again in the background while calls use the old addresses. Only the first look up of a name holds a call, for up to 2 seconds. A failed look up allows nothing and is tried again after a minute.
+    * `AddressLock.Note` keeps each connection's last caller address in memory, and `GET /zooid/connections` hands it to the editor. A refused address is logged as a warning once an hour for each connection.
 * **Block server** adds the ID to `BlockedServerIds` through `POST /zooid/connections/{serverid}/block`. It saves the block first, drops what waits from that server, and then disconnects the connection as **Disconnect** does, so a call that fails or runs out of time leaves the block in place. `RequestVerifier`, `JoinService.Answer`, and `IntroductionService` refuse a blocked ID.
 * **Disconnect** is `POST /zooid/connections/{serverid}/disconnect`, which calls `DisconnectService.DisconnectAsync`. Through `PeerCaller` it calls `POST /zooid/connect/disconnect` on the other server, with a limit of `DisconnectService.TellLimit`, which is 10 seconds. The call takes only that limit, never the admin's request token, so a dropped page request still ends the connection here. A server that cannot be reached, refuses, or does not answer in time gets one warning in the server log and never stops the disconnect. It then calls `ConnectionBook.Disconnect`, and `ConnectionRows.Forget` deletes the connection's sync rows, the hints owed to it and sent by it, and its links. Copies stay. A connection the other server ended during the call is already gone, and `DisconnectAsync` still reports it as disconnected.
 * The other server takes `POST /zooid/connect/disconnect` with `DisconnectService.Disconnected`. It finds the caller from the signature and disconnects it the same way, without calling back. It takes a caller that is turned off here or outside its address lock. `ZooidSignedFilter` reads the pair key before the route runs, so the answer is signed after the connection is gone.

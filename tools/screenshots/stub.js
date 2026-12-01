@@ -281,7 +281,7 @@ var ACTIVITY = [
 function CONNECTIONS() {
     return {
         ServerId: 'r4t6y2u3i5o7p2a3s4d5f6g7h2j3k4l5', Fingerprint: 'R4T6-Y2U3-I5O7',
-        Connections: SERVERS.map(function (s) { return { ServerId: s.ServerId, Fingerprint: fingerprint(s.ServerId), Name: s.Name, Role: s.Identity.Role, Url: s.Url, Direction: s.Mode, Enabled: s.IsEnabled, IsManager: false }; }),
+        Connections: SERVERS.map(function (s) { return { ServerId: s.ServerId, Fingerprint: fingerprint(s.ServerId), Name: s.Name, Role: s.Identity.Role, Url: s.Url, Direction: s.Mode, Enabled: s.IsEnabled, IsManager: false, LastCallerAddress: '198.51.100.' + (20 + SERVERS.indexOf(s)), LastCalledUnix: Math.floor(Date.now() / 1000) - 120, LastCallRefused: false }; }),
         Pending: [{ Kind: 'Join', ServerId: 'g2h3j4k5m6n7p2q3r4s5t6u7v2w3x4y5', Fingerprint: 'G2H3-J4K5-M6N7', Name: 'Garage', IntroducerName: '', IntroducerId: '', ArrivedUnix: Math.floor(Date.now() / 1000) - 600, Ignored: false },
             { Kind: 'Introduction', ServerId: 'b2c3d4e5f6g7h2j3k4m5n6p7q2r3s4t5', Fingerprint: 'B2C3-D4E5-F6G7', Name: 'Studio', IntroducerName: 'Basement', IntroducerId: SERVERS[0].ServerId, ArrivedUnix: Math.floor(Date.now() / 1000) - 7200, Ignored: false }],
         Codes: [{ CodeId: 'o7uBOmEWIzavtU17', ExpiresUnix: Math.floor(Date.now() / 1000) + 80000, AcceptOnUse: true, Used: false }],

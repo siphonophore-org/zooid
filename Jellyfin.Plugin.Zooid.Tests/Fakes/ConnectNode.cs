@@ -37,7 +37,8 @@ public sealed class ConnectNode : IDisposable
         Keys = new PairKeyCache(Identity);
         Directory = new ConfigConnectionDirectory(Config);
         Book = new ConnectionBook(Config, Keys, NullLogger<ConnectionBook>.Instance);
-        Verifier = new RequestVerifier(Identity, Directory, Keys, new NonceCache(network.Clock), network.Clock);
+        Lock = new AddressLock(network.Clock, NullLogger<AddressLock>.Instance);
+        Verifier = new RequestVerifier(Identity, Directory, Keys, new NonceCache(network.Clock), Lock, network.Clock);
         Signer = new RequestSigner(Identity, Keys, new ClockOffsets(), network.Clock);
         Filter = new ZooidSignedFilter(Verifier, Identity, Keys, Directory, network.Clock, NullLogger<ZooidSignedFilter>.Instance);
         Peers = new PeerCaller(network.HttpFactoryFor(this), new UrlChooser(network.Clock));
@@ -68,6 +69,9 @@ public sealed class ConnectNode : IDisposable
 
     /// <summary>Gets the node's connections.</summary>
     public ConnectionBook Book { get; }
+
+    /// <summary>Gets the node's address locks, which remember where each connection last called from.</summary>
+    public AddressLock Lock { get; }
 
     /// <summary>Gets the node's request checks.</summary>
     public RequestVerifier Verifier { get; }

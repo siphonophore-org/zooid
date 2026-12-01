@@ -6,8 +6,9 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Jellyfin.Plugin.Zooid.Services.Connections;
 
 /// <summary>
-/// Checks a request another server signed: that it is addressed here, from an accepted connection, unchanged, fresh, and not a repeat.
-/// A call that ends the caller's connection skips only the turned off and address lock checks.
+/// Checks a request another server signed: that it is addressed here, from an accepted connection, unchanged, fresh, not a repeat,
+/// and from inside the connection's address lock. A call that ends the caller's connection skips only the turned off and address
+/// lock checks. The lock is checked last, so only a call that proves it comes from the connection is recorded with its address.
 /// </summary>
 [PluginService(ServiceLifetime.Singleton)]
 public sealed class RequestVerifier
@@ -19,6 +20,7 @@ public sealed class RequestVerifier
     private readonly IConnectionDirectory _connections;
     private readonly PairKeyCache _keys;
     private readonly NonceCache _nonces;
+    private readonly AddressLock _lock;
     private readonly TimeProvider _time;
 
     /// <summary>
@@ -28,18 +30,21 @@ public sealed class RequestVerifier
     /// <param name="connections">The connections this server holds.</param>
     /// <param name="keys">Each connection's keys.</param>
     /// <param name="nonces">The nonces already used.</param>
+    /// <param name="addressLock">Checks each connection's address lock and records where it called from.</param>
     /// <param name="time">The clock.</param>
-    public RequestVerifier(IdentityStore identity, IConnectionDirectory connections, PairKeyCache keys, NonceCache nonces, TimeProvider time)
+    public RequestVerifier(IdentityStore identity, IConnectionDirectory connections, PairKeyCache keys, NonceCache nonces, AddressLock addressLock, TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(connections);
         ArgumentNullException.ThrowIfNull(keys);
         ArgumentNullException.ThrowIfNull(nonces);
+        ArgumentNullException.ThrowIfNull(addressLock);
         ArgumentNullException.ThrowIfNull(time);
         _identity = identity;
         _connections = connections;
         _keys = keys;
         _nonces = nonces;
+        _lock = addressLock;
         _time = time;
     }
 
@@ -81,11 +86,6 @@ public sealed class RequestVerifier
             return RequestCheck.Refuse(403, "the connection is turned off");
         }
 
-        if (!endsConnection && !AddressAllowed(connection, remote))
-        {
-            return RequestCheck.Refuse(403, "the request came from an address the connection is locked against");
-        }
-
         if (!SignatureHolds(connection, parts, signature))
         {
             return RequestCheck.Refuse(403, "the signature does not match");
@@ -101,43 +101,14 @@ public sealed class RequestVerifier
             return RequestCheck.Refuse(403, "the request was already used");
         }
 
+        var refused = !endsConnection && !_lock.Allows(connection, remote);
+        _lock.Note(connection.ServerId, remote, refused);
+        if (refused)
+        {
+            return RequestCheck.Refuse(403, "the request came from an address the connection is locked against");
+        }
+
         return RequestCheck.Pass(connection);
-    }
-
-    /// <summary>
-    /// Checks whether an address is inside a connection's lock.
-    /// </summary>
-    /// <param name="connection">The connection.</param>
-    /// <param name="remote">The caller's address.</param>
-    /// <returns><c>true</c> when the lock is empty or covers the address.</returns>
-    public static bool AddressAllowed(ConnectionKeys connection, IPAddress? remote)
-    {
-        ArgumentNullException.ThrowIfNull(connection);
-        if (connection.AddressLock.Count == 0)
-        {
-            return true;
-        }
-
-        if (remote is null)
-        {
-            return false;
-        }
-
-        var address = remote.IsIPv4MappedToIPv6 ? remote.MapToIPv4() : remote;
-        foreach (var entry in connection.AddressLock)
-        {
-            if (IPNetwork.TryParse(entry, out var network) && network.Contains(address))
-            {
-                return true;
-            }
-
-            if (IPAddress.TryParse(entry, out var single) && single.Equals(address))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private bool SignatureHolds(ConnectionKeys connection, SignedRequestParts parts, string? signature)
