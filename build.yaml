@@ -2,7 +2,7 @@
 name: "Zooid"
 guid: "d25d4326-c40f-450a-95d1-377254a318ac"
 imageUrl: "https://raw.githubusercontent.com/siphonophore-org/siphonophore/main/brand/zooid/catalog.svg"
-version: "12.4.2.1"
+version: "12.4.2.2"
 targetAbi: "12.4.0.0"
 framework: "net10.0"
 overview: "Keeps your whole collection of Jellyfin servers in sync with one another."
@@ -22,5 +22,15 @@ artifacts:
 - "Microsoft.IO.RecyclableMemoryStream.dll"
 - "Std.UriTemplate.dll"
 changelog:
+  added:
+  - "Address lock takes host names, such as example.com, and allows the addresses each one resolves to"
+  - "The connection editor shows the address the other server last called from, and whether the address lock refused it"
+  changed:
+  - "An address lock refuses an entry that is not an address, a range or a host name"
+  - "A call the address lock refuses is logged as a warning that names the address, once an hour"
+  fixed:
+  - "Content, Metadata and People showed the rows of an earlier visit until reloaded. Each visit reads them again"
+  - "The bulk buttons of a table stretched unevenly on a narrow screen. They share the line evenly"
   developer:
-  - "Uses Siphonophore.Stolon 12.4.32"
+  - "Signed calls check the address lock after the signature, the clock and the nonce"
+  - "The Docker pool covers the address lock with an address, a range and a host name"
