@@ -51,8 +51,6 @@ When the protocols do not overlap, the peer routes answer `426`, and changes for
 
 Zooid's database notes its schema and the oldest schema that can read it. A build that finds a database from a newer schema uses it unchanged when its own schema is at or above that minimum reader. Otherwise it keeps the file as a `.newer-*` backup and starts a fresh database.
 
-A database at schema 1 from Zooid 12.4.1 is emptied and set up again at the current schema, since its rows name servers that have no signed connection. Files on disk stay. A database at schema 1 that already has the current layout keeps its rows. A database that cannot be set up again is kept as an `.older-*` backup, and a fresh one is started.
-
 ## Links and Other Servers
 
 [Links](Links.md) need a source that advertises `Link` among its features in `GET /zooid/peer/capabilities`. A server with a **Link** mapping waits for a source that does.
