@@ -1,6 +1,6 @@
 // zooid_sync_page.test.mjs
 // Tests for zooid_sync_page.js and the sync type tools it builds: that a tool sets no Jellyfin tabs, builds its own
-// type's table once, follows the config on each show, and stops its work when it hides.
+// type's table once, reads its rows, counts, and config again on each show, and stops its work when it hides.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -122,4 +122,24 @@ test('hiding a tool stops its table observer, and showing it again starts it', a
     opened.view.dispatch('viewshow');
     await flush();
     assert.equal(observer.on, true);
+});
+
+test('a show after the first reads the rows and the counts again, keeping the selection', async function () {
+    for (var type of TYPES) {
+        var opened = await openTool(type);
+        var seen = { refresh: 0, reload: 0, status: 0, health: 0 };
+        opened.module.table = {
+            reconnectObserver: function () {},
+            disconnectObserver: function () {},
+            setFilterOptionVisible: function () {},
+            refresh: function () { seen.refresh++; return Promise.resolve(null); },
+            reload: function () { seen.reload++; return Promise.resolve(null); }
+        };
+        opened.module.loadStatus = function () { seen.status++; return Promise.resolve(); };
+        opened.module.loadHealthStats = function () { seen.health++; return Promise.resolve(); };
+        opened.view.dispatch('viewhide');
+        opened.view.dispatch('viewshow');
+        await flush();
+        assert.deepEqual(seen, { refresh: 1, reload: 0, status: 1, health: 1 }, type);
+    }
 });

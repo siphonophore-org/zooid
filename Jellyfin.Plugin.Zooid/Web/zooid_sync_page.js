@@ -12,9 +12,9 @@ export var SYNC_PAGES = {
 };
 
 // createSyncTypePage
-// Wires one sync type's tool. The first show loads its table, and each show after reads the config again, so a
-// change saved on another tool reaches the rows and the details. Hiding the tool stops its task pollers and its
-// table's scroll observer.
+// Wires one sync type's tool. The first show loads its table, and each show after reads the rows, the counts, and the
+// config again, so the cached view never shows rows from an earlier visit. Hiding the tool stops its task pollers and
+// its table's scroll observer.
 //
 // Inputs
 // view [HTMLElement]: The tool's view, which the tool app passes to the controller.
@@ -61,7 +61,8 @@ export function createSyncTypePage(view, type) {
     });
 
     // show
-    // Opens the table the first time, and after that picks up scrolling again and hands the module a fresh config.
+    // Opens the table the first time. After that it picks up scrolling again, reads the rows and the counts, and hands
+    // the module a fresh config.
     function show() {
         if (!opened) {
             opened = true;
@@ -69,6 +70,9 @@ export function createSyncTypePage(view, type) {
             return;
         }
         if (module.table && module.table.reconnectObserver) module.table.reconnectObserver();
+        if (module.table && module.table.refresh) module.table.refresh().catch(function () { return null; });
+        module.loadStatus();
+        module.loadHealthStats();
         made.shared.getConfig().then(function (config) {
             module.currentConfig = config;
             // The pending filters follow the approval modes, which are set on the Settings tool.
