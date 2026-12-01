@@ -330,6 +330,23 @@ export function createZooidShared(view, bag) {
         });
     };
 
+    // thumbShape
+    // Picks the thumbnail shape that fits an item's Primary image: wide for an episode's or a video's still, square
+    // for music, and portrait for posters and people.
+    //
+    // Inputs
+    // itemType [string]: The item's Jellyfin type, such as Episode or Movie.
+    //
+    // Output
+    // [string]: 'wide', 'square', or 'portrait'.
+    var WIDE_TYPES = { Episode: true, Video: true, Trailer: true, MusicVideo: true, TvChannel: true, LiveTvChannel: true };
+    var SQUARE_TYPES = { Audio: true, MusicAlbum: true, MusicArtist: true, AudioBook: true, Playlist: true };
+    shared.thumbShape = function (itemType) {
+        if (WIDE_TYPES[itemType]) return 'wide';
+        if (SQUARE_TYPES[itemType]) return 'square';
+        return 'portrait';
+    };
+
     // This server's name, filled by fetchLocalServerName.
     shared.localServerName = null;
 

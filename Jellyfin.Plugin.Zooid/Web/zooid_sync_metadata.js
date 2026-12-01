@@ -85,6 +85,7 @@ export function createMetadataSyncTableModule(ctx, kit) {
                     type: 'custom',
                     className: 'stolon-table-cell-with-thumb',
                     image: function(item) { return ZooidShared.proxyImage(item.SourceItemId, false, item.ServerKey); },
+                    imageShape: function(item) { return ZooidShared.thumbShape(item.ItemType); },
                     render: function(item) {
                         var libraries = (item.SourceLibraryName || t.tr('Unknown')) + ' → ' + (item.LocalLibraryName || t.tr('Unknown'));
                         return renderRowInfo(item.ItemName || t.tr('Unknown'), libraries, item, item.Status);

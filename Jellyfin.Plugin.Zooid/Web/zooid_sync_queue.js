@@ -125,6 +125,7 @@ export function createQueueModule(ctx) {
                             key: 'Title',
                             type: 'custom',
                             image: function (row) { return self._image(row); },
+                            imageShape: function (row) { return ZooidShared.thumbShape(row.ItemType); },
                             render: function (row) {
                                 var esc = ZooidShared.escapeHtml;
                                 var title = (row.Title || '') + (row.Subtitle ? ' · ' + row.Subtitle : '');
@@ -332,7 +333,7 @@ export function createQueueModule(ctx) {
         openRow: function (row) {
             var self = this;
             if (!row || row.RowId === null || row.RowId === undefined || row.Lane === 'Gathering') return Promise.resolve();
-            var context = ctx.createDialogItem ? ctx.createDialogItem({ image: self._image(row), title: row.Title || '', subtitle: self.subLine(row) }) : null;
+            var context = ctx.createDialogItem ? ctx.createDialogItem({ image: self._image(row), imageShape: ZooidShared.thumbShape(row.ItemType), title: row.Title || '', subtitle: self.subLine(row) }) : null;
             var meta = self.metaLine(row);
             return confirmDialog(meta.text ? self.statusText(row) + ' · ' + meta.text : self.statusText(row), {
                 title: t.tr('TitleDiscardChange'),

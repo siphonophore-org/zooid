@@ -257,6 +257,11 @@ test('proxyImage fails its loader when the proxy answers with an error, so the p
     await assert.rejects(shared.proxyImage('item-1', false, 'k')());
 });
 
+test('thumbShape draws episodes wide, music square, and posters and people portrait', function () {
+    assert.deepEqual(['Episode', 'Video', 'Audio', 'MusicAlbum', 'Movie', 'Series', 'Season', 'Person', null].map(shared.thumbShape),
+        ['wide', 'wide', 'square', 'square', 'portrait', 'portrait', 'portrait', 'portrait', 'portrait']);
+});
+
 test('fetchLocalServerName reads the name once and falls back to Local', async function () {
     assert.equal(await shared.fetchLocalServerName(), 'Test Server');
     assert.equal(shared.localServerName, 'Test Server');

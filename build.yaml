@@ -29,6 +29,7 @@ changelog:
   - "An address lock refuses an entry that is not an address, a range or a host name"
   - "A call the address lock refuses is logged as a warning that names the address, once an hour"
   fixed:
+  - "Change queue and Metadata thumbnails were always portrait. Episodes show wide and music square"
   - "Content, Metadata and People showed the rows of an earlier visit until reloaded. Each visit reads them again"
   - "The bulk buttons of a table stretched unevenly on a narrow screen. They share the line evenly"
   developer:
