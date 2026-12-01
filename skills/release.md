@@ -107,7 +107,7 @@ git push
     git pull
     ```
 
-5. **Verify.** The stable URL redirects, so read it with `curl -L` and check that the release heads the plugin's versions. On a test server, add `https://repo.siphonophore.org/stable`, install the release from the catalog, restart, and open each tool.
+5. **Verify.** The stable URL redirects to the manifest file, which is cached for up to five minutes after the manifest commit. Read it with `curl -L` and check that the release heads the plugin's versions. On a test server, add `https://repo.siphonophore.org/stable`, install the release from the catalog, restart, and open each tool.
 
 ## Unstable Build
 
