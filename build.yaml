@@ -2,7 +2,7 @@
 name: "Zooid"
 guid: "d25d4326-c40f-450a-95d1-377254a318ac"
 imageUrl: "https://raw.githubusercontent.com/siphonophore-org/siphonophore/main/brand/zooid/catalog.svg"
-version: "12.4.3.0"
+version: "12.4.3.1"
 targetAbi: "12.4.0.0"
 framework: "net10.0"
 overview: "Keeps your whole collection of Jellyfin servers in sync with one another."
@@ -23,9 +23,4 @@ artifacts:
 - "Std.UriTemplate.dll"
 changelog:
   changed:
-  - "Zooid is the official release, and the move from the original Server Sync plugin is complete"
-  - "A sync database from Zooid 12.4.1 is kept as an .older backup and a fresh one is started. Files on disk stay"
-  fixed:
-  - "Change queue and Metadata thumbnails were always portrait. Episodes show wide and music square"
-  developer:
-  - "Uses Siphonophore.Stolon 12.4.33"
+  - "Scheduled Tasks lists a task only while a sync type it serves is on, without a restart"
