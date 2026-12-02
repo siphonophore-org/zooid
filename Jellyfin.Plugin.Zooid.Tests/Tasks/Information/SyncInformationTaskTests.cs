@@ -202,7 +202,6 @@ public sealed class SyncInformationTaskTests : IDisposable
     {
         var task = Task();
 
-        Assert.False(task.IsHidden);
         Assert.True(task.IsEnabled);
         Assert.True(task.IsLogged);
         Assert.Equal("ZooidInformation", task.Key);
@@ -240,5 +239,24 @@ public sealed class SyncInformationTaskTests : IDisposable
             missing == "logger" ? null! : NullLogger<SyncInformationTask>.Instance));
 
         Assert.Equal(missing, thrown.ParamName);
+    }
+
+    /// <summary>
+    /// Sync information is listed while any sync type it serves is on.
+    /// True: Scheduled Tasks lists only what the server uses, with no restart.
+    /// False: a task that does nothing would be listed, or a working one would be missing.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public void IsHidden_FollowsTheSyncTypes(bool metadata, bool people, bool hidden)
+    {
+        _config.Configuration.EnableContentSync = true;
+        _config.Configuration.EnableMetadataSync = metadata;
+        _config.Configuration.EnablePeopleSync = people;
+
+        Assert.Equal(hidden, Task().IsHidden);
+        Assert.True(Task().IsEnabled);
     }
 }

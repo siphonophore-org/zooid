@@ -257,4 +257,24 @@ public sealed class CleanupTempFilesTaskTests : IDisposable
         Assert.Throws<ArgumentNullException>(() => new CleanupTempFilesTask(null!, _config));
         Assert.Throws<ArgumentNullException>(() => new CleanupTempFilesTask(NullLogger<CleanupTempFilesTask>.Instance, null!));
     }
+
+    /// <summary>
+    /// Clean temporary folder is listed while any sync type it serves is on.
+    /// True: Scheduled Tasks lists only what the server uses, with no restart.
+    /// False: a task that does nothing would be listed, or a working one would be missing.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false, false, true)]
+    [InlineData(true, false, false, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(false, false, true, false)]
+    public void IsHidden_FollowsTheSyncTypes(bool content, bool metadata, bool people, bool hidden)
+    {
+        _config.Configuration.EnableContentSync = content;
+        _config.Configuration.EnableMetadataSync = metadata;
+        _config.Configuration.EnablePeopleSync = people;
+
+        Assert.Equal(hidden, Task().IsHidden);
+        Assert.True(Task().IsEnabled);
+    }
 }

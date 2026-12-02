@@ -21,6 +21,8 @@ A scan that fails skips the apply that follows it, and the task still runs its o
 
 Two daily housekeeping tasks, **Empty recycling bin** and **Clean temporary folder**, tidy up after them.
 
+A task is listed under **Dashboard > Scheduled Tasks** only while a sync type it serves is on. **Sync content** and **Empty recycling bin** need Content, **Sync information** needs Metadata or People, and **Clean temporary folder** needs any of the three. They come and go with the sync types without a restart.
+
 ## Connections and Rank
 
 Every sync runs over a connection. See [Connections](Connections.md).

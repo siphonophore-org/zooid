@@ -17,7 +17,7 @@ namespace Jellyfin.Plugin.Zooid.Tasks.ContentSync;
 /// <summary>
 /// Deletes temporary files that failed downloads left behind.
 /// </summary>
-public class CleanupTempFilesTask : IScheduledTask
+public class CleanupTempFilesTask : IScheduledTask, IConfigurableScheduledTask
 {
     private readonly ILogger<CleanupTempFilesTask> _logger;
     private readonly IPluginConfigurationManager _configManager;
@@ -56,6 +56,15 @@ public class CleanupTempFilesTask : IScheduledTask
 
     /// <inheritdoc />
     public string Category => ServerWording.Get(TranslationKeys.TaskCategoryZooid);
+
+    /// <inheritdoc />
+    public bool IsHidden => !_configManager.Configuration.EnableContentSync && !_configManager.Configuration.EnableMetadataSync && !_configManager.Configuration.EnablePeopleSync;
+
+    /// <inheritdoc />
+    public bool IsEnabled => true;
+
+    /// <inheritdoc />
+    public bool IsLogged => true;
 
     /// <inheritdoc />
     public Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)

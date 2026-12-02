@@ -53,7 +53,7 @@ public class SyncInformationTask : IScheduledTask, IConfigurableScheduledTask
     public string Category => ServerWording.Get(TranslationKeys.TaskCategoryZooid);
 
     /// <inheritdoc />
-    public bool IsHidden => false;
+    public bool IsHidden => !_configManager.Configuration.EnableMetadataSync && !_configManager.Configuration.EnablePeopleSync;
 
     /// <inheritdoc />
     public bool IsEnabled => true;

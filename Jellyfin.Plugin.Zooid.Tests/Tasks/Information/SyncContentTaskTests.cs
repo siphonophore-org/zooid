@@ -125,7 +125,6 @@ public sealed class SyncContentTaskTests
     {
         var task = Task();
 
-        Assert.False(task.IsHidden);
         Assert.True(task.IsEnabled);
         Assert.True(task.IsLogged);
         Assert.Equal("ZooidContent", task.Key);
@@ -163,5 +162,21 @@ public sealed class SyncContentTaskTests
             missing == "logger" ? null! : NullLogger<SyncContentTask>.Instance));
 
         Assert.Equal(missing, thrown.ParamName);
+    }
+
+    /// <summary>
+    /// Sync content is listed only while Content is on.
+    /// True: Scheduled Tasks lists only what the server uses, with no restart.
+    /// False: a task that does nothing would be listed, or a working one would be missing.
+    /// </summary>
+    [Fact]
+    public void IsHidden_FollowsContentSync()
+    {
+        _config.Configuration.EnableContentSync = false;
+        Assert.True(Task().IsHidden);
+
+        _config.Configuration.EnableContentSync = true;
+        Assert.False(Task().IsHidden);
+        Assert.True(Task().IsEnabled);
     }
 }

@@ -226,7 +226,7 @@ Two visible tasks run every six hours. Each runs hidden tasks in order. Each ste
 | **Sync content** (`SyncContentTask`) | `UpdateSyncTablesTask`, then `SyncMissingContentTask` and `FillPoolTask` when the scan succeeded, then `SyncCollectionsTask` |
 | **Sync information** (`SyncInformationTask`) | Metadata, then People, each a scan then an apply when the scan succeeded, while that sync type is on |
 
-**Empty recycling bin** (`EmptyRecyclingBinTask`) and **Clean temporary folder** (`CleanupTempFilesTask`) run daily. `POST /zooid/tasks/{taskkey}/run` starts a single step from a sync type's tool.
+**Empty recycling bin** (`EmptyRecyclingBinTask`) and **Clean temporary folder** (`CleanupTempFilesTask`) run daily. Each task sets `IsHidden` from the sync types it serves, which Jellyfin reads each time it lists tasks. `POST /zooid/tasks/{taskkey}/run` starts a single step from a sync type's tool.
 
 The task bases live in `Tasks/Common/`.
 

@@ -14,7 +14,7 @@ namespace Jellyfin.Plugin.Zooid.Tasks.ContentSync;
 /// <summary>
 /// Deletes files that have been in the Recycling bin longer than it keeps them.
 /// </summary>
-public class EmptyRecyclingBinTask : IScheduledTask
+public class EmptyRecyclingBinTask : IScheduledTask, IConfigurableScheduledTask
 {
     private readonly ILogger<EmptyRecyclingBinTask> _logger;
     private readonly IPluginConfigurationManager _configManager;
@@ -42,6 +42,15 @@ public class EmptyRecyclingBinTask : IScheduledTask
 
     /// <inheritdoc />
     public string Category => ServerWording.Get(TranslationKeys.TaskCategoryZooid);
+
+    /// <inheritdoc />
+    public bool IsHidden => !_configManager.Configuration.EnableContentSync;
+
+    /// <inheritdoc />
+    public bool IsEnabled => true;
+
+    /// <inheritdoc />
+    public bool IsLogged => true;
 
     /// <inheritdoc />
     public Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)

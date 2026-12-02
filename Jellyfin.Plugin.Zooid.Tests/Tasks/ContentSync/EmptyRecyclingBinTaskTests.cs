@@ -196,4 +196,20 @@ public sealed class EmptyRecyclingBinTaskTests : IDisposable
         Assert.Throws<ArgumentNullException>(() => new EmptyRecyclingBinTask(null!, _config));
         Assert.Throws<ArgumentNullException>(() => new EmptyRecyclingBinTask(NullLogger<EmptyRecyclingBinTask>.Instance, null!));
     }
+
+    /// <summary>
+    /// Empty recycling bin is listed only while Content is on.
+    /// True: Scheduled Tasks lists only what the server uses, with no restart.
+    /// False: a task that does nothing would be listed, or a working one would be missing.
+    /// </summary>
+    [Fact]
+    public void IsHidden_FollowsContentSync()
+    {
+        _config.Configuration.EnableContentSync = false;
+        Assert.True(Task().IsHidden);
+
+        _config.Configuration.EnableContentSync = true;
+        Assert.False(Task().IsHidden);
+        Assert.True(Task().IsEnabled);
+    }
 }
