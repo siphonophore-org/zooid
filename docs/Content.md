@@ -2,6 +2,8 @@
 
 Content syncing copies the media files of a connection's offered libraries onto this server, through the library mappings set on the **Connections** page. A library mapping can instead hold them as links that stream from the connection, set by its **Storage** on the **Storage** page. See [Links](Links.md).
 
+Content syncing copies films, episodes, videos, music, audiobooks, and ebooks. Map a Books library to a Books library here, so Jellyfin here lists each copy as an audiobook or a book. Every copy is checked against the source's [piece list](#piece-lists), so an ebook, which the source lists with no size, is checked too.
+
 A connection carries files only while **Content** is on under **Sync types** in its editor. With it off, no scan reads files from that connection, and no live change about a file goes to it or comes from it. See [General](Connections.md#general).
 
 ## Settings
