@@ -1731,8 +1731,9 @@ def scenario_depot(creds, apis):
         set_entry(b, "local", ReaderRating="High")
 
         def held():
-            """Runs a Sync content on the depot and returns whether its pool holds the film."""
+            """Runs a Sync content then a Fill pool cache on the depot, and returns whether its pool holds the film."""
             run_task(b, "ZooidContent", timeout=600)
+            run_task(b, "ZooidPool", timeout=600)
             titles = b.get("/Zooid/PoolCache/Titles?take=200").get("Items") or []
             return any(film.needle in (t.get("Name") or "") for t in titles)
 
@@ -1780,7 +1781,7 @@ def scenario_depot(creds, apis):
             return next((t.get("LastReadUtc") for t in titles if film.needle in (t.get("Name") or "")), None)
         set_entry(a, "local", IsEnabled=False)
         restart_container("local", local)
-        run_task(local, "ZooidPool", timeout=120)
+        run_task(local, "ZooidHoldings", timeout=120)
         set_entry(a, "local", IsEnabled=True)
         before = last_read()
         status, body = film.play_info()
@@ -1791,7 +1792,7 @@ def scenario_depot(creds, apis):
         expect(last_read() == before, "with no vouch from source-a, the depot's holdings for local leave out source-a's film, so the depot serves nothing")
 
         # With the entry back on, local's next run gets a new vouch, and the depot names the film and serves it again.
-        run_task(local, "ZooidPool", timeout=120)
+        run_task(local, "ZooidHoldings", timeout=120)
         status, body = film.play_info()
         expect(status == 200, f"the link plays again once source-a vouches for local ({status} {body[:200]!r})")
         status, _, got = http(local, "GET", base, timeout=120)
@@ -2833,9 +2834,9 @@ def scenario_link_hostile(creds, apis):
         expect(got in ("200", "206"), f"HEAD on a link with a live grant answers ({got})")
         status, _, _ = http(film.local, "GET", "/Zooid/Link/" + link_id + "?k=" + secret)
         expect(status == 403, f"the right link and secret from outside the server are refused ({status})")
-        for route, body in (("Stream/Check", {"ServerId": "nobody", "ItemId": link_id}), ("Playback", None), ("Control", {"SessionKey": "x" * 300})):
-            status, _ = film.local.call("POST", f"/Zooid/Peer/{route}", body)
-            expect(status == 403, f"an unsigned call to Peer/{route} is refused ({status})")
+        for route, body in (("Peer/Stream/Check", {"ServerId": "nobody", "ItemId": link_id}), ("Peer/Playback", None), ("Manage/Cache", {"PoolSharePercent": 100})):
+            status, _ = film.local.call("POST", f"/Zooid/{route}", body)
+            expect(status == 403, f"an unsigned call to {route} is refused ({status})")
         status, _, body = http(film.local, "GET", f"/Items/{film.item['Id']}/Download")
         expect(status == 200 and b"/Zooid/Link/" not in body, f"downloading a link sends the file, never the .strm ({status})")
         logs = run(["docker", "logs", "--since", "3m", "zooid-it-local"], capture=True, check=False)
@@ -3139,7 +3140,7 @@ def scenario_link_fallback(creds, apis):
         logs = run(["docker", "logs", "--since", since, "zooid-it-local"], capture=True, check=False)
         expect(f"from 'source-b' instead" in logs.stdout + logs.stderr, "local logs that source-b stood in")
 
-        # The playback report and remote control follow the server actually streaming.
+        # The playback report follows the server actually streaming, and the session there shows no controls.
         source_item = find_item(b, "Movie", film.needle)
         play = {"ItemId": film.item["Id"], "MediaSourceId": film.source["Id"], "PlaySessionId": "it-fallback", "PositionTicks": 0, "CanSeek": True, "PlayMethod": "DirectPlay"}
         film.local.post("/Sessions/Playing", play, expect=204)
@@ -3149,10 +3150,7 @@ def scenario_link_fallback(creds, apis):
             return [x for x in b.get("/Sessions") if x.get("Client") == "Zooid"
                     and (x.get("NowPlayingItem") or {}).get("Id", "").replace("-", "") == source_item["Id"].replace("-", "")]
         wait_until(lambda: len(playing_on_b()) == 1, 30, "the fallback's playback shows on source-b as a Zooid session")
-        b.post(f"/Sessions/{playing_on_b()[0]['Id']}/Playing/Pause", None, expect=204)
-        wait_until(lambda: "Passed a remote control command from 'source-b'" in "".join(
-            (lambda r: r.stdout + r.stderr)(run(["docker", "logs", "--since", since, "zooid-it-local"], capture=True, check=False))), 30,
-            "source-b may control the viewer it streams to")
+        expect(not playing_on_b()[0].get("SupportsMediaControl"), "source-b shows no controls for the viewer, since only local controls it")
         film.local.post("/Sessions/Playing/Stopped", dict(play, PositionTicks=10_000_000), expect=204)
         wait_until(lambda: not playing_on_b(), 30, "the playback on source-b ends when playback stops")
     finally:
