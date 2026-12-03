@@ -111,6 +111,9 @@ public class SourceServer
     /// <summary>Gets or sets a value indicating whether the connection carries People.</summary>
     public bool SyncPeople { get; set; } = true;
 
+    /// <summary>Gets or sets a value indicating whether that server names this one as its manager, as it last said.</summary>
+    public bool ManagedHere { get; set; }
+
     /// <summary>
     /// Checks whether the connection carries one sync type, which its scans, hints, and interest all follow.
     /// </summary>

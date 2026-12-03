@@ -44,7 +44,7 @@ public sealed class FakeConfigManager : IPluginConfigurationManager
     }
 
     /// <inheritdoc/>
-    public PluginConfiguration Configuration { get; }
+    public PluginConfiguration Configuration { get; private set; }
 
     /// <inheritdoc/>
     public string LocalServerName => string.Empty;
@@ -61,6 +61,19 @@ public sealed class FakeConfigManager : IPluginConfigurationManager
 
     /// <inheritdoc/>
     public void SaveConfiguration() => Saves++;
+
+    /// <summary>
+    /// Gets how many times new settings replaced the current ones.
+    /// </summary>
+    public int Replaces { get; private set; }
+
+    /// <inheritdoc/>
+    public void ReplaceConfiguration(PluginConfiguration configuration)
+    {
+        configuration.SanitizeValues();
+        Configuration = configuration;
+        Replaces++;
+    }
 
     /// <inheritdoc/>
     public string GetTempDownloadPath() => _tempPath;

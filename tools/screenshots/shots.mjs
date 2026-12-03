@@ -76,6 +76,13 @@ const shots = {
   'settings/Connection': { page: 'connections', vp: { width: 800, height: 1400 }, act: async (p) => { await openConnection(p, 'Basement'); await sidecar(p, await sidecarPanel(p), 'settings/Connection.png'); } },
   'settings/Library Mapping': { page: 'connections', vp: { width: 800, height: 1400 }, act: async (p) => { await openConnection(p, 'Basement'); await inSidecar(p, await section(p, 'Library mappings'), 'settings/Library Mapping.png'); } },
   'settings/Linking': { page: 'connections', vp: { width: 800, height: 1400 }, act: async (p) => { await openConnection(p, 'Basement'); await inSidecar(p, await section(p, 'Linking'), 'settings/Linking.png'); } },
+  'settings/Manage Section': { page: 'connections', vp: { width: 800, height: 1100 }, act: async (p) => { await openConnection(p, 'Loft'); await inSidecar(p, await section(p, 'Manage'), 'settings/Manage Section.png'); } },
+  'settings/Manage Sidecar': { page: 'connections', vp: { width: 800, height: 2000 }, act: async (p) => {
+    await openConnection(p, 'Loft');
+    await p.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Manage' && b.offsetParent).click());
+    await p.waitForTimeout(1500);
+    await sidecar(p, await sidecarPanel(p), 'settings/Manage Sidecar.png');
+  } },
   'settings/Join Code': { page: 'connections', vp: { width: 800, height: 900 }, act: async (p) => { await table(p); await p.click('#btnMakeJoinCode'); await p.waitForTimeout(1200); await sidecar(p, await sidecarPanel(p), 'settings/Join Code.png'); } },
   'settings/Waiting': { page: 'connections', vp: { width: 800, height: 900 }, act: async (p) => { await openConnection(p, 'Garage'); await sidecar(p, await sidecarPanel(p), 'settings/Waiting.png'); } },
   'settings/This Server': { page: 'settings', act: async (p) => element(p, await section(p, 'thisServerContent'), 'settings/This Server.png') },

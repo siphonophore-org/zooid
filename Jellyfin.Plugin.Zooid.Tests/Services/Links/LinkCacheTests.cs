@@ -614,6 +614,10 @@ public sealed class LinkCacheTests : IDisposable
 
         public string PluginVersion => "0.0.0-test";
 
+        public void ReplaceConfiguration(PluginConfiguration configuration)
+        {
+        }
+
         public void SaveConfiguration()
         {
         }

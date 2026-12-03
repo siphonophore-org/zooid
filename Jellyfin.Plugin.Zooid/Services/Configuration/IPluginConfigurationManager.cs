@@ -16,6 +16,12 @@ public interface IPluginConfigurationManager
     void SaveConfiguration();
 
     /// <summary>
+    /// Saves new settings in place of the current ones, as a save from the settings page does, so the same checks and clean up run.
+    /// </summary>
+    /// <param name="configuration">The new settings.</param>
+    void ReplaceConfiguration(PluginConfiguration configuration);
+
+    /// <summary>
     /// Gets the configured temp download path, falling back to the cache directory.
     /// </summary>
     /// <returns>The folder downloads are written to before they move into a library.</returns>

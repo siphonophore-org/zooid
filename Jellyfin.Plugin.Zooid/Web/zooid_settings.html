@@ -318,6 +318,16 @@
                                         <div class="fieldDescription" data-str="HelpHoldersPerTitle">Sets how many holders keep each title. 1 to 5.</div>
                                     </div>
                                     <div class="inputContainer">
+                                        <label for="txtPoolFilesPerRun" data-str="LabelPoolFilesPerRun">Files per run</label>
+                                        <input is="emby-input" type="number" id="txtPoolFilesPerRun" min="0" />
+                                        <div class="fieldDescription" data-str="HelpPoolFilesPerRun">Sets the most files each Fill pool cache run adds, swaps included. 0 is no limit.</div>
+                                    </div>
+                                    <div class="inputContainer">
+                                        <label for="txtPoolGbPerRun" data-str="LabelPoolGbPerRun">Size per run (GB)</label>
+                                        <input is="emby-input" type="number" id="txtPoolGbPerRun" min="0" />
+                                        <div class="fieldDescription" data-str="HelpPoolGbPerRun">Sets the most each Fill pool cache run adds, swaps included. 0 is no limit.</div>
+                                    </div>
+                                    <div class="inputContainer">
                                         <label for="txtPoolFillSpeedMbps" data-str="LabelPoolFillSpeed">Pool fill speed (Mbps)</label>
                                         <input is="emby-input" type="number" id="txtPoolFillSpeedMbps" min="0" />
                                         <div class="fieldDescription" data-str="HelpPoolFillSpeed">Sets the most pool fills may use. 0 is no limit, and the download speed still applies.</div>

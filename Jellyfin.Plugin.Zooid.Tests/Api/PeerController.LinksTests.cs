@@ -98,7 +98,6 @@ public sealed class PeerControllerLinksTests : IDisposable
             controller.Stream(ItemId, null, probe: true, fill: false, policy, _sessions),
             controller.CheckStream(new LinkStreamCheckRequest { ItemId = ItemId.ToString("N"), Probe = true }, policy, _harness.Library).Result!,
             await controller.Playback(new PeerPlaybackReport { ItemId = ItemId.ToString("N"), SessionKey = "s" }, PlaybackSessions()),
-            await controller.Control(new PeerControlRequest { SessionKey = "s" }, _sessionManager, _harness.Library, Registry(), new LinkGrants()),
             (await controller.DescribeLinks(new PeerLinkDescribeRequest { ItemIds = { ItemId.ToString("N") } }, _harness.Library, _harness.UserManager, _mediaSources, _chapters, _trickplay)).Result!,
             await controller.LinkImage(ItemId, "Chapter", 0, 0, _harness.Library, _harness.UserManager, _chapters, _trickplay)
         };
@@ -373,46 +372,6 @@ public sealed class PeerControllerLinksTests : IDisposable
     }
 
     /// <summary>
-    /// A control request without a body or a session key, or with overlong text or header, is refused with 400.
-    /// True: a malformed command reaches no viewer.
-    /// False: an oversized message could be pushed to a viewer's screen.
-    /// </summary>
-    [Theory]
-    [InlineData("no-body")]
-    [InlineData("no-session")]
-    [InlineData("text-too-long")]
-    [InlineData("header-too-long")]
-    public async Task Control_MalformedRequest_Answers400(string scenario)
-    {
-        var request = scenario switch
-        {
-            "no-body" => null,
-            "no-session" => new PeerControlRequest { SessionKey = " " },
-            "text-too-long" => new PeerControlRequest { SessionKey = "s", Text = new string('a', 1025) },
-            _ => new PeerControlRequest { SessionKey = "s", Header = new string('a', 257) }
-        };
-
-        var result = await _harness.PeerRoutes().Control(request!, _sessionManager, _harness.Library, Registry(), new LinkGrants());
-
-        Assert.IsType<BadRequestObjectResult>(result);
-    }
-
-    /// <summary>
-    /// A command for a session that is not here is answered 404.
-    /// True: a server can only control a viewer that is playing one of its own links.
-    /// False: a paired server could send commands to any session on this server.
-    /// </summary>
-    [Fact]
-    public async Task Control_NoSuchSession_Answers404()
-    {
-        var request = new PeerControlRequest { SessionKey = "no-such-session", Command = "Pause" };
-
-        var result = await _harness.PeerRoutes().Control(request, _sessionManager, _harness.Library, Registry(), new LinkGrants());
-
-        Assert.IsType<NotFoundObjectResult>(result);
-    }
-
-    /// <summary>
     /// A describe request without a body or a list, or naming more than 200 items, is refused with 400, and 200 is taken.
     /// True: the batch limit holds at its edge.
     /// False: one request could make this server stat any number of files.
@@ -652,7 +611,6 @@ public sealed class PeerControllerLinksTests : IDisposable
     [InlineData(nameof(PeerController.Stream), "GET,HEAD", "Stream/{itemId}")]
     [InlineData(nameof(PeerController.CheckStream), "POST", "Stream/Check")]
     [InlineData(nameof(PeerController.Playback), "POST", "Playback")]
-    [InlineData(nameof(PeerController.Control), "POST", "Control")]
     [InlineData(nameof(PeerController.DescribeLinks), "POST", "Links/Describe")]
     [InlineData(nameof(PeerController.LinkImage), "GET", "Links/{itemId}/Images/{kind}/{index}")]
     [InlineData(nameof(PeerController.Links), "GET", "Links")]
@@ -680,7 +638,7 @@ public sealed class PeerControllerLinksTests : IDisposable
         => new(_harness.Library, InterfaceStub.Create<MediaBrowser.Controller.Dto.IDtoService>().Proxy, _harness.UserManager, _harness.Config);
 
     private LinkPlaybackSessions PlaybackSessions()
-        => new(_sessionManager, _harness.Library, _harness.UserManager, Catalog(), _harness.Config, _harness.Clients, NullLogger<LinkSessionController>.Instance);
+        => new(_sessionManager, _harness.Library, _harness.UserManager, Catalog(), _harness.Config, NullLogger<LinkSessionController>.Instance);
 
     private Task<ActionResult<PeerLinkDescribeResponse>> Describe(PeerLinkDescribeRequest request)
         => _harness.PeerRoutes().DescribeLinks(request, _harness.Library, _harness.UserManager, _mediaSources, _chapters, _trickplay);

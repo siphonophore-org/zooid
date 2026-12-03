@@ -14,14 +14,14 @@ Content, Metadata, and People each have their own tool, **Content**, **Metadata*
 
 Two scheduled tasks do the work. Each runs every 6 hours by default, and each reads from every enabled connection whose **Direction** is **Pull** or **Sync**.
 
-* **Sync content** scans every source for added, edited, and missing files, downloads what is queued, handles files gone from a source, then syncs collections. It does nothing while **Enable content sync** is off.
+* **Sync content** scans every source for added, edited, and missing files, downloads what is queued, handles files gone from a source, reads what each connection's pool cache holds, then syncs collections. It does nothing while **Enable content sync** is off.
 * **Sync information** scans and applies Metadata, then scans and applies People. It runs only the types that are on, and does nothing while both are off.
 
 A scan that fails skips the apply that follows it, and the task still runs its other steps before it shows as failed. A source that cannot be reached is skipped for that run, and the others still run.
 
-Two daily housekeeping tasks, **Empty recycling bin** and **Clean temporary folder**, tidy up after them.
+Two daily housekeeping tasks, **Empty recycling bin** and **Clean temporary folder**, tidy up after them. On a holder, **Fill pool cache** runs daily at 6:00 and fills the pool cache, up to **Files per run** and **Size per run (GB)**. See [Depots](Depots.md#how-fills-run).
 
-A task is listed under **Dashboard > Scheduled Tasks** only while a sync type it serves is on. **Sync content** and **Empty recycling bin** need Content, **Sync information** needs Metadata or People, and **Clean temporary folder** needs any of the three. They come and go with the sync types without a restart.
+A task is listed under **Dashboard > Scheduled Tasks** only while a sync type it serves is on. **Sync content** and **Empty recycling bin** need Content, **Sync information** needs Metadata or People, and **Clean temporary folder** needs any of the three. **Fill pool cache** needs Content and a pool share. They come and go with the sync types without a restart.
 
 ## Connections and Rank
 

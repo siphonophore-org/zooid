@@ -26,19 +26,7 @@ public partial class ConfigurationController
     {
         ArgumentNullException.ThrowIfNull(cache);
         ArgumentNullException.ThrowIfNull(allowance);
-        var pool = cache.Pool();
-        var entries = pool?.List() ?? Array.Empty<PoolEntry>();
-        return new PoolSummary
-        {
-            Enabled = pool is not null,
-            SetUp = pool?.IsSetUp == true,
-            Online = pool?.IsOnline() == true,
-            UsedBytes = entries.Sum(e => e.Size),
-            LimitBytes = cache.PoolLimitBytes(),
-            Titles = entries.Select(e => e.TitleId).Distinct(StringComparer.Ordinal).Count(),
-            MonthUsedBytes = allowance.UsedBytes(),
-            MonthLimitBytes = allowance.LimitBytes
-        };
+        return PoolSummaries.Of(cache, allowance);
     }
 
     /// <summary>Lists a page of the titles the pool cache holds, best scored first, with why each is held.</summary>

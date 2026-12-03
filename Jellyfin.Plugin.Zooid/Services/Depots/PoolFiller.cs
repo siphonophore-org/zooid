@@ -97,6 +97,19 @@ public sealed class PoolFiller
         _delay = delay;
     }
 
+    /// <summary>Whether the pool cache already holds a row's file as its source has it now.</summary>
+    /// <param name="pool">The pool cache.</param>
+    /// <param name="server">The row's source.</param>
+    /// <param name="row">The link row.</param>
+    /// <returns><c>true</c> when the file is held.</returns>
+    public static bool Holds(PoolStore pool, SourceServer server, SyncItem row)
+    {
+        ArgumentNullException.ThrowIfNull(pool);
+        ArgumentNullException.ThrowIfNull(server);
+        ArgumentNullException.ThrowIfNull(row);
+        return pool.List().Any(e => e.FromServerId == server.PeerId && string.Equals(e.SourceItemId, row.SourceItemId, StringComparison.OrdinalIgnoreCase) && e.Size == row.SourceSize);
+    }
+
     /// <summary>
     /// Fills one file of a title into the pool cache, unless the pool already holds it.
     /// </summary>
@@ -111,7 +124,7 @@ public sealed class PoolFiller
         ArgumentNullException.ThrowIfNull(pool);
         ArgumentNullException.ThrowIfNull(server);
         ArgumentNullException.ThrowIfNull(row);
-        if (pool.List().Any(e => e.FromServerId == server.PeerId && string.Equals(e.SourceItemId, row.SourceItemId, StringComparison.OrdinalIgnoreCase) && e.Size == row.SourceSize))
+        if (Holds(pool, server, row))
         {
             return PoolFill.Held;
         }

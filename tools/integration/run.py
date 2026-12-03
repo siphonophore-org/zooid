@@ -1558,17 +1558,13 @@ def scenario_links(creds, apis):
                     and (x.get("NowPlayingItem") or {}).get("Id", "").replace("-", "") == source_item["Id"].replace("-", "")]
         wait_until(lambda: len(playing_on_a()) == 1, 30, "playing the link shows on source-a as a Zooid session")
         expect(all(x.get("UserId", "").replace("-", "") == av.replace("-", "") for x in playing_on_a()), "the session is the user local plays as on the source")
-        expect(all(x.get("SupportsMediaControl") for x in playing_on_a()), "source-a's dashboard can control the session")
+        expect(not any(x.get("SupportsMediaControl") for x in playing_on_a()), "source-a shows no controls, since only local controls its own viewers")
         expect(playing_on_a()[0].get("DeviceName") == "local (ZooidIT)", f"the session is named after the connection and the viewer's client ({playing_on_a()[0].get('DeviceName')})")
         # Jellyfin turns a reported transcode with no transcode job behind it into direct play, so the
         # mapping of a real transcode to a direct stream is covered by the unit tests. Here the source
         # must show a direct play or stream, never a transcode it is not running.
         method = (playing_on_a()[0].get("PlayState") or {}).get("PlayMethod")
         expect(method in ("DirectPlay", "DirectStream"), f"source-a shows the link as a direct play or stream, never a transcode ({method})")
-        a.post(f"/Sessions/{playing_on_a()[0]['Id']}/Playing/Stop", None, expect=204)
-        wait_until(lambda: "Passed a remote control command from 'source-a'" in run(["docker", "logs", "--since", "2m", "zooid-it-local"], capture=True, check=False).stdout
-                   + run(["docker", "logs", "--since", "2m", "zooid-it-local"], capture=True, check=False).stderr, 30,
-                   "pressing Stop on source-a reaches the viewer's session on local")
         viewer.post("/Sessions/Playing/Stopped", dict(play, PositionTicks=runtime), expect=204)
         wait_until(lambda: user_data(a, av, source_item["Id"])["Played"], 30, "stopping at the end marks the source's file played")
         wait_until(lambda: not playing_on_a(), 30, "the playback on source-a ends when playback stops")
@@ -3454,10 +3450,10 @@ def scenario_chaos_fuzz_routes(creds, apis):
     since = now_stamp()
     import random as _random
     rng = _random.Random(99)
-    targets = ["/Zooid/Peer/Stream/Check", "/Zooid/Peer/Playback", "/Zooid/Peer/Control", "/Zooid/PromoteItems"]
+    targets = ["/Zooid/Peer/Stream/Check", "/Zooid/Peer/Playback", "/Zooid/Manage/Cache", "/Zooid/PromoteItems"]
     gets = ["/Zooid/Peer/Links", "/Zooid/Peer/Stream/{g}", "/Zooid/Peer/Stream/not-a-guid", "/Zooid/Link/{g}", "/Zooid/Link/{g}?k={s}", "/Zooid/Peer/Stream/{g}?probe=maybe&userId={s}"]
     values = [None, 0, -1, 2**63, 1.5, True, "", " ", "x" * 70000, "\u0000‮", "../../etc/passwd", [], {}, [1, "a"], {"a": {"b": {"c": []}}}, "00000000-0000-0000-0000-000000000000"]
-    fields = ["ServerId", "ItemId", "UserId", "SourceUserId", "SessionKey", "Event", "PositionTicks", "Command", "SeekPositionTicks", "Text", "Header", "TimeoutMs", "SourceItemIds", "PlayMethod", "IsPaused"]
+    fields = ["ServerId", "ItemId", "UserId", "SourceUserId", "SessionKey", "Event", "PositionTicks", "PoolSharePercent", "LinkCachePath", "SourceItemIds", "PlayMethod", "IsPaused"]
     statuses = {}
     for name in ("local", "source-a"):
         api = apis[name]

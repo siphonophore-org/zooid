@@ -417,31 +417,6 @@ public sealed class LinkRouteTests : IDisposable
     }
 
     /// <summary>
-    /// The source's dashboard passes on stop, pause, seek, and messages, and nothing else.
-    /// True: pressing Stop on the source reaches the viewer on the server holding the link.
-    /// False: commands would be lost, or anything the dashboard sends would reach the viewer.
-    /// </summary>
-    [Fact]
-    public void Controller_PassesPlaystateAndMessagesOnly()
-    {
-        Assert.Null(LinkSessionController.RequestFor(MediaBrowser.Model.Session.SessionMessageType.Playstate, new MediaBrowser.Model.Session.PlaystateRequest { Command = MediaBrowser.Model.Session.PlaystateCommand.Stop }));
-        var stop = LinkSessionController.RequestFor(MediaBrowser.Model.Session.SessionMessageType.Playstate, new MediaBrowser.Model.Session.PlaystateRequest { Command = MediaBrowser.Model.Session.PlaystateCommand.Seek, SeekPositionTicks = 42, ControllingUserId = "admin" });
-        Assert.Equal("Seek", stop!.Command);
-        Assert.Equal(42, stop.SeekPositionTicks);
-
-        var message = new MediaBrowser.Model.Session.GeneralCommand { Name = MediaBrowser.Model.Session.GeneralCommandType.DisplayMessage };
-        message.Arguments["Header"] = "Hi";
-        message.Arguments["Text"] = "Stopping soon";
-        var sent = LinkSessionController.RequestFor(MediaBrowser.Model.Session.SessionMessageType.GeneralCommand, message);
-        Assert.Null(sent!.Command);
-        Assert.Equal("Stopping soon", sent.Text);
-
-        var other = new MediaBrowser.Model.Session.GeneralCommand { Name = MediaBrowser.Model.Session.GeneralCommandType.GoHome };
-        Assert.Null(LinkSessionController.RequestFor(MediaBrowser.Model.Session.SessionMessageType.GeneralCommand, other));
-        Assert.Null(LinkSessionController.RequestFor(MediaBrowser.Model.Session.SessionMessageType.UserDataChanged, new object()));
-    }
-
-    /// <summary>
     /// An audio link is refused on Jellyfin's audio routes even for a user the source allowed, since
     /// Jellyfin would serve the .strm's text.
     /// True: no route hands out an audio link's secret.

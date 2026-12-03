@@ -30,20 +30,22 @@ The pool cache keeps its files in a `zooid-pool` folder beside the link cache's 
 
 ## Settings
 
-On the holder, under **Pool cache** in **Settings > Synchronization > Content**, below **Link cache**. The section shows while **Cache size** is not **Off**. The settings below **Pool share (%)** show while it is above 0.
+On the holder, under **Pool cache** in **Settings > Synchronization > Content**, below **Link cache**. A holder's manager can also change them from its own **Connections** page. See [Managing a Server](Connections.md#managing-a-server). The section shows while **Cache size** is not **Off**. The settings below **Pool share (%)** show while it is above 0.
 
 * **Pool share (%)** is the most of **Cache size** the pool cache may use, from 0 to 100. 0 turns the pool cache off and empties it. The default is 0.
 * **Holders per title** is how many holders should keep each title, from 1 to 5. The default is 2.
+* **Files per run** is the most files one **Fill pool cache** run adds, swaps included. 0 is no limit. The default is 25.
+* **Size per run (GB)** is the most one **Fill pool cache** run adds, swaps included. 0 is no limit. The default is 100.
 * **Pool fill speed (Mbps)** caps pool fills. 0 is no limit. A fill keeps to the lower of this and the download speed for the hour, as set under **Settings > Bandwidth**. Fills, Content downloads, and link cache downloads share the download speed, so together they stay under it.
 * **Monthly data (GB)** is the most pool fills and pool serving may move together in one month. 0 is no limit. The count starts again on the 1st of each month, in UTC.
 
 The count for **Monthly data (GB)** is kept in `zooid-pool-data.json` in Zooid's data folder, so a restart does not reset it. **Delete cached files** leaves the pool cache alone.
 
-Saving with **Pool share (%)** at 0, with **Cache size** at **Off**, or with another **Cache location** empties the pool cache's folder. The next **Sync content** run sets up a fresh pool cache where the link cache is.
+Saving with **Pool share (%)** at 0, with **Cache size** at **Off**, or with another **Cache location** empties the pool cache's folder. The next **Fill pool cache** run sets up a fresh pool cache where the link cache is.
 
 ## Which Titles Are Held
 
-Every **Sync content** run turns this server's links into titles. A title is a title folder on the source, which holds one show or film, or the file itself when it sits right in the library. A title is named by the source's server ID and the title folder's path there, so every holder names it the same way.
+Every **Fill pool cache** run turns this server's links into titles. A title is a title folder on the source, which holds one show or film, or the file itself when it sits right in the library. A title is named by the source's server ID and the title folder's path there, so every holder names it the same way.
 
 A link is left out when its connection is off or not set up, its library mapping is gone, or its size is not known yet.
 
@@ -77,6 +79,7 @@ Two holders plan the same way, so they hold different titles without asking each
 
 Once a holder is full, the best title that no holder keeps and that it links may replace the holder's lowest scored title of the same kind. A film replaces a film, and a series replaces a series. The swap happens only when the incoming title scores higher and fits in the room the outgoing one leaves.
 
+* Swaps count against **Files per run** and **Size per run (GB)**, like any fill.
 * A holder swaps in at most one film a day.
 * A holder swaps in at most one series every 30 days.
 * A title counts as a series when any of its files sits in a folder below its title folder, such as a season folder.
@@ -89,13 +92,14 @@ Before each file, the pool cache makes room for it. It drops its own files, lowe
 
 ## How Fills Run
 
-**Fill pool cache** is a step of **Sync content**. It runs after **Copy content**, so a pool fill never holds up a copy, and only when the scan succeeded. It runs while content sync is on, and has no schedule of its own.
+**Fill pool cache** is a scheduled task under **Zooid** in Jellyfin's **Scheduled Tasks**. It runs every day at 6:00 by default, and the schedule can be changed there. The task shows only on a holder with content sync on. Each run adds up to **Files per run** and **Size per run (GB)**, so the pool cache fills a bounded amount each run, and the next run picks up where it stopped.
 
-1. **Holdings.** Every server asks each of its connections what its pool cache holds, through `POST /zooid/depot/holdings`. It sends a vouch from each source it pulls content from, and each holder answers only titles from this server and from those sources. A connection that cannot be asked keeps what it last answered. This runs on every server, so a play can find a holder without asking.
+1. **Holdings.** The holder asks each of its connections what its pool cache holds, through `POST /zooid/depot/holdings`. It sends a vouch from each source it pulls content from, and each holder answers only titles from this server and from those sources. A connection that cannot be asked keeps what it last answered. Every server also reads holdings on each **Sync content** run, in its **Read pool holdings** step, so a play can find a holder without asking.
 2. **Tidy.** On a holder, part files cut short and files the index does not list are deleted from the pool's folder. A part file kept for **Monthly data** stays.
 3. **Plan.** The holder scores its titles and plans the spread.
 4. **Drops.** The titles the plan gives up are dropped.
-5. **Fills.** A title with a part file kept for **Monthly data** goes first. Then the titles the plan gives this holder are filled best first, then held titles that lost a file. Files are filled one at a time. A kept part file of a title this run does not fill is deleted.
+5. **Fills.** A title with a part file kept for **Monthly data** goes first. Then the titles the plan gives this holder are filled best first, swaps among them, then held titles that lost a file. Files are filled one at a time. A kept part file of a title this run does not fill is deleted.
+6. **Run limit.** The run stops before a file that would pass **Files per run** or **Size per run (GB)**. A file already held does not count. The first file of a run always fills, so a file bigger than **Size per run (GB)** still fills on a run of its own. A title cut short is filled whole on later runs.
 
 Each file is filled the same way.
 
@@ -127,9 +131,9 @@ While it is offline, the pool cache reads as **Storage offline**, never as empty
 * Nothing is filled, dropped, or tidied.
 * `POST /zooid/depot/holdings` and every pool file answer `503`. Connections keep the holdings it last answered, and a play from it falls back to another server.
 * The **Storage** page shows "Storage offline. Plug the pool cache's drive back in to fill and serve it."
-* Each **Sync content** run logs a warning that the pool cache's storage is offline.
+* Each **Fill pool cache** run logs a warning that the pool cache's storage is offline.
 
-The pool cache is set up on the first **Sync content** run after it gets a share. Until then the **Storage** page shows no warning, and the pool cache holds nothing.
+The pool cache is set up on the first **Fill pool cache** run after it gets a share. Until then the **Storage** page shows no warning, and the pool cache holds nothing.
 
 ## Playing From a Holder
 
@@ -201,12 +205,13 @@ The **Statistics** page shows the pool space of this server and of each connecti
 | :--- | :--- |
 | The **Pool cache** settings do not show | Set **Cache size** to something other than **Off** |
 | The **Pool cache** section does not show on the **Storage** page | Set **Pool share (%)** above 0, and map a library as **Link** |
-| The pool cache holds no titles | Map the sources' libraries as **Link**, and wait for a **Sync content** run. A file waits until its source has hashed it |
-| **Storage offline** on a drive that is gone for good | Set **Pool share (%)** to 0 and save, then set it again and save. The next **Sync content** run sets up a fresh pool cache |
+| The pool cache holds no titles | Map the sources' libraries as **Link**, and wait for a **Fill pool cache** run, or run it from **Scheduled Tasks**. A file waits until its source has hashed it |
+| **Storage offline** on a drive that is gone for good | Set **Pool share (%)** to 0 and save, then set it again and save. The next **Fill pool cache** run sets up a fresh pool cache |
 | The copy of *file* from '*server*' does not match its piece list, so it was not taken into the pool cache | The download differs from the source's file. It is filled again on a later run |
 | Monthly data is used up, so pool fills wait until the 1st and then pick up where they stopped | Raise **Monthly data (GB)**, or wait for the 1st. The fill cut short keeps its part file and picks up from there |
 | A holder answers no titles from a source | The holder names only titles from sources that vouch for this server. Connect to that source as **Pull** or **Sync** with **Content** on, and keep the connection on at both ends. The source must be reachable from this server, and the holder must be connected to that source too |
-| Fills take a long time | Fills wait while this server streams to another server. Raise **Pool fill speed (Mbps)** or the download speed |
+| Fills take a long time | Fills wait while this server streams to another server. Raise **Pool fill speed (Mbps)** or the download speed. Each **Fill pool cache** run adds at most **Files per run** and **Size per run (GB)**, so raise those, or run the task more often |
+| This run filled *n* files (*size*), as much as Files per run and Size per run allow, so the next run goes on | The run reached **Files per run** or **Size per run (GB)**. The next **Fill pool cache** run goes on |
 | '*server*' sent a piece of *file* that does not match its source's piece list, so another server sends the rest | That holder's copy is damaged. It serves nothing more of that play |
 | A holder is never used for a play | Check that the link's own server can be reached, since its piece list checks every piece. Check that the source's **Plays as** user for this server may download |
 | A play from a holder is refused with the holder's stream limit | Raise **Link streams at once** on the holder's connection for this server |

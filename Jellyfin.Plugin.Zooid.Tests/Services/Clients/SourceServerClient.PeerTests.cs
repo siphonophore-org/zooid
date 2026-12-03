@@ -387,7 +387,7 @@ public sealed class SourceServerClientPeerTests
     }
 
     /// <summary>
-    /// A playback report or a remote control command the peer refuses throws, and an accepted one does not.
+    /// A playback report the peer refuses throws, and an accepted one does not.
     /// True: a refused report is retried or logged by its caller.
     /// False: the peer's session would silently go stale while this server believes it reported.
     /// </summary>
@@ -395,22 +395,17 @@ public sealed class SourceServerClientPeerTests
     [InlineData(204, false)]
     [InlineData(403, true)]
     [InlineData(500, true)]
-    public async Task ReportAndControl_Answer_ThrowOnlyWhenRefused(int status, bool expectThrow)
+    public async Task Report_Answer_ThrowsOnlyWhenRefused(int status, bool expectThrow)
     {
         var server = new ClientStubServer()
-            .OnStatus("/Zooid/Peer/Playback", (HttpStatusCode)status, "p")
-            .OnStatus("/Zooid/Peer/Control", (HttpStatusCode)status, "c");
+            .OnStatus("/Zooid/Peer/Playback", (HttpStatusCode)status, "p");
         using var client = server.Client();
         var report = new PeerPlaybackReport { Event = LinkPlaybackEvent.Stop, ItemId = "abc" };
-        var control = new PeerControlRequest { Command = "Pause" };
 
         var reportFailure = await Record.ExceptionAsync(() => client.ReportLinkPlaybackAsync(report));
-        var controlFailure = await Record.ExceptionAsync(() => client.SendLinkControlAsync(control));
 
         Assert.Equal(expectThrow, reportFailure is HttpRequestException);
-        Assert.Equal(expectThrow, controlFailure is HttpRequestException);
         Assert.Contains("\"Event\":\"Stop\"", server.To("/Zooid/Peer/Playback")[0].Body, StringComparison.Ordinal);
-        Assert.Contains("\"Command\":\"Pause\"", server.To("/Zooid/Peer/Control")[0].Body, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -641,7 +636,6 @@ public sealed class SourceServerClientPeerTests
         await Assert.ThrowsAsync<ArgumentNullException>(() => client.LookupPeerItemAsync(null!));
         await Assert.ThrowsAsync<ArgumentNullException>(() => client.CheckLinkStreamAsync(null!));
         await Assert.ThrowsAsync<ArgumentNullException>(() => client.ReportLinkPlaybackAsync(null!));
-        await Assert.ThrowsAsync<ArgumentNullException>(() => client.SendLinkControlAsync(null!));
         await Assert.ThrowsAsync<ArgumentNullException>(() => client.DescribeLinksAsync(null!));
         await Assert.ThrowsAsync<ArgumentNullException>(() => client.OpenPeerStreamAsync(null!, new LinkGrant(null, false), null, null, false, false));
         await Assert.ThrowsAsync<ArgumentNullException>(() => client.OpenPeerStreamAsync("abc", null!, null, null, false, false));

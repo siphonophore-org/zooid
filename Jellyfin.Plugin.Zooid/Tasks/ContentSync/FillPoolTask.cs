@@ -11,8 +11,8 @@ using Siphonophore.Stolon;
 namespace Jellyfin.Plugin.Zooid.Tasks.ContentSync;
 
 /// <summary>
-/// The pool cache's step of Sync content: reads every connection's holdings, then plans, drops, and fills this server's pool.
-/// It runs after Copy content, so a pool fill never holds up a copy.
+/// Reads every connection's holdings, then plans, drops, and fills this server's pool, up to Files per run and Size per run.
+/// It is its own scheduled task, listed while this server is a holder.
 /// </summary>
 public class FillPoolTask : IScheduledTask, IConfigurableScheduledTask
 {
@@ -22,7 +22,7 @@ public class FillPoolTask : IScheduledTask, IConfigurableScheduledTask
     /// <summary>
     /// Initializes a new instance of the <see cref="FillPoolTask"/> class.
     /// </summary>
-    /// <param name="config">Says whether content sync is on.</param>
+    /// <param name="config">Says whether content sync is on and this server is a holder.</param>
     /// <param name="runner">Runs the pool cache.</param>
     public FillPoolTask(IPluginConfigurationManager config, DepotRunner runner)
     {
@@ -42,13 +42,10 @@ public class FillPoolTask : IScheduledTask, IConfigurableScheduledTask
     public string Description => ServerWording.Get(TranslationKeys.TaskFillPoolCacheDescription);
 
     /// <inheritdoc />
-    public string Category => ServerWording.Get(TranslationKeys.LabelContentSync);
+    public string Category => ServerWording.Get(TranslationKeys.TaskCategoryZooid);
 
-    /// <summary>
-    /// Runs as a step of Sync content, so it leaves the task list like the other sync type steps.
-    /// </summary>
     /// <inheritdoc />
-    public bool IsHidden => true;
+    public bool IsHidden => !(_config.Configuration.EnableContentSync && _config.Configuration.IsHolder);
 
     /// <inheritdoc />
     public bool IsEnabled => true;
@@ -57,12 +54,19 @@ public class FillPoolTask : IScheduledTask, IConfigurableScheduledTask
     public bool IsLogged => true;
 
     /// <inheritdoc />
-    public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => Array.Empty<TaskTriggerInfo>();
+    public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => new[]
+    {
+        new TaskTriggerInfo
+        {
+            Type = TaskTriggerInfoType.DailyTrigger,
+            TimeOfDayTicks = TimeSpan.FromHours(6).Ticks
+        }
+    };
 
     /// <inheritdoc />
     public Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(progress);
-        return _config.Configuration.EnableContentSync ? _runner.RunAsync(progress, cancellationToken) : Task.CompletedTask;
+        return _config.Configuration.EnableContentSync && _config.Configuration.IsHolder ? _runner.RunAsync(progress, cancellationToken) : Task.CompletedTask;
     }
 }

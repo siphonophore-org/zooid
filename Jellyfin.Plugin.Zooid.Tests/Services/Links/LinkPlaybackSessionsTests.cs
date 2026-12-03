@@ -61,7 +61,7 @@ public sealed class LinkPlaybackSessionsTests
         usersStub.Answer(nameof(IUserManager.GetUserById), args => (Guid)args[0]! == _user.Id ? _user : null);
         var (dtos, _) = InterfaceStub.Create<IDtoService>();
         var config = new FakeConfigManager { PluginVersion = "9.9.9" };
-        _sessions = new LinkPlaybackSessions(_manager, library, users, new CatalogService(library, dtos, users, config), config, new FakeClientFactory(), NullLogger<LinkSessionController>.Instance);
+        _sessions = new LinkPlaybackSessions(_manager, library, users, new CatalogService(library, dtos, users, config), config, NullLogger<LinkSessionController>.Instance);
     }
 
     /// <summary>
@@ -282,6 +282,21 @@ public sealed class LinkPlaybackSessionsTests
     }
 
     /// <summary>
+    /// The session reports no media control and no commands.
+    /// True: the source's dashboard shows no controls, since only the linking server controls its own viewers.
+    /// False: the source would show pause and stop buttons that reach nobody.
+    /// </summary>
+    [Fact]
+    public async Task ApplyAsync_ReportsNoControls()
+    {
+        await _sessions.ApplyAsync(Peer(), Report(), "1.2.3.4");
+
+        var capabilities = (ClientCapabilities)Assert.Single(_managerStub.Calls, c => c.Name == nameof(ISessionManager.ReportCapabilities)).Args[2]!;
+        Assert.False(capabilities.SupportsMediaControl);
+        Assert.Empty(capabilities.SupportedCommands);
+    }
+
+    /// <summary>
     /// Progress for a session that is not playing the item starts it, and progress for one that is reports progress.
     /// True: a viewer whose start report was lost still shows up and has their position kept.
     /// False: progress with no start would be dropped, and the viewer never listed.
@@ -373,7 +388,7 @@ public sealed class LinkPlaybackSessionsTests
 
     private SessionInfo Stale(string id, bool playing)
     {
-        var controller = new LinkSessionController("peer", id, null!, null!, NullLogger.Instance);
+        var controller = new LinkSessionController();
         controller.Touch(Now - LinkSessionController.RemoveAfter);
         return new SessionInfo(_manager, NullLogger.Instance)
         {

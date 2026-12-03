@@ -63,6 +63,6 @@ public sealed class LinkSessionSweeperTests
     {
         var (sessionManager, stub) = InterfaceStub.Create<ISessionManager>();
         manager = stub;
-        return new LinkPlaybackSessions(sessionManager, null!, null!, null!, null!, null!, NullLogger<LinkSessionController>.Instance);
+        return new LinkPlaybackSessions(sessionManager, null!, null!, null!, null!, NullLogger<LinkSessionController>.Instance);
     }
 }

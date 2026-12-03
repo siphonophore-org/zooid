@@ -140,6 +140,12 @@ public class PluginConfiguration : BasePluginConfiguration
     /// </summary>
     public int MonthlyDataGb { get; set; }
 
+    /// <summary>Gets or sets the most files one Fill pool cache run adds, replacements included. 0 is no limit.</summary>
+    public int PoolFilesPerRun { get; set; } = 25;
+
+    /// <summary>Gets or sets the most one Fill pool cache run adds, replacements included, in gigabytes. 0 is no limit.</summary>
+    public int PoolGbPerRun { get; set; } = 100;
+
     /// <summary>Gets or sets the marker written into the pool cache's folder when it was set up, which ties the pool to its drive. It is never shown.</summary>
     public string PoolMarker { get; set; } = string.Empty;
 
@@ -504,6 +510,8 @@ public class PluginConfiguration : BasePluginConfiguration
         PoolSharePercent = Math.Clamp(PoolSharePercent, 0, 100);
         HoldersPerTitle = Math.Clamp(HoldersPerTitle, 1, 5);
         PoolFillSpeedMbps = Math.Clamp(PoolFillSpeedMbps, 0, 100_000);
+        PoolFilesPerRun = Math.Clamp(PoolFilesPerRun, 0, 100_000);
+        PoolGbPerRun = Math.Clamp(PoolGbPerRun, 0, 1_000_000);
         MonthlyDataGb = Math.Clamp(MonthlyDataGb, 0, 1_000_000);
         PoolMarker = (PoolMarker ?? string.Empty).Trim();
         MinimumFreeDiskSpaceGb = Math.Clamp(MinimumFreeDiskSpaceGb, 0, 1000);

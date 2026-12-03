@@ -46,6 +46,7 @@ public class AuthorizationTests
         typeof(Jellyfin.Plugin.Zooid.Api.ZooidMetadataController),
         typeof(Jellyfin.Plugin.Zooid.Api.ZooidContentController),
         typeof(Jellyfin.Plugin.Zooid.Api.ZooidDepotController),
+        typeof(Jellyfin.Plugin.Zooid.Api.ZooidManageController),
     };
 
     [Fact]

@@ -188,13 +188,13 @@ A link whose file is in the link cache plays from the linking server and asks no
 
 Playback of a link shows on the source as a live session under the client name `Zooid`, with the linking server's Zooid version, for the **Plays as** user. The session is named after the connection and the client type, as in `source-b (Android TV)`. From the source's dashboard:
 
-* **Stop, pause, resume, and seek** reach the viewer on the linking server. So does **Send Message**, shown with the source's name. Only the server the viewer streams from may control them.
+* The session shows no controls. Only the linking server controls its own viewers, from its own dashboard.
 * The activity log and playback plugins on the source see the play.
 * Stopping updates played state, play count, and resume position for the **Plays as** user through Jellyfin's own rules.
 
 The session always shows as Direct Play or Direct Stream. The source only sends the file, and any transcode runs on the linking server.
 
-Progress is reported at most every 30 seconds, and at once on a pause or resume. A stop report that fails is tried twice more. If no report arrives for ten minutes, the source stops the playback. The session leaves the source's dashboard 20 minutes after its last report. Jellyfin's own stop of an idle session on the source is not passed on, so the source's housekeeping never stops someone watching elsewhere.
+Progress is reported at most every 30 seconds, and at once on a pause or resume. A stop report that fails is tried twice more. If no report arrives for ten minutes, the source stops the playback. The session leaves the source's dashboard 20 minutes after its last report. Nothing the source does to the session reaches the viewer, so the source's housekeeping never stops someone watching elsewhere.
 
 A link that plays from the link cache does not show on the source, since the source sends nothing for it. With no **Plays as** user, nothing shows on the source.
 

@@ -380,8 +380,11 @@ export default function (view) {
                             sub = [tr(KINDS[row.PendingKind] || 'ButtonJoin')].concat(row.IntroducerName ? [format('LabelIntroducedByName', row.IntroducerName)] : []).concat(sub);
                         }
                         if (row.State === 'Joining' && row.LastAnswer) sub.push(row.LastAnswer);
-                        return '<div class="stolon-table-item-info"><div class="stolon-table-item-title">' +
-                            (row.Rank ? '<span class="zooid-rank">' + row.Rank + '</span> ' : '') + shared.escapeHtml(row.Name || row.Fingerprint) + '</div>' +
+                        var name = shared.escapeHtml(row.Name || row.Fingerprint);
+                        return '<div class="stolon-table-item-info">' +
+                            (row.Rank
+                                ? '<div class="stolon-table-item-title zooid-ranked"><span class="zooid-rank">' + row.Rank + '</span><span class="zooid-ranked-name">' + name + '</span></div>'
+                                : '<div class="stolon-table-item-title">' + name + '</div>') +
                             '<div class="stolon-table-item-sub">' + shared.escapeHtml(sub.join(' · ')) + '</div></div>';
                     }
                 },
@@ -393,6 +396,7 @@ export default function (view) {
                         if (row.Direction) badges.push(shared.badge(DIRECTION_COLORS[row.Direction] || 'gray', tr(DIRECTION_KEYS[row.Direction] || 'ModePull')));
                         if (row.Role === 'Depot' && row.Rank) badges.push(shared.badge('teal', tr('RoleDepot')));
                         if (row.IsManager) badges.push(shared.badge('yellow', tr('LabelManager')));
+                        if (row.ManagedHere) badges.push(shared.badge('pink', tr('LabelManagedHere')));
                         return badges.join(' ');
                     }
                 },
@@ -750,7 +754,8 @@ export default function (view) {
         var server = conns.filter(function (s) { return s.Identity.ServerId === serverId; })[0];
         if (!server) return;
         closeEditor();
-        var built = buildEditor(server, conns);
+        var row = (overview.Connections || []).filter(function (r) { return r.ServerId === serverId; })[0];
+        var built = buildEditor(server, conns, localContext(row && row.ManagedHere));
         var key = server.Key;
         var handle = zooidModule.openEditorSidecar({
             title: shared.serverDisplayName(server),
@@ -813,6 +818,245 @@ export default function (view) {
         });
     }
 
+    // localContext
+    // Builds what the editor reads for a connection of this server.
+    //
+    // Inputs
+    // manages [boolean]: Whether that connection names this server as its manager.
+    //
+    // Output
+    // [object]: The editor's context.
+    function localContext(manages) {
+        return {
+            managed: false,
+            manages: !!manages,
+            holder: isHolder(config),
+            defaultOffered: config.DefaultOfferedLibraryIds || [],
+            libraries: localLibraries,
+            fetchUsers: fetchUsers,
+            theirLibraries: function (server) { return apiRequest('GetSourceLibraries', 'POST', shared.requestFor(server)); }
+        };
+    }
+
+    // managedContext
+    // Builds what the editor reads for a connection of a server this one manages, from what that server showed.
+    //
+    // Inputs
+    // managedId [string]: The managed server's ID.
+    // managed [object]: What it showed.
+    //
+    // Output
+    // [object]: The editor's context.
+    function managedContext(managedId, managed) {
+        var cache = managed.Cache || {};
+        return {
+            managed: true,
+            manages: false,
+            managerId: managed.ManagerServerId || '',
+            holder: (cache.PoolSharePercent || 0) > 0 && (cache.LinkCacheSizing || 'Off') !== 'Off',
+            defaultOffered: managed.DefaultOfferedLibraryIds || [],
+            libraries: managed.Libraries || [],
+            fetchUsers: function () { return Promise.resolve(managed.Users || []); },
+            theirLibraries: function (server) {
+                return apiRequest('Managed/' + encodeURIComponent(managedId) + '/Connections/' + encodeURIComponent(server.Identity.ServerId) + '/Libraries', 'GET');
+            }
+        };
+    }
+
+    // openManaged
+    // Opens a server this one manages in a sidecar: its pool cache, its cache settings, and its connections.
+    //
+    // Inputs
+    // managedId [string]: The managed server's ID.
+    function openManaged(managedId) {
+        closeEditor();
+        var body = make('div', 'stolon-stack');
+        var line = status();
+        body.appendChild(line);
+        var form = null;
+        var managed = null;
+        var name = (overview.Connections || []).filter(function (r) { return r.ServerId === managedId; }).map(function (r) { return r.Name; })[0] || '';
+        var ready = apiRequest('Managed/' + encodeURIComponent(managedId), 'GET').then(function (answer) {
+            managed = answer || {};
+            form = buildManaged(body, managedId, managed);
+        }, function (err) {
+            shared.setStatus(line, (err && err.message) || format('ErrorManagedLoad', name), true, { timeout: 0 });
+        });
+        var handle = zooidModule.openEditorSidecar({
+            title: format('TitleManageServer', name),
+            subtitle: (overview.Connections || []).filter(function (r) { return r.ServerId === managedId; }).map(function (r) { return r.Fingerprint; })[0] || '',
+            body: body,
+            page: made.page,
+            ready: ready,
+            saveText: tr('Save'),
+            isNew: true,
+            serialize: function () { return form ? JSON.stringify(form.read()) : ''; },
+            onSave: function () {
+                if (!form) return false;
+                return apiRequest('Managed/' + encodeURIComponent(managedId) + '/Cache', 'POST', form.read()).then(function () {
+                    shared.setStatus('connectionsStatus', format('ToastManagedSaved', name), false);
+                    return true;
+                }, function (err) {
+                    shared.setStatus(line, (err && err.message) || tr('ErrorConnectionSave'), true, { timeout: 0 });
+                    return false;
+                });
+            },
+            onClose: function () { if (editor === handle) editor = null; }
+        });
+        editor = handle;
+    }
+
+    // buildManaged
+    // Draws a managed server's pool cache, cache settings, and connections into its sidecar.
+    //
+    // Inputs
+    // body [HTMLElement]: The sidecar's body.
+    // managedId [string]: The managed server's ID.
+    // managed [object]: What it showed.
+    //
+    // Output
+    // [object]: read(), the cache settings to save.
+    function buildManaged(body, managedId, managed) {
+        var cache = managed.Cache || {};
+        var pool = managed.Pool || {};
+
+        // Connections, each opened in the connection editor against the managed server.
+        var connections = editorSection(body, tr('TabConnections'), 'hub', true);
+        connections.content.appendChild(help(format('HelpManagedConnections', managed.Name || '')));
+        var list = make('div', 'stolon-stack');
+        (managed.Servers || []).forEach(function (server, i) {
+            var item = make('button', 'zooid-managed-row', { is: 'emby-button', type: 'button' });
+            var title = make('div', 'stolon-table-item-title zooid-ranked');
+            title.appendChild(make('span', 'zooid-rank', null, String(i + 1)));
+            title.appendChild(make('span', 'zooid-ranked-name', null, shared.serverDisplayName(server)));
+            item.appendChild(title);
+            var badges = make('span', 'zooid-managed-badges');
+            badges.innerHTML = shared.badge(DIRECTION_COLORS[server.Mode] || 'gray', tr(DIRECTION_KEYS[server.Mode] || 'ModePull')) +
+                (server.Identity && server.Identity.ServerId === managed.ManagerServerId ? ' ' + shared.badge('yellow', tr('LabelManager')) : '') +
+                (server.IsEnabled === false ? ' ' + shared.badge('gray', tr('Off')) : '');
+            item.appendChild(badges);
+            item.addEventListener('click', function () { openManagedConnection(managedId, managed, server.Identity.ServerId); });
+            list.appendChild(item);
+        });
+        connections.content.appendChild(list);
+
+        // Cache settings, with the pool cache's state above them.
+        var section = editorSection(body, tr('HeaderPoolCache'), 'storage', true);
+        if (pool.Enabled) {
+            section.content.appendChild(zooidModule.createUsageMeter({ label: tr('HeaderPoolCache'), bytes: true, used: pool.UsedBytes || 0, total: pool.LimitBytes || 0 }).element);
+            if (!pool.Online && pool.SetUp) section.content.appendChild(help(tr('HelpPoolOffline')));
+            section.content.appendChild(help(pool.MonthLimitBytes ? format('StatusPoolMonthLimit', shared.formatSize(pool.MonthUsedBytes || 0), shared.formatSize(pool.MonthLimitBytes)) : format('StatusPoolMonth', shared.formatSize(pool.MonthUsedBytes || 0))));
+        }
+
+        function select(label, helpText, options, value) {
+            return zooidModule.createSelectField({ label: label, help: helpText, options: options.map(function (o) { return { value: o[0], text: tr(o[1]) }; }), value: value });
+        }
+        function number(label, helpText, value, min, max) {
+            return zooidModule.createInputField({ label: label, help: helpText, type: 'number', min: min, max: max, value: String(value == null ? 0 : value) });
+        }
+        var sizing = select(tr('LabelCacheSize'), tr('HelpSetsMostDiskCache'), [['Off', 'Off'], ['All', 'OptionUseAllAvailable'], ['Fixed', 'OptionUseUpFixed'], ['Percent', 'OptionUsePercentageAvailable']], cache.LinkCacheSizing || 'Off');
+        var sizeGb = number(tr('LabelFixedAmountGB'), tr('Help0UsesAllAvailable'), cache.LinkCacheSizeGb, 0);
+        var percent = number(tr('LabelShareAvailableSpace'), tr('HelpSetsShareAvailableSpace'), cache.LinkCachePercent || 50, 1, 100);
+        var path = zooidModule.createInputField({ label: tr('LabelCacheLocation'), help: tr('HelpKeepsFilesZooidLinks'), value: cache.LinkCachePath || '', placeholder: tr('Default') });
+        var retention = number(tr('LabelCacheRetentionDays'), tr('HelpKeepsFileManyDays'), cache.LinkCacheRetentionDays, 0, 3650);
+        var ahead = number(tr('LabelPreCacheEpisodes'), tr('HelpCachesManyEpisodesAhead'), cache.LinkCachePreCacheEpisodes, 0, 50);
+        var order = select(tr('LabelRemovalOrder'), tr('HelpDecidesWhichFileDropped'), [['LastPlayed', 'OptionLastPlayedLongest'], ['Oldest', 'OptionOldestCacheFirst'], ['Newest', 'OptionNewestCacheFirst'], ['Largest', 'OptionLargestFirst']], cache.LinkCacheRemovalOrder || 'LastPlayed');
+        var share = number(tr('LabelPoolShare'), tr('HelpPoolShare'), cache.PoolSharePercent, 0, 100);
+        var holders = number(tr('LabelHoldersPerTitle'), tr('HelpHoldersPerTitle'), cache.HoldersPerTitle || 2, 1, 5);
+        var files = number(tr('LabelPoolFilesPerRun'), tr('HelpPoolFilesPerRun'), cache.PoolFilesPerRun, 0, 100000);
+        var size = number(tr('LabelPoolGbPerRun'), tr('HelpPoolGbPerRun'), cache.PoolGbPerRun, 0, 1000000);
+        var speed = number(tr('LabelPoolFillSpeed'), tr('HelpPoolFillSpeed'), cache.PoolFillSpeedMbps, 0, 100000);
+        var data = number(tr('LabelMonthlyData'), tr('HelpMonthlyData'), cache.MonthlyDataGb, 0, 1000000);
+        var cacheOnly = make('div', 'stolon-stack');
+        var poolOnly = make('div', 'stolon-stack');
+        section.content.appendChild(sizing.element);
+        [sizeGb, percent, path, retention, ahead, order].forEach(function (f) { cacheOnly.appendChild(f.element); });
+        section.content.appendChild(cacheOnly);
+        cacheOnly.appendChild(make('h3', 'stolon-subsection-title', null, tr('HeaderPoolCache')));
+        cacheOnly.appendChild(help(tr('HelpPoolCache')));
+        cacheOnly.appendChild(share.element);
+        [holders, files, size, speed, data].forEach(function (f) { poolOnly.appendChild(f.element); });
+        cacheOnly.appendChild(poolOnly);
+
+        // reflect
+        // Shows what each Cache size choice uses, and the pool's settings while it has a share.
+        function reflect() {
+            var mode = sizing.getValue() || 'Off';
+            cacheOnly.classList.toggle('stolon-hidden', mode === 'Off');
+            sizeGb.element.classList.toggle('stolon-hidden', mode !== 'Fixed');
+            percent.element.classList.toggle('stolon-hidden', mode !== 'Percent');
+            poolOnly.classList.toggle('stolon-hidden', (parseInt(share.getValue(), 10) || 0) <= 0);
+        }
+        sizing.element.addEventListener('change', reflect);
+        share.element.addEventListener('input', reflect);
+        reflect();
+
+        function whole(field, low, high, fallback) {
+            var value = parseInt(field.getValue(), 10);
+            return isNaN(value) ? fallback : Math.min(high, Math.max(low, value));
+        }
+
+        return {
+            read: function () {
+                return {
+                    LinkCacheSizing: sizing.getValue() || 'Off',
+                    LinkCacheSizeGb: whole(sizeGb, 0, 100000, 0),
+                    LinkCachePercent: whole(percent, 1, 100, 50),
+                    LinkCachePath: String(path.getValue() || '').trim(),
+                    LinkCacheRetentionDays: whole(retention, 0, 3650, 30),
+                    LinkCachePreCacheEpisodes: whole(ahead, 0, 50, 2),
+                    LinkCacheRemovalOrder: order.getValue() || 'LastPlayed',
+                    PoolSharePercent: whole(share, 0, 100, 0),
+                    HoldersPerTitle: whole(holders, 1, 5, 2),
+                    PoolFilesPerRun: whole(files, 0, 100000, 25),
+                    PoolGbPerRun: whole(size, 0, 1000000, 100),
+                    PoolFillSpeedMbps: whole(speed, 0, 100000, 0),
+                    MonthlyDataGb: whole(data, 0, 1000000, 0)
+                };
+            }
+        };
+    }
+
+    // openManagedConnection
+    // Opens one connection of a managed server in the connection editor, and saves it there.
+    //
+    // Inputs
+    // managedId [string]: The managed server's ID.
+    // managed [object]: What that server showed.
+    // serverId [string]: The connection's server ID there.
+    function openManagedConnection(managedId, managed, serverId) {
+        var conns = managed.Servers || [];
+        var server = conns.filter(function (s) { return s.Identity && s.Identity.ServerId === serverId; })[0];
+        if (!server) return;
+        closeEditor();
+        var built = buildEditor(server, conns, managedContext(managedId, managed));
+        var handle = zooidModule.openEditorSidecar({
+            title: shared.serverDisplayName(server),
+            subtitle: format('SubtitleManagedOn', managed.Name || ''),
+            body: built.body,
+            page: made.page,
+            ready: built.ready,
+            saveText: tr('Save'),
+            isNew: true,
+            serialize: function () { return JSON.stringify([built.read(), built.rank()]); },
+            onSave: function () {
+                if (!built.valid()) return false;
+                var edit = Object.assign({}, built.read(), { Rank: built.rank() });
+                return apiRequest('Managed/' + encodeURIComponent(managedId) + '/Connections/' + encodeURIComponent(serverId), 'POST', edit).then(function () {
+                    shared.setStatus('connectionsStatus', format('ToastManagedSaved', managed.Name || ''), false);
+                    // Back to the managed server, so its next connection is one click away.
+                    setTimeout(function () { openManaged(managedId); }, 0);
+                    return true;
+                }, function (err) {
+                    shared.setStatus(built.line, (err && err.message) || tr('ErrorConnectionSave'), true, { timeout: 0 });
+                    return false;
+                });
+            },
+            onClose: function () { if (editor === handle) editor = null; }
+        });
+        editor = handle;
+    }
+
     // buildEditor
     // Builds one connection's editor body and the reader of its values.
     //
@@ -822,17 +1066,26 @@ export default function (view) {
     //
     // Output
     // [object]: body, line (its status line), ready (resolves once its lists are drawn), read(), rank(), and valid().
-    function buildEditor(server, conns) {
+    function buildEditor(server, conns, ctx) {
         var body = make('div', 'stolon-stack');
         var line = status();
         body.appendChild(line);
+
+        // Manage, for a connection that names this server as its manager.
+        if (ctx.manages) {
+            var manage = editorSection(body, tr('ButtonManage'), 'admin_panel_settings', true);
+            manage.content.appendChild(help(tr('HelpManageServer')));
+            manage.content.appendChild(actionButton(tr('ButtonManage'), function () { openManaged(server.Identity.ServerId); }).element);
+        }
 
         // General
         var general = editorSection(body, tr('General'), 'tune', true);
         var name = zooidModule.createInputField({ label: tr('LabelName'), help: tr('HelpServerName'), value: server.Name || '', placeholder: server.ServerName || server.Url || '' });
         var enabled = zooidModule.createCheckbox({ size: 'large', label: tr('OptionEnabled'), description: tr('HelpServerEnabled'), checked: server.IsEnabled !== false });
         general.content.appendChild(name.element);
-        general.content.appendChild(tile(enabled));
+        // A managed server keeps its connection to this one on and keeps its lock, so neither is offered there.
+        var managerEntry = ctx.managed && server.Identity && server.Identity.ServerId === ctx.managerId;
+        if (!managerEntry) general.content.appendChild(tile(enabled));
         general.content.appendChild(make('h3', 'stolon-subsection-title', null, tr('HeaderDirection')));
         var direction = zooidModule.createChoiceGroup(null, {
             label: tr('HeaderDirection'),
@@ -867,7 +1120,7 @@ export default function (view) {
             value: server.ReaderRating || 'Medium'
         });
         general.content.appendChild(rating.element);
-        var playsAs = zooidModule.createUserSelector({ value: server.PlaysAsUserId || '', includeEmptyOption: true, emptyLabel: tr('Default'), fetchUsers: fetchUsers });
+        var playsAs = zooidModule.createUserSelector({ value: server.PlaysAsUserId || '', includeEmptyOption: true, emptyLabel: tr('Default'), fetchUsers: ctx.fetchUsers });
         general.content.appendChild(labeled(tr('LabelPlaysAs'), playsAs.element, tr('HelpPlaysAsConnection')));
 
         // Offered libraries
@@ -883,7 +1136,7 @@ export default function (view) {
         });
         offeredSection.content.appendChild(tile(offerDefault));
         var offered = zooidModule.createCheckboxList({
-            items: localLibraries,
+            items: ctx.libraries,
             idKey: 'Id',
             matchKey: idKey,
             value: server.OfferedLibraryIds || [],
@@ -903,7 +1156,7 @@ export default function (view) {
 
         // Linking, for Push and Sync, since a Pull connection never links here. A holder also serves its pool cache
         // to every connection, under the same limits.
-        var holder = isHolder(config);
+        var holder = ctx.holder;
         var linking = editorSection(body, tr('HeaderLinking'), 'link', false);
         var allowLinking = zooidModule.createCheckboxField({ label: tr('LabelAllowLinking'), help: tr('HelpAllowLinking'), checked: server.AllowLinking === true });
         linking.content.appendChild(allowLinking.element);
@@ -950,8 +1203,8 @@ export default function (view) {
             emptyText: tr('EmptyAddressLock'),
             validate: function (value) { return lockEntryValid(value) ? '' : tr('ErrorAddressLockEntry'); }
         });
-        addresses.content.appendChild(labeled(tr('LabelAddressLock'), lock.element, tr('HelpAddressLock')));
-        var lastCall = (overview.Connections || []).filter(function (r) { return r.ServerId === server.Identity.ServerId; })[0];
+        if (!managerEntry) addresses.content.appendChild(labeled(tr('LabelAddressLock'), lock.element, tr('HelpAddressLock')));
+        var lastCall = (ctx.managed ? [] : (overview.Connections || [])).filter(function (r) { return r.ServerId === server.Identity.ServerId; })[0];
         if (lastCall && lastCall.LastCallerAddress) {
             var when = shared.formatRelativeTime(new Date(lastCall.LastCalledUnix * 1000));
             addresses.content.appendChild(help(format(lastCall.LastCallRefused ? 'LastCalledFromRefused' : 'LastCalledFrom', lastCall.LastCallerAddress, when)));
@@ -967,7 +1220,7 @@ export default function (view) {
         // A failed read offers a retry, so a connection that was slow to answer does not need the editor reopened.
         var retry = actionButton(tr('ButtonTryAgain'), function () { retry.element.remove(); mappingsNote.textContent = tr('StatusLoadingLibraries'); loadLibraries(); });
         function loadLibraries() {
-            return apiRequest('GetSourceLibraries', 'POST', shared.requestFor(server)).then(function (libraries) {
+            return ctx.theirLibraries(server).then(function (libraries) {
                 theirs = (libraries || []).map(function (l) { return { Id: l.Id, Name: l.Name, Locations: l.Locations || [] }; });
                 mappingsNote.remove();
                 retry.element.remove();
@@ -1038,7 +1291,7 @@ export default function (view) {
                     newItem: function () { return { IsEnabled: true, LocalFolders: [], ExcludedSourceFolders: [], SplitRule: 'Balanced', VersionRule: 'HighestQuality', VersionsPerTitle: '0', FilterMode: 'AllowAll', FilteredItems: [] }; },
                     fields: [
                         { key: 'SourceLibraryId', label: tr('LabelTheirLibrary'), type: 'select', required: true, options: theirs.map(function (l) { return { value: l.Id, label: l.Name }; }) },
-                        { key: 'LocalLibraryId', label: tr('LabelLocalLibrary'), type: 'select', required: true, options: localLibraries.map(function (l) { return { value: l.Id, label: l.Name }; }) },
+                        { key: 'LocalLibraryId', label: tr('LabelLocalLibrary'), type: 'select', required: true, options: ctx.libraries.map(function (l) { return { value: l.Id, label: l.Name }; }) },
                         { key: 'ExcludedSourceFolders', label: tr('LabelTheirFolders'), type: 'custom', render: function (value, change) { return sourceFolders(value, change); } },
                         { key: 'LocalFolders', label: tr('LabelLocalFolders'), type: 'custom', render: function (value, change) {
                             var list = zooidModule.createStringList({ values: value || [], reorder: true, placeholder: '/media/movies', inputLabel: tr('LabelLocalFolders'), emptyText: tr('EmptyLocalFolders'), onChange: function () { change(); } });
@@ -1047,11 +1300,14 @@ export default function (view) {
                         { key: 'SplitRule', label: tr('LabelSplitRule'), type: 'select', options: choices(SPLIT_RULES, ['SplitRuleBalanced', 'SplitRuleFillInOrder']), visible: function (item) { return (item.LocalFolders || []).length > 1; } },
                         { key: 'VersionRule', label: tr('LabelVersionRule'), type: 'select', options: choices(VERSION_RULES, ['VersionRuleHighestQuality', 'VersionRuleSmallest', 'OptionNewest', 'OptionRanked', 'VersionRuleKeepWhatIHave']) },
                         { key: 'VersionsPerTitle', label: tr('LabelVersionsPerTitle'), type: 'select', options: [{ value: '0', label: tr('VersionsAsTheyCame') }].concat([1, 2, 3, 4, 5].map(function (n) { return { value: String(n), label: String(n) }; })) },
+                    ].concat(ctx.managed ? [
+                        { key: 'StorageMode', label: tr('TabStorage'), type: 'select', options: [{ value: 'Copy', label: tr('Copy') }, { value: 'Link', label: tr('StorageModeLink') }] }
+                    ] : []).concat([
                         { key: 'IsEnabled', label: '', type: 'custom', render: function (value, change) {
                             var box = zooidModule.createCheckbox({ size: 'large', label: tr('OptionEnabled'), checked: value !== false, onChange: function () { change(); } });
                             return { element: tile(box), input: box.input, getValue: box.getValue, setValue: box.setValue, destroy: box.destroy };
                         } }
-                    ]
+                    ])
                 });
                 var cards = make('div', 'zooid-mapping-cards');
                 cards.appendChild(mappings.element);
@@ -1080,7 +1336,7 @@ export default function (view) {
                 shared.setStatus(introduceLine, tr('ErrorIntroduce'), true, { timeout: 0 });
             }).then(function () { button.disabled = false; });
         }).element);
-        introduce.element.classList.toggle('stolon-hidden', others.length === 0);
+        introduce.element.classList.toggle('stolon-hidden', others.length === 0 || ctx.managed);
 
         // reflectDirection
         // Shows Linking for Push and Sync only.
@@ -1101,8 +1357,10 @@ export default function (view) {
         }
 
         // End the connection: what the two buttons at the bottom do.
-        var ending = editorSection(body, tr('HeaderEndConnection'), 'link_off', false);
-        ending.content.appendChild(help(tr('HelpEndConnection')));
+        if (!ctx.managed) {
+            var ending = editorSection(body, tr('HeaderEndConnection'), 'link_off', false);
+            ending.content.appendChild(help(tr('HelpEndConnection')));
+        }
 
         reflectDirection();
         reflectLinking();
@@ -1130,7 +1388,7 @@ export default function (view) {
                     ReaderRating: rating.getValue() || 'Medium',
                     PlaysAsUserId: playsAs.getValue() || '',
                     OfferDefaultLibraries: offerDefault.getValue(),
-                    OfferedLibraryIds: offerDefault.getValue() ? (config.DefaultOfferedLibraryIds || []) : offered.getValue(),
+                    OfferedLibraryIds: offerDefault.getValue() ? (ctx.defaultOffered || []) : offered.getValue(),
                     AllowLinking: allowLinking.getValue(),
                     LinkMaxStreams: count(maxStreams),
                     LinkHonorBitrateLimit: honor.getValue(),
@@ -1144,7 +1402,7 @@ export default function (view) {
                     AddressLock: lock.getValue()
                 };
                 // Mappings are written only once drawn, so a connection that did not answer keeps the ones it has.
-                if (mappings) values.LibraryMappings = mappingsToSave(mappings.getValue(), theirs, localLibraries);
+                if (mappings) values.LibraryMappings = mappingsToSave(mappings.getValue(), theirs, ctx.libraries);
                 return values;
             }
         };

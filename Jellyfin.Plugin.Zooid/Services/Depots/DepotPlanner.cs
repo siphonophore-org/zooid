@@ -52,6 +52,7 @@ public static class DepotPlanner
         var fills = new List<(string, string)>();
         var drops = new List<(string, string)>();
         var swaps = new List<(string, string)>();
+        var swapOuts = new List<(string DepotId, string OutTitleId, string InTitleId)>();
 
         int Holders(string titleId) => holds.Values.Count(h => h.Contains(titleId)) + byId[titleId].Title.HeldElsewhere;
 
@@ -125,6 +126,7 @@ public static class DepotPlanner
                 used[depot.DepotId] += candidate.Title.Bytes;
                 fills.Add((depot.DepotId, candidate.Title.TitleId));
                 swaps.Add((depot.DepotId, candidate.Title.TitleId));
+                swapOuts.Add((depot.DepotId, worst.Title.TitleId, candidate.Title.TitleId));
                 if (isSeries)
                 {
                     seriesOk = false;
@@ -152,10 +154,11 @@ public static class DepotPlanner
                 drops.Add((lowest.DepotId, title.TitleId));
                 fills.Remove((lowest.DepotId, title.TitleId));
                 swaps.Remove((lowest.DepotId, title.TitleId));
+                swapOuts.RemoveAll(s => s.DepotId == lowest.DepotId && s.InTitleId == title.TitleId);
             }
         }
 
-        return new DepotPlan(fills, drops.Distinct().ToList(), swaps);
+        return new DepotPlan(fills, drops.Distinct().ToList(), swaps, swapOuts);
     }
 
     /// <summary>

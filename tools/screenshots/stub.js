@@ -281,7 +281,7 @@ var ACTIVITY = [
 function CONNECTIONS() {
     return {
         ServerId: 'r4t6y2u3i5o7p2a3s4d5f6g7h2j3k4l5', Fingerprint: 'R4T6-Y2U3-I5O7',
-        Connections: SERVERS.map(function (s) { return { ServerId: s.ServerId, Fingerprint: fingerprint(s.ServerId), Name: s.Name, Role: s.Identity.Role, Url: s.Url, Direction: s.Mode, Enabled: s.IsEnabled, IsManager: false, LastCallerAddress: '198.51.100.' + (20 + SERVERS.indexOf(s)), LastCalledUnix: Math.floor(Date.now() / 1000) - 120, LastCallRefused: false }; }),
+        Connections: SERVERS.map(function (s) { return { ServerId: s.ServerId, Fingerprint: fingerprint(s.ServerId), Name: s.Name, Role: s.Identity.Role, Url: s.Url, Direction: s.Mode, Enabled: s.IsEnabled, IsManager: false, ManagedHere: s.Name === 'Loft', LastCallerAddress: '198.51.100.' + (20 + SERVERS.indexOf(s)), LastCalledUnix: Math.floor(Date.now() / 1000) - 120, LastCallRefused: false }; }),
         Pending: [{ Kind: 'Join', ServerId: 'g2h3j4k5m6n7p2q3r4s5t6u7v2w3x4y5', Fingerprint: 'G2H3-J4K5-M6N7', Name: 'Garage', IntroducerName: '', IntroducerId: '', ArrivedUnix: Math.floor(Date.now() / 1000) - 600, Ignored: false },
             { Kind: 'Introduction', ServerId: 'b2c3d4e5f6g7h2j3k4m5n6p7q2r3s4t5', Fingerprint: 'B2C3-D4E5-F6G7', Name: 'Studio', IntroducerName: 'Basement', IntroducerId: SERVERS[0].ServerId, ArrivedUnix: Math.floor(Date.now() / 1000) - 7200, Ignored: false }],
         Codes: [{ CodeId: 'o7uBOmEWIzavtU17', ExpiresUnix: Math.floor(Date.now() / 1000) + 80000, AcceptOnUse: true, Used: false }],
@@ -293,7 +293,7 @@ function CONNECTIONS() {
 // The Connections table's rows, as the Rows route lists them.
 function connectionRows() {
     var o = CONNECTIONS();
-    var rows = o.Connections.map(function (c, i) { return { Id: 'connection:' + c.ServerId, State: c.Enabled ? 'Connected' : 'Off', ServerId: c.ServerId, Fingerprint: c.Fingerprint, Name: c.Name, Role: c.Role, Url: c.Url, Direction: c.Direction, Rank: i + 1, IsManager: c.IsManager }; });
+    var rows = o.Connections.map(function (c, i) { return { Id: 'connection:' + c.ServerId, State: c.Enabled ? 'Connected' : 'Off', ServerId: c.ServerId, Fingerprint: c.Fingerprint, Name: c.Name, Role: c.Role, Url: c.Url, Direction: c.Direction, Rank: i + 1, IsManager: c.IsManager, ManagedHere: c.ManagedHere }; });
     o.Pending.forEach(function (p) { rows.push({ Id: 'waiting:' + p.ServerId, State: p.Ignored ? 'Ignored' : 'Waiting', ServerId: p.ServerId, Fingerprint: p.Fingerprint, Name: p.Name, PendingKind: p.Kind, IntroducerName: p.IntroducerName, IntroducerId: p.IntroducerId, AtUnix: p.ArrivedUnix }); });
     o.Outgoing.forEach(function (j) { rows.push({ Id: 'joining:' + j.ServerId, State: 'Joining', ServerId: j.ServerId, Fingerprint: j.Fingerprint, Name: j.Url, Url: j.Url, LastAnswer: j.LastAnswer, ExpiresUnix: j.ExpiresUnix }); });
     o.Blocked.forEach(function (id) { rows.push({ Id: 'blocked:' + id, State: 'Blocked', ServerId: id, Fingerprint: fingerprint(id), Name: fingerprint(id) }); });
@@ -324,10 +324,28 @@ function counts(list) {
     list.forEach(function (r) { c[r.Status] = (c[r.Status] || 0) + 1; });
     return c;
 }
+// What Loft, a depot this server manages, shows its manager.
+function MANAGED_LOFT() {
+    var me = server({ Key: 'f1000000000000000000000000000001', Name: '', Url: 'https://livingroom.example.com', ServerName: 'Living Room', ServerId: 'm2n3p4q5r6s7t2u3v4w5x6y7z2a3b4c5', Mode: 'Pull' });
+    var basement = server({ Key: 'f1000000000000000000000000000002', Name: '', Url: 'http://basement:8096', ServerName: 'Basement', ServerId: 'k7q2m4xwz5r3b6n2c4d5e6f7g2h3j4k5', Mode: 'Pull' });
+    return {
+        Name: 'Loft',
+        ManagerServerId: me.Identity.ServerId,
+        Cache: { LinkCacheSizing: 'Fixed', LinkCacheSizeGb: 4000, LinkCachePercent: 50, LinkCachePath: '/mnt/pool', LinkCacheRetentionDays: 30, LinkCachePreCacheEpisodes: 2, LinkCacheRemovalOrder: 'LastPlayed', PoolSharePercent: 80, HoldersPerTitle: 2, PoolFilesPerRun: 25, PoolGbPerRun: 100, PoolFillSpeedMbps: 200, MonthlyDataGb: 0 },
+        Pool: { Enabled: true, SetUp: true, Online: true, UsedBytes: 2.1e12, LimitBytes: 3.2e12, Titles: 212, MonthUsedBytes: 640e9, MonthLimitBytes: 0 },
+        Servers: [me, basement],
+        DefaultOfferedLibraryIds: [],
+        Libraries: [{ Id: 'd1000000000000000000000000000001', Name: 'Movies', Locations: ['/mnt/pool/movies'] }, { Id: 'd1000000000000000000000000000002', Name: 'Shows', Locations: ['/mnt/pool/shows'] }],
+        Users: [{ Id: 'd2000000000000000000000000000001', Name: 'Pool' }]
+    };
+}
+
 function route(path, q, method, body) {
     if (path === 'Hints/CheckPeer') return { Reachable: true, HasPlugin: true };
     if (path === 'Connections') return CONNECTIONS();
     if (path === 'Connections/Rows') return page(connectionRows(), q);
+    if (/^Managed\/[^/]+\/Connections\/[^/]+\/Libraries$/.test(path)) return [{ Id: 'b5000000000000000000000000000001', Name: 'Movies', Locations: ['/data/movies'] }, { Id: 'b5000000000000000000000000000002', Name: 'Shows', Locations: ['/data/shows'] }];
+    if (/^Managed\/[^/]+$/.test(path)) return MANAGED_LOFT();
     if (path === 'PoolCache') return { Enabled: true, SetUp: true, Online: true, UsedBytes: 182e9, LimitBytes: 200e9, Titles: 64, MonthUsedBytes: 412e9, MonthLimitBytes: 2000e9 };
     if (path === 'PoolCache/Titles') return page(POOL_TITLES, q);
     if (path === 'PoolCache/Space') return page([{ ServerId: 'me', Name: 'Living Room', IsThisServer: true, IsDepot: false, HasPool: true, UsedBytes: 182e9, PoolBytes: 200e9 }].concat(SERVERS.map(function (s, i) {

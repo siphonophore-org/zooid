@@ -50,6 +50,14 @@ public class PluginConfigurationManager : IPluginConfigurationManager
     }
 
     /// <inheritdoc />
+    public void ReplaceConfiguration(PluginConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        var plugin = Plugin.Instance ?? throw new InvalidOperationException("Plugin is not initialized");
+        plugin.UpdateConfiguration(configuration);
+    }
+
+    /// <inheritdoc />
     public string GetTempDownloadPath()
     {
         var config = Configuration;

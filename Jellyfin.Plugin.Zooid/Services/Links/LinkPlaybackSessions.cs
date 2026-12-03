@@ -7,7 +7,6 @@ using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Services.Catalog;
-using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Connections;
 using Siphonophore.Stolon;
@@ -33,7 +32,6 @@ public sealed class LinkPlaybackSessions
     private readonly IUserManager _userManager;
     private readonly CatalogService _catalog;
     private readonly IPluginConfigurationManager _configManager;
-    private readonly ISourceServerClientFactory _clientFactory;
     private readonly ILogger<LinkSessionController> _controllerLogger;
 
     /// <summary>
@@ -44,7 +42,6 @@ public sealed class LinkPlaybackSessions
     /// <param name="userManager">Finds the Plays as user.</param>
     /// <param name="catalog">Knows which libraries each connection is offered, and its Plays as user.</param>
     /// <param name="configManager">Reads the plugin configuration.</param>
-    /// <param name="clientFactory">Builds clients for other servers.</param>
     /// <param name="controllerLogger">Writes log entries for the sessions and their controllers.</param>
     public LinkPlaybackSessions(
         ISessionManager sessionManager,
@@ -52,10 +49,8 @@ public sealed class LinkPlaybackSessions
         IUserManager userManager,
         CatalogService catalog,
         IPluginConfigurationManager configManager,
-        ISourceServerClientFactory clientFactory,
         ILogger<LinkSessionController> controllerLogger)
     {
-        _clientFactory = clientFactory;
         _controllerLogger = controllerLogger;
         _sessionManager = sessionManager;
         _libraryManager = libraryManager;
@@ -124,15 +119,16 @@ public sealed class LinkPlaybackSessions
             remoteEndPoint,
             user).ConfigureAwait(false);
 
-        var (controller, isNew) = session.EnsureController<LinkSessionController>(_ => new LinkSessionController(peer.Key, report.SessionKey, _configManager, _clientFactory, _controllerLogger)).ToValueTuple();
+        // The session takes no commands, so the source's dashboard shows no controls for it.
+        var (controller, isNew) = session.EnsureController<LinkSessionController>(_ => new LinkSessionController()).ToValueTuple();
         (controller as LinkSessionController)?.Touch();
         if (isNew)
         {
             _sessionManager.ReportCapabilities(null!, session.Id, new ClientCapabilities
             {
                 PlayableMediaTypes = new[] { Jellyfin.Data.Enums.MediaType.Video, Jellyfin.Data.Enums.MediaType.Audio },
-                SupportedCommands = new[] { GeneralCommandType.DisplayMessage },
-                SupportsMediaControl = true
+                SupportedCommands = Array.Empty<GeneralCommandType>(),
+                SupportsMediaControl = false
             });
         }
 

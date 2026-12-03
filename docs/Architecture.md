@@ -19,7 +19,7 @@ Live, in      Other servers ──▶ PeerController.Queue ──▶ InboundHint
 
 Link          Player ──▶ LinkController ──▶ LinkStreamer ──▶ Source server or holder
 
-Pool          SyncContentTask ──▶ FillPoolTask ──▶ DepotRunner ──▶ PoolFiller ──▶ PoolStore
+Pool          FillPoolTask ──▶ DepotRunner ──▶ PoolFiller ──▶ PoolStore
 
 Provider      Jellyfin refresh ──▶ PeerMetadataProvider ──▶ PeerMetadataSource ──▶ Source server
 ```
@@ -190,6 +190,8 @@ Two connected servers share a key that neither sends. `PairKeyCache` works it ou
 * **Disconnect** is `POST /zooid/connections/{serverid}/disconnect`, which calls `DisconnectService.DisconnectAsync`. Through `PeerCaller` it calls `POST /zooid/connect/disconnect` on the other server, with a limit of `DisconnectService.TellLimit`, which is 10 seconds. The call takes only that limit, never the admin's request token, so a dropped page request still ends the connection here. A server that cannot be reached, refuses, or does not answer in time gets one warning in the server log and never stops the disconnect. It then calls `ConnectionBook.Disconnect`, and `ConnectionRows.Forget` deletes the connection's sync rows, the hints owed to it and sent by it, and its links. Copies stay. A connection the other server ended during the call is already gone, and `DisconnectAsync` still reports it as disconnected.
 * The other server takes `POST /zooid/connect/disconnect` with `DisconnectService.Disconnected`. It finds the caller from the signature and disconnects it the same way, without calling back. It takes a caller that is turned off here or outside its address lock. `ZooidSignedFilter` reads the pair key before the route runs, so the answer is signed after the connection is gone.
 * **Manager** is `ManagerServerId`. `ConnectionBook.IsManager` lets an introduction from the manager go ahead without the admin, both the ask and the introduction itself.
+    * The manager may also read and change this server's cache settings and connections through `ZooidManageController`, which answers only the signed caller `ConnectionBook.IsManager` names. `ManagedSettings` writes each change into a copy, and `IPluginConfigurationManager.ReplaceConfiguration` saves it as a settings page save does. The manager's own connection stays on and keeps its address lock, and a library mapping's local folders must sit inside that library's folders here. Each save writes an Activity page entry.
+    * `ManagerNotifier` tells the manager through `POST /zooid/manage/notice`, at start, when **Manager** changes, every two minutes until it hears, and every six hours after. A replaced manager is told it is not one. The manager records it as `SourceServer.ManagedHere`, and `ManagedController` proxies its **Manage** sidecar to the managed server.
 
 ### Alternative URLs
 
@@ -204,13 +206,15 @@ Two connected servers share a key that neither sends. `PairKeyCache` works it ou
 | Controller | Route | Caller | Serves |
 | :--- | :--- | :--- | :--- |
 | `PeerController` | `/zooid/peer` | Signed | Capabilities, hints, completion, status, interest, lookups, vouches, media segments, stamps |
-| `PeerController.Links` | `/zooid/peer` | Signed | Streams, stream checks, playback reports, remote control, link details, link images, this server's links, removals, copies |
+| `PeerController.Links` | `/zooid/peer` | Signed | Streams, stream checks, playback reports, link details, link images, this server's links, removals, copies |
 | `ZooidCatalogController` | `/zooid/catalog` | Signed | The offered libraries and a page of their items |
 | `ZooidContentController` | `/zooid/content` | Signed | Piece lists with their permits, files with ranges, subtitle files, and recent plays |
 | `ZooidDepotController` | `/zooid/depot` | Signed | What the pool cache holds, and pool files by File ID with the source's permit |
 | `ZooidMetadataController` | `/zooid/metadata` | Signed | An item's image list and each image |
 | `ConnectController` | `/zooid/connect` | Anyone, rate limited, for `Join` and `TicketJoin`. Signed for the rest | Joins, the steps of an introduction, and a disconnect from the other server |
 | `LinkController` | `/zooid/link` | This server only, with the link's secret | The address a `.strm` holds |
+| `ZooidManageController` | `/zooid/manage` | Signed | What this server shows its manager, the manager's saves of its cache settings and connections, and a connection's notice that this server manages it |
+| `ManagedController` | `/zooid/managed` | Administrator | Reads and saves a server this one manages, through its manage routes |
 | `ConnectionsController` | `/zooid/connections` | Administrator | Join codes, joins, outgoing joins, what waits, introductions, disconnecting, blocking, and a renewed identity |
 | `HintsController` | `/zooid/hints` | Administrator | The **Queue** page, the **Dashboard** connection checks, and stamp lookups |
 | `ConfigurationController` | `/zooid` | Administrator, and anyone for `Translations` | Everything else the pages call |
@@ -223,10 +227,10 @@ Two visible tasks run every six hours. Each runs hidden tasks in order. Each ste
 
 | Visible task | Steps |
 | :--- | :--- |
-| **Sync content** (`SyncContentTask`) | `UpdateSyncTablesTask`, then `SyncMissingContentTask` and `FillPoolTask` when the scan succeeded, then `SyncCollectionsTask` |
+| **Sync content** (`SyncContentTask`) | `UpdateSyncTablesTask`, then `SyncMissingContentTask` and `ReadHoldingsTask` when the scan succeeded, then `SyncCollectionsTask` |
 | **Sync information** (`SyncInformationTask`) | Metadata, then People, each a scan then an apply when the scan succeeded, while that sync type is on |
 
-**Empty recycling bin** (`EmptyRecyclingBinTask`) and **Clean temporary folder** (`CleanupTempFilesTask`) run daily. Each task sets `IsHidden` from the sync types it serves, which Jellyfin reads each time it lists tasks. `POST /zooid/tasks/{taskkey}/run` starts a single step from a sync type's tool.
+**Empty recycling bin** (`EmptyRecyclingBinTask`) and **Clean temporary folder** (`CleanupTempFilesTask`) run daily. **Fill pool cache** (`FillPoolTask`) runs daily at 6:00, while this server is a holder with content sync on, and fills up to **Files per run** and **Size per run (GB)** through `PoolRunBudget`. `ReadHoldingsTask` skips while a fill runs, since the fill read the holdings at its start. Each task sets `IsHidden` from the sync types it serves, which Jellyfin reads each time it lists tasks. `POST /zooid/tasks/{taskkey}/run` starts a single step from a sync type's tool.
 
 The task bases live in `Tasks/Common/`.
 
@@ -331,8 +335,7 @@ A link is a `.strm` holding an address on the linking server itself, `/zooid/lin
 | Stream the bytes | `LinkStreamer`, from the link cache or `GET /zooid/peer/stream/{itemid}` |
 | Send a link's file for Jellyfin's **Download** | `LinkPlaybackFilter`, `LinkStreamResult`, `LinkStreamer` |
 | Check the connection and enforce limits on the source | `LinkPolicy`, `LinkSessions`, and Stolon's `ThrottledReadStream` |
-| Show playback on the source | `LinkPlaybackReporter` through `POST /zooid/peer/playback`, then `LinkPlaybackSessions` and `LinkSessionSweeper` |
-| Control a viewer from the source | `LinkSessionController` through `POST /zooid/peer/control` |
+| Show playback on the source, with no controls | `LinkPlaybackReporter` through `POST /zooid/peer/playback`, then `LinkPlaybackSessions`, `LinkSessionController`, and `LinkSessionSweeper` |
 | Keep played links locally | `LinkCache`, `LinkCacheFiller` |
 | Check each link still streams | `LinkVerifier` through `POST /zooid/peer/links/describe`, during **Sync content** |
 | Move a link to another holder | `LinkRehomer` |
@@ -346,7 +349,8 @@ A holder keeps whole titles in its pool cache for its connections. The classes l
 
 | Step | Where |
 | :--- | :--- |
-| Run the pool's step of **Sync content** | `FillPoolTask`, which runs `DepotRunner` |
+| Fill the pool on a schedule, up to Files per run and Size per run | `FillPoolTask`, which runs `DepotRunner` with a `PoolRunBudget` |
+| Read every connection's holdings on each **Sync content** run | `ReadHoldingsTask`, which runs `DepotRunner.RefreshHoldingsAsync` |
 | Read every connection's holdings, kept when one cannot be asked | `HoldingsBook` through `POST /zooid/depot/holdings`, carrying the vouches `VouchCollector` gathers |
 | Gather a vouch from each source this server pulls content from, kept until 10 minutes before it runs out | `VouchCollector` through `GET /zooid/peer/vouch` on each source |
 | Give a connection a signed vouch about itself, and check one | `PeerController.Vouch`, with `ConnectionVouch` |

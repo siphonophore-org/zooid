@@ -35,6 +35,9 @@ public sealed class ConnectionListRow
     /// <summary>Gets or sets a value indicating whether it manages this server.</summary>
     public bool IsManager { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether that server names this one as its manager.</summary>
+    public bool ManagedHere { get; set; }
+
     /// <summary>Gets or sets, for a row that waits here, Join, IntroduceAsk, or Introduction.</summary>
     public string PendingKind { get; set; } = string.Empty;
 

@@ -268,8 +268,8 @@ var POOL_INPUTS = ['txtPoolSharePercent', 'txtHoldersPerTitle', 'txtPoolFillSpee
 
 test('poolSettingsOf holds each pool field to its range and falls back when a field is not a number', async function () {
     var mod = await loadScript('zooid_settings.js');
-    assert.deepEqual(mod.poolSettingsOf({ share: '150', holders: '9', speed: '-3', data: '40' }), { PoolSharePercent: 100, HoldersPerTitle: 5, PoolFillSpeedMbps: 0, MonthlyDataGb: 40 });
-    assert.deepEqual(mod.poolSettingsOf({ share: '', holders: 'x', speed: '', data: '' }), { PoolSharePercent: 0, HoldersPerTitle: 2, PoolFillSpeedMbps: 0, MonthlyDataGb: 0 });
+    assert.deepEqual(mod.poolSettingsOf({ share: '150', holders: '9', files: '-1', size: '50', speed: '-3', data: '40' }), { PoolSharePercent: 100, HoldersPerTitle: 5, PoolFilesPerRun: 0, PoolGbPerRun: 50, PoolFillSpeedMbps: 0, MonthlyDataGb: 40 });
+    assert.deepEqual(mod.poolSettingsOf({ share: '', holders: 'x', files: '', size: 'x', speed: '', data: '' }), { PoolSharePercent: 0, HoldersPerTitle: 2, PoolFilesPerRun: 25, PoolGbPerRun: 100, PoolFillSpeedMbps: 0, MonthlyDataGb: 0 });
     assert.equal(mod.poolShareOf('25'), 25);
     assert.equal(mod.poolShareOf('-1'), 0);
 });

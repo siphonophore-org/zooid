@@ -21,5 +21,8 @@ public enum PoolFill
     DataReached = 4,
 
     /// <summary>The download or its check failed, and a later run tries again.</summary>
-    Failed = 5
+    Failed = 5,
+
+    /// <summary>The run filled as much as Fill per run allows, and the next run goes on.</summary>
+    RunLimitReached = 6
 }

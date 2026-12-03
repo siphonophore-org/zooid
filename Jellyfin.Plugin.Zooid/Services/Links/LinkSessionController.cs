@@ -1,27 +1,17 @@
 using System;
-using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
-using Jellyfin.Plugin.Zooid.Configuration;
-using Jellyfin.Plugin.Zooid.Models.Peer;
-using Jellyfin.Plugin.Zooid.Services.Clients;
-using Jellyfin.Plugin.Zooid.Services.Configuration;
-using Jellyfin.Plugin.Zooid.Services.Connections;
-using Siphonophore.Stolon;
 using MediaBrowser.Controller.Session;
 using MediaBrowser.Model.Session;
-using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.Zooid.Services.Links;
 
 /// <summary>
-/// Lets the source's dashboard control a viewer of one of its files on the linking server. Stop, pause,
-/// resume, seek, and a message go to that server for the viewer's client, and everything else is ignored.
+/// Keeps a link session on the source alive while the linking server reports on it. It takes no commands, since
+/// only the linking server controls its own viewers, so the source's dashboard shows no controls for it.
 /// </summary>
 public sealed class LinkSessionController : ISessionController
 {
-    private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(15);
-
     /// <summary>How long after the last report the session still counts as active.</summary>
     public static readonly TimeSpan ActiveFor = TimeSpan.FromMinutes(10);
 
@@ -33,31 +23,11 @@ public sealed class LinkSessionController : ISessionController
 
     private long _lastReportTicks = DateTime.UtcNow.Ticks;
 
-    private readonly string _peerKey;
-    private readonly string _sessionKey;
-    private readonly IPluginConfigurationManager _configManager;
-    private readonly ISourceServerClientFactory _clientFactory;
-    private readonly ILogger _logger;
-
-    /// <summary>
-    /// Initializes a new instance of the <see cref="LinkSessionController"/> class.
-    /// </summary>
-    /// <param name="peerKey">The key of the linking server's entry here.</param>
-    /// <param name="sessionKey">The viewer's session key on the linking server.</param>
-    /// <param name="configManager">Reads the plugin configuration.</param>
-    /// <param name="clientFactory">Builds clients for other servers.</param>
-    /// <param name="logger">Writes log entries.</param>
-    public LinkSessionController(string peerKey, string sessionKey, IPluginConfigurationManager configManager, ISourceServerClientFactory clientFactory, ILogger logger)
-    {
-        _peerKey = peerKey;
-        _sessionKey = sessionKey;
-        _configManager = configManager;
-        _clientFactory = clientFactory;
-        _logger = logger;
-    }
-
     /// <inheritdoc />
     public bool IsSessionActive => ActiveAt(DateTime.UtcNow);
+
+    /// <inheritdoc />
+    public bool SupportsMediaControl => false;
 
     /// <summary>Whether the session still counts as active at <paramref name="now"/>.</summary>
     /// <param name="now">The time to check.</param>
@@ -77,57 +47,5 @@ public sealed class LinkSessionController : ISessionController
     public void Touch(DateTime at) => Interlocked.Exchange(ref _lastReportTicks, at.Ticks);
 
     /// <inheritdoc />
-    public bool SupportsMediaControl => _configManager.Configuration.FindServer(_peerKey) is { IsEnabled: true, IsConfigured: true };
-
-    /// <summary>The request to send for a session message, or null when it is not one this passes on.</summary>
-    /// <typeparam name="T">The message's data type.</typeparam>
-    /// <param name="name">The message type.</param>
-    /// <param name="data">The message's data.</param>
-    /// <returns>The request, or null.</returns>
-    public static PeerControlRequest? RequestFor<T>(SessionMessageType name, T data)
-    {
-        // Jellyfin's own stop names no user and must not stop a viewer elsewhere.
-        if (name == SessionMessageType.Playstate && data is PlaystateRequest playstate && !string.IsNullOrEmpty(playstate.ControllingUserId))
-        {
-            return new PeerControlRequest { Command = playstate.Command.ToString(), SeekPositionTicks = playstate.SeekPositionTicks };
-        }
-
-        if (name == SessionMessageType.GeneralCommand && data is GeneralCommand { Name: GeneralCommandType.DisplayMessage } command)
-        {
-            command.Arguments.TryGetValue("Header", out var header);
-            command.Arguments.TryGetValue("Text", out var text);
-            command.Arguments.TryGetValue("TimeoutMs", out var timeout);
-            return new PeerControlRequest
-            {
-                Header = header,
-                Text = text,
-                TimeoutMs = long.TryParse(timeout, NumberStyles.Integer, CultureInfo.InvariantCulture, out var ms) ? ms : null
-            };
-        }
-
-        return null;
-    }
-
-    /// <inheritdoc />
-    public async Task SendMessage<T>(SessionMessageType name, Guid messageId, T data, CancellationToken cancellationToken)
-    {
-        if (RequestFor(name, data) is not { } request
-            || _configManager.Configuration.FindServer(_peerKey) is not { IsEnabled: true, IsConfigured: true } server)
-        {
-            return;
-        }
-
-        request.SessionKey = _sessionKey;
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(SendTimeout);
-        try
-        {
-            using var client = _clientFactory.Create(server);
-            await client.SendLinkControlAsync(request, deadline.Token).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-        {
-            _logger.LogWarning(ex, "Could not pass a remote control command to '{Server}'", server.DisplayName);
-        }
-    }
+    public Task SendMessage<T>(SessionMessageType name, Guid messageId, T data, CancellationToken cancellationToken) => Task.CompletedTask;
 }

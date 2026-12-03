@@ -18,7 +18,7 @@ While this server has no address of its own, the page says "Add this server's ad
 * **Role** is **Server** or **Depot**. A depot has no users. It stores files and ships them. See [Depots](Depots.md).
 * **Server URLs** are the addresses other servers use to reach this one, the main one first. A join code carries the first one unless you name another, and a join or introduction hands all of them to the other server.
 * **Plays as** is the local user that reads, plays, and downloads from other servers show under. Each connection can name its own user instead. See [Plays As](#plays-as).
-* **Manager** is the one connection that may introduce this server without asking. Its introduction requests and introductions are accepted as they arrive. **None** leaves every one to you.
+* **Manager** is the one connection that may introduce this server without asking, and change its cache settings and connections from its own **Connections** page. Its introduction requests and introductions are accepted as they arrive. **None** leaves every one to you. See [Managing a Server](#managing-a-server).
 * **Default offered libraries** are the libraries here offered to every connection that takes the default. A connection that joins takes it.
 
 ## Server IDs and Fingerprints
@@ -106,7 +106,7 @@ The introducer cannot swap a key, since only the first server's signature makes 
 
 ## A Connection
 
-A connection's row shows its rank, name, fingerprint, and Server URL, with a badge for its Direction, a **Depot** badge for a depot, and a **Manager** badge for this server's manager. Select it to open its editor in a sidecar, then select **Save**.
+A connection's row shows its rank, name, fingerprint, and Server URL, with a badge for its Direction, a **Depot** badge for a depot, a **Manager** badge for this server's manager, and a **Managed** badge for a server that names this one as its manager. Select it to open its editor in a sidecar, then select **Save**.
 
 ![A connection's editor](screenshots/settings/Connection.png)
 
@@ -171,6 +171,33 @@ The other server takes a disconnect even when it has this server turned off or o
 
 Either one can be undone only with a new join code or introduction.
 
+## Managing a Server
+
+A server that names this one under **Manager** can be set up from here, so it needs no visits of its own once it is connected. A depot is the usual case.
+
+| Its editor | Manage |
+| :---: | :---: |
+| ![Manage section](screenshots/settings/Manage%20Section.png) | ![Manage sidecar](screenshots/settings/Manage%20Sidecar.png) |
+
+1. On the managed server, set **Manager** under **Settings > This server** to this server, and select **Save**. It tells this server at once, again every two minutes until this server hears, and every six hours after.
+2. Here, its row shows a **Managed** badge. Select the row, open **Manage** at the top of its editor, and select **Manage**.
+3. The **Manage** sidecar shows the managed server's **Connections** and its **Pool cache**.
+
+From the sidecar:
+
+* **Connections** lists its connections in rank order, with their Direction and a **Manager** badge on this server. Select one to open it in the connection editor, then select **Save**. The editor has every section it has here except **Introduce** and **End connection**, and each library mapping has its **Storage**, **Copy** or **Link**. Their libraries are read through the managed server.
+* **Pool cache** shows how much of the pool cache is used and how much moved this month, then the managed server's **Cache size**, **Cache location**, **Cache retention (days)**, **Pre-cache episodes**, **Removal order**, and every **Pool cache** setting. Select **Save** on the sidecar to save them there. See [Depots](Depots.md#settings).
+
+Each save runs the same checks and clean up there as a save on its own **Settings** page. So turning its pool cache off, or moving its **Cache location**, empties the pool cache there.
+
+* **Its connection to this server stays reachable.** An edit of the managed server's own connection to this server keeps it on and keeps its **Address lock**, so a save never shuts this server out.
+* **Only what it has.** An offered library or a mapping to a library the managed server does not have is dropped, and a **Plays as** user it does not have becomes **Default**.
+* **Only inside its libraries.** A mapping's **Local folders** must sit inside the chosen library's own folders on the managed server. A mapping with a folder outside them is dropped, so a manager can never have files written elsewhere there.
+* **Pick a manager you trust.** A manager can turn the managed server's other connections on and off, change their Server URLs, and point its **Cache location** at any folder.
+* **Not from here.** Its role, Server URLs, **Manager**, blocking, identity, introductions, and disconnecting stay on the managed server.
+* **The badge follows its last word.** When the managed server names another manager or none, it tells this server, and the badge goes. A server that cannot be reached then is checked again the next time **Manage** opens, which says "That server does not name this one as its manager." A refusal from its **Address lock** shows that reason instead, and leaves the badge.
+* **Each change is on its Activity page.** The managed server writes "Settings changed by manager" with what changed.
+
 ## Blocked Servers
 
 A blocked server shows in the table as **Blocked**. A blocked server's calls, joins, and introductions are all refused, and what it had waiting is dropped. Select its row and confirm **Unblock** to let it connect again.
@@ -183,6 +210,15 @@ Usernames never cross between servers. A connection's reads, plays, and download
 * A file is served only when that user may download.
 * A link plays only when that user may play the item, and the play shows under that user. See [Who the Source Streams As](Links.md#who-the-source-streams-as).
 * The other server names its viewers only by a viewer ID it makes for this connection, and by the type of client playing.
+
+A **Plays as** user needs only these, and no admin rights:
+
+* Access to the offered libraries, with a parental rating that allows their items.
+* **Allow media playback**, for links.
+* **Allow media downloading**, for copies and pool fills.
+* Not disabled.
+
+Zooid never signs in as the user, so a user without **Allow remote connections to this server**, or with no password, works the same.
 
 With no **Plays as** user anywhere, a connection reads everything in the libraries it is offered. A **Plays as** user that was deleted allows nothing, so the connection reads no item, file, or image until another user is picked.
 

@@ -455,3 +455,70 @@ div:not(.zooid-form-row) + .zooid-form-row {
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+
+/* zooid-rank */
+/* A connection's rank, as a round chip before its name, drawn like Stolon's numbered steps */
+/* Example: <div class="stolon-table-item-title zooid-ranked"><span class="zooid-rank">1</span><span class="zooid-ranked-name">Media</span></div> */
+.zooid-ranked {
+    display: flex;
+    align-items: center;
+}
+
+.zooid-ranked-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.zooid-rank {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 6px;
+    margin-right: 8px;
+    border-radius: var(--stolon-radius-round);
+    background: var(--stolon-wash-strong);
+    background: color-mix(in srgb, currentColor 10%, transparent);
+    font-size: 0.8em;
+    font-weight: 600;
+    line-height: 1;
+    flex: 0 0 auto;
+    font-variant-numeric: tabular-nums;
+}
+
+/* zooid-managed-row */
+/* One connection of a managed server in its Manage sidecar, which opens that connection's editor */
+/* Example: <button class="zooid-managed-row"><div class="stolon-table-item-title zooid-ranked">…</div><span class="zooid-managed-badges">…</span></button> */
+.zooid-managed-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--stolon-gap-narrow);
+    width: 100%;
+    padding: var(--stolon-pad-small) var(--stolon-pad-medium);
+    border: 1px solid var(--stolon-line);
+    border-radius: var(--stolon-radius-medium);
+    background: var(--stolon-wash-faint);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.zooid-managed-row:hover,
+.zooid-managed-row:focus-visible {
+    background: var(--stolon-wash);
+}
+
+.zooid-managed-row .zooid-ranked {
+    min-width: 0;
+}
+
+.zooid-managed-badges {
+    flex: 0 0 auto;
+    white-space: nowrap;
+}

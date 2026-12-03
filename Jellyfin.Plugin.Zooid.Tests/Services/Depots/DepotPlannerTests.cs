@@ -127,8 +127,12 @@ public class DepotPlannerTests
         var empty = DepotPlanner.Plan(titles, new[] { D("a", 30 * G) }, 1, Now);
 
         Assert.Equal(new[] { ("a", "new1") }, full.Swaps);
+        var swapOut = Assert.Single(full.SwapOuts!);
+        Assert.Equal(("a", "new1"), (swapOut.DepotId, swapOut.InTitleId));
+        Assert.Contains(("a", swapOut.OutTitleId), full.Drops);
         Assert.Equal(3, empty.Fills.Count);
         Assert.Empty(empty.Swaps);
+        Assert.Empty(empty.SwapOuts!);
     }
 
     /// <summary>

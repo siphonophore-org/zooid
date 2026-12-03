@@ -652,29 +652,6 @@ Takes a playback report for a link from the linking server, and shows it here as
 | `400` | The body is missing, or `SessionKey`, `ClientType`, or `ViewerId` is over 256 characters |
 | `403` | The report was refused. The body holds the reason |
 
-### POST /zooid/peer/control
-
-Passes a remote control command from the source's dashboard to a session here that plays one of its links. The source calls it. Only the server the viewer streams from may control the session.
-
-```json
-{
-  "SessionKey": "…",
-  "Command": "Pause",
-  "SeekPositionTicks": null,
-  "Header": null,
-  "Text": null,
-  "TimeoutMs": null
-}
-```
-
-`Command` is a Jellyfin play state command, such as `Pause` or `Seek`. With no `Command`, `Text` is shown on the session as a message under `Header`, which this server prefixes with the source's name.
-
-| Status | Meaning |
-| :--- | :--- |
-| `204` | The command was passed on |
-| `400` | The body has no `SessionKey`, `Text` is over 1024 characters, `Header` is over 256, or `Command` is unknown |
-| `404` | No session here plays a link to the caller |
-
 ### POST /zooid/peer/links/describe
 
 Answers for files the linking server holds links to, with whether each is still here, its size, and its media info when asked. The linking server calls it on every Content run.
@@ -967,7 +944,7 @@ The answer is signed.
 | `200` | The holdings |
 | `403` | The caller is not an accepted connection that is on |
 | `413` | The body is larger than 256 KB |
-| `404` | This server has no pool share, its link cache is off, or no Sync content run has set the pool up yet |
+| `404` | This server has no pool share, its link cache is off, or no Fill pool cache run has set the pool up yet |
 | `503` | The pool cache's storage is offline |
 
 ### GET /zooid/depot/file/{fileid}?permit={permit}&viewerid={id}
@@ -988,6 +965,124 @@ Each read counts against the caller's **Link streams at once** here, and is held
 | `404` | This server has no pool share or its link cache is off, or its pool cache does not hold the file |
 | `429` | The caller is at its stream limit here. The body says "the holder's stream limit is reached" |
 | `503` | The pool cache is not set up yet or its storage is offline, or this server has moved all of its **Monthly data (GB)** this month |
+
+## Manage Routes
+
+A server's manager reads and changes its cache settings and connections through these routes. They are signed, and answer only the connection named under **Manager** on this server, while it is on. Any other connection gets `403`, with the body "This server does not name you as its manager." A call the signature check or the **Address lock** refuses gets a bare `403` with no body. The notice route answers any accepted connection. See [Managing a Server](Connections.md#managing-a-server).
+
+### GET /zooid/manage
+
+Answers what this server shows its manager. The manager's **Manage** sidecar calls it.
+
+```json
+{
+  "Name": "Depot",
+  "ManagerServerId": "k7q2…",
+  "Cache": {
+    "LinkCacheSizing": "Fixed",
+    "LinkCacheSizeGb": 4000,
+    "LinkCachePercent": 50,
+    "LinkCachePath": "/mnt/pool",
+    "LinkCacheRetentionDays": 30,
+    "LinkCachePreCacheEpisodes": 2,
+    "LinkCacheRemovalOrder": "LastPlayed",
+    "PoolSharePercent": 80,
+    "HoldersPerTitle": 2,
+    "PoolFilesPerRun": 25,
+    "PoolGbPerRun": 100,
+    "PoolFillSpeedMbps": 0,
+    "MonthlyDataGb": 0
+  },
+  "Pool": { "Enabled": true, "SetUp": true, "Online": true, "UsedBytes": 1200000000000, "LimitBytes": 3200000000000, "Titles": 140, "MonthUsedBytes": 0, "MonthLimitBytes": 0 },
+  "Servers": [ { "Key": "…", "Name": "", "Mode": "Pull", "IsEnabled": true, "Identity": { "ServerId": "k7q2…", "Role": "Server", "Accepted": true }, "LibraryMappings": [] } ],
+  "DefaultOfferedLibraryIds": [],
+  "Libraries": [ { "Id": "…", "Name": "Movies", "Locations": ["/media/movies"] } ],
+  "Users": [ { "Id": "…", "Name": "Remote Playback" } ]
+}
+```
+
+`Servers` holds every accepted connection, in rank order, as this server keeps them. The answer is signed.
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | What this server shows its manager |
+| `403` | The caller is not this server's manager, or the signature check refused it |
+
+### POST /zooid/manage/cache
+
+Saves the manager's cache settings, with the fields of `Cache` above. The save runs the same checks and clean up as a save from **Settings**, so a pool cache turned off or moved is emptied.
+
+| Status | Meaning |
+| :--- | :--- |
+| `204` | Saved |
+| `400` | The body is missing |
+| `403` | The caller is not this server's manager, or the signature check refused it |
+
+### POST /zooid/manage/connections/{serverid}
+
+Saves the manager's edit of one connection, and moves it to `Rank` among the connections.
+
+```json
+{
+  "Name": "",
+  "IsEnabled": true,
+  "Mode": "Pull",
+  "SyncContent": true,
+  "SyncMetadata": false,
+  "SyncPeople": false,
+  "ReaderRating": "Medium",
+  "PlaysAsUserId": "",
+  "OfferDefaultLibraries": false,
+  "OfferedLibraryIds": [],
+  "AllowLinking": false,
+  "LinkMaxStreams": 0,
+  "LinkHonorBitrateLimit": false,
+  "LinkStreamSpeedMbps": 0,
+  "LinkScheduledStreamSpeedMbps": 0,
+  "Url": "https://media.example.com",
+  "AllowPrivateNetwork": true,
+  "AlternativeUrls": [],
+  "AddressLock": [],
+  "LibraryMappings": null,
+  "Rank": 1
+}
+```
+
+* `LibraryMappings` as `null` keeps the mappings the connection has. A mapping to a library this server does not have is dropped, and so is one whose local folders leave that library's folders.
+* An offered library this server does not have is dropped, and a `PlaysAsUserId` this server does not have becomes the default.
+* The manager's own connection stays on and keeps its **Address lock**, so an edit never shuts the manager out.
+
+| Status | Meaning |
+| :--- | :--- |
+| `204` | Saved |
+| `400` | The body is missing |
+| `403` | The caller is not this server's manager, or the signature check refused it |
+| `404` | No accepted connection here has that server ID. The body says "No such connection is here." |
+
+### GET /zooid/manage/connections/{serverid}/libraries
+
+Lists the libraries one of this server's connections offers it, for the manager's library mappings. The answer is signed.
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | The libraries, each with `Id`, `Name`, and `Locations` |
+| `403` | The caller is not this server's manager, or the signature check refused it |
+| `404` | No set up connection here has that server ID |
+| `502` | That connection did not answer |
+
+### POST /zooid/manage/notice
+
+Takes a connection's word on whether it names this server as its manager. The connection calls it when its plugin starts, at once when its **Manager** changes, every two minutes until the call goes through, and every six hours after. So the **Connections** page here shows a **Managed** badge. A replaced manager is told `false` the same way.
+
+```json
+{ "Manages": true }
+```
+
+| Status | Meaning |
+| :--- | :--- |
+| `204` | Recorded |
+| `400` | The body is missing |
+| `403` | The caller is not an accepted connection |
 
 ## Link File Route
 
@@ -1042,6 +1137,7 @@ Gets this server's identity, its connections, and everything waiting.
       "Direction": "Pull",
       "Enabled": true,
       "IsManager": false,
+      "ManagedHere": false,
       "LastCallerAddress": "203.0.113.7",
       "LastCalledUnix": 1790000000,
       "LastCallRefused": false
@@ -1082,7 +1178,7 @@ Lists every row of the **Connections** table, one page at a time. The connection
 ```json
 {
   "Items": [
-    { "Id": "connection:k7q2…", "State": "Connected", "ServerId": "k7q2…", "Fingerprint": "K7Q2-M4XW-Z5R3", "Name": "Den", "Role": "Server", "Url": "http://den:8096", "Direction": "Sync", "Rank": 1, "IsManager": false },
+    { "Id": "connection:k7q2…", "State": "Connected", "ServerId": "k7q2…", "Fingerprint": "K7Q2-M4XW-Z5R3", "Name": "Den", "Role": "Server", "Url": "http://den:8096", "Direction": "Sync", "Rank": 1, "IsManager": false, "ManagedHere": false },
     { "Id": "waiting:Join:c2d3…:", "State": "Waiting", "ServerId": "c2d3…", "Fingerprint": "C2D3-E4F5-G6H7", "Name": "Attic", "PendingKind": "Join", "AtUnix": 1790000000 }
   ],
   "TotalCount": 2,
@@ -1224,6 +1320,51 @@ Replaces this server's identity with a fresh one, which gives it another server 
 | Status | Meaning |
 | :--- | :--- |
 | `200` | The fingerprint of the identity in `Message` |
+
+## Managed Routes
+
+The **Connections** page manages a connection that names this server as its manager through these routes. Each asks that server through its [manage routes](#manage-routes) and answers what it said. They require an administrator.
+
+### GET /zooid/managed/{serverid}
+
+Answers what the managed server shows this one, as [GET /zooid/manage](#get-zooidmanage). Its `200`, or its `403` that says it does not name this server as its manager, also sets whether its row shows **Managed**. A bare `403`, such as from its **Address lock**, is `502` here and leaves the badge.
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | What it shows |
+| `403` | It does not name this server as its manager. The body says "That server does not name this one as its manager." |
+| `404` | No connection here that is on and set up has that server ID |
+| `502` | It could not be reached, refused for another reason, or failed. The body holds the reason |
+
+### POST /zooid/managed/{serverid}/cache
+
+Saves the managed server's cache settings, as [POST /zooid/manage/cache](#post-zooidmanagecache).
+
+| Status | Meaning |
+| :--- | :--- |
+| `204` | Saved there |
+| `404` | No connection here that is on and set up has that server ID |
+| `502` | It refused or failed. The body holds its reason |
+
+### POST /zooid/managed/{serverid}/connections/{peerid}
+
+Saves an edit of one of the managed server's connections, as [POST /zooid/manage/connections/{serverid}](#post-zooidmanageconnectionsserverid).
+
+| Status | Meaning |
+| :--- | :--- |
+| `204` | Saved there |
+| `404` | No connection here that is on and set up has that server ID |
+| `502` | It refused or failed. The body holds its reason |
+
+### GET /zooid/managed/{serverid}/connections/{peerid}/libraries
+
+Lists the libraries one of the managed server's connections offers it, as [GET /zooid/manage/connections/{serverid}/libraries](#get-zooidmanageconnectionsserveridlibraries).
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | The libraries |
+| `404` | No connection here that is on and set up has that server ID |
+| `502` | It refused or failed. The body holds its reason |
 
 ## Hints Routes
 

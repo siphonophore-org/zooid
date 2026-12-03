@@ -87,7 +87,7 @@ public class ConnectionsController : ControllerBase
         var names = config.Servers.Where(s => s.PeerId.Length > 0).ToDictionary(s => s.PeerId, s => s.DisplayName, StringComparer.Ordinal);
         var overview = new ConnectionsOverview { ServerId = me, Fingerprint = ServerIds.Fingerprint(me), Blocked = config.BlockedServerIds.ToList() };
         overview.Connections.AddRange(config.Servers.Where(s => s.Identity?.Accepted == true).Select(s => (s, _lock.LastCallerOf(s.PeerId))).Select(t => new ConnectionRow(
-            t.s.PeerId, ServerIds.Fingerprint(t.s.PeerId), t.s.DisplayName, t.s.Identity!.Role.ToString(), t.s.Url, t.s.Mode.ToString(), t.s.IsEnabled, _book.IsManager(t.s.PeerId),
+            t.s.PeerId, ServerIds.Fingerprint(t.s.PeerId), t.s.DisplayName, t.s.Identity!.Role.ToString(), t.s.Url, t.s.Mode.ToString(), t.s.IsEnabled, _book.IsManager(t.s.PeerId), t.s.ManagedHere,
             t.Item2?.Address ?? string.Empty, t.Item2?.CalledUnix ?? 0, t.Item2?.Refused ?? false)));
         overview.Pending.AddRange(state.Pending.Select(p => new PendingRow(
             p.Kind.ToString(), p.ServerId, ServerIds.WellFormed(p.ServerId) ? ServerIds.Fingerprint(p.ServerId) : string.Empty, p.Name,
@@ -419,6 +419,7 @@ public class ConnectionsController : ControllerBase
                 Direction = s.Mode.ToString(),
                 Rank = rank,
                 IsManager = _book.IsManager(s.PeerId),
+                ManagedHere = s.ManagedHere,
             });
         }
 

@@ -19,12 +19,12 @@ using Siphonophore.Stolon;
 namespace Jellyfin.Plugin.Zooid.Services.Depots;
 
 /// <summary>
-/// Runs the pool cache for one Sync content run. It reads every connection's holdings, and on a holder plans the spread
+/// Runs the pool cache for one Fill pool cache run. It reads every connection's holdings, and on a holder plans the spread
 /// across every known depot, this server included, the same way each of them does, then acts on this server's own part:
-/// drops first, then fills, best title first.
+/// drops first, then fills, best title first, up to Files per run and Size per run.
 /// </summary>
 [PluginService(ServiceLifetime.Singleton)]
-public sealed class DepotRunner
+public sealed class DepotRunner : IDisposable
 {
     /// <summary>How recently a pool file was read for its title to count as playing, which keeps it from being dropped.</summary>
     public static readonly TimeSpan PlayingWindow = TimeSpan.FromMinutes(10);
@@ -38,6 +38,7 @@ public sealed class DepotRunner
     private readonly IdentityStore _identity;
     private readonly TimeProvider _time;
     private readonly ILogger<DepotRunner> _logger;
+    private readonly SemaphoreSlim _running = new(1, 1);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DepotRunner"/> class.
@@ -82,6 +83,34 @@ public sealed class DepotRunner
         _logger = logger;
     }
 
+    /// <inheritdoc />
+    public void Dispose() => _running.Dispose();
+
+    /// <summary>
+    /// Reads every connection's holdings, so a play can find a holder without asking. While a Fill pool cache run
+    /// holds the pool it reads nothing, since that run read them at its start, so Sync content never waits on a fill.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>Whether the holdings were read.</returns>
+    public async Task<bool> RefreshHoldingsAsync(CancellationToken cancellationToken)
+    {
+        if (!await _running.WaitAsync(0, cancellationToken).ConfigureAwait(false))
+        {
+            _logger.LogDebug("Skipped reading pool holdings, since a Fill pool cache run read them at its start");
+            return false;
+        }
+
+        try
+        {
+            await _holdings.RefreshAsync(cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        finally
+        {
+            _running.Release();
+        }
+    }
+
     /// <summary>
     /// Reads the holdings, then plans and acts on this server's pool when it is a holder and its pool is online.
     /// </summary>
@@ -91,6 +120,19 @@ public sealed class DepotRunner
     public async Task RunAsync(IProgress<double> progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(progress);
+        await _running.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await RunLockedAsync(progress, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _running.Release();
+        }
+    }
+
+    private async Task RunLockedAsync(IProgress<double> progress, CancellationToken cancellationToken)
+    {
         await _holdings.RefreshAsync(cancellationToken).ConfigureAwait(false);
         progress.Report(10);
         if (Ready() is not { } pool)
@@ -111,8 +153,14 @@ public sealed class DepotRunner
         var byId = candidates.ToDictionary(c => c.Plan.TitleId, StringComparer.Ordinal);
         pool.Rate(candidates.ToDictionary(c => c.Plan.TitleId, c => Rated(c.Plan, now), StringComparer.Ordinal));
 
+        // A swap's outgoing title stays until its own title is about to fill, so a run that stops early keeps it.
+        var swapOuts = (plan.SwapOuts ?? Array.Empty<(string DepotId, string OutTitleId, string InTitleId)>())
+            .Where(s => s.DepotId == me)
+            .GroupBy(s => s.InTitleId, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First().OutTitleId, StringComparer.Ordinal);
+        var deferred = swapOuts.Values.ToHashSet(StringComparer.Ordinal);
         var dropped = 0;
-        foreach (var (_, titleId) in plan.Drops.Where(d => d.DepotId == me))
+        foreach (var (_, titleId) in plan.Drops.Where(d => d.DepotId == me && !deferred.Contains(d.TitleId)))
         {
             dropped += pool.RemoveTitle(titleId) > 0 ? 1 : 0;
         }
@@ -131,10 +179,25 @@ public sealed class DepotRunner
         var swaps = plan.Swaps.Where(s => s.DepotId == me).Select(s => s.TitleId).ToHashSet(StringComparer.Ordinal);
 
         var filled = 0;
+        var budget = new PoolRunBudget(_config.Configuration.PoolFilesPerRun, _config.Configuration.PoolGbPerRun);
         for (var i = 0; i < targets.Count; i++)
         {
             var candidate = byId[targets[i]];
-            var ended = await FillTitleAsync(pool, candidate, now, cancellationToken).ConfigureAwait(false);
+            PoolFill ended;
+            if (swapOuts.TryGetValue(candidate.Plan.TitleId, out var outgoing) && NextSize(pool, candidate) is { } next && !budget.Allows(next))
+            {
+                ended = PoolFill.RunLimitReached;
+            }
+            else
+            {
+                if (outgoing is not null)
+                {
+                    dropped += pool.RemoveTitle(outgoing) > 0 ? 1 : 0;
+                }
+
+                ended = await FillTitleAsync(pool, candidate, budget, now, cancellationToken).ConfigureAwait(false);
+            }
+
             if (ended == PoolFill.Filled)
             {
                 filled++;
@@ -150,11 +213,17 @@ public sealed class DepotRunner
                 _logger.LogInformation("Monthly data is used up, so pool fills wait until the 1st and then pick up where they stopped");
                 break;
             }
+
+            if (ended == PoolFill.RunLimitReached)
+            {
+                _logger.LogInformation("This run filled {Files} files ({Size}), as much as Files per run and Size per run allow, so the next run goes on", budget.Files, FormatUtilities.FormatBytes(budget.Bytes));
+                break;
+            }
         }
 
         if (filled > 0 || dropped > 0)
         {
-            _logger.LogInformation("Filled {Filled} and dropped {Dropped} titles in the pool cache", filled, dropped);
+            _logger.LogInformation("Filled {Filled} and dropped {Dropped} titles in the pool cache, {Files} files ({Size}) in all", filled, dropped, budget.Files, FormatUtilities.FormatBytes(budget.Bytes));
         }
     }
 
@@ -233,8 +302,14 @@ public sealed class DepotRunner
         return depots;
     }
 
-    /// <summary>Fills every file of a title the pool lacks, and says how the title ended.</summary>
-    private async Task<PoolFill> FillTitleAsync(PoolStore pool, PoolCandidate candidate, DateTime now, CancellationToken cancellationToken)
+    /// <summary>The size of the first file of a title the pool lacks, or null when it holds them all.</summary>
+    private long? NextSize(PoolStore pool, PoolCandidate candidate)
+        => _config.Configuration.FindServer(candidate.ServerKey) is { } server
+            ? candidate.Rows.Where(r => !PoolFiller.Holds(pool, server, r)).Select(r => (long?)r.SourceSize).FirstOrDefault()
+            : null;
+
+    /// <summary>Fills every file of a title the pool lacks while the run's budget allows, and says how the title ended.</summary>
+    private async Task<PoolFill> FillTitleAsync(PoolStore pool, PoolCandidate candidate, PoolRunBudget budget, DateTime now, CancellationToken cancellationToken)
     {
         if (_config.Configuration.FindServer(candidate.ServerKey) is not { } server)
         {
@@ -246,6 +321,11 @@ public sealed class DepotRunner
         PoolFill? cut = null;
         foreach (var row in candidate.Rows)
         {
+            if (!PoolFiller.Holds(pool, server, row) && !budget.Allows(row.SourceSize))
+            {
+                return PoolFill.RunLimitReached;
+            }
+
             var ended = await _filler.FillAsync(pool, server, row, (candidate.Plan.TitleId, score, reason), cancellationToken).ConfigureAwait(false);
             if (ended is PoolFill.DataReached or PoolFill.NoRoom)
             {
@@ -254,6 +334,7 @@ public sealed class DepotRunner
 
             if (ended == PoolFill.Filled)
             {
+                budget.Count(row.SourceSize);
                 filled = true;
             }
             else if (ended != PoolFill.Held)

@@ -220,7 +220,9 @@ export function createSyncTableModule(view, shared) {
 * Catch a specific exception, or filter with `when`. Rethrow `OperationCanceledException` when the token was cancelled.
 * Read the clock once in a method and reuse the value. Two reads can straddle a second and disagree.
 * Take a `TimeProvider` wherever time decides an outcome, so a test can move it.
-* Register services with `[PluginService]`.
+* Register services with `[PluginService]`. A hosted service also needs `AddHostedService(sp => sp.GetRequiredService<T>())` in `PluginServiceRegistrator`, or it is built and never started. `PluginServiceRegistratorTests` fails when one is missing.
+* A hosted service that tells another server something at start must try again until that server hears, since the other server may still be starting.
+* Save a change another server asks for, such as a manager's, with `IPluginConfigurationManager.ReplaceConfiguration` on a copy, so it runs the same checks and clean up as a save from the settings page.
 * Save the settings only through `IPluginConfigurationManager` or `Plugin.UpdateConfiguration`, which write through `SettingsFile`. A file that does not read makes Jellyfin start the plugin from defaults and lose every connection, so never write it another way, and keep every string in it to characters XML can hold.
 * Never take a source item id to mean the same bytes. A file replaced in place keeps its id, so anything kept by that id, such as a cached file, is dropped when the source announces a change.
 
@@ -244,6 +246,8 @@ export function createSyncTableModule(view, shared) {
 * Check a Server URL with `ConfigurationUtilities.ValidateServerUrlForSsrfAsync`, which refuses plain HTTP to a public address.
 * Compare a secret a caller presents with `SecretCompare.FixedTimeEquals`, never `==`.
 * Write a key or secret file with `AtomicFile` and `ownerOnly: true`, so it is never readable by others, even for a moment.
+* Let only the connection named under **Manager** use a manage route, checked with `ConnectionBook.IsManager` on the signed caller. Never let a manager's edit turn off or lock out its own connection.
+* Give a source no control over a viewer on another server. A link session on the source takes no commands, and only the linking server controls its own viewers.
 * Put `[AllowAnonymous]` and `[ZooidSigned]` on every route another server calls, and read the caller only with `ZooidSignedFilter.ConnectionOf` or `ZooidCaller`, never from a field in the request. Mark a route that streams file bytes with `ZooidStreamAttribute`. Add `RequireCompatibleProtocolAttribute` to every peer route but `Capabilities`. Guard every operator route with `[Authorize(Policy = "RequiresElevation")]`.
 * Answer a connection only from the libraries offered to it, as its Plays as user sees them, with `CatalogService.IsOffered` and `CatalogService.TryViewer` or `ZooidCaller.ReadRule`, before returning or streaming anything. A Plays as user that is set but deleted allows nothing. Never treat a missing user as no user.
 * Name nothing from a library the caller is not offered, even an item that is gone. Keep the path of what leaves the library, and filter by the offered folders, as `PeerController.Changes` does.

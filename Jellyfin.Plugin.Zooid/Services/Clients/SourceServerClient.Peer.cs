@@ -277,23 +277,6 @@ public partial class SourceServerClient
     }
 
     /// <summary>
-    /// Passes a remote control command to the peer for a viewer of a link there, and throws when the peer refuses.
-    /// </summary>
-    /// <param name="request">The command and the viewer it is for.</param>
-    /// <param name="cancellationToken">Cancels the request.</param>
-    /// <returns>A task that ends when the peer has answered.</returns>
-    public async Task SendLinkControlAsync(PeerControlRequest request, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-
-        var (status, _, body) = await PeerRequestAsync<object>(HttpMethod.Post, "/Zooid/Peer/Control", request, cancellationToken).ConfigureAwait(false);
-        if (status is < 200 or >= 300)
-        {
-            throw new ReasonHttpException(TranslationKeys.PeerAnsweredTo, (System.Net.HttpStatusCode)status, status, "control", ReasonText.FromBody(body));
-        }
-    }
-
-    /// <summary>
     /// Asks the peer about files this server holds links to.
     /// Throws with the peer's reason when it refuses, such as when Allow linking is off for this server there.
     /// </summary>

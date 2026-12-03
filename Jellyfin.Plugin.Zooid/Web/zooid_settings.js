@@ -35,14 +35,16 @@ export function poolShareOf(text) {
 // Reads the pool cache's fields into the settings they save, each held to its range.
 //
 // Inputs
-// fields [object]: The text of share, holders, speed, and data.
+// fields [object]: The text of share, holders, files, size, speed, and data.
 //
 // Output
-// [object]: PoolSharePercent, HoldersPerTitle, PoolFillSpeedMbps, and MonthlyDataGb.
+// [object]: PoolSharePercent, HoldersPerTitle, PoolFilesPerRun, PoolGbPerRun, PoolFillSpeedMbps, and MonthlyDataGb.
 export function poolSettingsOf(fields) {
     return {
         PoolSharePercent: poolShareOf(fields.share),
         HoldersPerTitle: wholeIn(fields.holders, 1, 5, 2),
+        PoolFilesPerRun: wholeIn(fields.files, 0, 100000, 25),
+        PoolGbPerRun: wholeIn(fields.size, 0, 1000000, 100),
         PoolFillSpeedMbps: wholeIn(fields.speed, 0, 100000, 0),
         MonthlyDataGb: wholeIn(fields.data, 0, 1000000, 0)
     };
@@ -122,6 +124,8 @@ export default function (view) {
         setValue('selLinkCacheRemovalOrder', config.LinkCacheRemovalOrder || 'LastPlayed');
         setValue('txtPoolSharePercent', config.PoolSharePercent || 0);
         setValue('txtHoldersPerTitle', config.HoldersPerTitle || 2);
+        setValue('txtPoolFilesPerRun', config.PoolFilesPerRun ?? 25);
+        setValue('txtPoolGbPerRun', config.PoolGbPerRun ?? 100);
         setValue('txtPoolFillSpeedMbps', config.PoolFillSpeedMbps || 0);
         setValue('txtMonthlyDataGb', config.MonthlyDataGb || 0);
         loadLinkCacheStatus();
@@ -294,6 +298,8 @@ export default function (view) {
             Object.assign(config, poolSettingsOf({
                 share: getValue('txtPoolSharePercent'),
                 holders: getValue('txtHoldersPerTitle'),
+                files: getValue('txtPoolFilesPerRun'),
+                size: getValue('txtPoolGbPerRun'),
                 speed: getValue('txtPoolFillSpeedMbps'),
                 data: getValue('txtMonthlyDataGb')
             }));

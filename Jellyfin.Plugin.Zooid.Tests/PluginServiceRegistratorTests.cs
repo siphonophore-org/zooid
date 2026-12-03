@@ -65,19 +65,20 @@ public sealed class PluginServiceRegistratorTests
     }
 
     /// <summary>
-    /// Twelve background services are registered, each the one singleton instance the controllers and the publisher use.
-    /// True: a worker the pages talk to is the same object Jellyfin started.
-    /// False: a second copy would run beside it, each with its own queue and timers.
+    /// Every background service in the plugin is started, each the one singleton instance the controllers and the publisher use.
+    /// True: a worker the pages talk to is the same object Jellyfin started, and none is left unstarted.
+    /// False: a second copy would run beside it, or a service such as the manager notice would never run.
     /// </summary>
     [Fact]
     public void RegisterServices_BackgroundServices_ShareTheirSingletons()
     {
         var services = Registered();
         var hosted = services.Where(d => d.ServiceType == typeof(IHostedService)).ToList();
+        var workers = typeof(Plugin).Assembly.GetTypes().Where(t => typeof(IHostedService).IsAssignableFrom(t) && !t.IsAbstract && t.IsPublic && t.Namespace?.StartsWith("Jellyfin.Plugin.Zooid", StringComparison.Ordinal) == true).Select(t => t.Name).ToList();
 
-        Assert.Equal(12, hosted.Count);
+        Assert.Equal(workers.Count, hosted.Count);
+        Assert.Contains("ManagerNotifier", workers);
         Assert.All(hosted, d => Assert.NotNull(d.ImplementationFactory));
-        var workers = new[] { "HandDeletionObserver", "InboundHintWorker", "LinkCacheFiller", "LinkPlaybackReporter", "LinkProbe", "LinkSessionSweeper", "LocalChangeObserver", "MovedUserDataObserver", "OutboundHintWorker", "OutgoingJoinRetrier", "PieceHasher", "QueueMaintenanceService" };
         Assert.All(workers, name => Assert.Contains(services, d => d.ServiceType.Name == name && d.Lifetime == ServiceLifetime.Singleton));
     }
 

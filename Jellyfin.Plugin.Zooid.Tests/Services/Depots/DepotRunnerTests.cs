@@ -120,6 +120,78 @@ public sealed class DepotRunnerTests : IDisposable
     }
 
     /// <summary>
+    /// A run downloads at most Files per run files, and 0 is no limit.
+    /// True: each Fill pool cache run adds a bounded amount, and the next run goes on.
+    /// False: one run could download the whole pool at once.
+    /// </summary>
+    /// <param name="perRun">Files per run.</param>
+    /// <param name="downloads">How many files the run downloads.</param>
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(0, 2)]
+    public async Task RunAsync_FilesPerRun_StopsTheRun(int perRun, int downloads)
+    {
+        _harness.Config.Configuration.PoolFilesPerRun = perRun;
+        _harness.AddContent("22222222222222222222222222222222", change: row =>
+        {
+            row.StorageMode = StorageMode.Link;
+            row.SourcePath = "/src/Other/Other.mkv";
+            row.SourceSize = _handler.Data.Length;
+            row.LocalPath = "/local/Other/Other.strm";
+        });
+
+        await Runner().RunAsync(new TaskProgress(), CancellationToken.None);
+
+        Assert.Equal(downloads, _handler.Requests.Count(r => r.Path.StartsWith(Jellyfin.Plugin.Zooid.Services.Clients.SourceServerClient.PiecesPath, StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// Reading holdings asks every connection what it holds and fills nothing, even on a holder.
+    /// True: Sync content keeps every server's holdings fresh while fills wait for Fill pool cache.
+    /// False: Sync content would fill the pool too, past Files per run and Size per run.
+    /// </summary>
+    [Fact]
+    public async Task RefreshHoldingsAsync_ReadsAndFillsNothing()
+    {
+        await Runner().RefreshHoldingsAsync(CancellationToken.None);
+
+        Assert.Contains(_handler.Requests, r => r.Path == Jellyfin.Plugin.Zooid.Services.Clients.SourceServerClient.HoldingsPath);
+        Assert.DoesNotContain(_handler.Requests, r => r.Path.StartsWith("/Zooid/Content/File/", StringComparison.Ordinal));
+        Assert.Empty(_harness.Config.Configuration.PoolMarker);
+    }
+
+    /// <summary>
+    /// Reading holdings while a fill holds the pool reads nothing and returns at once.
+    /// True: Sync content never waits hours behind a Fill pool cache run.
+    /// False: Sync content would sit at its holdings step until the fill ended.
+    /// </summary>
+    [Fact]
+    public async Task RefreshHoldingsAsync_DuringAFill_SkipsAtOnce()
+    {
+        using var gate = new ManualResetEventSlim(false);
+        using var entered = new ManualResetEventSlim(false);
+        using var blocking = new StubHandler(_ =>
+        {
+            entered.Set();
+            gate.Wait(TimeSpan.FromSeconds(30));
+            return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
+        });
+        var clients = new LinkStubClientFactory(blocking);
+        var holdings = new HoldingsBook(_harness.Config, clients, new VouchCollector(_harness.Config, clients, _harness.Identity, TimeProvider.System, NullLogger<VouchCollector>.Instance), NullLogger<HoldingsBook>.Instance);
+        var allowance = new PoolAllowance(Path.Combine(_harness.TempDir, PoolAllowance.FileName), _harness.Config, _time, NullLogger<PoolAllowance>.Instance);
+        var filler = new PoolFiller(_harness.Config, clients, _cache, allowance, new LinkSessions(), _time, NullLogger<PoolFiller>.Instance, (_, _) => Task.CompletedTask);
+        using var runner = new DepotRunner(_harness.Config, _harness.Content, clients, _cache, holdings, filler, _harness.Identity, _time, NullLogger<DepotRunner>.Instance);
+        var fill = Task.Run(() => runner.RunAsync(new TaskProgress(), CancellationToken.None));
+        Assert.True(entered.Wait(TimeSpan.FromSeconds(30)));
+
+        var read = await runner.RefreshHoldingsAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+        gate.Set();
+        await fill.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.False(read);
+    }
+
+    /// <summary>
     /// A server with no pool share still reads every connection's holdings, and keeps no pool.
     /// True: a linking server knows its holders for stand-ins without holding anything itself.
     /// False: holders would never stand in, or a server would fill a pool nobody gave it.
