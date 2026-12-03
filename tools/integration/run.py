@@ -3850,6 +3850,63 @@ def scenario_content_split_mapping(creds, apis):
         configure_local(creds, local, ["source-a", "source-b"], FullScanIntervalHours=24)
 
 
+def scenario_content_books(creds, apis):
+    """A Books library syncs: an audiobook and an ebook on source-b are copied into a Books library here, and Jellyfin lists them as an audiobook and a book."""
+    local, b = apis["local"], apis["source-b"]
+    tag = uuid.uuid4().hex[:6]
+    author, audio_title, ebook_title = f"Author {tag}", f"Listening {tag} (2024)", f"Reading {tag} (2024)"
+    source_root = os.path.join(STATE, "media", "source-b", "BooksSrc")
+    here_root = os.path.join(STATE, "media", "local", "BooksHere")
+
+    def listed(api, kinds):
+        """Returns the items of the given kinds a server lists for the tag."""
+        return [i for i in api.get(f"/Items?IncludeItemTypes={kinds}&Recursive=true&Fields=Path")["Items"] if tag in (i.get("Path") or "")]
+
+    try:
+        for api in (local, b):
+            wait_scans_idle(api)
+        audio_folder = os.path.join(source_root, author, audio_title)
+        ffmpeg(audio_folder, "-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-c:a", "aac", "-f", "mp4", f"/out/{audio_title}.m4b")
+        ebook_folder = os.path.join(source_root, author, ebook_title)
+        os.makedirs(ebook_folder, exist_ok=True)
+        import zipfile
+        with zipfile.ZipFile(os.path.join(ebook_folder, f"{ebook_title}.epub"), "w") as book:
+            book.writestr(zipfile.ZipInfo("mimetype"), "application/epub+zip")
+            book.writestr("META-INF/container.xml", '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles/></container>')
+        os.makedirs(here_root, exist_ok=True)
+        source_library = add_library(b, "BooksSrc", "books", ["/media/BooksSrc"])
+        local_library = add_library(local, "BooksHere", "books", ["/media/BooksHere"])
+        offer(creds, b, "local", source_library)
+        b.post("/Library/Refresh", None, expect=204)
+        wait_until(lambda: len(listed(b, "AudioBook")) == 1 and len(listed(b, "Book")) == 1, 150, "source-b lists the audiobook and the ebook")
+        configure_local(creds, local, ["source-b"], FullScanIntervalHours=0)
+        config = plugin_config(local)
+        entry_of(config, creds, "source-b")["LibraryMappings"] = [{
+            "SourceLibraryId": source_library, "SourceLibraryName": "BooksSrc", "SourceRootPath": "/media/BooksSrc",
+            "LocalLibraryId": local_library, "LocalLibraryName": "BooksHere", "LocalRootPath": "/media/BooksHere",
+            "IsEnabled": True, "FilterMode": "AllowAll", "FilteredItems": []}]
+        save_plugin_config(local, config)
+        run_task(local, "ZooidContent", timeout=600)
+
+        copied_audio = os.path.join(here_root, author, audio_title, f"{audio_title}.m4b")
+        copied_ebook = os.path.join(here_root, author, ebook_title, f"{ebook_title}.epub")
+        expect(os.path.exists(copied_audio) and os.path.getsize(copied_audio) == os.path.getsize(os.path.join(audio_folder, f"{audio_title}.m4b")),
+               "the audiobook is copied whole into the Books library here")
+        expect(os.path.exists(copied_ebook) and os.path.getsize(copied_ebook) == os.path.getsize(os.path.join(ebook_folder, f"{ebook_title}.epub")),
+               "the ebook is copied whole into the Books library here")
+        rows = [r for r in all_rows(local) if tag in (r.get("SourcePath") or "")]
+        expect(len(rows) == 2 and all(r.get("Status") == "Synced" for r in rows), f"both books show as synced ({[(r.get('SourcePath'), r.get('Status')) for r in rows]})")
+        local.post("/Library/Refresh", None, expect=204)
+        wait_until(lambda: len(listed(local, "AudioBook")) == 1 and len(listed(local, "Book")) == 1, 150, "Jellyfin here lists the copies as an audiobook and a book")
+    finally:
+        shutil.rmtree(source_root, ignore_errors=True)
+        shutil.rmtree(here_root, ignore_errors=True)
+        remove_library(b, "BooksSrc")
+        remove_library(local, "BooksHere")
+        reset_connections(creds, b, "source-b")
+        configure_local(creds, local, ["source-a", "source-b"], FullScanIntervalHours=24)
+
+
 def scenario_content_source_folders(creds, apis):
     """A mapping copies the films of every folder of a library on the source into one folder here, leaves a folder picked out alone, and takes a folder the source adds later."""
     local, b = apis["local"], apis["source-b"]
@@ -4066,6 +4123,7 @@ SCENARIOS = [
     ("pool: a ring of equals carries a missed change by scan", scenario_pool_ring_missed),
     ("pool: by rank, only the highest ranked server is heard", scenario_pool_rank),
     ("depot: a pool cache fills and serves a linking server", scenario_depot),
+    ("content: a Books library syncs audiobooks and ebooks", scenario_content_books),
     ("reverse proxy: signed calls, links, and copies through nginx", scenario_reverse_proxy),
     ("address lock: an address, a range, and a host name", scenario_address_lock),
 ]

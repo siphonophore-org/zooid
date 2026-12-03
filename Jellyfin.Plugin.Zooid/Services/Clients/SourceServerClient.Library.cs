@@ -20,8 +20,8 @@ namespace Jellyfin.Plugin.Zooid.Services.Clients;
 /// </summary>
 public partial class SourceServerClient
 {
-    /// <summary>The kinds of item that are media files.</summary>
-    private static readonly BaseItemKind[] MediaKinds = { BaseItemKind.Movie, BaseItemKind.Episode, BaseItemKind.Audio, BaseItemKind.Video };
+    /// <summary>The kinds of item that are files Content sync copies, books and audiobooks included.</summary>
+    public static readonly BaseItemKind[] MediaKinds = { BaseItemKind.Movie, BaseItemKind.Episode, BaseItemKind.Audio, BaseItemKind.Video, BaseItemKind.AudioBook, BaseItemKind.Book };
 
     /// <summary>The fields a listing of media files reads.</summary>
     private static readonly ItemFields[] LeafFields = { ItemFields.Path, ItemFields.DateCreated, ItemFields.MediaSources };
@@ -61,7 +61,9 @@ public partial class SourceServerClient
             BaseItemDto_Type.Movie,
             BaseItemDto_Type.Episode,
             BaseItemDto_Type.Audio,
-            BaseItemDto_Type.Video
+            BaseItemDto_Type.Video,
+            BaseItemDto_Type.AudioBook,
+            BaseItemDto_Type.Book
         };
 
         var result = new List<BaseItemDto>();
@@ -326,8 +328,8 @@ public partial class SourceServerClient
 
             // Search only works recursively, so it is limited to top level types.
             var kinds = searching
-                ? new[] { BaseItemKind.Movie, BaseItemKind.Series, BaseItemKind.BoxSet, BaseItemKind.MusicAlbum, BaseItemKind.MusicArtist }
-                : new[] { BaseItemKind.Movie, BaseItemKind.Series, BaseItemKind.BoxSet, BaseItemKind.MusicAlbum, BaseItemKind.MusicArtist, BaseItemKind.Audio, BaseItemKind.Video };
+                ? new[] { BaseItemKind.Movie, BaseItemKind.Series, BaseItemKind.BoxSet, BaseItemKind.MusicAlbum, BaseItemKind.MusicArtist, BaseItemKind.AudioBook, BaseItemKind.Book }
+                : new[] { BaseItemKind.Movie, BaseItemKind.Series, BaseItemKind.BoxSet, BaseItemKind.MusicAlbum, BaseItemKind.MusicArtist, BaseItemKind.Audio, BaseItemKind.Video, BaseItemKind.AudioBook, BaseItemKind.Book, BaseItemKind.Folder };
             var query = Query(kinds, new[] { ItemFields.Path, ItemFields.Overview, ItemFields.DateCreated }, new[] { ItemSortBy.SortName });
             query.ParentId = libraryId;
             query.StartIndex = startIndex;

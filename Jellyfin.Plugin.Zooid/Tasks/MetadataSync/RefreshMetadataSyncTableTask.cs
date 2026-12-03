@@ -252,7 +252,7 @@ public class RefreshMetadataSyncTableTask
         var includeFolderItems = config.MetadataSyncFolderItems;
         var fields = BuildRequestedFields(config);
 
-        var leafTypes = new[] { BaseItemKind.Movie, BaseItemKind.Episode, BaseItemKind.Audio, BaseItemKind.Video };
+        var leafTypes = SourceServerClient.MediaKinds;
         var folderTypes = new[]
         {
             BaseItemKind.Series,

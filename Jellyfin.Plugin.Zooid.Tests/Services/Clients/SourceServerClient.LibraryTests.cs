@@ -42,6 +42,27 @@ public sealed class SourceServerClientLibraryTests
     }
 
     /// <summary>
+    /// A whitelisted audiobook or book stands for itself, as a film does.
+    /// True: allowing one audiobook or ebook syncs it.
+    /// False: an allowed book would be walked as a folder and sync nothing.
+    /// </summary>
+    /// <param name="type">The item's type.</param>
+    /// <param name="path">Its file.</param>
+    [Theory]
+    [InlineData("AudioBook", "/b/Author/Title.m4b")]
+    [InlineData("Book", "/b/Author/Title.epub")]
+    public async Task GetWhitelistedItemLeavesAsync_Book_ReturnsItself(string type, string path)
+    {
+        var server = new ClientStubServer().OnJson(Items, ClientJson.Page(1, ClientJson.Item(Root, type, path)));
+        using var client = server.Client();
+
+        var leaves = await client.GetWhitelistedItemLeavesAsync(Root);
+
+        Assert.Equal(Root, Assert.Single(leaves).Id);
+        Assert.Single(server.Seen);
+    }
+
+    /// <summary>
     /// A whitelisted folder is walked one level at a time down to its media files.
     /// True: whitelisting a series syncs every episode of every season.
     /// False: a series would sync nothing, since a recursive query by parent returns none.
@@ -145,9 +166,9 @@ public sealed class SourceServerClientLibraryTests
     }
 
     /// <summary>
-    /// One library page asks for the four media kinds recursively, in a stable order, from a time when one is given.
-    /// True: a Content scan pages through a library without skipping on ties.
-    /// False: folders would come back as files, or an incremental scan would list everything.
+    /// One library page asks for the media kinds, books and audiobooks included, recursively, in a stable order, from a time when one is given.
+    /// True: a Content scan pages through a library, a Books library too, without skipping on ties.
+    /// False: folders would come back as files, a Books library would sync nothing, or an incremental scan would list everything.
     /// </summary>
     [Fact]
     public async Task GetLibraryItemsAsync_Page_AsksForMediaInAStableOrder()
@@ -163,7 +184,7 @@ public sealed class SourceServerClientLibraryTests
         Assert.Equal(HttpMethod.Post, server.Seen[0].Method);
         Assert.Equal(Library, query.ParentId);
         Assert.True(query.Recursive);
-        Assert.Equal(new[] { "Movie", "Episode", "Audio", "Video" }, query.IncludeItemTypes);
+        Assert.Equal(new[] { "Movie", "Episode", "Audio", "Video", "AudioBook", "Book" }, query.IncludeItemTypes);
         Assert.Equal(new[] { "DateCreated", "SortName", "IndexNumber" }, query.SortBy);
         Assert.Equal(new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc), query.MinDateLastSaved!.Value.ToUniversalTime());
         Assert.Equal((10, 5), (query.StartIndex, query.Limit));
