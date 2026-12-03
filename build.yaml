@@ -2,7 +2,7 @@
 name: "Zooid"
 guid: "d25d4326-c40f-450a-95d1-377254a318ac"
 imageUrl: "https://raw.githubusercontent.com/siphonophore-org/siphonophore/main/brand/zooid/catalog.svg"
-version: "12.4.4.0"
+version: "12.4.4.1"
 targetAbi: "12.4.0.0"
 framework: "net10.0"
 overview: "Keeps your whole collection of Jellyfin servers in sync with one another."
@@ -22,15 +22,7 @@ artifacts:
 - "Microsoft.IO.RecyclableMemoryStream.dll"
 - "Std.UriTemplate.dll"
 changelog:
-  added:
-  - "Manage, for a server that names this one as its Manager. Its cache settings, its pool cache, and its connections can be changed from this server's Connections page, and its row shows a Managed badge"
-  - "Fill pool cache, a scheduled task that fills the pool cache every day at 6:00, up to Files per run and Size per run (GB)"
-  changed:
-  - "A link's session on the source shows no playback controls. Only the server that holds the link controls its own viewers"
-  - "Sync content reads what each connection's pool cache holds, and Fill pool cache does the filling"
-  - "A title swapped out of a full pool cache stays until its replacement is about to fill"
-  - "A connection's rank shows as a round badge before its name"
+  fixed:
+  - "A Books library synced nothing, since Content sync never listed audiobooks or ebooks. Content sync copies them, Metadata sync scans them, and the Library filter lists them with their folders"
   developer:
-  - "Adds the signed routes GET /zooid/manage, POST /zooid/manage/cache, POST /zooid/manage/connections/{serverid}, GET /zooid/manage/connections/{serverid}/libraries, and POST /zooid/manage/notice, and the administrator routes under /zooid/managed"
-  - "Removes POST /zooid/peer/control"
-  - "Fill pool cache runs as the visible task ZooidPool, and Sync content reads holdings in the hidden step ZooidHoldings"
+  - "The pool tests a Books library with an audiobook and an ebook"
