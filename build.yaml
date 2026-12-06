@@ -24,5 +24,7 @@ artifacts:
 changelog:
   fixed:
   - "A Books library synced nothing, since Content sync never listed audiobooks or ebooks. Content sync copies them, Metadata sync scans them, and the Library filter lists them with their folders"
+  - "A file whose piece list could not be saved stopped this server from making piece lists for every other file until a restart. Each file that fails is skipped and the rest are hashed"
   developer:
+  - "Uses Siphonophore.Stolon 12.4.34, whose pollers pause while the browser tab is hidden"
   - "The pool tests a Books library with an audiobook and an ebook"
