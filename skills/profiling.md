@@ -65,6 +65,8 @@ These causes are common. Check each against the code before you measure anything
 | A request to a source that asks for fields nothing reads | The payload is larger than the work needs |
 | Work repeated for items that have not changed | The Stamp or modified time is never checked |
 | A log string built in a hot loop | The string is built even when the level is off |
+| A Jellyfin event handler that does the work itself | A library scan fires it for every item, so queue the work and return |
+| A library query with no `Limit` or type filter | It reads the whole library on every call |
 
 If the code shows the cause, a Tier 1 test is enough to prove it.
 

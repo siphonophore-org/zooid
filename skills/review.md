@@ -54,6 +54,7 @@ The check to run on your own changes before you call them done.
 * [ ] Inline comments sit only above branches and say why.
 * [ ] No commented out code, TODO, or debug output.
 * [ ] The [security](code.md#security) rules hold.
+* [ ] The [Inside Jellyfin](code.md#inside-jellyfin) rules hold, and a tool that is off costs nothing.
 * [ ] Activity entries and server log lines pass the [logging checklist](logging.md#checklist).
 * [ ] `dotnet build` shows no warnings.
 
