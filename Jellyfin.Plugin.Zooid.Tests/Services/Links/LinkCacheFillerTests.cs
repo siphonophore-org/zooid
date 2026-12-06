@@ -23,6 +23,7 @@ namespace Jellyfin.Plugin.Zooid.Tests.Services.Links;
 /// <summary>
 /// The link cache filler must queue each played link once while the cache is on, and keep the cache to the links that still qualify.
 /// </summary>
+[Collection(RealTimeCollection.Name)]
 public sealed class LinkCacheFillerTests : IDisposable
 {
     private const string LinkA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -301,6 +302,47 @@ public sealed class LinkCacheFillerTests : IDisposable
         Assert.Equal(new[] { "add_PlaybackStart", "add_PlaybackStopped", "remove_PlaybackStart", "remove_PlaybackStopped" }, events);
         Assert.True(_filler.ExecuteTask!.IsCompleted);
         Assert.False(_filler.ExecuteTask.IsFaulted);
+    }
+
+    /// <summary>
+    /// Starting returns while the cache folder is busy, and the cache is tidied after.
+    /// True: a cache folder on a slow or busy disk never holds up Jellyfin's startup.
+    /// False: Jellyfin waits on the cache folder before it can finish starting.
+    /// </summary>
+    [Fact]
+    public async Task StartAsync_CacheBusy_ReturnsAndTidiesAfter()
+    {
+        var config = new PluginConfiguration { LinkCacheSizing = Jellyfin.Plugin.Zooid.Models.ContentSync.Configuration.LinkCacheSizing.All };
+        var root = Path.Combine(_store.Folder, "busy");
+        Directory.CreateDirectory(root);
+        var stray = Path.Combine(root, LinkB + ".part");
+        File.WriteAllText(stray, "cut short");
+        using var inside = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var cache = new LinkCache(new FakeConfigManager(config), root, NullLogger<LinkCache>.Instance, () => new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc))
+        {
+            FreeSpace = _ =>
+            {
+                inside.Set();
+                release.Wait(TimeSpan.FromSeconds(10));
+                return 1L << 40;
+            }
+        };
+        var (sessions, _) = InterfaceStub.Create<ISessionManager>();
+        var (library, _) = InterfaceStub.Create<ILibraryManager>();
+        using var filler = new LinkCacheFiller(cache, _registry, new ServiceCollection().BuildServiceProvider(), new FakeConfigManager(config), new FakeClientFactory(), sessions, library, NullLogger<LinkCacheFiller>.Instance);
+        var busy = Task.Run(() => cache.MakeRoom(0));
+        inside.Wait(TimeSpan.FromSeconds(10));
+
+        var start = Task.Run(() => filler.StartAsync(CancellationToken.None));
+        var returned = await Task.WhenAny(start, Task.Delay(TimeSpan.FromSeconds(2))) == start;
+        release.Set();
+        await busy;
+        await start;
+        await filler.StopAsync(CancellationToken.None);
+
+        Assert.True(returned);
+        Assert.False(File.Exists(stray));
     }
 
     /// <summary>

@@ -650,22 +650,23 @@ export default function (view) {
         });
     }
 
-    // The timer that reads the overview again while the page shows.
-    var refreshTimer = null;
+    // The poller that reads the overview again while the page shows.
+    var refreshPoller = null;
 
     // startRefresh
-    // Reads the cards and the table again every 15 seconds while the page shows, so a join or an introduction that
-    // arrives shows without a reload. A sidecar that is open is left alone.
+    // Reads the cards and the table again every 15 seconds while the page and the browser tab show, so a join or an
+    // introduction that arrives shows without a reload. A sidecar that is open is left alone.
     function startRefresh() {
         stopRefresh();
-        refreshTimer = setInterval(function () { if (!editor) reload().catch(function () { return null; }); }, 15000);
+        refreshPoller = made.page.createPoller(function () { if (!editor) return reload(); }, 15000);
+        refreshPoller.start(false);
     }
 
     // stopRefresh
     // Stops reading the page again.
     function stopRefresh() {
-        if (refreshTimer) clearInterval(refreshTimer);
-        refreshTimer = null;
+        if (refreshPoller) refreshPoller.stop();
+        refreshPoller = null;
     }
 
     // reload

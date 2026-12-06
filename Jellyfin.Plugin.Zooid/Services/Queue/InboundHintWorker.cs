@@ -172,6 +172,21 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
     public Task StartAsync(CancellationToken cancellationToken)
     {
         _stopping = new CancellationTokenSource();
+        var stopping = _stopping.Token;
+        _loop = Task.Run(
+            () =>
+            {
+                ShortenParked();
+                return RunAsync(_wake, content: false, stopping);
+            },
+            CancellationToken.None);
+        _contentLoop = Task.Run(() => RunAsync(_wakeContent, content: true, stopping), CancellationToken.None);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Moves the rows parked past the current window into it, off Jellyfin's startup since it opens the sync database.</summary>
+    private void ShortenParked()
+    {
         try
         {
             var shortened = _inbound.ShortenParked(DateTime.UtcNow, HintProtocol.ParkWindow);
@@ -185,10 +200,6 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
         {
             _logger.LogWarning(ex, "Could not shorten the wait of parked hints");
         }
-
-        _loop = Task.Run(() => RunAsync(_wake, content: false, _stopping.Token), CancellationToken.None);
-        _contentLoop = Task.Run(() => RunAsync(_wakeContent, content: true, _stopping.Token), CancellationToken.None);
-        return Task.CompletedTask;
     }
 
     /// <inheritdoc />

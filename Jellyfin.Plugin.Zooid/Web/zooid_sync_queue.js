@@ -33,11 +33,11 @@ export function destinationOptions(config, t, nameOf) {
 
 // createQueueModule
 // Builds the Change queue view: the counts, the servers' delivery states, and the table of changes. It reads them
-// again every few seconds while it is the view on screen, and the page stops it on viewhide.
+// again every few seconds while it is the view on screen and the browser tab shows, and the page stops it on viewhide.
 //
 // Inputs
-// ctx [object]: The page context from zooid_queue.js: the view, the shared bag, confirmDialog, createPaginatedTable,
-// and createDialogItem.
+// ctx [object]: The page context from zooid_queue.js: the view, the shared bag, the page handle whose poller pauses
+// in a hidden browser tab, confirmDialog, createPaginatedTable, and createDialogItem.
 //
 // Output
 // [object]: A handle with init, load, startAutoRefresh, stopAutoRefresh, render, and the helpers that word a row.
@@ -68,7 +68,7 @@ export function createQueueModule(ctx) {
     }
 
     var QueueModule = {
-        _timer: null,
+        _poller: null,
         // A poll still in flight is not started again, and counts that have not changed are not drawn again.
         _loading: false,
         _signature: null,
@@ -163,11 +163,12 @@ export function createQueueModule(ctx) {
         startAutoRefresh: function () {
             var self = this;
             this.stopAutoRefresh();
-            this._timer = setInterval(function () { self.load(); }, 8000);
+            this._poller = ctx.page.createPoller(function () { return self.load(); }, 8000);
+            this._poller.start(false);
         },
 
         stopAutoRefresh: function () {
-            if (this._timer) { clearInterval(this._timer); this._timer = null; }
+            if (this._poller) { this._poller.stop(); this._poller = null; }
         },
 
         // load

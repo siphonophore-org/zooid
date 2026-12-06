@@ -24,6 +24,7 @@ export default function (view) {
         queue = module.createQueueModule({
             view: view,
             shared: made.shared,
+            page: made.page,
             confirmDialog: zooidModule.confirmDialog,
             createPaginatedTable: zooidModule.createPaginatedTable,
             createDialogItem: zooidModule.createDialogItem

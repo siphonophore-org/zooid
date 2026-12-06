@@ -44,6 +44,8 @@ public sealed class LinkProbe : IHostedService, IDisposable
     private readonly ConcurrentDictionary<Guid, Pending> _pending = new();
     private readonly SemaphoreSlim _shipping = new(2, 2);
     private readonly ConcurrentDictionary<Guid, byte> _inFlight = new();
+    private readonly ConcurrentDictionary<Task, byte> _ships = new();
+    private readonly CancellationTokenSource _stopping = new();
     private Timer? _timer;
     private int _sweeping;
 
@@ -97,11 +99,12 @@ public sealed class LinkProbe : IHostedService, IDisposable
     }
 
     /// <inheritdoc />
-    public Task StopAsync(CancellationToken cancellationToken)
+    public async Task StopAsync(CancellationToken cancellationToken)
     {
         _libraryManager.ItemAdded -= OnItemAdded;
         _timer?.Change(Timeout.Infinite, Timeout.Infinite);
-        return Task.CompletedTask;
+        await _stopping.CancelAsync().ConfigureAwait(false);
+        await Task.WhenAll(_ships.Keys).WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -109,6 +112,7 @@ public sealed class LinkProbe : IHostedService, IDisposable
     {
         _timer?.Dispose();
         _shipping.Dispose();
+        _stopping.Dispose();
     }
 
     /// <summary>Starts watching a newly added item, if it is one of this server's links.</summary>
@@ -176,7 +180,9 @@ public sealed class LinkProbe : IHostedService, IDisposable
                 // The source already holds the media info, so it is asked before probing.
                 if (_mediaInfo is not null && item.Path is { } path && _links.Find(path) is { } link && _inFlight.TryAdd(itemId, 0))
                 {
-                    _ = ShipOrProbeAsync(item, link, pending.LinkId);
+                    var ship = ShipOrProbeAsync(item, link, pending.LinkId, _stopping.Token);
+                    _ships[ship] = 0;
+                    ship.ContinueWith(done => _ships.TryRemove(done, out _), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                 }
                 else
                 {
@@ -196,19 +202,32 @@ public sealed class LinkProbe : IHostedService, IDisposable
 
     /// <summary>
     /// Takes a link's media info from its source, or probes it when the source cannot give it. Only a few
-    /// run at once, since a large sync adds many links and each may take images too.
+    /// run at once, since a large sync adds many links and each may take images too. A stop ends it unprobed.
     /// </summary>
-    private async Task ShipOrProbeAsync(BaseItem item, LinkEntry link, string linkId)
+    private async Task ShipOrProbeAsync(BaseItem item, LinkEntry link, string linkId, CancellationToken cancellationToken)
     {
-        await _shipping.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await _shipping.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        // A stop while it waits leaves the link to be probed when played.
+        catch (OperationCanceledException)
+        {
+            _inFlight.TryRemove(item.Id, out _);
+            return;
+        }
 
         // Any failure to take the media info falls back to the probe.
         try
         {
-            if (await _mediaInfo!.ShipAsync(item, link, CancellationToken.None).ConfigureAwait(false))
+            if (await _mediaInfo!.ShipAsync(item, link, cancellationToken).ConfigureAwait(false))
             {
                 return;
             }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return;
         }
         catch (Exception ex)
         {

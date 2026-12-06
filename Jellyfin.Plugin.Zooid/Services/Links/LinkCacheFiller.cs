@@ -138,16 +138,6 @@ public sealed class LinkCacheFiller : BackgroundService
     /// <inheritdoc />
     public override Task StartAsync(CancellationToken cancellationToken)
     {
-        // A cache that cannot be tidied must not stop the server from starting.
-        try
-        {
-            _cache.Tidy();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Could not tidy the link cache at startup");
-        }
-
         _sessionManager.PlaybackStart += OnStart;
         _sessionManager.PlaybackStopped += OnStopped;
         return base.StartAsync(cancellationToken);
@@ -211,9 +201,25 @@ public sealed class LinkCacheFiller : BackgroundService
         return false;
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Tidies the cache after Jellyfin's startup, since its folder may be on a slow disk, then downloads each queued file.
+    /// </summary>
+    /// <param name="stoppingToken">Stops the downloads when the server stops.</param>
+    /// <returns>A task that ends when the filler stops.</returns>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        await Task.Yield();
+
+        // A cache that cannot be tidied must not stop the filler.
+        try
+        {
+            _cache.Tidy();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not tidy the link cache at startup");
+        }
+
         try
         {
             await foreach (var fill in _queue.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))

@@ -104,10 +104,30 @@ public sealed class LocalChangeObserverTests : IDisposable
         await observer.StopAsync(CancellationToken.None);
     }
 
+    /// <summary>
+    /// An update that is not a media file import gathers without reading the sync database.
+    /// True: the thousands of person and folder updates of a scan cost no database read on Jellyfin's thread.
+    /// False: every update of a scan waits on a read of the stamp of a file it is not.
+    /// </summary>
+    [Fact]
+    public async Task ItemUpdated_NotAMediaImport_ReadsNoStamp()
+    {
+        _harness.Config.Configuration.Servers.Add(QueueSamples.Server());
+        var (_, observer) = _harness.Hints();
+        await observer.StartAsync(CancellationToken.None);
+        _harness.Database.Dispose();
+
+        Raise("ItemUpdated", new Person { Id = Guid.NewGuid(), Name = "Ann Actor" }, ItemUpdateType.MetadataDownload);
+
+        var gathered = Assert.Single(observer.Gathering());
+        Assert.Equal(HintKind.People, gathered.Kind);
+        await observer.StopAsync(CancellationToken.None);
+    }
+
     /// <summary>Raises one of the library's item events through the handler the observer subscribed.</summary>
-    private void Raise(string eventName, BaseItem item)
+    private void Raise(string eventName, BaseItem item, ItemUpdateType reason = ItemUpdateType.None)
     {
         var handler = (EventHandler<ItemChangeEventArgs>)_harness.LibraryStub.Calls.Last(c => c.Name == "add_" + eventName).Args[0]!;
-        handler(null, new ItemChangeEventArgs { Item = item });
+        handler(null, new ItemChangeEventArgs { Item = item, UpdateReason = reason });
     }
 }

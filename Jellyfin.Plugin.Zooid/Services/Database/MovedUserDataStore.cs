@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Threading;
 using Jellyfin.Plugin.Zooid.Services.Queue;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -14,6 +15,13 @@ namespace Jellyfin.Plugin.Zooid.Services.Database;
 [PluginService(ServiceLifetime.Singleton)]
 public sealed class MovedUserDataStore : QueueStoreBase
 {
+    private const int Unknown = -1;
+    private const int None = 0;
+    private const int Some = 1;
+
+    /// <summary>Whether any state waits, unknown until the table is first read, so a scan's added items mostly never reach the database.</summary>
+    private int _waiting = Unknown;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="MovedUserDataStore"/> class.
     /// </summary>
@@ -45,17 +53,23 @@ public sealed class MovedUserDataStore : QueueStoreBase
             SqlValues.Add(cmd, "@last", data.LastPlayed is { } last ? SqlValues.FormatTime(last) : null);
             SqlValues.Add(cmd, "@fav", data.Favorite ? 1 : 0);
             cmd.ExecuteNonQuery();
+            Volatile.Write(ref _waiting, Some);
         });
     }
 
     /// <summary>
-    /// Takes the states waiting for a file, removing them.
+    /// Takes the states waiting for a file, removing them. With nothing waiting it returns at once, without the write lock.
     /// </summary>
     /// <param name="localPath">The file's path.</param>
     /// <returns>The states, one per user.</returns>
     public IReadOnlyList<MovedUserData> Take(string localPath)
     {
         ArgumentNullException.ThrowIfNull(localPath);
+        if (Volatile.Read(ref _waiting) == None)
+        {
+            return Array.Empty<MovedUserData>();
+        }
+
         return Write(conn =>
         {
             var found = new List<MovedUserData>();
@@ -74,6 +88,10 @@ public sealed class MovedUserDataStore : QueueStoreBase
             delete.CommandText = "DELETE FROM MovedUserData WHERE LocalPath = @p";
             SqlValues.Add(delete, "@p", localPath);
             delete.ExecuteNonQuery();
+
+            using var left = conn.CreateCommand();
+            left.CommandText = "SELECT EXISTS (SELECT 1 FROM MovedUserData)";
+            Volatile.Write(ref _waiting, Convert.ToInt64(left.ExecuteScalar(), CultureInfo.InvariantCulture) != 0 ? Some : None);
             return (IReadOnlyList<MovedUserData>)found;
         });
     }

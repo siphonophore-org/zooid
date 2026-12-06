@@ -47,6 +47,7 @@ async function build() {
     ['btnQueueRefresh', 'btnQueueRun', 'btnQueueRetryFailed', 'btnQueueDismissFailed', 'btnQueueUnmatchedDismiss'].forEach(function (id) {
         env.view.appendChild(env.page.dom.el('button', { id: id }));
     });
+    env.ctx.page = { createPoller: function (fn, ms, opts) { return env.shared.createPoller(fn, ms, opts); } };
     mod = await loadScript('zooid_sync_queue.js');
     queue = mod.createQueueModule(env.ctx);
 }
@@ -299,9 +300,33 @@ test('startAutoRefresh and stopAutoRefresh start and stop the timer', function (
     queue.startAutoRefresh();
     assert.equal(started, 1);
     queue.stopAutoRefresh();
-    assert.equal(queue._timer, null);
+    assert.equal(queue._poller, null);
     assert.equal(cleared, 1);
     queue.stopAutoRefresh();
     globalThis.setInterval = function () { return 1; };
     globalThis.clearInterval = function () {};
+});
+
+test('the queue reads nothing while the browser tab is hidden, and reads again once it shows', async function () {
+    var ticks = [];
+    globalThis.setInterval = function (fn, ms) { ticks.push({ fn: fn, ms: ms }); return 9; };
+    var reads = function () { return env.page.requests.filter(function (r) { return r.url === 'Zooid/Hints'; }).length; };
+    try {
+        queue.startAutoRefresh();
+        var tick = ticks.filter(function (t) { return t.ms === 8000; }).pop();
+        var before = reads();
+        globalThis.document.hidden = true;
+        tick.fn();
+        await flush();
+        var hidden = reads();
+        globalThis.document.hidden = false;
+        tick.fn();
+        await flush();
+        assert.equal(hidden, before);
+        assert.equal(reads(), before + 1);
+    } finally {
+        queue.stopAutoRefresh();
+        globalThis.document.hidden = false;
+        globalThis.setInterval = function () { return 1; };
+    }
 });

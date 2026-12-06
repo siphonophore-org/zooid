@@ -249,7 +249,7 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
     public static bool IsRewrite(BaseItem item, ItemUpdateType reason, ObjectVersion? stamp, DateTime utcNow)
     {
         ArgumentNullException.ThrowIfNull(item);
-        if ((reason & ItemUpdateType.MetadataImport) == 0 || !IsMediaFile(item))
+        if (!IsMediaImport(item, reason))
         {
             return false;
         }
@@ -264,6 +264,10 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
             ? fileTime > UtcTime.AsUtc(stamp.Timestamp)
             : utcNow - fileTime <= HintProtocol.UnstampedRewriteWindow;
     }
+
+    /// <summary>Says whether an update is a file import of a media file, the only kind that can be a rewrite.</summary>
+    private static bool IsMediaImport(BaseItem item, ItemUpdateType reason)
+        => (reason & ItemUpdateType.MetadataImport) != 0 && IsMediaFile(item);
 
     /// <summary>Says whether an item is a media file a peer can copy, which leaves out folders, virtual items, and any .strm.</summary>
     private static bool IsMediaFile(BaseItem item)
@@ -306,8 +310,9 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
                 return;
             }
 
-            // A file rewritten in place keeps its id, so only its new file time tells it changed.
-            if (!WrittenFiles.WasWritten(e.Item.Path)
+            // A rewrite keeps its id, so only an import's new file time tells it changed.
+            if (IsMediaImport(e.Item, e.UpdateReason)
+                && !WrittenFiles.WasWritten(e.Item.Path)
                 && !ProviderFills.WasFilled(e.Item.Path, null, DateTime.UtcNow)
                 && IsRewrite(e.Item, e.UpdateReason, _versions.Get(HintKind.Content, HintProtocol.MetadataKey(e.Item.Id)), DateTime.UtcNow))
             {

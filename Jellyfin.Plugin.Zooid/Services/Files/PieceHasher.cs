@@ -95,9 +95,10 @@ public sealed class PieceHasher : BackgroundService
             {
                 await HashNowAsync(path, stoppingToken).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            // One file that fails must not end the hashing of every other file.
+            catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
-                _logger.LogWarning("Could not hash {Path}: {Reason}", FormatUtilities.SanitizeForLog(path), ex.Message);
+                _logger.LogWarning(ex, "Could not hash {Path}", FormatUtilities.SanitizeForLog(path));
             }
             finally
             {

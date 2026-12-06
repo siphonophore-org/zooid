@@ -50,7 +50,7 @@ A server's `Role` is `Server` or `Depot`. A depot is a server with no users that
 * `AddPluginSecretProtector` builds Stolon's `SecretProtector` from `Plugin.SecretsName`. `IdentityStore` and `ConnectStore` encrypt their files with it.
 * `TimeProvider.System` is the clock, and `AddActivityLogger` writes to the **Activity** page.
 * `LinkPlaybackFilter` is added as an MVC filter on Jellyfin's own routes.
-* Twelve services run in the background as hosted services. They are `LinkProbe`, `LinkPlaybackReporter`, `LinkSessionSweeper`, `LinkCacheFiller`, `OutboundHintWorker`, `InboundHintWorker`, `LocalChangeObserver`, `QueueMaintenanceService`, `PieceHasher`, `HandDeletionObserver`, `MovedUserDataObserver`, and `OutgoingJoinRetrier`.
+* Thirteen services run in the background as hosted services. They are `LinkProbe`, `LinkPlaybackReporter`, `LinkSessionSweeper`, `LinkCacheFiller`, `OutboundHintWorker`, `InboundHintWorker`, `LocalChangeObserver`, `QueueMaintenanceService`, `PieceHasher`, `HandDeletionObserver`, `MovedUserDataObserver`, `OutgoingJoinRetrier`, and `ManagerNotifier`.
 * Two named `HttpClient`s reach other servers. `ZooidSource` may reach private addresses through `ConfigurationUtilities.ConnectPrivateAllowedAsync`, and `ZooidSourcePublic` may not, through `ConfigurationUtilities.ConnectPublicOnlyAsync`.
 * Both clients refuse automatic redirects, wait at most `HintProtocol.ConnectTimeout` to connect and `SourceServerClient.AnswerLimit` for an answer, and carry Stolon's `StolonRetryHandler`, `RedirectRefusingHandler`, and `ZooidSigningHandler`, in that order.
 

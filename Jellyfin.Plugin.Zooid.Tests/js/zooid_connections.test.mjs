@@ -236,6 +236,25 @@ test('the page reads the cards and the table again every 15 seconds while no sid
     }
 });
 
+test('the page reads nothing again while the browser tab is hidden', async function () {
+    var ticks = [];
+    var before = globalThis.setInterval;
+    globalThis.setInterval = function (fn, ms) { ticks.push({ fn: fn, ms: ms }); return 7; };
+    try {
+        var opened = await openPage();
+        var reads = function () { return sent(opened, 'GET', 'Zooid/Connections/Rows').length; };
+        var tick = ticks.filter(function (t) { return t.ms === 15000; }).pop();
+        var first = reads();
+        globalThis.document.hidden = true;
+        tick.fn();
+        await settle(30);
+        assert.equal(reads(), first);
+    } finally {
+        globalThis.document.hidden = false;
+        globalThis.setInterval = before;
+    }
+});
+
 test('a server with no address of its own shows the warning to add one under Settings', async function () {
     var opened = await openPage({ edit: function (c) { c.OwnUrls = []; } });
     assert.equal(opened.view.querySelector('#connectionsNoUrl').classList.contains('stolon-hidden'), false);

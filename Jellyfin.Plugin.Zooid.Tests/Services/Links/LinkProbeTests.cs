@@ -1,13 +1,18 @@
 using System;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.Zooid.Configuration;
+using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Links;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Providers;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -195,5 +200,37 @@ public sealed class LinkProbeTests
 
         Assert.Equal(1, _probe.Waiting);
         Assert.Equal(handler, Assert.Single(_libraryStub.Calls, c => c.Name == "remove_ItemAdded").Args[0]);
+    }
+
+    /// <summary>
+    /// Stopping cancels a media info call in flight, waits for it to end, and queues no probe for it.
+    /// True: a source that never answers cannot keep the plugin writing to the library after Jellyfin stops.
+    /// False: a call outlives the service and saves media info or queues a refresh during shutdown.
+    /// </summary>
+    [Fact]
+    public async Task StopAsync_ShipInFlight_IsCancelledAndNotProbed()
+    {
+        var asked = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new ScriptedHandler(async token =>
+        {
+            asked.TrySetResult(token);
+            await Task.Delay(Timeout.Infinite, token);
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+        var config = new PluginConfiguration();
+        config.Servers.Add(new SourceServer { Key = "a", Name = "Server A", Url = "http://a:8096", Identity = new ConnectionIdentity { Accepted = true }, Mode = ServerMode.Pull });
+        var info = new LinkMediaInfo(new ServiceCollection().BuildServiceProvider(), _library, new FakeConfigManager(config), new LinkStubClientFactory(handler), NullLogger<LinkMediaInfo>.Instance);
+        var (providers, providerStub) = InterfaceStub.Create<IProviderManager>();
+        using var probe = new LinkProbe(_library, providers, null!, _registry, _grants, NullLogger<LinkProbe>.Instance, () => _now, info);
+        await probe.StartAsync(CancellationToken.None);
+        probe.Track(_link);
+        _now += LinkProbe.Settle;
+
+        probe.Sweep();
+        var token = await asked.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await probe.StopAsync(CancellationToken.None);
+
+        Assert.True(token.IsCancellationRequested);
+        Assert.DoesNotContain(providerStub.Calls, c => c.Name == nameof(IProviderManager.QueueRefresh));
     }
 }

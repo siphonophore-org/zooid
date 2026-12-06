@@ -501,6 +501,33 @@ public sealed class InboundHintWorkerTests : IDisposable
     }
 
     /// <summary>
+    /// Starting returns while the sync database is busy, and the parked rows are moved into the window after.
+    /// True: a busy or slow sync database never holds up Jellyfin's startup.
+    /// False: Jellyfin waits on the sync database before it can finish starting.
+    /// </summary>
+    [Fact]
+    public async Task StartAsync_DatabaseBusy_ReturnsAndShortensAfter()
+    {
+        var row = Receive(HintKind.Metadata);
+        _inbound.Park(row, "path:/local/movies/a.mkv", DateTime.UtcNow.AddDays(6), "waiting");
+        using var held = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var probe = new QueueStoreProbe(_db.Provider, NullLogger.Instance);
+        var holder = Task.Run(() => probe.RunWrite(_ => { held.Set(); release.Wait(TimeSpan.FromSeconds(10)); }));
+        held.Wait(TimeSpan.FromSeconds(10));
+
+        var start = Task.Run(() => _worker.StartAsync(CancellationToken.None));
+        var returned = await Task.WhenAny(start, Task.Delay(TimeSpan.FromSeconds(2))) == start;
+        release.Set();
+        await holder;
+        await start;
+        await _worker.StopAsync(CancellationToken.None);
+
+        Assert.True(returned);
+        Assert.True(Assert.Single(_inbound.GetAll()).NextAttempt <= DateTime.UtcNow);
+    }
+
+    /// <summary>
     /// Waking twice, and stopping a worker that never started, do not throw.
     /// True: a burst of arriving hints and an early shutdown are both harmless.
     /// False: a second wake throws into the peer's request.
