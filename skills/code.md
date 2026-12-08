@@ -218,6 +218,7 @@ export function createSyncTableModule(view, shared) {
 * Guard public arguments with `ArgumentNullException.ThrowIfNull`.
 * Log through `ILogger<T>` with static, named templates. Pass untrusted text through `FormatUtilities.SanitizeForLog`.
 * Catch a specific exception, or filter with `when`. Rethrow `OperationCanceledException` when the token was cancelled.
+* Check the token again right after a `SemaphoreSlim.WaitAsync(token)` returns. A wait cancelled just as a place frees can still take that place.
 * Read the clock once in a method and reuse the value. Two reads can straddle a second and disagree.
 * Take a `TimeProvider` wherever time decides an outcome, so a test can move it.
 * Register services with `[PluginService]`. A hosted service also needs `AddHostedService(sp => sp.GetRequiredService<T>())` in `PluginServiceRegistrator`, or it is built and never started. `PluginServiceRegistratorTests` fails when one is missing.
