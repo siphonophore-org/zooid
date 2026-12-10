@@ -163,6 +163,30 @@ public sealed class LinkAccessTests
     }
 
     /// <summary>
+    /// A server allows compatibility mode only after an allowed answer said so, and a refusal leaves its last word.
+    /// True: players with no token stream from a source only while its latest allowed answer permits it.
+    /// False: a source that never allowed it, or turned it off, would still stream to players with no token.
+    /// </summary>
+    [Fact]
+    public async Task AllowsCompatibility_FollowsTheLastAllowedAnswer()
+    {
+        var answer = new LinkStreamCheckResponse { Allowed = true, ItemId = "aaaa", Size = 1000, Compatibility = true };
+        using var handler = new StubHandler(_ => Json(answer));
+        var access = Access(new LinkStubClientFactory(handler), new LinkHealth(), Server("a"));
+        Assert.False(access.AllowsCompatibility("a"));
+
+        await access.ChooseAsync(Link, LocalUser, null, CancellationToken.None);
+        var allowed = access.AllowsCompatibility("A");
+        answer = new LinkStreamCheckResponse { Allowed = false, Compatibility = false };
+        await access.ChooseAsync(Link, LocalUser, null, CancellationToken.None);
+        var afterRefusal = access.AllowsCompatibility("a");
+        answer = new LinkStreamCheckResponse { Allowed = true, ItemId = "aaaa", Size = 1000 };
+        await access.ChooseAsync(Link, LocalUser, null, CancellationToken.None);
+
+        Assert.Equal((true, true, false), (allowed, afterRefusal, access.AllowsCompatibility("a")));
+    }
+
+    /// <summary>
     /// A download is asked for with the download flag, and is allowed only when the source says it checked the download.
     /// True: a source that ignores the flag cannot let a user download.
     /// False: a user barred from downloading on the source could download through a link.

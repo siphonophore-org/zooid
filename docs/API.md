@@ -613,12 +613,14 @@ Answers whether a viewer on the linking server may stream one of this server's f
   "StreamsInUse": 1,
   "StreamLimit": 4,
   "DownloadAllowed": false,
+  "Compatibility": false,
   "ReaderRating": "Medium"
 }
 ```
 
 * `StreamLimit` is `0` when the connection has no limit.
 * `DownloadAllowed` is `true` only when a download was asked for and passed the check.
+* `Compatibility` is `true` when the stream is allowed and the connection's **Compatibility mode** is **Enabled**, so the caller may stream for its clients that send no token.
 * `ReaderRating` is how this server rates the caller, `None`, `Low`, `Medium`, or `High`.
 
 | Status | Meaning |

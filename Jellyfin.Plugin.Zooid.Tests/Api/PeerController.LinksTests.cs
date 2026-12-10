@@ -308,6 +308,27 @@ public sealed class PeerControllerLinksTests : IDisposable
     }
 
     /// <summary>
+    /// An allowed check carries the caller's compatibility mode, and a refusal never allows it.
+    /// True: the linking server streams to players with no token only where this server allowed it.
+    /// False: a linking server would stream to players with no token that this server never allowed, or never could.
+    /// </summary>
+    /// <param name="compatibility">Whether the connection allows compatibility mode.</param>
+    /// <param name="allowLinking">Whether the connection allows linking.</param>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void CheckStream_CarriesCompatibilityModeOnlyWhenAllowed(bool compatibility, bool allowLinking)
+    {
+        (_peer.LinkCompatibility, _peer.AllowLinking) = (compatibility, allowLinking);
+
+        var result = _harness.PeerRoutes().CheckStream(new LinkStreamCheckRequest { ItemId = ItemId.ToString("N"), Probe = true }, Policy(), _harness.Library);
+
+        var body = Assert.IsType<LinkStreamCheckResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal((allowLinking, compatibility && allowLinking), (body.Allowed, body.Compatibility));
+    }
+
+    /// <summary>
     /// A check by path finds the file this server holds at that path, and says so when it holds none.
     /// True: a linking server can find the same film here to fall back to.
     /// False: fallback would never find a file, or would be told one exists when it does not.
