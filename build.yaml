@@ -2,7 +2,7 @@
 name: "Zooid"
 guid: "d25d4326-c40f-450a-95d1-377254a318ac"
 imageUrl: "https://raw.githubusercontent.com/siphonophore-org/siphonophore/main/brand/zooid/catalog.svg"
-version: "12.4.4.2"
+version: "12.4.5.0"
 targetAbi: "12.4.0.0"
 framework: "net10.0"
 overview: "Keeps your whole collection of Jellyfin servers in sync with one another."
@@ -22,10 +22,11 @@ artifacts:
 - "Microsoft.IO.RecyclableMemoryStream.dll"
 - "Std.UriTemplate.dll"
 changelog:
-  fixed:
-  - "A file whose piece list could not be saved stopped this server from making piece lists for every other file until a restart. Each file that fails is skipped and the rest are hashed"
-  - "A library scan opened the sync database for every item it added. Zooid opens it only when moved watch state waits"
-  - "Jellyfin's startup waited while Zooid tidied the link cache and the parked changes. Both run once the server has started"
-  - "A server that stopped while links took their media info from the source waited on those requests. They stop with the server"
+  added:
+  - "Compatibility mode, for links. A player that streams with no token, such as Kodi with JellyCon or some Android players, plays a link as the user whose signed-in play opened its play session. A source allows it per connection under Linking, and the linking server sets Disabled, Cached only, or Enabled under Settings"
+  changed:
+  - "Compatibility mode streams from a source only when both servers run this release. A source on an earlier release counts as not allowing it, and its links play for such players only from the link cache"
   developer:
-  - "Uses Siphonophore.Stolon 12.4.37, whose pollers pause while the browser tab is hidden"
+  - "Uses Siphonophore.Stolon 12.4.38, which reads picked files before it clears the file input"
+  - "The answer to POST /zooid/peer/stream/check carries Compatibility. The protocol is unchanged"
+  - "A pool scenario streams a link with no token under each compatibility mode. The pool runs as the compose project zooidpool"
