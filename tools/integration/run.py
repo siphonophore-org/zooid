@@ -2056,6 +2056,68 @@ def scenario_link_cache(creds, apis):
         film.teardown()
 
 
+def scenario_link_compatibility(creds, apis):
+    """Compatibility mode lets a player that sends no token stream a link by its play session: never while off, from a source that allows it under Enabled, from the link cache once cached, and only from the cache under Cached only."""
+    film = LinkedFilm(creds, apis, seconds=10, size="320x240", local_flags=dict(LinkCacheSizeGb=1, LinkCacheRetentionDays=0)).setup()
+    a, local = film.a, film.local
+    try:
+        data = film.original()
+
+        def press_play():
+            """Asks for playback as the signed in user, as Kodi and Android do first, and returns the play session Jellyfin gave."""
+            status, body = film.play_info()
+            expect(status == 200, f"the signed in user may play the link ({status})")
+            return json.loads(body)["PlaySessionId"]
+
+        def tokenless(play_session):
+            """Streams the link with no Authorization header and no api_key, naming only the play session. Returns the status and body."""
+            path = f"/Videos/{film.item['Id']}/stream?static=true&mediaSourceId={film.source['Id']}&PlaySessionId={play_session}"
+            req = urllib.request.Request(local.base + path, method="GET")
+            try:
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    return resp.status, resp.read()
+            except urllib.error.HTTPError as e:
+                return e.code, e.read()
+
+        session = press_play()
+        status, _ = tokenless(session)
+        expect(status == 403, f"with compatibility mode off, a stream with no token is refused though it names a play session ({status})")
+
+        # Enabled here and allowed by the source: the stream comes from the source for the user who pressed play.
+        film.configure(LinkCompatibility="Enabled")
+        set_entry(a, "local", LinkCompatibility=True)
+        session = press_play()
+        status, body = tokenless(session)
+        expect(status == 200 and body == data, f"with both servers allowing it, a stream with no token plays the source's file byte for byte ({status}, {len(body)} of {len(data)})")
+        status, _ = tokenless(uuid.uuid4().hex)
+        expect(status == 403, f"a play session Jellyfin never gave opens nothing ({status})")
+        expect(local.get("/Zooid/LinkCache").get("Files") == 0, "a stream from the source leaves the link cache empty")
+
+        # The source turns it off: the stream is refused, and the file is queued for the cache.
+        set_entry(a, "local", LinkCompatibility=False)
+        session = press_play()
+        status, body = tokenless(session)
+        expect(status == 403 and b"cached" in body.lower(), f"with the source not allowing it, a stream with no token is refused and told to wait for the cache ({status} {body[:120]!r})")
+        wait_until(lambda: local.get("/Zooid/LinkCache").get("Files") == 1, 90, "the refused stream queues the file for the link cache")
+        status, body = tokenless(session)
+        expect(status == 200 and body == data, f"once cached, the same play session streams the file from the cache ({status})")
+
+        # Cached only: the cached file plays, and with the cache emptied nothing does, though the source allows it.
+        film.configure(LinkCompatibility="CachedOnly")
+        set_entry(a, "local", LinkCompatibility=True)
+        session = press_play()
+        status, body = tokenless(session)
+        expect(status == 200 and body == data, f"under Cached only, a cached link plays for a player with no token ({status})")
+        film.configure(LinkCompatibility="CachedOnly", LinkCacheSizeGb=0)
+        session = press_play()
+        status, _ = tokenless(session)
+        expect(status == 403, f"under Cached only, a link not in the cache is refused even though the source allows it ({status})")
+    finally:
+        set_entry(a, "local", LinkCompatibility=False)
+        film.configure(LinkCompatibility="Disabled", LinkCacheSizeGb=0)
+        film.teardown()
+
+
 def scenario_link_download(creds, apis):
     """The Download button on a link saves the source's file under the copy's name, a user barred from downloading on either server is refused, a cached link downloads from the cache under local's rules alone, Jellyfin's file route still refuses a link, and the link's media source shows the file's size."""
     film = LinkedFilm(creds, apis, seconds=10, size="320x240", local_flags=dict(LinkCacheSizeGb=1, LinkCacheRetentionDays=0)).setup()
@@ -4091,6 +4153,7 @@ SCENARIOS = [
     ("links: seeking reads exactly the bytes asked for", scenario_link_ranges),
     ("links: media info, images, per user direct play, and the link check", scenario_link_care),
     ("links: a played link is cached and plays from the cache", scenario_link_cache),
+    ("links: compatibility mode streams to a player that sends no token", scenario_link_compatibility),
     ("links: the Download button saves the file a link stands in for", scenario_link_download),
     ("links: cache rules and the stream limit", scenario_link_cache_rules),
     ("links: the speed limit of a connection", scenario_link_speed),
