@@ -246,6 +246,16 @@
                                         <div class="fieldDescription checkboxFieldDescription" data-str="HelpStreamLinksDirectPlay">Streams each user's direct play from the source. Turn off if a player cannot direct play links.</div>
                                     </div>
 
+                                    <div class="selectContainer">
+                                        <label for="selLinkCompatibility" data-str="LabelCompatibilityMode">Compatibility mode</label>
+                                        <select is="emby-select" id="selLinkCompatibility">
+                                            <option value="Disabled" data-str="Disabled">Disabled</option>
+                                            <option value="CachedOnly" data-str="OptionCachedOnly">Cached only</option>
+                                            <option value="Enabled" data-str="OptionEnabled">Enabled</option>
+                                        </select>
+                                        <div class="fieldDescription" data-str="HelpLinkCompatibility">Plays links for clients that send no token, such as Kodi and Android. Cached only plays a link once it is in the link cache. Enabled also streams from a source that allows it.</div>
+                                    </div>
+
                                     <div class="zooid-form-table">
                                         <div class="zooid-form-row zooid-form-head"><span data-str="HeaderLinkStreams">Link streams</span><span data-str="ColumnAtOnce">At once</span></div>
                                         <div class="zooid-form-row"><span class="zooid-form-label"><span data-str="LabelAllServers">All servers</span><span class="zooid-form-hint" data-str="HintLinksServerStreams">Links this server streams at once, in all</span></span><span class="zooid-form-cell"><input is="emby-input" type="number" id="txtLinkMaxStreamsTotal" min="0" max="1000" class="zooid-form-input" /></span></div>

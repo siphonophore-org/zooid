@@ -219,6 +219,7 @@ public partial class PeerController
             StreamsInUse = sessions?.CountForPeer(peer.Key) ?? 0,
             StreamLimit = Math.Max(0, peer.LinkMaxStreams),
             DownloadAllowed = request.Download,
+            Compatibility = peer.LinkCompatibility,
             ReaderRating = peer.ReaderRating
         });
     }

@@ -62,6 +62,11 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool StreamLinksDirectly { get; set; } = true;
 
     /// <summary>
+    /// Gets or sets whether links play for clients that send no token, matched to a signed-in play by its play session.
+    /// </summary>
+    public LinkCompatibilityMode LinkCompatibility { get; set; } = LinkCompatibilityMode.Disabled;
+
+    /// <summary>
     /// The most links this server streams from other servers at once, across all of them, or 0 for no
     /// limit. A link that plays from the link cache streams from nobody and is not counted.
     /// </summary>

@@ -6,6 +6,7 @@ using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Configuration;
+using Jellyfin.Plugin.Zooid.Models.ContentSync.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Links;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
@@ -198,6 +199,62 @@ public sealed class LinkPlaybackFilterTests
     }
 
     /// <summary>
+    /// A stream with no token that names the play session of a signed-in play reads as that user, from the link cache
+    /// under Cached only, and also from a source that allows it under Enabled.
+    /// True: Kodi and Android play links once compatibility mode allows it on both servers, and a cached file always plays.
+    /// False: a player with no token would play a link neither server allowed, or be refused one both allowed.
+    /// </summary>
+    /// <param name="mode">This server's compatibility mode.</param>
+    /// <param name="sourceAllows">Whether the source allows compatibility mode for this server.</param>
+    /// <param name="cached">Whether the link's file is in the link cache.</param>
+    /// <param name="passes">Whether the stream goes through.</param>
+    [Theory]
+    [InlineData(LinkCompatibilityMode.Disabled, true, true, false)]
+    [InlineData(LinkCompatibilityMode.CachedOnly, true, false, false)]
+    [InlineData(LinkCompatibilityMode.CachedOnly, false, true, true)]
+    [InlineData(LinkCompatibilityMode.Enabled, true, false, true)]
+    [InlineData(LinkCompatibilityMode.Enabled, false, false, false)]
+    [InlineData(LinkCompatibilityMode.Enabled, false, true, true)]
+    public async Task OnActionExecutionAsync_StreamWithOnlyAPlaySession_FollowsCompatibilityMode(LinkCompatibilityMode mode, bool sourceAllows, bool cached, bool passes)
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "zooid-filter-compat-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            const string Id = "0123456789abcdef0123456789abcdef";
+            var config = new FakeConfigManager(new PluginConfiguration { LinkCompatibility = mode, LinkCacheSizing = LinkCacheSizing.Fixed, LinkCacheSizeGb = 1 });
+            var cache = new LinkCache(config, folder, NullLogger<LinkCache>.Instance, () => DateTime.UtcNow);
+            if (cached)
+            {
+                File.WriteAllBytes(cache.PartPathFor(Id, ".mkv"), new byte[100]);
+                Assert.True(cache.Complete(Id, ".mkv", 100, CacheReason.Played));
+            }
+
+            _access.Answer(nameof(ILinkAccess.AllowsCompatibility), _ => sourceAllows);
+            var registry = new LinkFakeRegistry().Add(new LinkEntry(LinkPath, "/media/Film.mkv", Id, "a", 100));
+            var filter = new LinkPlaybackFilter(_library, registry, _grants, _chooser, NullLogger<LinkPlaybackFilter>.Instance, null, config, cache: cache);
+            await PressPlay(filter, "play");
+
+            var stream = Executing("Videos", "GetVideoStream", null);
+            stream.HttpContext.Request.QueryString = new QueryString("?static=true&PlaySessionId=play");
+            var ran = await Run(filter, stream);
+
+            var other = Executing("Videos", "GetVideoStream", null);
+            other.HttpContext.Request.QueryString = new QueryString("?static=true&PlaySessionId=guess");
+            Assert.False(await Run(filter, other));
+
+            Assert.Equal(passes, ran);
+            Assert.Equal(passes ? null : 403, (stream.Result as ObjectResult)?.StatusCode);
+        }
+        finally
+        {
+            if (Directory.Exists(folder))
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+        }
+    }
+
+    /// <summary>
     /// A signed in user who never pressed play is refused a link's subtitles, even while somebody else is playing it.
     /// True: a named user reads a link only under their own permission.
     /// False: one viewer's play would let every signed in user read the link's subtitles as them.
@@ -296,6 +353,15 @@ public sealed class LinkPlaybackFilterTests
 
         Assert.True(ran);
         Assert.Equal(hasValue ? "plain text" : null, result.Value);
+    }
+
+    /// <summary>Has the user press play on the film, and Jellyfin answer with a play session.</summary>
+    private async Task PressPlay(LinkPlaybackFilter filter, string playSession)
+    {
+        var play = Executing("MediaInfo", "GetPostedPlaybackInfo", User);
+        Assert.True(await Run(filter, play));
+        var answer = new ObjectResult(new PlaybackInfoResponse { PlaySessionId = playSession, MediaSources = Array.Empty<MediaSourceInfo>() });
+        await filter.OnResultExecutionAsync(new ResultExecutingContext(play, new List<IFilterMetadata>(), answer, new object()), () => Task.FromResult<ResultExecutedContext>(null!));
     }
 
     private static async Task<bool> Run(LinkPlaybackFilter filter, ActionExecutingContext context)

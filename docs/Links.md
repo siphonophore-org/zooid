@@ -36,6 +36,7 @@ On the **Connections** page, open the connection for the linking server. Its **D
 With **Allow linking** on, these appear:
 
 * **Link streams at once** sets the most streams that server may run at once. 0 is no limit.
+* **Compatibility mode** is **Disabled** or **Enabled**. **Enabled** lets that server stream links from here for its clients that send no token. See [Compatibility Mode](#compatibility-mode). The default is **Disabled**.
 * **Honor remote bitrate limits** refuses a version above the **Plays as** user's **Maximum remote streaming bitrate**, since links are never transcoded on the source. A film held in several versions still plays in a smaller version. See [Versions](#versions).
 * **Link speed (Mbps)** caps each link stream and each link cache download to that server. 0 is no limit.
 * **Scheduled link speed (Mbps)** applies during the scheduled hours set under **Settings > Bandwidth**, while **Scheduled speed** is on there. 0 is no limit.
@@ -74,6 +75,24 @@ That user must exist, be enabled, be able to see the item including its parental
 
 !!! warning "No Plays as user"
     With **Plays as** set to **None** under **Settings > This server** and **Default** on the connection, the source checks only that the file is in an offered library. Any viewer on the linking server can stream it, no bitrate limit applies, and playback does not show on the source.
+
+## Compatibility Mode
+
+Some players fetch a stream with no token, even after the app signed in to ask for playback. JellyCon on Kodi and some Android players do this. The linking server cannot tell who such a request is for, so it refuses it on a link unless compatibility mode allows it.
+
+With compatibility mode, a stream with no token that names the play session of a signed-in play reads as the user who pressed play. Jellyfin makes each play session at random when play is pressed. The stream works only while that user's permission to play the link lasts. See [Security](#security).
+
+On the linking server, **Compatibility mode** is under **Settings > Synchronization > Content > Links**:
+
+| Setting | A stream with no token plays |
+| :--- | :--- |
+| **Disabled** | Never. This is the default |
+| **Cached only** | From the link cache only |
+| **Enabled** | From the link cache, or else from a source that allows compatibility mode for this server |
+
+A source allows it with **Compatibility mode** on its connection for the linking server. See [On the Source](#on-the-source). With **Enabled** here and **Disabled** on the source, that source's links act as **Cached only**.
+
+A file in the link cache always plays from the cache. A file not yet cached is queued for the cache when such a stream is refused, as when play is pressed. The player is refused with "This player can play this item once it is cached on this server. Try again later." The cache keeps a file only once it is whole, so the first play of a large file waits for the whole download. **Cached only** needs the link cache on and **Cache this library's links** on for the library. See [The Link Cache](#the-link-cache).
 
 ## Limits
 
@@ -304,6 +323,7 @@ Every sync type that matches by path matches when one server holds `Film.mkv` an
 * **The link's address only answers the linking server itself**, from and to its own loopback address. A request carrying `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`, `X-Real-IP`, `Forwarded`, `Via`, `X-Original-For`, `X-Original-Host`, or `X-Original-Proto` is refused, so a reverse proxy on the same machine cannot reach it. A router's port forward or a Docker published port arrives on another address and never reaches it.
 * **Each link carries a secret** derived from its id and a key only this server holds, so a link cannot be guessed from its id. The key is `zooid-link.key` in Jellyfin's data folder, readable by the server's account only.
 * **Only a viewer the source allowed can be read for.** A user is recorded when a source allows them at play, or when they press play on a cached link. A stream request on a link must come from a user who holds that permission. A subtitle or attachment request with no user, which is how players such as webOS ask, is read while a viewer is playing the link and refused otherwise. A permission nobody uses expires after two minutes, and once in use it lasts an hour after the last read.
+* **A stream with no token needs compatibility mode.** With it on, such a stream is read as the user whose play opened the play session it names, while that user's permission lasts. A play session Jellyfin did not give a play the source allowed opens nothing. See [Compatibility Mode](#compatibility-mode).
 * **The address never reaches a client.** It is cleared from playback info and from every item response. Jellyfin's file route refuses links.
 * **Direct play streams for the viewer.** With **Stream direct play of links per user** on, which is the default, Zooid streams a direct play on Jellyfin's own route for the signed in user who pressed play. Transcodes, subtitle extraction, and the media probe read through the loopback address.
 * **A cached link follows the linking server's rules only.** Any user there who can see the item can play it, including one the source would refuse, and it plays after the source turns off **Allow linking** until the next **Sync content** run drops the file. Turn off **Cache this library's links**, or use **Delete cached files**, where the source's rules must always apply.
@@ -335,7 +355,9 @@ When no server allows a play, the player shows `This item streams from another s
 | its copy of the file is a different size | Shown for a server tried in place of the source, whose file at that path differs |
 | this server does not let you play this item | The user may not play the item on the linking server |
 | this server could not tell who is playing | The request carried no signed in user |
-| press play again, so this server can ask the source | The client streamed without asking for playback first. See [Limitations](#limitations) |
+| press play again, so this server can ask the source | The client streamed without asking for playback first, or with no token. See [Compatibility Mode](#compatibility-mode) and [Limitations](#limitations) |
+
+A player with no token under compatibility mode is told "This player can play this item once it is cached on this server. Try again later." when the file is not cached yet and its source does not allow compatibility mode here, or this server is set to **Cached only**. The file is queued for the cache.
 
 A refused download says "This server does not let you download this item" when the user lacks download permission on the linking server.
 
@@ -361,7 +383,7 @@ The link cache logs why a file was not cached:
 ## Limitations
 
 * **A source must be up.** A link cannot play while its source is unreachable, unless another server it pulls from holds the same file or the file is in the link cache.
-* **Clients must ask before they stream.** Clients that open a stream without first asking Jellyfin for playback, or without a token, are refused on links. Jellyfin's own apps ask first. Some DLNA renderers and external players do not.
+* **Clients must ask before they stream.** Clients that open a stream without first asking Jellyfin for playback are refused on links. Jellyfin's own apps ask first. Some DLNA renderers and external players do not. A client that asks first but streams with no token plays only with [Compatibility Mode](#compatibility-mode).
 * **Two viewers transcoding one link at once** are both checked by the source, but their reads count under the viewer seen most recently, since Jellyfin's ffmpeg reads a link without saying who for. Direct play is streamed, counted, and limited for each viewer. Turn off **Stream direct play of links per user** for a player that cannot direct play links with it on.
 * **No transcoding on the source.** A link streams the file as it is. A version over the bitrate limit is refused rather than transcoded on the source. The linking server can still transcode.
 * **Trickplay and chapter images** are only what the source made, and need **Take link images from the source** on.

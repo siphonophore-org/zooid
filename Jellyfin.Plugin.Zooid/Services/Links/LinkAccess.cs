@@ -38,6 +38,7 @@ public sealed class LinkAccess : ILinkAccess
     private readonly LinkHealth _health;
     private readonly TimeSpan _hedge;
     private readonly ConcurrentDictionary<string, ReaderRating> _ratings = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, bool> _compatible = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="LinkAccess"/> class.
@@ -102,6 +103,10 @@ public sealed class LinkAccess : ILinkAccess
         var server = _configManager.Configuration.FindServer(link.ServerKey);
         return server is { IsEnabled: true, IsConfigured: true } ? server : null;
     }
+
+    /// <inheritdoc />
+    public bool AllowsCompatibility(string serverKey)
+        => serverKey is not null && _compatible.TryGetValue(serverKey, out var allowed) && allowed;
 
     /// <inheritdoc />
     public Task<LinkChoice> ChooseAsync(LinkEntry link, Guid? userId, IReadOnlyCollection<string>? skip, CancellationToken cancellationToken)
@@ -468,7 +473,12 @@ public sealed class LinkAccess : ILinkAccess
                 return new LinkStreamCheckResponse { Reason = ReasonText.Of(TranslationKeys.LinkNeedsNewerForDownload, server.DisplayName) };
             }
 
-            if (!answer.Allowed)
+            // Only an allowed answer carries the source's word on compatibility mode.
+            if (answer.Allowed)
+            {
+                _compatible[server.Key] = answer.Compatibility;
+            }
+            else
             {
                 answer.Reason = ReasonText.Clean(answer.Reason ?? ReasonText.Of(TranslationKeys.LinkSourceRefused), 300);
             }

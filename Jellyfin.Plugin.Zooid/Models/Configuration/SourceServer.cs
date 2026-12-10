@@ -44,6 +44,12 @@ public class SourceServer
     /// </summary>
     public bool AllowLinking { get; set; }
 
+    /// <summary>
+    /// Gets or sets a value indicating whether that server may stream links for its clients that send no token,
+    /// matched to a signed-in play by its play session. Off until an administrator allows it.
+    /// </summary>
+    public bool LinkCompatibility { get; set; }
+
     /// <summary>Gets or sets the most link streams that server may hold at once, or 0 for no limit.</summary>
     public int LinkMaxStreams { get; set; }
 

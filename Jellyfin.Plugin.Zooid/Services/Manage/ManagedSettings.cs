@@ -100,6 +100,7 @@ public static class ManagedSettings
             ? copy.DefaultOfferedLibraryIds.ToList()
             : (edit.OfferedLibraryIds ?? new List<string>()).Where(id => libraries.ContainsKey(Normal(id))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         server.AllowLinking = edit.AllowLinking;
+        server.LinkCompatibility = edit.LinkCompatibility;
         server.LinkMaxStreams = edit.LinkMaxStreams;
         server.LinkHonorBitrateLimit = edit.LinkHonorBitrateLimit;
         server.LinkStreamSpeedMbps = edit.LinkStreamSpeedMbps;

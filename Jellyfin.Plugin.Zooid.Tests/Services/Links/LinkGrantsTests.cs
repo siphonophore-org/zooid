@@ -33,6 +33,36 @@ public sealed class LinkGrantsTests
         Assert.Throws<ArgumentNullException>(() => grants.RouteFor(null!, User));
         Assert.Throws<ArgumentNullException>(() => grants.Reroute(Link, User, null!));
         Assert.Throws<ArgumentNullException>(() => grants.Hold(null!, User));
+        Assert.Throws<ArgumentNullException>(() => grants.BindSession("s", null!, User));
+        Assert.Throws<ArgumentNullException>(() => grants.SessionUser("s", null!));
+    }
+
+    /// <summary>
+    /// A play session names its user only on its own link and only while that user's grant is live.
+    /// True: a player that sends no token reads a link as the user who pressed play, for as long as the play lasts.
+    /// False: a play session would open other links, outlive its play, or name a user the source never allowed.
+    /// </summary>
+    [Fact]
+    public void SessionUser_FollowsTheGrant()
+    {
+        var grants = Grants();
+        grants.BindSession("play", Link, User);
+        Assert.Null(grants.SessionUser("play", Link));
+
+        grants.Grant(Link, User);
+        grants.BindSession("play", Link, User);
+        grants.GrantProbe("bbbb");
+        grants.BindSession("probe", "bbbb", Guid.Empty);
+
+        Assert.Equal(User, grants.SessionUser("PLAY", Link));
+        Assert.Null(grants.SessionUser("play", "bbbb"));
+        Assert.Null(grants.SessionUser("other", Link));
+        Assert.Null(grants.SessionUser(null, Link));
+        Assert.Null(grants.SessionUser("probe", "bbbb"));
+
+        _now = _now.Add(LinkGrants.Unused);
+
+        Assert.Null(grants.SessionUser("play", Link));
     }
 
     /// <summary>

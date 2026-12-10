@@ -39,6 +39,9 @@ public sealed class ManagedConnectionEdit
     /// <summary>Gets or sets a value indicating whether it may link to the managed server's files.</summary>
     public bool AllowLinking { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether its links may stream for its clients that send no token.</summary>
+    public bool LinkCompatibility { get; set; }
+
     /// <summary>Gets or sets its link streams at once.</summary>
     public int LinkMaxStreams { get; set; }
 

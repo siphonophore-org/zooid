@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Jellyfin.Data;
 using Jellyfin.Database.Implementations.Enums;
+using Jellyfin.Plugin.Zooid.Models.ContentSync.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Siphonophore.Stolon;
 using MediaBrowser.Controller.Entities;
@@ -49,6 +50,9 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
 
     /// <summary>The request item that keeps the versions the source refused, so the response leaves them out.</summary>
     private const string RefusedVersions = "Zooid.Link.RefusedVersions";
+
+    /// <summary>The request item that keeps the links granted at a play, so the response ties its play session to them.</summary>
+    private const string GrantedLinks = "Zooid.Link.Granted";
 
     private readonly ILibraryManager _libraryManager;
     private readonly ILinkRegistry _links;
@@ -138,11 +142,13 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
                         ? Task.FromResult(new LinkChoice(LinkFallback.PrimaryOf(l.Link), null))
                         : _access.ChooseAsync(l.Link, userId.Value, null, context.HttpContext.RequestAborted))).ConfigureAwait(false);
                 var refused = new HashSet<Guid>();
+                var granted = new List<string>();
                 for (var i = 0; i < links.Count; i++)
                 {
                     if (choices[i].Route is { } route)
                     {
                         _grants.Grant(links[i].Link.LinkId, userId.Value, route);
+                        granted.Add(links[i].Link.LinkId);
                     }
                     else
                     {
@@ -163,10 +169,32 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
                     context.HttpContext.Items[RefusedVersions] = refused;
                 }
 
+                if (Compatibility != LinkCompatibilityMode.Disabled)
+                {
+                    context.HttpContext.Items[GrantedLinks] = (userId.Value, granted);
+                }
+
                 // An argument left at its default would redirect the client to the link's URL.
                 if (string.Equals(controller, "UniversalAudio", StringComparison.Ordinal))
                 {
                     context.ActionArguments["enableRedirection"] = false;
+                }
+            }
+            else if (userId is null && SessionUser(context, links[0].Link) is { } sessionUser)
+            {
+                // A player that sends no token is read as the user whose play opened its play session.
+                if (!PlaysWithoutToken(links[0].Link, sessionUser))
+                {
+                    _logger.LogDebug("Refused a {Controller} request with no token for the link {Path}, since it is not cached here", controller, FormatUtilities.SanitizeForLog(links[0].Link.LinkPath));
+                    context.Result = new ObjectResult(ServerWording.Get(TranslationKeys.LinkCompatibilityNotCached)) { StatusCode = StatusCodes.Status403Forbidden };
+                    return;
+                }
+
+                _grants.Refresh(links[0].Link.LinkId, sessionUser);
+                if (_streamer is not null && _configManager?.Configuration.StreamLinksDirectly != false && IsDirectPlay(context, controller))
+                {
+                    context.Result = new LinkStreamResult(_streamer, links[0].Link, new LinkGrant(sessionUser, false, _grants.RouteFor(links[0].Link.LinkId, sessionUser)));
+                    return;
                 }
             }
             else if (userId is null && SentWithoutAUser.Contains(controller, StringComparer.Ordinal) && _grants.HasViewer(links[0].Link.LinkId))
@@ -216,6 +244,17 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
                 {
                     value = lazyGroups.ToList();
                     result.Value = value;
+                }
+
+                // A player that streams with no token names only this play session.
+                if (value is PlaybackInfoResponse { PlaySessionId: { } playSession }
+                    && context.HttpContext.Items.TryGetValue(GrantedLinks, out var tied)
+                    && tied is (Guid player, List<string> grantedLinks))
+                {
+                    foreach (var linkId in grantedLinks)
+                    {
+                        _grants.BindSession(playSession, linkId, player);
+                    }
                 }
 
                 // The versions the source refused this user are not offered to their player.
@@ -367,6 +406,41 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
             && !user.HasPermission(PermissionKind.IsDisabled)
             && user.HasPermission(PermissionKind.EnableMediaPlayback)
             && _libraryManager.GetItemById(versionId)?.IsVisible(user) == true;
+    }
+
+    /// <summary>How this server plays links for clients that send no token.</summary>
+    private LinkCompatibilityMode Compatibility => _configManager?.Configuration.LinkCompatibility ?? LinkCompatibilityMode.Disabled;
+
+    /// <summary>
+    /// The user whose play opened the play session a request with no token names, while compatibility mode is on
+    /// and their grant on the link is live, or null.
+    /// </summary>
+    private Guid? SessionUser(FilterContext context, LinkEntry link)
+        => Compatibility == LinkCompatibilityMode.Disabled
+            ? null
+            : _grants.SessionUser(context.HttpContext.Request.Query["PlaySessionId"].ToString(), link.LinkId);
+
+    /// <summary>
+    /// Whether a link may play for a client that sends no token: from the link cache always, and from its source
+    /// only with compatibility mode enabled here and allowed by that source. A file not yet cached is queued.
+    /// </summary>
+    private bool PlaysWithoutToken(LinkEntry link, Guid userId)
+    {
+        if (_cache?.Holds(link.LinkId) == true)
+        {
+            return true;
+        }
+
+        // A holder serves under the word of the link's own server, which is asked in its place.
+        var route = _grants.RouteFor(link.LinkId, userId) ?? LinkFallback.PrimaryOf(link);
+        var server = route is HolderRoute ? link.ServerKey ?? string.Empty : route.ServerKey;
+        if (Compatibility == LinkCompatibilityMode.Enabled && _access.AllowsCompatibility(server))
+        {
+            return true;
+        }
+
+        _services?.GetService<LinkCacheFiller>()?.Enqueue(link.LinkId, CacheReason.Played, userId);
+        return false;
     }
 
     /// <summary>Whether a request is a player's direct play, the video stream route asked for the file as it is.</summary>

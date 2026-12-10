@@ -1172,7 +1172,14 @@ export default function (view) {
         var honor = zooidModule.createCheckboxField({ label: tr('LabelHonorBitrateLimit'), help: tr('HelpHonorBitrateLimit'), checked: server.LinkHonorBitrateLimit === true });
         var speed = zooidModule.createInputField({ label: tr('LabelLinkSpeed'), help: tr('HelpLinkSpeed'), type: 'number', min: 0, max: 100000, value: String(server.LinkStreamSpeedMbps || 0) });
         var scheduled = zooidModule.createInputField({ label: tr('LabelScheduledLinkSpeed'), help: tr('HelpScheduledLinkSpeed'), type: 'number', min: 0, max: 100000, value: String(server.LinkScheduledStreamSpeedMbps || 0) });
+        var compatibility = zooidModule.createSelectField({
+            label: tr('LabelCompatibilityMode'),
+            help: tr('HelpLinkCompatibilitySource'),
+            options: [{ value: 'Disabled', text: tr('Disabled') }, { value: 'Enabled', text: tr('OptionEnabled') }],
+            value: server.LinkCompatibility === true ? 'Enabled' : 'Disabled'
+        });
         linkOnly.appendChild(honor.element);
+        linkOnly.appendChild(compatibility.element);
         [maxStreams, speed, scheduled].forEach(function (f) { limits.appendChild(f.element); });
         linking.content.appendChild(limits);
         allowLinking.input.addEventListener('change', reflectLinking);
@@ -1393,6 +1400,7 @@ export default function (view) {
                     AllowLinking: allowLinking.getValue(),
                     LinkMaxStreams: count(maxStreams),
                     LinkHonorBitrateLimit: honor.getValue(),
+                    LinkCompatibility: compatibility.getValue() === 'Enabled',
                     LinkStreamSpeedMbps: count(speed),
                     LinkScheduledStreamSpeedMbps: count(scheduled),
                     Url: url.getValue().trim(),

@@ -29,6 +29,12 @@ public class LinkStreamCheckResponse
     /// </summary>
     public bool DownloadAllowed { get; set; }
 
+    /// <summary>
+    /// Gets or sets a value indicating whether the caller may stream for its clients that send no token. A source
+    /// that leaves it <c>false</c> did not allow it.
+    /// </summary>
+    public bool Compatibility { get; set; }
+
     /// <summary>Gets or sets how this server rates the caller as a reader.</summary>
     public ReaderRating ReaderRating { get; set; } = ReaderRating.Medium;
 }

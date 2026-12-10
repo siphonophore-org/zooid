@@ -29,4 +29,12 @@ public interface ILinkAccess
     /// <param name="cancellationToken">Cancels the asking.</param>
     /// <returns>The route to download from, or why none would.</returns>
     Task<LinkChoice> ChooseForDownloadAsync(LinkEntry link, Guid userId, IReadOnlyCollection<string>? skip, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Whether a server's last answer allowed compatibility mode for this server, so its links stream for clients
+    /// that send no token. A server that has not allowed a play yet does not allow it.
+    /// </summary>
+    /// <param name="serverKey">The key of the server entry.</param>
+    /// <returns><c>true</c> when the server allows it.</returns>
+    bool AllowsCompatibility(string serverKey) => false;
 }

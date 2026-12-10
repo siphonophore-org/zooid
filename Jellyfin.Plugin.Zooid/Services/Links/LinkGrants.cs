@@ -37,6 +37,9 @@ public sealed class LinkGrants
     /// <summary>The live grants of each link by user, with the probe's grant under the empty id.</summary>
     private readonly Dictionary<string, Dictionary<Guid, Entry>> _grants = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>The user and link each play session Jellyfin opened for a granted play belongs to.</summary>
+    private readonly Dictionary<string, (string LinkId, Guid UserId)> _sessions = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>
     /// Initializes a new instance of the <see cref="LinkGrants"/> class.
     /// </summary>
@@ -144,6 +147,63 @@ public sealed class LinkGrants
             return _grants.TryGetValue(linkId, out var users) && users.Any(p => p.Key != Guid.Empty && !p.Value.Probe && Live(p.Value));
         }
     }
+
+    /// <summary>
+    /// Ties the play session Jellyfin opened for a user's play of a link to that user's grant, so a player that
+    /// streams with only the play session reads as them. Sessions whose grant has lapsed are forgotten.
+    /// </summary>
+    /// <param name="playSessionId">The play session Jellyfin gave the play.</param>
+    /// <param name="linkId">The link's id.</param>
+    /// <param name="userId">The user the source allowed.</param>
+    public void BindSession(string playSessionId, string linkId, Guid userId)
+    {
+        ArgumentNullException.ThrowIfNull(linkId);
+        if (string.IsNullOrWhiteSpace(playSessionId) || userId == Guid.Empty)
+        {
+            return;
+        }
+
+        lock (_lock)
+        {
+            foreach (var dead in _sessions.Where(p => !LiveFor(p.Value.LinkId, p.Value.UserId)).Select(p => p.Key).ToList())
+            {
+                _sessions.Remove(dead);
+            }
+
+            if (LiveFor(linkId, userId))
+            {
+                _sessions[playSessionId] = (linkId, userId);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The user a play session belongs to on a link, while their grant on it is live, or null.
+    /// </summary>
+    /// <param name="playSessionId">The play session a request names.</param>
+    /// <param name="linkId">The link the request reads.</param>
+    /// <returns>The user, or null.</returns>
+    public Guid? SessionUser(string? playSessionId, string linkId)
+    {
+        ArgumentNullException.ThrowIfNull(linkId);
+        if (string.IsNullOrWhiteSpace(playSessionId))
+        {
+            return null;
+        }
+
+        lock (_lock)
+        {
+            return _sessions.TryGetValue(playSessionId, out var bound)
+                && string.Equals(bound.LinkId, linkId, StringComparison.OrdinalIgnoreCase)
+                && LiveFor(linkId, bound.UserId)
+                    ? bound.UserId
+                    : null;
+        }
+    }
+
+    /// <summary>Whether a user holds a live grant on a link. The caller holds the lock.</summary>
+    private bool LiveFor(string linkId, Guid userId)
+        => _grants.TryGetValue(linkId, out var users) && users.TryGetValue(userId, out var entry) && !entry.Probe && Live(entry);
 
     /// <summary>Lets this server's own media probe read a link nobody is playing.</summary>
     /// <param name="linkId">The link's id.</param>

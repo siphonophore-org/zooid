@@ -100,6 +100,7 @@ export default function (view) {
         setChecked('chkIncludeCompanionFiles', config.IncludeCompanionFiles || false);
         setChecked('chkTakeLinkImagesFromSource', config.TakeLinkImagesFromSource !== false);
         setChecked('chkStreamLinksDirectly', config.StreamLinksDirectly !== false);
+        setValue('selLinkCompatibility', config.LinkCompatibility || 'Disabled');
         setValue('txtLinkMaxStreamsTotal', config.LinkMaxStreamsTotal || 0);
 
         // One row per server this one links to: a server it pulls from with a library kept as links.
@@ -275,6 +276,7 @@ export default function (view) {
             config.IncludeCompanionFiles = getChecked('chkIncludeCompanionFiles');
             config.TakeLinkImagesFromSource = getChecked('chkTakeLinkImagesFromSource');
             config.StreamLinksDirectly = getChecked('chkStreamLinksDirectly');
+            config.LinkCompatibility = getValue('selLinkCompatibility', 'Disabled');
             // An empty or unreadable field keeps the saved number, and a fraction of a gigabyte rounds
             // up to one. A fixed amount of 0 uses all available space.
             config.LinkMaxStreamsTotal = Math.max(0, getIntValue('txtLinkMaxStreamsTotal', 0));
