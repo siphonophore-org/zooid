@@ -244,7 +244,8 @@ def compose(*args, folder=None):
         with open(os.path.join(PLUGIN_DIR, "meta.json"), encoding="utf-8") as f:
             m = json.load(f)
         env["PLUGIN_FOLDER"] = f"{m['name']}_{m['version']}"
-    subprocess.run(["docker", "compose", *args], cwd=HERE, check=True, env=env)
+    # A fixed project name keeps every run on the same containers, whatever folder or shell starts it.
+    subprocess.run(["docker", "compose", "-p", "zooidpool", *args], cwd=HERE, check=True, env=env)
 
 
 def ffmpeg(out_dir, *args):

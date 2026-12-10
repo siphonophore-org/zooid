@@ -60,7 +60,7 @@ function server(o) {
     var role = o.Role || 'Server';
     delete o.Role;
     return Object.assign({ AllowPrivateNetwork: true, IsEnabled: true, AllowLinking: false, LinkMaxStreams: 0, LinkTakeMaxStreams: 0,
-        LinkHonorBitrateLimit: false, LinkStreamSpeedMbps: 0, LinkScheduledStreamSpeedMbps: 0, ReaderRating: 'Medium', PlaysAsUserId: '', OfferedLibraryIds: [],
+        LinkHonorBitrateLimit: false, LinkCompatibility: false, LinkStreamSpeedMbps: 0, LinkScheduledStreamSpeedMbps: 0, ReaderRating: 'Medium', PlaysAsUserId: '', OfferedLibraryIds: [],
         SyncContent: true, SyncMetadata: true, SyncPeople: true, AlternativeUrls: [], AddressLock: [], LibraryMappings: [],
         Identity: { ServerId: o.ServerId, SigningPublicKey: 'MFkw', ExchangePublicKey: 'MFkw', InstallMarker: 'm', Role: role, Accepted: true } }, o);
 }
@@ -70,7 +70,7 @@ function fingerprint(serverId) { var u = serverId.toUpperCase(); return u.slice(
 
 var SERVERS = [
     server({ Key: 'e1000000000000000000000000000001', Name: 'Basement', Url: 'http://basement:8096', ServerName: 'Basement', ServerId: 'k7q2m4xwz5r3b6n2c4d5e6f7g2h3j4k5', Mode: 'Sync',
-        AllowLinking: true, LinkMaxStreams: 4, ReaderRating: 'High', AlternativeUrls: [{ Url: 'http://10.0.0.20:8096', AllowPrivateNetwork: true }],
+        AllowLinking: true, LinkCompatibility: true, LinkMaxStreams: 4, ReaderRating: 'High', AlternativeUrls: [{ Url: 'http://10.0.0.20:8096', AllowPrivateNetwork: true }],
         LibraryMappings: [
             libraryMapping('basement', 0, 0, { SplitRootPaths: ['/mnt/disk2/movies'] }),
             libraryMapping('basement', 1, 1, { StorageMode: 'Link',
@@ -91,7 +91,7 @@ var config = {
     Role: 'Server', OwnUrls: ['https://livingroom.example.com', 'http://10.0.0.10:8096'], PlaysAsUserId: LOCAL_USERS[1].Id, ManagerServerId: '',
     DefaultOfferedLibraryIds: [LOCAL_LIBRARIES[0].ItemId, LOCAL_LIBRARIES[1].ItemId], BlockedServerIds: ['z7y6x5w4v3u2t7s6r5q4p3n2m7k6j5h4'],
     PoolSharePercent: 40, HoldersPerTitle: 2, PoolFillSpeedMbps: 100, MonthlyDataGb: 2000,
-    EnableContentSync: true, TempDownloadPath: '/cache/zooid', IncludeCompanionFiles: true, TakeLinkImagesFromSource: true, StreamLinksDirectly: true, LinkMaxStreamsTotal: 6,
+    EnableContentSync: true, TempDownloadPath: '/cache/zooid', IncludeCompanionFiles: true, TakeLinkImagesFromSource: true, StreamLinksDirectly: true, LinkCompatibility: 'CachedOnly', LinkMaxStreamsTotal: 6,
     LinkCacheSizing: 'Fixed', LinkCacheSizeGb: 500, LinkCachePercent: 50, LinkCachePath: '/cache/links', LinkCacheRetentionDays: 30, LinkCachePreCacheEpisodes: 2, LinkCacheRemovalOrder: 'LastPlayed',
     MaxConcurrentDownloads: 2, MaxDownloadSpeed: 200, DownloadSpeedUnit: 'Mbps', DownloadNewContentMode: 'Enabled', ReplaceExistingContentMode: 'Enabled',
     MissingContentAction: 'Keep', DetectUpdatedFiles: true, EnableBandwidthScheduling: true, ScheduledStartHour: 1, ScheduledEndHour: 7, ScheduledDownloadSpeed: 0, ScheduledDownloadSpeedUnit: 'Mbps',

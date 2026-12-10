@@ -18,7 +18,7 @@ The pool is this server, Living Room, which syncs with Basement, pulls from Cabi
 * Python 3 and Node.
 * Stolon restored to the NuGet cache at the version `Jellyfin.Plugin.Zooid.csproj` names. Run `dotnet restore` on the plugin once.
 * jellyfin-web. The default is the macOS app's. Set `JELLYFIN_WEB` to use another folder, such as one copied out of the `jellyfin/jellyfin` image with `docker create` and `docker cp`.
-* playwright-core. Set `PLAYWRIGHT_CORE` to its `index.mjs` unless Node resolves `playwright-core` on its own.
+* playwright-core 1.49.1, the version that drives `chromium-1148`. Install it in any folder with `npm install --ignore-scripts playwright-core@1.49.1`, and set `PLAYWRIGHT_CORE` to its `index.mjs` unless Node resolves `playwright-core` on its own.
 * Chromium. The default is Playwright's `chromium-1148` in `~/Library/Caches/ms-playwright`. Set `CHROMIUM` to use another binary.
 
 ## Running

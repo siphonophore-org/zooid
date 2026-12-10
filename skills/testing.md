@@ -209,6 +209,7 @@ def scenario_reorder_rehomes(creds, apis):
 * When one scenario fails, read the server logs for that moment before anything else. Then run it alone with `scenarios`. Call it a timing fault only when the logs show the cause and the scenario passes alone, and report it either way.
 * A run on an earlier build proves nothing about this one. Run the pool again after any change to C#, to the Stolon version, or to a page script.
 * A run builds the plugin once, when it starts. A failure in a run that started before a fix landed is the old code's. Check the build time in the log before chasing it.
+* The pool runs as the compose project `zooidpool`. When `up` fails with "No such container" for a pool container, Docker Desktop holds a broken record of it. Restart Docker Desktop, then run `up` again.
 * After a change to the sync database schema, run `reset` first. A pool kept from an older schema tests the migration, not the feature.
 
 ## Matrix
