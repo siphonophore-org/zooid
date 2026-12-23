@@ -230,6 +230,27 @@ public sealed class ConnectionsControllerTests : IDisposable
     }
 
     /// <summary>
+    /// Blocking and unblocking put a new list in place and leave the old one as it was.
+    /// True: a signed request that reads the list at that moment reads a whole list.
+    /// False: the list changes under the reader, which fails its request.
+    /// </summary>
+    [Fact]
+    public async System.Threading.Tasks.Task Block_ReplacesTheList()
+    {
+        var a = _network.Add("a");
+        var id = new string('z', 32);
+        var before = a.Config.Configuration.BlockedServerIds;
+
+        await Controller(a).Block(id);
+        var blocked = a.Config.Configuration.BlockedServerIds;
+        await Controller(a).Block(id, false);
+
+        Assert.Empty(before);
+        Assert.Equal(new[] { id }, blocked);
+        Assert.Empty(a.Config.Configuration.BlockedServerIds);
+    }
+
+    /// <summary>
     /// Block saves the block before it tells the other server.
     /// True: the block holds even when the call to the other server never comes back.
     /// False: a call that fails or hangs could leave the server unblocked.

@@ -71,15 +71,15 @@ public sealed class IdentityStore
                 return _current;
             }
 
-            var loaded = _file.Load();
-            if (loaded.IsComplete)
+            var readable = _file.TryLoad(out var loaded);
+            if (readable && loaded.IsComplete)
             {
                 _current = loaded;
                 return loaded;
             }
 
-            // A file that exists but reads empty was encrypted with a lost key, so never replace it quietly.
-            if (File.Exists(_path) && new FileInfo(_path).Length > 0)
+            // A file that cannot be read, or holds half an identity, is never replaced quietly, since a new identity cuts every connection.
+            if (!readable || (File.Exists(_path) && new FileInfo(_path).Length > 0))
             {
                 _logger.LogError("This server's identity file {Path} cannot be read. Make a new identity under Troubleshooting to connect again", _path);
                 throw new ReasonException(TranslationKeys.ErrorIdentityUnreadable);

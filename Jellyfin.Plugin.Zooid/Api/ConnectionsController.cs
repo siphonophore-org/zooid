@@ -112,8 +112,8 @@ public class ConnectionsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status200OK)]
     public ActionResult<PagedResult<ConnectionListRow>> Rows([FromQuery] int skip = 0, [FromQuery] int take = 50, [FromQuery] string? search = null, [FromQuery] string? filter = null)
     {
-        take = Math.Clamp(take, 1, 200);
-        skip = Math.Max(0, skip);
+        var page = new PagedQuery { Skip = skip, Take = take }.Clamp();
+        (skip, take) = (page.Skip, page.Take);
         var rows = AllRows();
         if (!string.IsNullOrWhiteSpace(filter) && !string.Equals(filter, "all", StringComparison.OrdinalIgnoreCase))
         {
@@ -353,13 +353,14 @@ public class ConnectionsController : ControllerBase
 
         lock (ConfigurationSaveLock.Sync)
         {
-            var list = _config.Configuration.BlockedServerIds;
-            list.RemoveAll(id => id == serverId);
+            // Every signed request reads the list, so a new one takes its place and the old one is never changed under a reader.
+            var list = _config.Configuration.BlockedServerIds.Where(id => id != serverId).ToList();
             if (blocked)
             {
                 list.Add(serverId);
             }
 
+            _config.Configuration.BlockedServerIds = list;
             _config.SaveConfiguration();
         }
 

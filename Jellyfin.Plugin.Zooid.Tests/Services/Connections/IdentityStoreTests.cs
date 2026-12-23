@@ -43,6 +43,23 @@ public sealed class IdentityStoreTests : IDisposable
     }
 
     /// <summary>
+    /// A file that exists but cannot be opened is reported, and not taken for a first start.
+    /// True: a denied or locked file keeps the identity every connection knows.
+    /// False: a new identity would take its place and cut every connection.
+    /// </summary>
+    [Fact]
+    public void Get_FileCannotBeOpened_Throws()
+    {
+        var id = Store().ServerId();
+        using (new FileStream(FilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.ThrowsAny<InvalidOperationException>(() => Store().Get());
+        }
+
+        Assert.Equal(id, Store().ServerId());
+    }
+
+    /// <summary>
     /// An unreadable file is never replaced quietly.
     /// True: the admin is told and decides.
     /// False: a lost key ring would silently cut every connection.

@@ -3,6 +3,7 @@ using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Api;
+using Jellyfin.Plugin.Zooid.Models.Connections;
 using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
 using Microsoft.AspNetCore.Mvc;
@@ -70,6 +71,60 @@ public sealed class ConnectControllerTests : IDisposable
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.NotNull(b.EntryFor(a));
+    }
+
+    /// <summary>
+    /// A server that joins may be called back at private addresses only when it called from one.
+    /// True: a server on the home network or an overlay network connects by its private address.
+    /// False: a server on the internet could point this one at an address inside its network.
+    /// </summary>
+    /// <param name="address">The address the join came from.</param>
+    /// <param name="expected">Whether the connection may use private addresses.</param>
+    [Theory]
+    [InlineData("127.0.0.1", true)]
+    [InlineData("::1", true)]
+    [InlineData("10.1.2.3", true)]
+    [InlineData("172.31.0.1", true)]
+    [InlineData("::ffff:192.168.1.5", true)]
+    [InlineData("100.64.0.1", true)]
+    [InlineData("169.254.1.1", true)]
+    [InlineData("fe80::1", true)]
+    [InlineData("fd00::1", true)]
+    [InlineData("172.32.0.1", false)]
+    [InlineData("100.128.0.1", false)]
+    [InlineData("1.1.1.1", false)]
+    [InlineData("2606:4700::1", false)]
+    public void Join_CallerAddress_DecidesPrivateNetwork(string address, bool expected)
+    {
+        var a = _network.Add("a");
+        var b = _network.Add("b");
+        var controller = Controller(a, b.ServerId);
+        controller.HttpContext.Connection.RemoteIpAddress = IPAddress.Parse(address);
+
+        var answer = controller.Join(JoinRequestFrom(a, b));
+
+        Assert.IsType<OkObjectResult>(answer.Result);
+        Assert.Equal(expected, a.EntryFor(b)!.AllowPrivateNetwork);
+    }
+
+    /// <summary>
+    /// Builds the request a joiner sends with a code the host just made, which connects on use.
+    /// </summary>
+    private static JoinRequest JoinRequestFrom(ConnectNode host, ConnectNode joiner)
+    {
+        var code = JoinCode.Decode(host.Joins.MakeCode(null, acceptOnUse: true).Encode())!;
+        var me = PublicIdentity.Of(joiner.Identity.Get());
+        return new JoinRequest
+        {
+            CodeId = JoinService.CodeIdOf(code.Secret),
+            ServerId = me.ServerId,
+            SigningPublicKey = me.SigningPublicKey,
+            ExchangePublicKey = me.ExchangePublicKey,
+            InstallMarker = me.InstallMarker,
+            Name = "b",
+            Urls = { "https://b.test" },
+            Proof = JoinProof.Joiner(code.SecretBytes(), code.ServerId, me)
+        };
     }
 
     private async Task<(ConnectNode A, ConnectNode B)> ConnectedAsync()
