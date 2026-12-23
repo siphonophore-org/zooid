@@ -534,13 +534,17 @@ public partial class PeerController
             .Select(row => new PeerCopy { Path = row.LocalPath!, OriginServerId = row.OriginServerId! })
             .ToList();
 
-        // A removed copy has no item to check, so a caller hears it only with no Plays as user, and only inside a library offered to it.
-        if (ZooidCaller.PlaysAs(HttpContext) is null && HttpContext.RequestServices.GetService(typeof(RemovedItemsStore)) is RemovedItemsStore removedItems)
+        // Jellyfin lists a removed copy until its next library scan, and a caller that still sees it there must hear whose file it was.
+        // One with no item left cannot be checked against a Plays as user, so only a caller without one hears it.
+        if (HttpContext.RequestServices.GetService(typeof(RemovedItemsStore)) is RemovedItemsStore removedItems)
         {
+            var seesAll = ZooidCaller.PlaysAs(HttpContext) is null;
             var roots = OfferedRoots(libraryManager);
             var listed = new System.Collections.Generic.HashSet<string>(copies.Select(copy => copy.Path), StringComparer.OrdinalIgnoreCase);
             copies.AddRange(removedItems.CopiesSince(DateTime.UtcNow.AddDays(-1))
-                .Where(removed => roots.Any(root => removed.Key.StartsWith(root, StringComparison.OrdinalIgnoreCase)) && listed.Add(removed.Key))
+                .Where(removed => roots.Any(root => removed.Key.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                    && (seesAll || (libraryManager.FindByPath(removed.Key, false) is { } item && mayRead(item)))
+                    && listed.Add(removed.Key))
                 .Select(removed => new PeerCopy { Path = removed.Key, OriginServerId = removed.Value }));
         }
 

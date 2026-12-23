@@ -567,6 +567,32 @@ public sealed class PeerControllerLinksTests : IDisposable
     }
 
     /// <summary>
+    /// A connection held to a Plays as user hears whose file a removed copy was while Jellyfin still lists it and that user may see it.
+    /// True: a peer that still sees the film leaves it to the server it came from.
+    /// False: a peer would queue a film that is gone, fail to download it, and leave an empty folder.
+    /// </summary>
+    [Fact]
+    public void Copies_RemovedCopyStillListed_IsToldToACallerWithAPlaysAsUser()
+    {
+        var user = new Jellyfin.Database.Implementations.Entities.User("viewer", "Default", "Default");
+        _harness.UserManagerStub.Answer(nameof(IUserManager.GetUserById), _ => user);
+        _harness.LibraryStub.Answer(nameof(ILibraryManager.FindByPath), args => args[0] as string == "/m/Listed.mkv" ? new VisibleMovie { Id = Guid.NewGuid(), Path = "/m/Listed.mkv" } : null);
+        _harness.Removed.NoteCopy("/m/Listed.mkv", "origin-1", DateTime.UtcNow);
+        _harness.Removed.NoteCopy("/m/Unlisted.mkv", "origin-1", DateTime.UtcNow);
+
+        var result = ScopedRoutes().Copies(_harness.Content, _harness.UserManager, _harness.Library);
+
+        var copy = Assert.Single(Assert.IsType<PeerCopiesResponse>(Assert.IsType<OkObjectResult>(result.Result).Value).Copies);
+        Assert.Equal(("/m/Listed.mkv", "origin-1"), (copy.Path, copy.OriginServerId));
+    }
+
+    // Jellyfin's own visibility check reads the library behind the item, which these tests do not have.
+    private sealed class VisibleMovie : Movie
+    {
+        public override bool IsVisible(Jellyfin.Database.Implementations.Entities.User user, bool skipAllowedTagsCheck = false) => true;
+    }
+
+    /// <summary>
     /// A standard user's key whose user is gone reads no links and no copies.
     /// True: a scoped key learns no paths its user cannot see.
     /// False: a standard user's key could list every linked and copied path on this server.

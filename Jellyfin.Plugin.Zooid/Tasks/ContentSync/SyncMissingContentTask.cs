@@ -671,6 +671,8 @@ public class SyncMissingContentTask
             ?? await MoveAndReserveAsync(record, source, config.MinimumFreeDiskSpaceGb, cancellationToken).ConfigureAwait(false)
             ?? throw new ReasonIOException(TranslationKeys.RowNoSpaceFor, null, fileName, fileSize, config.MinimumFreeDiskSpaceGb);
 
+        // The write check makes the folder, so a copy that then fails takes a new one away again.
+        var newFolder = Path.GetDirectoryName(record.LocalPath) is { Length: > 0 } folder && !Directory.Exists(folder) ? folder : null;
         var (isValid, validationError) = DownloadService.ValidateForDownload(record, config, TypedManager);
         if (!isValid)
         {
@@ -731,6 +733,10 @@ public class SyncMissingContentTask
         finally
         {
             ActiveDownloadTracker.CompleteDownload(record.SourceItemId);
+            if (newFolder is not null)
+            {
+                FileDeletionService.TryRemoveEmptyFolders(newFolder, Logger, FileValidationService.GetContainingLibraryRoot(record.LocalPath, config));
+            }
         }
     }
 

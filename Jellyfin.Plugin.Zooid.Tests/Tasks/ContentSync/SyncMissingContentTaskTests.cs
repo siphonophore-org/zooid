@@ -185,6 +185,34 @@ public sealed class SyncMissingContentTaskTests : IDisposable
     }
 
     /// <summary>
+    /// A copy that fails takes away the folder it made, and leaves one that was there before.
+    /// True: a film the source no longer has leaves nothing behind.
+    /// False: every failed copy of a new film leaves an empty folder in the library.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedCopy_RemovesOnlyAFolderItMade(bool folderWasThere)
+    {
+        var folder = Path.Combine(_localRoot, "Title");
+        if (folderWasThere)
+        {
+            Directory.CreateDirectory(folder);
+        }
+
+        var temp = Path.Combine(_tempDir, "tmp");
+        Directory.CreateDirectory(temp);
+        typeof(SyncMissingContentTask).GetField("_tempPath", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(_task, temp);
+
+        // The harness has no download service, so the copy fails once the folder is checked.
+        var (ok, _) = await ApplyRow(Track(Guid.NewGuid().ToString("N")));
+
+        Assert.False(ok);
+        Assert.Equal(folderWasThere, Directory.Exists(folder));
+        Assert.True(Directory.Exists(_localRoot));
+    }
+
+    /// <summary>
     /// A row skipped because its server's circuit breaker is open is stored as Errored with the skip as
     /// its reason, but keeps its retry count, since it was never tried. Once the breaker closes, the
     /// next real failure counts again.
