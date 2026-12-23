@@ -226,7 +226,7 @@ public class RefreshMetadataSyncTableTask
     protected override int BuildRecordParallelism => Math.Clamp(ConfigManager.Configuration.RefreshParallelism, 1, 16);
 
     /// <inheritdoc />
-    protected override bool IsEnabled()
+    protected override bool IsSwitchedOn()
     {
         var config = ConfigManager.Configuration;
         if (!config.EnableMetadataSync) return false;

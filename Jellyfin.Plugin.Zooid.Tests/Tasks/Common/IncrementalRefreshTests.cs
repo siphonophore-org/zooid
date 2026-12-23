@@ -264,7 +264,7 @@ public sealed class IncrementalRefreshTests : IDisposable
             return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(shape)))[..16];
         }
 
-        protected override bool IsEnabled() => true;
+        protected override bool IsSwitchedOn() => true;
 
         protected override Task<bool> TestConnectionAsync(CancellationToken cancellationToken)
         {

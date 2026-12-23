@@ -21,7 +21,7 @@ namespace Jellyfin.Plugin.Zooid.Tasks.Common;
 /// </summary>
 /// <typeparam name="TRecord">The sync table's row type.</typeparam>
 /// <typeparam name="TKey">The type of a row's natural key.</typeparam>
-public abstract class SyncQueueTaskBase<TRecord, TKey> : IScheduledTask, IConfigurableScheduledTask
+public abstract class SyncQueueTaskBase<TRecord, TKey> : PluginScheduledTask
     where TRecord : SyncRecord
     where TKey : notnull
 {
@@ -110,27 +110,10 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : IScheduledTask, IConfig
     /// they stay registered but leave the scheduled task list.
     /// </summary>
     /// <inheritdoc />
-    public bool IsHidden => true;
+    public override bool IsHidden => true;
 
     /// <inheritdoc />
-    public bool IsLogged => true;
-
-#pragma warning disable CA1033 // The tasks have their own IsEnabled method, so this one is explicit.
-    /// <inheritdoc />
-    bool IConfigurableScheduledTask.IsEnabled => true;
-#pragma warning restore CA1033
-
-    /// <inheritdoc />
-    public abstract string Name { get; }
-
-    /// <inheritdoc />
-    public abstract string Key { get; }
-
-    /// <inheritdoc />
-    public abstract string Description { get; }
-
-    /// <inheritdoc />
-    public abstract string Category { get; }
+    public abstract override string Category { get; }
 
     /// <summary>
     /// Gets the sync type the task runs, so it connects only to connections that carry it, or null for every connection.
@@ -141,7 +124,7 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : IScheduledTask, IConfig
     /// Says whether the sync type is turned on in the current settings.
     /// </summary>
     /// <returns><c>true</c> when the sync type is on.</returns>
-    protected abstract bool IsEnabled();
+    protected abstract bool IsSwitchedOn();
 
     /// <summary>
     /// Gets the key that serializes this task against its sync type's scan task through <see cref="SyncModuleMutex"/>.
@@ -407,7 +390,7 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : IScheduledTask, IConfig
     /// so a schedule of their own would run each twice as often as intended.
     /// </summary>
     /// <returns>No triggers.</returns>
-    public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => Array.Empty<TaskTriggerInfo>();
+    public override IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => Array.Empty<TaskTriggerInfo>();
 
     /// <summary>
     /// Returns the rows to apply this run, which are the <see cref="SyncStatus.Queued"/> rows by default.
@@ -436,11 +419,11 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : IScheduledTask, IConfig
     }
 
     /// <inheritdoc />
-    public async Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
+    public override async Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(progress);
 
-        if (!IsEnabled())
+        if (!IsSwitchedOn())
         {
             Logger.LogDebug("{Task} disabled, skipping", Name);
             return;
@@ -605,7 +588,7 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : IScheduledTask, IConfig
 
                     var single = batch[0];
                     var weight = Math.Max(1, GetApplyWeight(single));
-                    var itemProgress = new DelegateProgress(f => OnItemProgress(single, weight, f));
+                    var itemProgress = new ScaledProgress(f => OnItemProgress(single, weight, f));
                     if (await ApplyOneAsync(single, itemProgress, cancellationToken).ConfigureAwait(false))
                     {
                         successes++;
@@ -631,7 +614,7 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : IScheduledTask, IConfig
                     await Parallel.ForEachAsync(group, options, async (record, ct) =>
                     {
                         var weight = Math.Max(1, GetApplyWeight(record));
-                        var itemProgress = new DelegateProgress(f => OnItemProgress(record, weight, f));
+                        var itemProgress = new ScaledProgress(f => OnItemProgress(record, weight, f));
                         if (await ApplyOneAsync(record, itemProgress, ct).ConfigureAwait(false))
                         {
                             Interlocked.Increment(ref successes);
@@ -656,8 +639,7 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : IScheduledTask, IConfig
 
         progress.Report(ApplyEnd);
 
-        var finalizeProgress = new Progress<double>(p =>
-            progress.Report(ApplyEnd + ((100.0 - ApplyEnd) * Math.Clamp(p, 0, 100) / 100.0)));
+        var finalizeProgress = new ScaledProgress(progress, ApplyEnd, 100.0 - ApplyEnd);
         await FinalizeAsync(finalizeProgress, cancellationToken).ConfigureAwait(false);
         RecordRunCompletedAndSave();
 
@@ -685,23 +667,6 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : IScheduledTask, IConfig
 
     private void ClearRunFailure()
         => RunFailureLog.Clear(_configManager, ModuleMutexKey, "Sync", Logger, Name);
-
-    /// <summary>
-    /// Reports progress inline. <see cref="Progress{T}"/> posts through the captured
-    /// SynchronizationContext, which reorders and defers reports, and the progress math here is
-    /// already thread-safe.
-    /// </summary>
-    private sealed class DelegateProgress : IProgress<double>
-    {
-        private readonly Action<double> _handler;
-
-        /// <summary>Initializes a new instance of the <see cref="DelegateProgress"/> class.</summary>
-        /// <param name="handler">Called with each report.</param>
-        public DelegateProgress(Action<double> handler) => _handler = handler;
-
-        /// <inheritdoc/>
-        public void Report(double value) => _handler(value);
-    }
 
     /// <summary>Applies and verifies one row, then stores it as Synced or Errored.</summary>
     private async Task<bool> ApplyOneAsync(TRecord record, IProgress<double>? itemProgress, CancellationToken cancellationToken)

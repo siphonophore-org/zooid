@@ -15,6 +15,7 @@ using Jellyfin.Plugin.Zooid.Services.ContentSync.Tables;
 using Jellyfin.Plugin.Zooid.Services.Database;
 using Jellyfin.Plugin.Zooid.Tasks.ContentSync;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
+using MediaBrowser.Controller.Library;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 using Jellyfin.Plugin.Zooid.Utilities;
@@ -70,8 +71,8 @@ public sealed class UpdateSyncTablesTaskTests : IDisposable
     /// </summary>
     private sealed class Probe : UpdateSyncTablesTask
     {
-        public Probe(IPluginConfigurationManager config, ContentSyncTableManager manager)
-            : base(NullLogger<UpdateSyncTablesTask>.Instance, config, manager, new FakeClientFactory(), null!, null!)
+        public Probe(IPluginConfigurationManager config, ContentSyncTableManager manager, ILibraryManager? library = null)
+            : base(NullLogger<UpdateSyncTablesTask>.Instance, config, manager, new FakeClientFactory(), library!, null!)
         {
         }
 
@@ -83,8 +84,53 @@ public sealed class UpdateSyncTablesTaskTests : IDisposable
 
         public void StartRun() => OnRunStarting();
 
+        public Task Finish(CancellationToken cancellationToken) => FinalizeAsync(cancellationToken);
+
         public Task<int> Prune(IReadOnlyDictionary<string, SyncItem> existing, HashSet<string> seen)
             => PruneStaleAsync(existing, seen, new Progress<double>(), CancellationToken.None);
+    }
+
+    /// <summary>
+    /// The end of a scan gives each synced row its local item, past one save's worth of rows, and skips the ones the library does not know.
+    /// True: every copied file is tied to its item, however many there are.
+    /// False: rows past a full batch, or beside a failed lookup, would stay untied.
+    /// </summary>
+    [Fact]
+    public async Task Finish_ManyRows_ResolvesEachLocalItem()
+    {
+        var (library, stub) = InterfaceStub.Create<ILibraryManager>();
+        stub.Answer(nameof(ILibraryManager.FindByPath), args => Path.GetFileNameWithoutExtension((string)args[0]!) switch
+        {
+            "r3" => throw new InvalidOperationException("broken path"),
+            "r4" => null,
+            _ => new MediaBrowser.Controller.Entities.Movies.Movie { Id = Guid.NewGuid() }
+        });
+        for (var i = 0; i < 502; i++)
+        {
+            Track("r" + i, withFile: false);
+        }
+
+        await new Probe(_config, _manager, library).Finish(CancellationToken.None);
+
+        Assert.Equal(new[] { "r3", "r4" }, _manager.GetByStatus(SyncStatus.Synced).Where(r => string.IsNullOrEmpty(r.LocalItemId)).Select(r => r.SourceItemId).Order());
+    }
+
+    /// <summary>
+    /// A stopped scan stops looking up local items.
+    /// True: Stop and a server shutdown take effect within one row.
+    /// False: the lookup of a large library would run to its end first.
+    /// </summary>
+    [Fact]
+    public async Task Finish_Cancelled_StopsLookingUp()
+    {
+        var (library, stub) = InterfaceStub.Create<ILibraryManager>();
+        Track("a", withFile: false);
+        using var cancel = new CancellationTokenSource();
+        await cancel.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new Probe(_config, _manager, library).Finish(cancel.Token));
+
+        Assert.Empty(stub.Calls);
     }
 
     private void Mode(MissingContentAction action) => _config.Configuration.MissingContentAction = action;

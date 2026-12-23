@@ -92,7 +92,7 @@ public class SyncMissingPeopleTask : SyncQueueTaskBase<PeopleSyncItem, string>
     protected override string ModuleMutexKey => "People";
 
     /// <inheritdoc />
-    protected override bool IsEnabled()
+    protected override bool IsSwitchedOn()
     {
         var config = ConfigManager.Configuration;
         return config.EnablePeopleSync && config.GetPullServers().Count > 0;

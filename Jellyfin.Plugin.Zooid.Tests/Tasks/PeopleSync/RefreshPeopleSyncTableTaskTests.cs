@@ -89,7 +89,7 @@ public sealed class RefreshPeopleSyncTableTaskTests : IDisposable
 
         public int Parallelism => BuildRecordParallelism;
 
-        public bool Enabled() => IsEnabled();
+        public bool Enabled() => IsSwitchedOn();
 
         public void StartRun() => OnRunStarting();
 

@@ -14,7 +14,7 @@ namespace Jellyfin.Plugin.Zooid.Tasks.ContentSync;
 /// Reads every connection's holdings, then plans, drops, and fills this server's pool, up to Files per run and Size per run.
 /// It is its own scheduled task, listed while this server is a holder.
 /// </summary>
-public class FillPoolTask : IScheduledTask, IConfigurableScheduledTask
+public class FillPoolTask : PluginScheduledTask
 {
     private readonly IPluginConfigurationManager _config;
     private readonly DepotRunner _runner;
@@ -33,38 +33,25 @@ public class FillPoolTask : IScheduledTask, IConfigurableScheduledTask
     }
 
     /// <inheritdoc />
-    public string Name => ServerWording.Get(TranslationKeys.TaskFillPoolCache);
+    public override string Name => ServerWording.Get(TranslationKeys.TaskFillPoolCache);
 
     /// <inheritdoc />
-    public string Key => "ZooidPool";
+    public override string Key => "ZooidPool";
 
     /// <inheritdoc />
-    public string Description => ServerWording.Get(TranslationKeys.TaskFillPoolCacheDescription);
+    public override string Description => ServerWording.Get(TranslationKeys.TaskFillPoolCacheDescription);
 
     /// <inheritdoc />
-    public string Category => ServerWording.Get(TranslationKeys.TaskCategoryZooid);
+    public override string Category => ServerWording.Get(TranslationKeys.TaskCategoryZooid);
 
     /// <inheritdoc />
-    public bool IsHidden => !(_config.Configuration.EnableContentSync && _config.Configuration.IsHolder);
+    public override bool IsHidden => !(_config.Configuration.EnableContentSync && _config.Configuration.IsHolder);
 
     /// <inheritdoc />
-    public bool IsEnabled => true;
+    public override IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => new[] { Daily(TimeSpan.FromHours(6)) };
 
     /// <inheritdoc />
-    public bool IsLogged => true;
-
-    /// <inheritdoc />
-    public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => new[]
-    {
-        new TaskTriggerInfo
-        {
-            Type = TaskTriggerInfoType.DailyTrigger,
-            TimeOfDayTicks = TimeSpan.FromHours(6).Ticks
-        }
-    };
-
-    /// <inheritdoc />
-    public Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
+    public override Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(progress);
         return _config.Configuration.EnableContentSync && _config.Configuration.IsHolder ? _runner.RunAsync(progress, cancellationToken) : Task.CompletedTask;

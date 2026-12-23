@@ -184,7 +184,7 @@ public class SyncQueueTaskBaseTests
 
         protected override string ModuleMutexKey => "TestQueue";
 
-        protected override bool IsEnabled() => true;
+        protected override bool IsSwitchedOn() => true;
 
         protected override int MaxDegreeOfParallelism => Parallelism;
 

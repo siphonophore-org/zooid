@@ -27,7 +27,7 @@ namespace Jellyfin.Plugin.Zooid.Tasks.Common;
 /// <typeparam name="TRecord">The sync table's row type.</typeparam>
 /// <typeparam name="TSource">The type of a work item a source's listing yields.</typeparam>
 /// <typeparam name="TKey">The type of the natural key that matches a source item to a row.</typeparam>
-public abstract class RefreshSyncTaskBase<TRecord, TSource, TKey> : IScheduledTask, IConfigurableScheduledTask
+public abstract class RefreshSyncTaskBase<TRecord, TSource, TKey> : PluginScheduledTask
     where TRecord : SyncRecord
     where TKey : notnull
 {
@@ -141,27 +141,10 @@ public abstract class RefreshSyncTaskBase<TRecord, TSource, TKey> : IScheduledTa
     /// they stay registered but leave the scheduled task list.
     /// </summary>
     /// <inheritdoc />
-    public bool IsHidden => true;
+    public override bool IsHidden => true;
 
     /// <inheritdoc />
-    public bool IsLogged => true;
-
-#pragma warning disable CA1033 // The tasks have their own IsEnabled method, so this one is explicit.
-    /// <inheritdoc />
-    bool IConfigurableScheduledTask.IsEnabled => true;
-#pragma warning restore CA1033
-
-    /// <inheritdoc />
-    public abstract string Name { get; }
-
-    /// <inheritdoc />
-    public abstract string Key { get; }
-
-    /// <inheritdoc />
-    public abstract string Description { get; }
-
-    /// <inheritdoc />
-    public abstract string Category { get; }
+    public abstract override string Category { get; }
 
     /// <summary>
     /// Gets the sync type the task runs, so it connects only to connections that carry it, or null for every connection.
@@ -172,7 +155,7 @@ public abstract class RefreshSyncTaskBase<TRecord, TSource, TKey> : IScheduledTa
     /// Says whether the sync type is turned on in the current settings.
     /// </summary>
     /// <returns><c>true</c> when the sync type is on.</returns>
-    protected abstract bool IsEnabled();
+    protected abstract bool IsSwitchedOn();
 
     /// <summary>
     /// Gets the key that serializes this task against its sync type's sync task through <see cref="SyncModuleMutex"/>.
@@ -291,7 +274,7 @@ public abstract class RefreshSyncTaskBase<TRecord, TSource, TKey> : IScheduledTa
     /// Lists every connected server in rank order and keeps one offer for each collision key.
     /// A server whose listing throws contributes nothing this run, and the others are still listed.
     /// </summary>
-    private async Task<IList<TSource>> CollectAsync(IProgress<double> progress, CancellationToken cancellationToken)
+    private async Task<IList<TSource>> CollectAsync(ScaledProgress progress, CancellationToken cancellationToken)
     {
         var all = new List<TSource>();
         var count = Math.Max(Sources.Count, 1);
@@ -302,7 +285,7 @@ public abstract class RefreshSyncTaskBase<TRecord, TSource, TKey> : IScheduledTa
             cancellationToken.ThrowIfCancellationRequested();
             var source = Sources[i];
             var offset = 100.0 * i / count;
-            var sourceProgress = new Progress<double>(p => progress.Report(offset + (Math.Clamp(p, 0, 100) / count)));
+            var sourceProgress = new ScaledProgress(progress, offset, 100.0 / count);
             _currentListingFailed = false;
             IList<TSource> items;
             _listingServer = true;
@@ -768,14 +751,14 @@ public abstract class RefreshSyncTaskBase<TRecord, TSource, TKey> : IScheduledTa
     /// so a schedule of their own would run each twice as often as intended.
     /// </summary>
     /// <returns>No triggers.</returns>
-    public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => Array.Empty<TaskTriggerInfo>();
+    public override IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => Array.Empty<TaskTriggerInfo>();
 
     /// <inheritdoc />
-    public async Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
+    public override async Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(progress);
 
-        if (!IsEnabled())
+        if (!IsSwitchedOn())
         {
             Logger.LogDebug("{Task} disabled, skipping", Name);
             return;
@@ -852,8 +835,7 @@ public abstract class RefreshSyncTaskBase<TRecord, TSource, TKey> : IScheduledTa
         DecideRunKind(existing.Count);
         progress.Report(SnapshotEnd);
 
-        var fetchProgress = new Progress<double>(p =>
-            progress.Report(SnapshotEnd + ((FetchEnd - SnapshotEnd) * Math.Clamp(p, 0, 100) / 100.0)));
+        var fetchProgress = new ScaledProgress(progress, SnapshotEnd, FetchEnd - SnapshotEnd);
         var sourceItems = await CollectAsync(fetchProgress, cancellationToken).ConfigureAwait(false);
         sourceItems = await FilterAsync(sourceItems, cancellationToken).ConfigureAwait(false);
         progress.Report(FetchEnd);
@@ -1282,8 +1264,7 @@ public abstract class RefreshSyncTaskBase<TRecord, TSource, TKey> : IScheduledTa
             return 0;
         }
 
-        var pruneProgress = new Progress<double>(p =>
-            progress.Report(run.BuildEnd + ((WorkEnd - run.BuildEnd) * Math.Clamp(p, 0, 100) / 100.0)));
+        var pruneProgress = new ScaledProgress(progress, run.BuildEnd, WorkEnd - run.BuildEnd);
         var pruned = await PruneStaleAsync(run.Existing, run.SeenKeySet, pruneProgress, cancellationToken).ConfigureAwait(false);
         if (pruned > 0)
         {

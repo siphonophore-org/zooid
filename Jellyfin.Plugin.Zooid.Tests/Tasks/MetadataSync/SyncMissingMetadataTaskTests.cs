@@ -91,7 +91,7 @@ public sealed class SyncMissingMetadataTaskTests : IDisposable
 
         public int ParallelismOf(IList<MetadataSyncItem> group) => ParallelismFor(group);
 
-        public bool Enabled() => IsEnabled();
+        public bool Enabled() => IsSwitchedOn();
 
         public IList<MetadataSyncItem> ToApply() => GetItemsToApply();
 

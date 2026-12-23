@@ -17,7 +17,7 @@ namespace Jellyfin.Plugin.Zooid.Tasks.ContentSync;
 /// <summary>
 /// Deletes temporary files that failed downloads left behind.
 /// </summary>
-public class CleanupTempFilesTask : IScheduledTask, IConfigurableScheduledTask
+public class CleanupTempFilesTask : PluginScheduledTask
 {
     private readonly ILogger<CleanupTempFilesTask> _logger;
     private readonly IPluginConfigurationManager _configManager;
@@ -46,28 +46,22 @@ public class CleanupTempFilesTask : IScheduledTask, IConfigurableScheduledTask
     }
 
     /// <inheritdoc />
-    public string Name => ServerWording.Get(TranslationKeys.TaskCleanTemporaryFolder);
+    public override string Name => ServerWording.Get(TranslationKeys.TaskCleanTemporaryFolder);
 
     /// <inheritdoc />
-    public string Key => "ZooidCleanupTempFiles";
+    public override string Key => "ZooidCleanupTempFiles";
 
     /// <inheritdoc />
-    public string Description => ServerWording.Get(TranslationKeys.TaskCleanTemporaryFolderDescription);
+    public override string Description => ServerWording.Get(TranslationKeys.TaskCleanTemporaryFolderDescription);
 
     /// <inheritdoc />
-    public string Category => ServerWording.Get(TranslationKeys.TaskCategoryZooid);
+    public override string Category => ServerWording.Get(TranslationKeys.TaskCategoryZooid);
 
     /// <inheritdoc />
-    public bool IsHidden => !_configManager.Configuration.EnableContentSync && !_configManager.Configuration.EnableMetadataSync && !_configManager.Configuration.EnablePeopleSync;
+    public override bool IsHidden => !_configManager.Configuration.EnableContentSync && !_configManager.Configuration.EnableMetadataSync && !_configManager.Configuration.EnablePeopleSync;
 
     /// <inheritdoc />
-    public bool IsEnabled => true;
-
-    /// <inheritdoc />
-    public bool IsLogged => true;
-
-    /// <inheritdoc />
-    public Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
+    public override Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(progress);
 
@@ -208,15 +202,5 @@ public class CleanupTempFilesTask : IScheduledTask, IConfigurableScheduledTask
     }
 
     /// <inheritdoc />
-    public IEnumerable<TaskTriggerInfo> GetDefaultTriggers()
-    {
-        return new[]
-        {
-            new TaskTriggerInfo
-            {
-                Type = TaskTriggerInfoType.IntervalTrigger,
-                IntervalTicks = TimeSpan.FromDays(1).Ticks
-            }
-        };
-    }
+    public override IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => new[] { EveryInterval(TimeSpan.FromDays(1)) };
 }

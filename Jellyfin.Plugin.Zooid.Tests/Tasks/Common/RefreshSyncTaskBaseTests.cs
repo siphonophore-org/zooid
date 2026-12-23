@@ -117,7 +117,7 @@ public class RefreshSyncTaskBaseTests
 
         protected override string ModuleMutexKey => "Test";
 
-        protected override bool IsEnabled() => true;
+        protected override bool IsSwitchedOn() => true;
 
         /// <summary>
         /// Items each fake server offers, in priority order. Defaults to one server offering

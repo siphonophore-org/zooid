@@ -17,7 +17,7 @@ namespace Jellyfin.Plugin.Zooid.Tasks.Information;
 /// Runs the full comparison for metadata and people, scan then apply for each, under one progress bar.
 /// It is the scheduled safety net for anything the hints missed, including changes made while the plugin was down.
 /// </summary>
-public class SyncInformationTask : IScheduledTask, IConfigurableScheduledTask
+public class SyncInformationTask : PluginScheduledTask
 {
     private readonly IServiceProvider _services;
     private readonly IPluginConfigurationManager _configManager;
@@ -41,28 +41,22 @@ public class SyncInformationTask : IScheduledTask, IConfigurableScheduledTask
     }
 
     /// <inheritdoc />
-    public string Name => ServerWording.Get(TranslationKeys.TaskSyncInformation);
+    public override string Name => ServerWording.Get(TranslationKeys.TaskSyncInformation);
 
     /// <inheritdoc />
-    public string Key => "ZooidInformation";
+    public override string Key => "ZooidInformation";
 
     /// <inheritdoc />
-    public string Description => ServerWording.Get(TranslationKeys.TaskSyncInformationDescription);
+    public override string Description => ServerWording.Get(TranslationKeys.TaskSyncInformationDescription);
 
     /// <inheritdoc />
-    public string Category => ServerWording.Get(TranslationKeys.TaskCategoryZooid);
+    public override string Category => ServerWording.Get(TranslationKeys.TaskCategoryZooid);
 
     /// <inheritdoc />
-    public bool IsHidden => !_configManager.Configuration.EnableMetadataSync && !_configManager.Configuration.EnablePeopleSync;
+    public override bool IsHidden => !_configManager.Configuration.EnableMetadataSync && !_configManager.Configuration.EnablePeopleSync;
 
     /// <inheritdoc />
-    public bool IsEnabled => true;
-
-    /// <inheritdoc />
-    public bool IsLogged => true;
-
-    /// <inheritdoc />
-    public async Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
+    public override async Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(progress);
 
@@ -130,7 +124,7 @@ public class SyncInformationTask : IScheduledTask, IConfigurableScheduledTask
             var task = create();
             stepName = task.Name;
             _logger.LogDebug("{Task}: running {Step}", Name, stepName);
-            await task.ExecuteAsync(new Progress<double>(p => progress.Report(offset + (share * Math.Clamp(p, 0, 100) / 100.0))), cancellationToken).ConfigureAwait(false);
+            await task.ExecuteAsync(new ScaledProgress(progress, offset, share), cancellationToken).ConfigureAwait(false);
             return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -143,12 +137,5 @@ public class SyncInformationTask : IScheduledTask, IConfigurableScheduledTask
     }
 
     /// <inheritdoc />
-    public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => new[]
-    {
-        new TaskTriggerInfo
-        {
-            Type = TaskTriggerInfoType.IntervalTrigger,
-            IntervalTicks = TimeSpan.FromHours(6).Ticks
-        }
-    };
+    public override IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => new[] { EveryInterval(TimeSpan.FromHours(6)) };
 }

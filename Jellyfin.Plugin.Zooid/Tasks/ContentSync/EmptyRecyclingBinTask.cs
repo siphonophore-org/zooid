@@ -14,7 +14,7 @@ namespace Jellyfin.Plugin.Zooid.Tasks.ContentSync;
 /// <summary>
 /// Deletes files that have been in the Recycling bin longer than it keeps them.
 /// </summary>
-public class EmptyRecyclingBinTask : IScheduledTask, IConfigurableScheduledTask
+public class EmptyRecyclingBinTask : PluginScheduledTask
 {
     private readonly ILogger<EmptyRecyclingBinTask> _logger;
     private readonly IPluginConfigurationManager _configManager;
@@ -32,28 +32,22 @@ public class EmptyRecyclingBinTask : IScheduledTask, IConfigurableScheduledTask
     }
 
     /// <inheritdoc />
-    public string Name => ServerWording.Get(TranslationKeys.TaskEmptyRecyclingBin);
+    public override string Name => ServerWording.Get(TranslationKeys.TaskEmptyRecyclingBin);
 
     /// <inheritdoc />
-    public string Key => "ZooidEmptyRecyclingBin";
+    public override string Key => "ZooidEmptyRecyclingBin";
 
     /// <inheritdoc />
-    public string Description => ServerWording.Get(TranslationKeys.TaskEmptyRecyclingBinDescription);
+    public override string Description => ServerWording.Get(TranslationKeys.TaskEmptyRecyclingBinDescription);
 
     /// <inheritdoc />
-    public string Category => ServerWording.Get(TranslationKeys.TaskCategoryZooid);
+    public override string Category => ServerWording.Get(TranslationKeys.TaskCategoryZooid);
 
     /// <inheritdoc />
-    public bool IsHidden => !_configManager.Configuration.EnableContentSync;
+    public override bool IsHidden => !_configManager.Configuration.EnableContentSync;
 
     /// <inheritdoc />
-    public bool IsEnabled => true;
-
-    /// <inheritdoc />
-    public bool IsLogged => true;
-
-    /// <inheritdoc />
-    public Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
+    public override Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(progress);
 
@@ -102,15 +96,5 @@ public class EmptyRecyclingBinTask : IScheduledTask, IConfigurableScheduledTask
     }
 
     /// <inheritdoc />
-    public IEnumerable<TaskTriggerInfo> GetDefaultTriggers()
-    {
-        return new[]
-        {
-            new TaskTriggerInfo
-            {
-                Type = TaskTriggerInfoType.IntervalTrigger,
-                IntervalTicks = TimeSpan.FromDays(1).Ticks
-            }
-        };
-    }
+    public override IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => new[] { EveryInterval(TimeSpan.FromDays(1)) };
 }

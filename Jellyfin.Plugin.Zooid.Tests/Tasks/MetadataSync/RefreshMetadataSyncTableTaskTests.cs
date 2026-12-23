@@ -104,7 +104,7 @@ public sealed class RefreshMetadataSyncTableTaskTests : IDisposable
 
         public bool Incremental => SupportsIncremental;
 
-        public bool Enabled() => IsEnabled();
+        public bool Enabled() => IsSwitchedOn();
 
         public Task<IList<MetadataWork>> List(ScanSource source) => GetListAsync(source, new TaskProgress(), CancellationToken.None);
 

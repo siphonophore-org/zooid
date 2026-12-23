@@ -148,7 +148,7 @@ public class RefreshPeopleSyncTableTask : RefreshSyncTaskBase<PeopleSyncItem, Pe
     protected override int BuildRecordParallelism => Math.Clamp(ConfigManager.Configuration.RefreshParallelism, 1, 16);
 
     /// <inheritdoc />
-    protected override bool IsEnabled()
+    protected override bool IsSwitchedOn()
     {
         var config = ConfigManager.Configuration;
         return config.EnablePeopleSync && config.GetPullServers().Count > 0;

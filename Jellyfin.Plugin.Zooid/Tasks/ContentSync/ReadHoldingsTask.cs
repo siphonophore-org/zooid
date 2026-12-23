@@ -13,7 +13,7 @@ namespace Jellyfin.Plugin.Zooid.Tasks.ContentSync;
 /// The pool cache's step of Sync content: reads what every connection holds, so a play can find a holder without asking.
 /// Every server runs it, holder or not.
 /// </summary>
-public class ReadHoldingsTask : IScheduledTask, IConfigurableScheduledTask
+public class ReadHoldingsTask : PluginScheduledTask
 {
     private readonly DepotRunner _runner;
 
@@ -28,34 +28,25 @@ public class ReadHoldingsTask : IScheduledTask, IConfigurableScheduledTask
     }
 
     /// <inheritdoc />
-    public string Name => ServerWording.Get(TranslationKeys.TaskReadHoldings);
+    public override string Name => ServerWording.Get(TranslationKeys.TaskReadHoldings);
 
     /// <inheritdoc />
-    public string Key => "ZooidHoldings";
+    public override string Key => "ZooidHoldings";
 
     /// <inheritdoc />
-    public string Description => ServerWording.Get(TranslationKeys.TaskReadHoldingsDescription);
+    public override string Description => ServerWording.Get(TranslationKeys.TaskReadHoldingsDescription);
 
     /// <inheritdoc />
-    public string Category => ServerWording.Get(TranslationKeys.LabelContentSync);
+    public override string Category => ServerWording.Get(TranslationKeys.LabelContentSync);
 
     /// <summary>
     /// Runs as a step of Sync content, so it leaves the task list like the other sync type steps.
     /// </summary>
     /// <inheritdoc />
-    public bool IsHidden => true;
+    public override bool IsHidden => true;
 
     /// <inheritdoc />
-    public bool IsEnabled => true;
-
-    /// <inheritdoc />
-    public bool IsLogged => true;
-
-    /// <inheritdoc />
-    public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => Array.Empty<TaskTriggerInfo>();
-
-    /// <inheritdoc />
-    public async Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
+    public override async Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(progress);
         await _runner.RefreshHoldingsAsync(cancellationToken).ConfigureAwait(false);

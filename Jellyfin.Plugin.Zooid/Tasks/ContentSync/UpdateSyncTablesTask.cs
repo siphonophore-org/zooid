@@ -35,6 +35,9 @@ namespace Jellyfin.Plugin.Zooid.Tasks.ContentSync;
 public class UpdateSyncTablesTask
     : RefreshSyncTaskBase<SyncItem, ContentRefreshWork, string>
 {
+    /// <summary>How many resolved rows are saved in one write.</summary>
+    private const int ResolveBatch = 500;
+
     private readonly ILibraryManager _libraryManager;
 
     /// <summary>
@@ -647,7 +650,7 @@ public class UpdateSyncTablesTask
     protected override string ModuleMutexKey => "Content";
 
     /// <inheritdoc />
-    protected override bool IsEnabled()
+    protected override bool IsSwitchedOn()
     {
         var config = ConfigManager.Configuration;
         if (!config.EnableContentSync) return false;
@@ -1857,7 +1860,7 @@ public class UpdateSyncTablesTask
     /// <inheritdoc />
     protected override Task FinalizeAsync(CancellationToken cancellationToken)
     {
-        ResolveLocalItemIds();
+        ResolveLocalItemIds(cancellationToken);
         return Task.CompletedTask;
     }
 
@@ -1940,14 +1943,22 @@ public class UpdateSyncTablesTask
     /// Resolves <see cref="SyncItem.LocalItemId"/> for synced items that
     /// do not have one yet, by looking the path up in the local library.
     /// </summary>
-    private void ResolveLocalItemIds()
+    private void ResolveLocalItemIds(CancellationToken cancellationToken)
     {
         var typedManager = (ContentSyncTableManager)Manager;
         var syncedItems = typedManager.GetByStatus(SyncStatus.Synced);
         var resolved = 0;
+        var batch = new List<SyncItem>(ResolveBatch);
+
+        void Save()
+        {
+            resolved += typedManager.UpsertMany(batch, (row, ex) => Logger.LogDebug(ex, "Could not save the LocalItemId of {FileName}", FormatUtilities.SanitizeForLog(Path.GetFileName(row.LocalPath))));
+            batch.Clear();
+        }
 
         foreach (var item in syncedItems)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!string.IsNullOrEmpty(item.LocalItemId) || string.IsNullOrEmpty(item.LocalPath))
             {
                 continue;
@@ -1959,8 +1970,7 @@ public class UpdateSyncTablesTask
                 if (localItem != null)
                 {
                     item.LocalItemId = localItem.Id.ToString();
-                    typedManager.Upsert(item);
-                    resolved++;
+                    batch.Add(item);
                 }
             }
             // One path the library cannot resolve must not stop the others.
@@ -1968,7 +1978,14 @@ public class UpdateSyncTablesTask
             {
                 Logger.LogDebug(ex, "Failed to resolve LocalItemId for {FileName}", FormatUtilities.SanitizeForLog(Path.GetFileName(item.LocalPath)));
             }
+
+            if (batch.Count >= ResolveBatch)
+            {
+                Save();
+            }
         }
+
+        Save();
 
         if (resolved > 0)
         {

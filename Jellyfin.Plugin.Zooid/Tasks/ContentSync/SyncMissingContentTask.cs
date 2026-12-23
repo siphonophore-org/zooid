@@ -144,7 +144,7 @@ public class SyncMissingContentTask
     protected override string ModuleMutexKey => "Content";
 
     /// <inheritdoc />
-    protected override bool IsEnabled()
+    protected override bool IsSwitchedOn()
     {
         var config = ConfigManager.Configuration;
         if (!config.EnableContentSync) return false;
@@ -922,8 +922,7 @@ public class SyncMissingContentTask
             try
             {
                 Logger.LogDebug("Triggering library refresh");
-                var refreshProgress = new Progress<double>(p =>
-                    progress.Report(10 + (85.0 * Math.Clamp(p, 0, 100) / 100.0)));
+                var refreshProgress = new ScaledProgress(progress, 10, 85);
                 await _libraryManager.ValidateMediaLibrary(refreshProgress, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

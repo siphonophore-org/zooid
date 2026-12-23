@@ -113,7 +113,7 @@ public class SyncMissingMetadataTask : SyncQueueTaskBase<MetadataSyncItem, (stri
         => ConfigManager.Configuration.MetadataSyncImages && record.HasImagesChanges;
 
     /// <inheritdoc />
-    protected override bool IsEnabled()
+    protected override bool IsSwitchedOn()
     {
         var config = ConfigManager.Configuration;
         if (!config.EnableMetadataSync) return false;

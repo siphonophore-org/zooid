@@ -79,7 +79,7 @@ public sealed class SyncMissingPeopleTaskTests : IDisposable
 
         public string MutexKey => ModuleMutexKey;
 
-        public bool Enabled() => IsEnabled();
+        public bool Enabled() => IsSwitchedOn();
 
         public Task Apply(PeopleSyncItem record) => ApplyAsync(record, CancellationToken.None);
 

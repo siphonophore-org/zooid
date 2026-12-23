@@ -25,7 +25,7 @@ namespace Jellyfin.Plugin.Zooid.Tasks.ContentSync;
 /// Mirrors whitelisted source collections onto this server, with each collection holding the local copies of its members.
 /// A mirror is tagged with the source collection's id, and its membership follows the source, removals included.
 /// </summary>
-public class SyncCollectionsTask : IScheduledTask, IConfigurableScheduledTask
+public class SyncCollectionsTask : PluginScheduledTask
 {
     /// <summary>
     /// The provider id key that marks a local collection as a mirror of a source collection, whose id is the value.
@@ -72,34 +72,25 @@ public class SyncCollectionsTask : IScheduledTask, IConfigurableScheduledTask
     }
 
     /// <inheritdoc />
-    public string Name => ServerWording.Get(TranslationKeys.TaskSyncCollections);
+    public override string Name => ServerWording.Get(TranslationKeys.TaskSyncCollections);
 
     /// <inheritdoc />
-    public string Key => "ZooidCollections";
+    public override string Key => "ZooidCollections";
 
     /// <inheritdoc />
-    public string Description => ServerWording.Get(TranslationKeys.TaskSyncCollectionsDescription);
+    public override string Description => ServerWording.Get(TranslationKeys.TaskSyncCollectionsDescription);
 
     /// <inheritdoc />
-    public string Category => ServerWording.Get(TranslationKeys.LabelContentSync);
+    public override string Category => ServerWording.Get(TranslationKeys.LabelContentSync);
 
     /// <summary>
     /// Runs as the last step of Sync content, so it leaves the task list like the other sync type steps.
     /// </summary>
     /// <inheritdoc />
-    public bool IsHidden => true;
+    public override bool IsHidden => true;
 
     /// <inheritdoc />
-    public bool IsEnabled => true;
-
-    /// <inheritdoc />
-    public bool IsLogged => true;
-
-    /// <inheritdoc />
-    public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => Array.Empty<TaskTriggerInfo>();
-
-    /// <inheritdoc />
-    public async Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
+    public override async Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(progress);
         var config = _configManager.Configuration;
