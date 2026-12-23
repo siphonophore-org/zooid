@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -8,6 +9,9 @@ using Jellyfin.Plugin.Zooid.Tests.Fakes;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Model.Entities;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Queue;
@@ -118,9 +122,118 @@ public sealed class LocalChangeObserverTests : IDisposable
         _harness.Database.Dispose();
 
         Raise("ItemUpdated", new Person { Id = Guid.NewGuid(), Name = "Ann Actor" }, ItemUpdateType.MetadataDownload);
+        observer.Drain();
 
         var gathered = Assert.Single(observer.Gathering());
         Assert.Equal(HintKind.People, gathered.Kind);
+        await observer.StopAsync(CancellationToken.None);
+    }
+
+    /// <summary>
+    /// A new file, a rewrite, and a removal return while another write holds the sync database, and are recorded once it is free.
+    /// True: a library scan never waits on this plugin's database.
+    /// False: every item of a scan waits behind a sync's long write.
+    /// </summary>
+    [Fact]
+    public async Task Events_DatabaseBusy_ReturnAtOnceAndAreRecordedAfter()
+    {
+        _harness.Config.Configuration.Servers.Add(QueueSamples.Server());
+        var (_, observer) = _harness.Hints();
+        await observer.StartAsync(CancellationToken.None);
+        var added = Film(DateTime.UtcNow, QueueSamples.LocalPath("Added (2020)/Added (2020).mkv"));
+        var rewritten = Film(DateTime.UtcNow, QueueSamples.LocalPath("New (2020)/New (2020).mkv"));
+        var removed = Film(DateTime.UtcNow, QueueSamples.LocalPath("Gone (2020)/Gone (2020).mkv"));
+        using var held = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var probe = new QueueStoreProbe(_harness.Provider, NullLogger.Instance);
+        var holder = Task.Run(() => probe.RunWrite(_ => { held.Set(); release.Wait(TimeSpan.FromSeconds(20)); }));
+        Assert.True(held.Wait(TimeSpan.FromSeconds(10)));
+
+        var events = Task.Run(() =>
+        {
+            Raise("ItemAdded", added);
+            Raise("ItemUpdated", rewritten, ItemUpdateType.MetadataImport);
+            Raise("ItemRemoved", removed);
+        });
+        var returned = await Task.WhenAny(events, Task.Delay(TimeSpan.FromSeconds(5))) == events;
+        release.Set();
+        await holder;
+        await events;
+        observer.Drain();
+
+        Assert.True(returned);
+        Assert.Equal(
+            new[] { added.Id, rewritten.Id, removed.Id }.Order(),
+            observer.Gathering().Select(change => change.ItemId).Order());
+        Assert.NotNull(_harness.Versions.Get(HintKind.Content, HintProtocol.MetadataKey(added.Id)));
+        await observer.StopAsync(CancellationToken.None);
+    }
+
+    /// <summary>
+    /// An edit someone makes is stamped before its event returns, even when nothing works through the events yet.
+    /// True: a peer's older edit arriving right after loses to the one made here.
+    /// False: the peer's edit could overwrite a newer one in the moment before it is stamped.
+    /// </summary>
+    [Fact]
+    public async Task HandMadeEdit_IsStampedAtOnce()
+    {
+        var film = Film(Now);
+        var (accessor, http) = InterfaceStub.Create<IHttpContextAccessor>();
+        http.Answer("get_HttpContext", _ => new DefaultHttpContext());
+        var publisher = new LocalHintPublisher(_harness.Config, _harness.Outbound, _harness.Versions, _harness.OutboundWorker, _harness.Identity, NullLogger<LocalHintPublisher>.Instance);
+        using var observer = new LocalChangeObserver(_harness.Library, accessor, _harness.Config, publisher, _harness.OutboundWorker, new ApplyGuard(), _harness.Versions, new HintSuppression(), _harness.InboundWorker, _harness.Identity, NullLogger<LocalChangeObserver>.Instance);
+        await observer.StartAsync(CancellationToken.None);
+        await observer.StopAsync(CancellationToken.None);
+
+        // The worker has stopped, so only the event itself can stamp.
+        Raise("ItemUpdated", film, ItemUpdateType.MetadataEdit);
+
+        Assert.NotNull(_harness.Versions.Get(HintKind.Metadata, HintProtocol.MetadataKey(film.Id)));
+    }
+
+    /// <summary>
+    /// A stop records the events that still wait and announces what gathered.
+    /// True: a change made just before a restart still reaches the other servers.
+    /// False: it would be lost with the queue.
+    /// </summary>
+    [Fact]
+    public async Task StopAsync_WorksThroughWhatWaits()
+    {
+        _harness.Config.Configuration.Servers.Add(QueueSamples.Server());
+        var (_, observer) = _harness.Hints();
+        await observer.StartAsync(CancellationToken.None);
+        var film = Film(DateTime.UtcNow, QueueSamples.LocalPath("Film (2020)/Film (2020).mkv"));
+        _harness.LibraryStub.Answer(nameof(ILibraryManager.GetItemById), _ => film);
+
+        Raise("ItemAdded", film);
+        await observer.StopAsync(CancellationToken.None);
+
+        Assert.Equal(film.Path, Assert.Single(_harness.Outbound.GetAll()).ItemPath);
+        Assert.Equal(0, observer.PendingCount);
+    }
+
+    /// <summary>
+    /// A scan that adds many files reads the list of libraries once.
+    /// True: each new file costs no read of Jellyfin's library folders.
+    /// False: a scan of thousands of files reads them from the disk thousands of times.
+    /// </summary>
+    [Fact]
+    public async Task ManyAdded_ReadTheLibrariesOnce()
+    {
+        _harness.Config.Configuration.Servers.Add(QueueSamples.Server());
+        _harness.LibraryStub.Answer(nameof(ILibraryManager.GetVirtualFolders), _ => new List<VirtualFolderInfo> { new() { Name = "Movies", Locations = new[] { QueueSamples.LocalRoot } } });
+        var (_, observer) = _harness.Hints();
+        await observer.StartAsync(CancellationToken.None);
+
+        for (var i = 0; i < 50; i++)
+        {
+            Raise("ItemAdded", Film(DateTime.UtcNow, QueueSamples.LocalPath("Film " + i + "/Film.mkv")));
+        }
+
+        observer.Drain();
+
+        Assert.Equal(50, observer.Gathering().Count);
+        Assert.Equal(1, _harness.LibraryStub.Calls.Count(c => c.Name == nameof(ILibraryManager.GetVirtualFolders)));
         await observer.StopAsync(CancellationToken.None);
     }
 

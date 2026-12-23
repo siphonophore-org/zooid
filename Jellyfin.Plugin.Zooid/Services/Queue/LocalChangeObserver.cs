@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 using Siphonophore.Stolon;
 using Jellyfin.Plugin.Zooid.Models.Queue;
@@ -11,10 +12,10 @@ using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Services.Database;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.Plugins;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.Zooid.Services.Queue;
@@ -22,9 +23,10 @@ namespace Jellyfin.Plugin.Zooid.Services.Queue;
 /// <summary>
 /// Listens for changes made on this server and raises one hint for each object once it has gone untouched for Send changes after.
 /// A hand made edit is stamped the moment it is made, and a save that is the sync's own write raises nothing.
+/// The events come on Jellyfin's own thread, thousands of them in a scan, so each notes what only that moment can tell and leaves the rest to this worker.
 /// </summary>
 [PluginService(ServiceLifetime.Singleton)]
-public sealed class LocalChangeObserver : IHostedService, IDisposable
+public sealed class LocalChangeObserver : StolonWorker
 {
     private readonly ILibraryManager _libraryManager;
     private readonly IHttpContextAccessor _httpContext;
@@ -39,8 +41,19 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
     private readonly ILogger<LocalChangeObserver> _logger;
     private readonly ConcurrentDictionary<string, PendingChange> _pending = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<Guid, HeldRemoval> _heldRemovals = new();
-    private CancellationTokenSource? _stopping;
-    private Task? _flushLoop;
+    private readonly Channel<Action> _events = Channel.CreateBounded<Action>(MaxEvents);
+    private readonly object _drainLock = new();
+    private DateTime _lastFlush;
+    private HeldLibraries? _libraries;
+
+    /// <summary>The most events that wait at once. Past it, the thread that raises one works through them, so none is lost and memory stays capped.</summary>
+    private const int MaxEvents = 10_000;
+
+    /// <summary>How often gathered changes are checked for being due.</summary>
+    private static readonly TimeSpan FlushEvery = TimeSpan.FromSeconds(1);
+
+    /// <summary>How long the list of libraries is kept, since a scan asks about every item.</summary>
+    private static readonly TimeSpan LibrariesKept = TimeSpan.FromMinutes(1);
 
     /// <summary>The most unmatched changes kept to check again, so mappings that miss a whole library do not hold every change made there.</summary>
     private const int MaxUnmatched = 1000;
@@ -75,6 +88,7 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
         IdentityStore identity,
         ILogger<LocalChangeObserver> logger,
         RemovedItemsStore? removed = null)
+        : base(logger)
     {
         ArgumentNullException.ThrowIfNull(libraryManager);
         ArgumentNullException.ThrowIfNull(httpContext);
@@ -135,10 +149,12 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
             .OrderByDescending(c => c.EditedAt)
             .ToList();
 
+    /// <summary>Gets the wait before gathered changes are checked again, or null while nothing gathers, which a new event ends.</summary>
+    protected override TimeSpan? Interval => _pending.IsEmpty && _heldRemovals.IsEmpty ? null : FlushEvery;
+
     /// <inheritdoc />
-    public Task StartAsync(CancellationToken cancellationToken)
+    public override Task StartAsync(CancellationToken cancellationToken)
     {
-        _stopping = new CancellationTokenSource();
         _libraryManager.ItemUpdated += OnItemUpdated;
         _libraryManager.ItemAdded += OnItemAdded;
         _libraryManager.ItemRemoved += OnItemRemoved;
@@ -147,13 +163,12 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
             plugin.ConfigurationChanged += OnConfigurationChanged;
         }
 
-        _flushLoop = Task.Run(() => FlushLoopAsync(_stopping.Token), CancellationToken.None);
         _logger.LogInformation("Zooid is watching for local changes to metadata, people, and files");
-        return Task.CompletedTask;
+        return base.StartAsync(cancellationToken);
     }
 
     /// <inheritdoc />
-    public async Task StopAsync(CancellationToken cancellationToken)
+    public override async Task StopAsync(CancellationToken cancellationToken)
     {
         _libraryManager.ItemUpdated -= OnItemUpdated;
         _libraryManager.ItemAdded -= OnItemAdded;
@@ -163,31 +178,64 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
             plugin.ConfigurationChanged -= OnConfigurationChanged;
         }
 
-        if (_stopping is not null)
-        {
-            await _stopping.CancelAsync().ConfigureAwait(false);
-        }
-
-        if (_flushLoop is not null)
-        {
-            try
-            {
-                await _flushLoop.ConfigureAwait(false);
-            }
-            // The loop ends by cancellation when the service stops.
-            catch (OperationCanceledException)
-            {
-            }
-        }
-
+        await base.StopAsync(cancellationToken).ConfigureAwait(false);
         Flush(DateTime.MaxValue);
     }
 
-    /// <summary>Raises every gathered change whose Send changes after wait has ended.</summary>
+    /// <inheritdoc />
+    protected override Task RunOnceAsync(CancellationToken cancellationToken)
+    {
+        Drain(cancellationToken);
+
+        // Every event wakes this worker, so the gathered changes are not read through for each one.
+        var now = DateTime.UtcNow;
+        if (now - _lastFlush >= FlushEvery || now < _lastFlush)
+        {
+            _lastFlush = now;
+            Flush(now);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Works through the events that wait, in the order they came, so what they changed can be read.</summary>
+    /// <param name="cancellationToken">Stops between two events and leaves the rest waiting.</param>
+    public void Drain(CancellationToken cancellationToken = default)
+    {
+        lock (_drainLock)
+        {
+            while (!cancellationToken.IsCancellationRequested && _events.Reader.TryRead(out var work))
+            {
+                try
+                {
+                    work();
+                }
+                // One event that cannot be recorded must not stop the rest.
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Could not record a local change");
+                }
+            }
+        }
+    }
+
+    /// <summary>Leaves the slow part of an event, which reads and writes the sync database, to the worker.</summary>
+    private void Queue(Action work)
+    {
+        while (!_events.Writer.TryWrite(work))
+        {
+            Drain();
+        }
+
+        Wake();
+    }
+
+    /// <summary>Works through the events that wait, then raises every gathered change whose Send changes after wait has ended.</summary>
     /// <param name="utcNow">Changes due at or before this time are raised, so <see cref="DateTime.MaxValue"/> raises everything.</param>
     /// <returns>How many changes were raised.</returns>
     public int Flush(DateTime utcNow)
     {
+        Drain();
         var raised = 0;
         foreach (var entry in _pending.ToArray())
         {
@@ -275,12 +323,6 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
             && !item.Path.EndsWith(Links.LinkPaths.Extension, StringComparison.OrdinalIgnoreCase)
             && item is MediaBrowser.Controller.Entities.Movies.Movie or MediaBrowser.Controller.Entities.TV.Episode or MediaBrowser.Controller.Entities.Audio.Audio or MediaBrowser.Controller.Entities.Video;
 
-    /// <inheritdoc />
-    public void Dispose()
-    {
-        _stopping?.Dispose();
-    }
-
     /// <summary>
     /// Sorts an item update into a hand made edit, a provider's work, or nothing to announce.
     /// Only a save with the metadata edit or image update flag alone, made inside a request, is someone's edit.
@@ -310,16 +352,20 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
                 return;
             }
 
+            var item = e.Item;
+            var reason = e.UpdateReason;
+            var now = DateTime.UtcNow;
+
             // A rewrite keeps its id, so only an import's new file time tells it changed.
-            if (IsMediaImport(e.Item, e.UpdateReason)
-                && !WrittenFiles.WasWritten(e.Item.Path)
-                && !ProviderFills.WasFilled(e.Item.Path, null, DateTime.UtcNow)
-                && IsRewrite(e.Item, e.UpdateReason, _versions.Get(HintKind.Content, HintProtocol.MetadataKey(e.Item.Id)), DateTime.UtcNow))
+            if (IsMediaImport(item, reason)
+                && !WrittenFiles.WasWritten(item.Path)
+                && !ProviderFills.WasFilled(item.Path, null, now))
             {
-                Note(HintKind.Content, HintProtocol.MetadataKey(e.Item.Id), e.Item.Id, itemPath: e.Item.Path);
+                var key = HintProtocol.MetadataKey(item.Id);
+                Note(HintKind.Content, key, item.Id, now, itemPath: item.Path, when: () => IsRewrite(item, reason, _versions.Get(HintKind.Content, key), now));
             }
 
-            var origin = Classify(e.UpdateReason, _httpContext.HttpContext is not null);
+            var origin = Classify(reason, _httpContext.HttpContext is not null);
             if (origin == ChangeOrigin.None)
             {
                 return;
@@ -328,24 +374,24 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
             var recorded = origin == ChangeOrigin.Edit;
 
             // A value this server's provider copied from a source is not announced back.
-            if (!recorded && ProviderFills.WasFilled(e.Item.Path, e.Item is Person ? e.Item.Name : null, DateTime.UtcNow))
+            if (!recorded && ProviderFills.WasFilled(item.Path, item is Person ? item.Name : null, now))
             {
                 return;
             }
 
-            if (e.Item is Person person)
+            if (item is Person person)
             {
                 if (!string.IsNullOrWhiteSpace(person.Name))
                 {
-                    Note(HintKind.People, HintProtocol.PeopleKey(person.Name), person.Id, recorded);
+                    Note(HintKind.People, HintProtocol.PeopleKey(person.Name), person.Id, now, recorded, byHand: recorded);
                 }
 
                 return;
             }
 
-            if (!string.IsNullOrEmpty(e.Item.Path))
+            if (!string.IsNullOrEmpty(item.Path))
             {
-                Note(HintKind.Metadata, HintProtocol.MetadataKey(e.Item.Id), e.Item.Id, recorded, e.Item.Path);
+                Note(HintKind.Metadata, HintProtocol.MetadataKey(item.Id), item.Id, now, recorded, item.Path, byHand: recorded);
             }
         }
         // A Jellyfin event handler must never throw into the save that raised it.
@@ -373,11 +419,13 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
 
             if (e.Item is Person added && !string.IsNullOrWhiteSpace(added.Name))
             {
-                _inboundWorker.WakeParked(HintTriage.PersonParkKey(added.Name));
+                var parked = HintTriage.PersonParkKey(added.Name);
+                Queue(() => _inboundWorker.WakeParked(parked));
             }
             else if (!string.IsNullOrEmpty(e.Item.Path))
             {
-                _inboundWorker.WakeParked(HintTriage.PathParkKey(e.Item.Path));
+                var parked = HintTriage.PathParkKey(e.Item.Path);
+                Queue(() => _inboundWorker.WakeParked(parked));
             }
 
             if (e.Item is Folder || e.Item is Person || string.IsNullOrEmpty(e.Item.Path) || e.Item.IsVirtualItem)
@@ -396,7 +444,7 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
                 return;
             }
 
-            Note(HintKind.Content, HintProtocol.MetadataKey(e.Item.Id), e.Item.Id, itemPath: e.Item.Path);
+            Note(HintKind.Content, HintProtocol.MetadataKey(e.Item.Id), e.Item.Id, DateTime.UtcNow, itemPath: e.Item.Path);
         }
         // A Jellyfin event handler must never throw into the save that raised it.
         catch (Exception ex)
@@ -419,8 +467,9 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
         }
 
         var now = DateTime.UtcNow;
-        _removed?.Note(item.Id.ToString("N", System.Globalization.CultureInfo.InvariantCulture), item.Path, now);
-        _heldRemovals[item.Id] = new HeldRemoval(item.Id, item.Path, item.GetType().Name, now, now + HintProtocol.RemovalHold);
+        var (id, path) = (item.Id, item.Path);
+        _heldRemovals[id] = new HeldRemoval(id, path, item.GetType().Name, now, now + HintProtocol.RemovalHold);
+        Queue(() => _removed?.Note(id.ToString("N", System.Globalization.CultureInfo.InvariantCulture), path, now));
     }
 
     /// <summary>Notes a media file leaving the library.</summary>
@@ -441,22 +490,51 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
     }
 
     /// <summary>
-    /// Adds a change to those gathering for the same object, where one hand made edit makes the whole hint a recorded edit.
+    /// Queues a change to join those gathering for the same object, unless a sync is applying to it right now.
     /// A hand made edit is stamped at once, so a peer's older edit arriving during the wait loses to it.
     /// </summary>
-    private void Note(HintKind kind, string localKey, Guid itemId, bool recorded = true, string? itemPath = null)
+    /// <param name="kind">What changed.</param>
+    /// <param name="localKey">This server's key for the object.</param>
+    /// <param name="itemId">The item.</param>
+    /// <param name="now">When the event came.</param>
+    /// <param name="recorded">Whether the change is stamped, which a provider's is not.</param>
+    /// <param name="itemPath">The item's path, when the kind concerns one.</param>
+    /// <param name="byHand">Whether someone made the edit, which is rare enough to stamp before the event returns.</param>
+    /// <param name="when">Decides on the worker whether the change counts, or null when it does.</param>
+    private void Note(HintKind kind, string localKey, Guid itemId, DateTime now, bool recorded = true, string? itemPath = null, bool byHand = false, Func<bool>? when = null)
     {
         if (_guard.IsApplying(HintProtocol.GuardKey(kind, localKey)))
         {
             return;
         }
 
-        var now = DateTime.UtcNow;
-        if (recorded)
+        if (byHand)
         {
-            _versions.Set(new ObjectVersion { Kind = kind, Key = localKey, ServerId = _identity.ServerId(), Timestamp = now });
+            Stamp(kind, localKey, now);
         }
 
+        Queue(() =>
+        {
+            if (when is not null && !when())
+            {
+                return;
+            }
+
+            if (recorded && !byHand)
+            {
+                Stamp(kind, localKey, now);
+            }
+
+            Gather(kind, localKey, itemId, now, recorded, itemPath);
+        });
+    }
+
+    private void Stamp(HintKind kind, string localKey, DateTime now)
+        => _versions.Set(new ObjectVersion { Kind = kind, Key = localKey, ServerId = _identity.ServerId(), Timestamp = now });
+
+    /// <summary>Adds a change to those gathering for the same object, where one hand made edit makes the whole hint a recorded edit.</summary>
+    private void Gather(HintKind kind, string localKey, Guid itemId, DateTime now, bool recorded, string? itemPath)
+    {
         // Nothing gathers for a change no peer will take.
         if (!AnyPeerAccepts(kind, itemPath, localKey))
         {
@@ -476,31 +554,27 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
             });
     }
 
-    /// <summary>Raises the changes that are due once every second until stopped.</summary>
-    private async Task FlushLoopAsync(CancellationToken cancellationToken)
-    {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
-        while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
-        {
-            if (!_pending.IsEmpty || !_heldRemovals.IsEmpty)
-            {
-                Flush(DateTime.UtcNow);
-            }
-        }
-    }
-
     /// <summary>Forgets what peers declined and raises each unmatched change again, since a saved mapping may cover it.</summary>
     private void OnConfigurationChanged(object? sender, BasePluginConfiguration e)
     {
         _suppression.Clear();
+        _libraries = null;
+        if (!_unmatched.IsEmpty)
+        {
+            Queue(RaiseUnmatched);
+        }
+    }
 
+    /// <summary>Raises each unmatched change again.</summary>
+    private void RaiseUnmatched()
+    {
         foreach (var entry in _unmatched.Values.ToList())
         {
             try
             {
                 Raise(entry.Change);
             }
-            // A configuration event handler must never throw into the save that raised it.
+            // One change that cannot be raised must not stop the rest.
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Could not check an unmatched change again: {Change}", FormatUtilities.SanitizeForLog(entry.Description));
@@ -548,10 +622,9 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
     /// <summary>Whether any Push or Sync server is offered or maps the object and takes its kind.</summary>
     private bool AnyPeerAccepts(HintKind kind, string? itemPath = null, string? localKey = null)
     {
-        var libraries = new Lazy<List<MediaBrowser.Model.Entities.VirtualFolderInfo>>(() => _libraryManager.GetVirtualFolders() ?? new List<MediaBrowser.Model.Entities.VirtualFolderInfo>());
         foreach (var server in _configManager.Configuration.Servers)
         {
-            if (server.Pushes && server.Takes(kind) && (itemPath is null || HintMapping.Sends(server, itemPath, libraries.Value))
+            if (server.Pushes && server.Takes(kind) && (itemPath is null || HintMapping.Sends(server, itemPath, Libraries(itemPath)))
                 && (localKey is null ? _worker.PeerAccepts(server.Key, kind) : _worker.PeerWants(server.Key, kind, itemPath, localKey)))
             {
                 return true;
@@ -559,6 +632,24 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Gets this server's libraries, read again once a minute, and within a second for a path in none of them, since its library may be new.
+    /// </summary>
+    private List<VirtualFolderInfo> Libraries(string itemPath)
+    {
+        var held = _libraries;
+        var age = held is null ? TimeSpan.MaxValue : TimeSpan.FromMilliseconds(Environment.TickCount64 - held.At);
+        if (held is null
+            || age >= LibrariesKept
+            || (age >= TimeSpan.FromSeconds(1) && !held.Folders.Any(l => (l.Locations ?? Array.Empty<string>()).Any(root => HintMapping.IsUnder(itemPath, root)))))
+        {
+            held = new HeldLibraries(_libraryManager.GetVirtualFolders() ?? new List<VirtualFolderInfo>(), Environment.TickCount64);
+            _libraries = held;
+        }
+
+        return held.Folders;
     }
 
     /// <summary>Remembers a change that was queued for no peer although a peer takes its kind.</summary>
@@ -573,6 +664,9 @@ public sealed class LocalChangeObserver : IHostedService, IDisposable
         _unmatched[HintProtocol.GuardKey(change.Kind, change.LocalKey)] = new UnmatchedChange(change, description, DateTime.UtcNow, kind, itemPath, name);
         _logger.LogDebug("A local change matched no mapping on any Push or Sync server: {Change}", FormatUtilities.SanitizeForLog(description));
     }
+
+    /// <summary>The libraries as last read, with when, in milliseconds since the machine started.</summary>
+    private sealed record HeldLibraries(List<VirtualFolderInfo> Folders, long At);
 
     /// <summary>A file that left the library, with when it left and when its removal is announced.</summary>
     private sealed record HeldRemoval(Guid ItemId, string Path, string ItemType, DateTime RemovedAt, DateTime Due);

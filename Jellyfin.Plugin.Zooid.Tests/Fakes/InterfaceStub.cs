@@ -12,7 +12,19 @@ public class InterfaceStub : DispatchProxy
 {
     private readonly Dictionary<string, Func<object?[], object?>> _answers = new(StringComparer.Ordinal);
 
-    public List<(string Name, object?[] Args)> Calls { get; } = new();
+    private readonly List<(string Name, object?[] Args)> _calls = new();
+
+    /// <summary>Gets the calls so far, copied so a worker may go on calling while a test reads them.</summary>
+    public IReadOnlyList<(string Name, object?[] Args)> Calls
+    {
+        get
+        {
+            lock (_calls)
+            {
+                return _calls.ToArray();
+            }
+        }
+    }
 
     public static (T Proxy, InterfaceStub Stub) Create<T>()
         where T : class
@@ -31,7 +43,11 @@ public class InterfaceStub : DispatchProxy
     {
         ArgumentNullException.ThrowIfNull(targetMethod);
         args ??= Array.Empty<object?>();
-        Calls.Add((targetMethod.Name, args));
+        lock (_calls)
+        {
+            _calls.Add((targetMethod.Name, args));
+        }
+
         if (_answers.TryGetValue(targetMethod.Name, out var answer))
         {
             return answer(args);

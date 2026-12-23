@@ -381,6 +381,33 @@ public sealed class InboundHintStoreTests : IDisposable
     }
 
     /// <summary>
+    /// A row parked after a wake that found none is still woken, whichever way it was parked.
+    /// True: a scan costs no write per item while nothing waits, and no parked hint is missed.
+    /// False: a hint parked later would wait out its whole window although its item came.
+    /// </summary>
+    /// <param name="onArrival">Whether the row is stored as parked, and not parked after a try.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WakeParked_AfterNothingWaited_StillWakesALaterRow(bool onArrival)
+    {
+        var none = _inbound.WakeParked("path:/a", Now);
+        if (onArrival)
+        {
+            var hint = QueueSamples.Inbound(HintKind.Metadata, "/media/movies/a.mkv");
+            hint.ParkedPath = "path:/a";
+            _inbound.Enqueue(hint);
+        }
+        else
+        {
+            _inbound.Park(Stored(), "path:/a", Now.AddHours(6), "waiting");
+        }
+
+        Assert.Equal(0, none);
+        Assert.Equal(1, _inbound.WakeParked("path:/a", Now));
+    }
+
+    /// <summary>
     /// Trimming to zero removes every parked row of that origin, and nothing else.
     /// True: the cap on parked rows touches neither waiting work nor another origin.
     /// False: a trim deletes hints that are about to apply, or another peer's.

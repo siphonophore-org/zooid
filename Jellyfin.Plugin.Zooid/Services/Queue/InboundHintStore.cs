@@ -17,6 +17,9 @@ namespace Jellyfin.Plugin.Zooid.Services.Queue;
 [PluginService(ServiceLifetime.Singleton)]
 public sealed class InboundHintStore : QueueStoreBase
 {
+    // Read and set only inside a write, so it never misses a row another thread parks.
+    private bool _mayHoldParked = true;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="InboundHintStore"/> class.
     /// </summary>
@@ -77,6 +80,7 @@ public sealed class InboundHintStore : QueueStoreBase
             SqlValues.Add(cmd, "@parked", row.ParkedPath);
             SqlValues.Add(cmd, "@error", row.ParkedPath is null ? null : row.LastError);
             row.Id = Convert.ToInt64(cmd.ExecuteScalar(), CultureInfo.InvariantCulture);
+            _mayHoldParked |= row.ParkedPath is not null;
         });
     }
 
@@ -306,6 +310,7 @@ public sealed class InboundHintStore : QueueStoreBase
             SqlValues.Add(cmd, "@id", row.Id);
             SqlValues.Add(cmd, "@version", SqlValues.FormatTime(row.VersionTimestamp));
             cmd.ExecuteNonQuery();
+            _mayHoldParked = true;
         });
     }
 
@@ -325,17 +330,29 @@ public sealed class InboundHintStore : QueueStoreBase
         return cmd.ExecuteNonQuery();
     });
 
-    /// <summary>Makes the rows parked under a key due, since what they waited for appeared.</summary>
+    /// <summary>
+    /// Makes the rows parked under a key due, since what they waited for appeared.
+    /// It reads nothing once no row is parked, so a scan that adds thousands of items costs no write each.
+    /// </summary>
     /// <param name="parkKey">The key the rows wait under.</param>
     /// <param name="utcNow">The time the rows become due.</param>
     /// <returns>How many rows were made due.</returns>
     public int WakeParked(string parkKey, DateTime utcNow) => Write(conn =>
     {
+        if (!_mayHoldParked)
+        {
+            return 0;
+        }
+
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "UPDATE InboundHints SET ParkedPath = NULL, NextAttempt = @now, LastError = NULL WHERE ParkedPath = @parked COLLATE NOCASE";
         SqlValues.Add(cmd, "@parked", parkKey);
         SqlValues.Add(cmd, "@now", SqlValues.FormatTime(utcNow));
-        return cmd.ExecuteNonQuery();
+        var woken = cmd.ExecuteNonQuery();
+        using var left = conn.CreateCommand();
+        left.CommandText = "SELECT EXISTS(SELECT 1 FROM InboundHints WHERE ParkedPath IS NOT NULL)";
+        _mayHoldParked = Convert.ToInt64(left.ExecuteScalar(), CultureInfo.InvariantCulture) != 0;
+        return woken;
     });
 
     /// <summary>Counts the rows.</summary>
