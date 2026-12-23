@@ -241,8 +241,8 @@ public class HintsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status200OK)]
     public ActionResult<PagedResult<QueueRow>> Rows([FromQuery] int skip = 0, [FromQuery] int take = 50, [FromQuery] string? search = null, [FromQuery] string? filter = null, [FromQuery] string? filter2 = null)
     {
-        take = Math.Clamp(take, 1, 200);
-        skip = Math.Max(0, skip);
+        var page = new PagedQuery { Skip = skip, Take = take }.Clamp();
+        (skip, take) = (page.Skip, page.Take);
         IEnumerable<QueueRow> rows = AllRows();
         if (!string.IsNullOrWhiteSpace(filter) && !string.Equals(filter, "all", StringComparison.OrdinalIgnoreCase))
         {

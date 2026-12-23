@@ -151,12 +151,12 @@ public sealed class ConfigurationControllerMetadataSyncTests : IDisposable
     }
 
     /// <summary>
-    /// The page size is held between 1 and 200 and a negative skip starts at the first row.
+    /// The page size is held to 200, a size of 0 means the default 50, and a negative skip starts at the first row.
     /// True: a caller cannot ask for an unbounded page.
     /// False: one request could load the whole table.
     /// </summary>
     [Theory]
-    [InlineData(0, 0, 1)]
+    [InlineData(0, 0, 2)]
     [InlineData(-3, 100000, 2)]
     [InlineData(1, 50, 1)]
     public void GetMetadataSyncItems_Paging_IsClamped(int skip, int take, int expectedRows)

@@ -46,8 +46,8 @@ public partial class ConfigurationController
         [FromQuery] int take = 50)
     {
         ArgumentNullException.ThrowIfNull(cache);
-        take = Math.Clamp(take, 1, 200);
-        skip = Math.Max(0, skip);
+        var page = new PagedQuery { Skip = skip, Take = take }.Clamp();
+        (skip, take) = (page.Skip, page.Take);
         PoolReason? reason = Enum.TryParse<PoolReason>(filter, true, out var parsed) && Enum.IsDefined(parsed) ? parsed : null;
         var config = _configManager.Configuration;
         var rows = (cache.Pool()?.List() ?? Array.Empty<PoolEntry>())
@@ -86,8 +86,8 @@ public partial class ConfigurationController
         ArgumentNullException.ThrowIfNull(holdings);
         ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(host);
-        take = Math.Clamp(take, 1, 200);
-        skip = Math.Max(0, skip);
+        var page = new PagedQuery { Skip = skip, Take = take }.Clamp();
+        (skip, take) = (page.Skip, page.Take);
         var config = _configManager.Configuration;
         var pool = cache.Pool();
         var rows = new List<PoolSpaceRow>

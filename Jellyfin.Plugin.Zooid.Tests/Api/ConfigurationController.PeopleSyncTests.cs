@@ -109,7 +109,7 @@ public sealed class ConfigurationControllerPeopleSyncTests : IDisposable
     }
 
     /// <summary>
-    /// The list narrows by name and by status, and is paged within 1 to 200 rows.
+    /// The list narrows by name and by status, and is paged up to 200 rows, with 50 when the size is 0.
     /// True: the People tab shows the rows asked for, a bounded page at a time.
     /// False: the filters would be ignored, or one request could load every person.
     /// </summary>
@@ -119,7 +119,7 @@ public sealed class ConfigurationControllerPeopleSyncTests : IDisposable
     [InlineData(null, "Errored", 0, 50, 1, 1)]
     [InlineData("Ann", "Errored", 0, 50, 0, 0)]
     [InlineData(null, "Bogus", 0, 50, 3, 3)]
-    [InlineData(null, null, -5, 0, 3, 1)]
+    [InlineData(null, null, -5, 0, 3, 3)]
     [InlineData(null, null, 2, int.MaxValue, 3, 1)]
     public void GetPeopleSyncItems_SearchStatusAndPaging_ShapeThePage(string? search, string? status, int skip, int take, int total, int rows)
     {
