@@ -379,4 +379,49 @@ public sealed class ZooidSignedFilterTests : IDisposable
 
         return response;
     }
+
+    /// <summary>
+    /// A body with no stated length is refused once it passes the limit, without reading the rest.
+    /// True: a stranger cannot make this server hold or store an endless body.
+    /// False: one unsigned request could fill the memory or the disk.
+    /// </summary>
+    [Fact]
+    public async Task EndlessBody_StopsAtTheLimit()
+    {
+        var (host, _) = await ConnectedAsync();
+        var http = new DefaultHttpContext();
+        http.Request.Method = "POST";
+        http.Request.Path = "/Zooid/Peer/Hints";
+        using var endless = new ClientEndlessStream(long.MaxValue);
+        http.Request.Body = endless;
+        var executing = Executing(http);
+
+        await Filter(host).OnResourceExecutionAsync(executing, () => throw new InvalidOperationException("The route ran"));
+
+        Assert.Equal(413, Assert.IsType<StatusCodeResult>(executing.Result).StatusCode);
+        Assert.InRange(endless.BytesRead, ZooidSignedFilter.MaxBodyBytes, ZooidSignedFilter.MaxBodyBytes + (1024 * 1024));
+    }
+
+    /// <summary>
+    /// The route reads the same body the signature was checked against.
+    /// True: a peer route gets the whole request.
+    /// False: the route would find an empty body, since the check already read it.
+    /// </summary>
+    [Fact]
+    public async Task SignedRequest_RouteReadsTheBody()
+    {
+        var (host, caller) = await ConnectedAsync();
+        var (http, _) = SignedContext(host, caller);
+        var seen = -1L;
+
+        await Filter(host).OnResourceExecutionAsync(Executing(http), async () =>
+        {
+            using var copy = new MemoryStream();
+            await http.Request.Body.CopyToAsync(copy);
+            seen = copy.Length;
+            return await Write(http, 200, "{}");
+        });
+
+        Assert.Equal(http.Request.Body.Length, seen);
+    }
 }

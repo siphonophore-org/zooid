@@ -81,21 +81,15 @@ public sealed class ZooidSignedFilter : IAsyncResourceFilter
             return;
         }
 
-        request.EnableBuffering();
-        byte[] body;
-        using (var buffer = new MemoryStream())
+        // A chunked body names no length, so the read itself stops at the limit, before anything about the caller is known.
+        var body = await StreamLimits.ReadCappedAsync(request.Body, MaxBodyBytes, http.RequestAborted).ConfigureAwait(false);
+        if (body is null)
         {
-            await request.Body.CopyToAsync(buffer, http.RequestAborted).ConfigureAwait(false);
-            if (buffer.Length > MaxBodyBytes)
-            {
-                context.Result = new StatusCodeResult(413);
-                return;
-            }
-
-            body = buffer.ToArray();
+            context.Result = new StatusCodeResult(413);
+            return;
         }
 
-        request.Body.Position = 0;
+        request.Body = new MemoryStream(body, writable: false);
         var headers = request.Headers;
         var parts = new SignedRequestParts(
             request.Method,
