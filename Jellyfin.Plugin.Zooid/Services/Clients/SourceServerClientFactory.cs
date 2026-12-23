@@ -62,7 +62,9 @@ public class SourceServerClientFactory : ISourceServerClientFactory
         // Each named chain applies the private network rule again at connect time, when a name resolves.
         var failover = new UrlFailoverHandler(server, _urls, _handlers.CreateHandler(SourceServerClient.HttpClientName), _handlers.CreateHandler(SourceServerClient.PublicHttpClientName));
         var named = new ConnectionOptionHandler(() => ConfigConnectionDirectory.KeysOf(server)) { InnerHandler = failover };
+#pragma warning disable RS0030 // The client only wraps handlers the factory pools, so it opens no connections of its own.
         var httpClient = new HttpClient(named, disposeHandler: false) { Timeout = SourceServerClient.AnswerLimit };
+#pragma warning restore RS0030
         return new SourceServerClient(
             _loggerFactory.CreateLogger<SourceServerClient>(),
             httpClient,

@@ -28,12 +28,12 @@ public class AddressLockTests
     /// False: an empty lock would refuse everything, or a missing address would slip through.
     /// </summary>
     [Fact]
-    public void Allows_EmptyLockOrNoAddress()
+    public async Task Allows_EmptyLockOrNoAddress()
     {
         var addressLock = Lock();
 
-        Assert.True(addressLock.Allows(Keys(), IPAddress.Parse("198.51.100.1")));
-        Assert.False(addressLock.Allows(Keys("203.0.113.0/24"), null));
+        Assert.True(await addressLock.AllowsAsync(Keys(), IPAddress.Parse("198.51.100.1"), CancellationToken.None));
+        Assert.False(await addressLock.AllowsAsync(Keys("203.0.113.0/24"), null, CancellationToken.None));
     }
 
     /// <summary>
@@ -42,13 +42,13 @@ public class AddressLockTests
     /// False: a lock to an IPv4 range would refuse every call on a dual stack server.
     /// </summary>
     [Fact]
-    public void Allows_RangeCoversMappedAddress()
+    public async Task Allows_RangeCoversMappedAddress()
     {
         var addressLock = Lock();
         var keys = Keys("203.0.113.0/24");
 
-        Assert.True(addressLock.Allows(keys, IPAddress.Parse("203.0.113.9").MapToIPv6()));
-        Assert.False(addressLock.Allows(keys, IPAddress.Parse("198.51.100.1")));
+        Assert.True(await addressLock.AllowsAsync(keys, IPAddress.Parse("203.0.113.9").MapToIPv6(), CancellationToken.None));
+        Assert.False(await addressLock.AllowsAsync(keys, IPAddress.Parse("198.51.100.1"), CancellationToken.None));
     }
 
     /// <summary>
@@ -57,15 +57,15 @@ public class AddressLockTests
     /// False: a host name entry would refuse every call.
     /// </summary>
     [Fact]
-    public void Allows_HostName_MatchesItsAddresses()
+    public async Task Allows_HostName_MatchesItsAddresses()
     {
         _dns["kelp.family"] = [IPAddress.Parse("203.0.113.7"), IPAddress.Parse("2001:db8::7")];
         var addressLock = Lock();
         var keys = Keys("Kelp.Family");
 
-        Assert.True(addressLock.Allows(keys, IPAddress.Parse("203.0.113.7")));
-        Assert.True(addressLock.Allows(keys, IPAddress.Parse("2001:db8::7")));
-        Assert.False(addressLock.Allows(keys, IPAddress.Parse("203.0.113.8")));
+        Assert.True(await addressLock.AllowsAsync(keys, IPAddress.Parse("203.0.113.7"), CancellationToken.None));
+        Assert.True(await addressLock.AllowsAsync(keys, IPAddress.Parse("2001:db8::7"), CancellationToken.None));
+        Assert.False(await addressLock.AllowsAsync(keys, IPAddress.Parse("203.0.113.8"), CancellationToken.None));
         Assert.Equal(1, _lookups);
     }
 
@@ -75,18 +75,24 @@ public class AddressLockTests
     /// False: an address change would lock the connection out until a restart.
     /// </summary>
     [Fact]
-    public void Allows_StaleHost_LooksUpAgain()
+    public async Task Allows_StaleHost_LooksUpAgain()
     {
         _dns["kelp.family"] = [IPAddress.Parse("203.0.113.7")];
         var addressLock = Lock();
         var keys = Keys("kelp.family");
-        Assert.True(addressLock.Allows(keys, IPAddress.Parse("203.0.113.7")));
+        Assert.True(await addressLock.AllowsAsync(keys, IPAddress.Parse("203.0.113.7"), CancellationToken.None));
 
         _dns["kelp.family"] = [IPAddress.Parse("203.0.113.99")];
         _clock.Advance(AddressLock.Fresh);
 
-        Assert.True(addressLock.Allows(keys, IPAddress.Parse("203.0.113.7")));
-        Assert.True(SpinWait.SpinUntil(() => addressLock.Allows(keys, IPAddress.Parse("203.0.113.99")), TimeSpan.FromSeconds(5)));
+        Assert.True(await addressLock.AllowsAsync(keys, IPAddress.Parse("203.0.113.7"), CancellationToken.None));
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (!await addressLock.AllowsAsync(keys, IPAddress.Parse("203.0.113.99"), CancellationToken.None) && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.True(await addressLock.AllowsAsync(keys, IPAddress.Parse("203.0.113.99"), CancellationToken.None));
         Assert.Equal(2, _lookups);
     }
 
@@ -96,17 +102,17 @@ public class AddressLockTests
     /// False: a failed look up would pass every address, or flood DNS.
     /// </summary>
     [Fact]
-    public void Allows_FailedLookup_RefusesAndWaits()
+    public async Task Allows_FailedLookup_RefusesAndWaits()
     {
         var addressLock = Lock();
         var keys = Keys("gone.example.com");
 
-        Assert.False(addressLock.Allows(keys, IPAddress.Parse("203.0.113.7")));
-        Assert.False(addressLock.Allows(keys, IPAddress.Parse("203.0.113.7")));
+        Assert.False(await addressLock.AllowsAsync(keys, IPAddress.Parse("203.0.113.7"), CancellationToken.None));
+        Assert.False(await addressLock.AllowsAsync(keys, IPAddress.Parse("203.0.113.7"), CancellationToken.None));
         Assert.Equal(1, _lookups);
 
         _clock.Advance(AddressLock.RetryAfterFailure);
-        addressLock.Allows(keys, IPAddress.Parse("203.0.113.7"));
+        await addressLock.AllowsAsync(keys, IPAddress.Parse("203.0.113.7"), CancellationToken.None);
         Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref _lookups) == 2, TimeSpan.FromSeconds(5)));
     }
 

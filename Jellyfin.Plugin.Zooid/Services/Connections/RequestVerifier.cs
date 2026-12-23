@@ -1,6 +1,8 @@
 using System;
 using System.Net;
 using Jellyfin.Plugin.Zooid.Services;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Jellyfin.Plugin.Zooid.Services.Connections;
@@ -55,8 +57,9 @@ public sealed class RequestVerifier
     /// <param name="signature">The signature header.</param>
     /// <param name="remote">The address the request came from, or null when unknown.</param>
     /// <param name="endsConnection">Whether the route only ends the caller's connection, so a turned off or address locked caller still passes.</param>
+    /// <param name="cancellationToken">Cancels the check.</param>
     /// <returns>The outcome.</returns>
-    public RequestCheck Check(SignedRequestParts parts, string? signature, IPAddress? remote, bool endsConnection = false)
+    public async Task<RequestCheck> CheckAsync(SignedRequestParts parts, string? signature, IPAddress? remote, bool endsConnection = false, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(parts);
         if (!ServerIds.WellFormed(parts.From) || string.IsNullOrEmpty(parts.Nonce) || parts.Nonce.Length > 64)
@@ -101,7 +104,7 @@ public sealed class RequestVerifier
             return RequestCheck.Refuse(403, "the request was already used");
         }
 
-        var refused = !endsConnection && !_lock.Allows(connection, remote);
+        var refused = !endsConnection && !await _lock.AllowsAsync(connection, remote, cancellationToken).ConfigureAwait(false);
         _lock.Note(connection.ServerId, remote, refused);
         if (refused)
         {

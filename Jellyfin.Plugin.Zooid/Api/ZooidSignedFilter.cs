@@ -109,7 +109,7 @@ public sealed class ZooidSignedFilter : IAsyncResourceFilter
             ReadLong(headers[RequestSignature.TimeHeader].FirstOrDefault()));
 
         var endsConnection = context.ActionDescriptor.EndpointMetadata.OfType<ZooidEndsConnectionAttribute>().Any();
-        var check = _verifier.Check(parts, headers[RequestSignature.SignatureHeader].FirstOrDefault(), http.Connection.RemoteIpAddress, endsConnection);
+        var check = await _verifier.CheckAsync(parts, headers[RequestSignature.SignatureHeader].FirstOrDefault(), http.Connection.RemoteIpAddress, endsConnection, http.RequestAborted).ConfigureAwait(false);
         if (check.Status == RequestVerifier.ClockOff)
         {
             AnswerClock(http, parts);

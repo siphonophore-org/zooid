@@ -121,25 +121,7 @@ public class SyncDatabase : IDisposable
             idle.Connection.Dispose();
         }
 
-        var connection = new SqliteConnection(new SqliteConnectionStringBuilder
-        {
-            DataSource = _dbPath,
-            Mode = SqliteOpenMode.ReadWrite,
-            Pooling = false
-        }.ToString());
-        try
-        {
-            connection.Open();
-            using var pragma = connection.CreateCommand();
-            pragma.CommandText = "PRAGMA busy_timeout=5000; PRAGMA query_only=1;";
-            pragma.ExecuteNonQuery();
-            return connection;
-        }
-        catch
-        {
-            connection.Dispose();
-            throw;
-        }
+        return SqliteConnections.Open(new SqliteConnection(BuildConnectionString(SqliteOpenMode.ReadWrite)), readOnly: true);
     }
 
     /// <summary>
@@ -238,12 +220,12 @@ public class SyncDatabase : IDisposable
     /// Builds the connection string, with pooling off so no stale connection fails as read-only after a restart or crash.
     /// The builder quotes the path, so a data folder holding a semicolon or a quote cannot break the string apart.
     /// </summary>
-    private string BuildConnectionString()
+    private string BuildConnectionString(SqliteOpenMode mode)
     {
         return new SqliteConnectionStringBuilder
         {
             DataSource = _dbPath,
-            Mode = SqliteOpenMode.ReadWriteCreate,
+            Mode = mode,
             Pooling = false
         }.ToString();
     }
@@ -253,27 +235,7 @@ public class SyncDatabase : IDisposable
     /// disposed when opening or the pragmas fail, so a failed open never leaves a handle behind.
     /// </summary>
     private SqliteConnection OpenConnection()
-    {
-        var connection = new SqliteConnection(BuildConnectionString());
-        try
-        {
-            connection.Open();
-
-            using var pragmaCmd = connection.CreateCommand();
-            pragmaCmd.CommandText = @"
-                PRAGMA journal_mode=WAL;
-                PRAGMA busy_timeout=5000;
-                PRAGMA synchronous=NORMAL;
-            ";
-            pragmaCmd.ExecuteNonQuery();
-            return connection;
-        }
-        catch
-        {
-            connection.Dispose();
-            throw;
-        }
-    }
+        => SqliteConnections.Open(new SqliteConnection(BuildConnectionString(SqliteOpenMode.ReadWriteCreate)));
 
     /// <summary>
     /// Closes and releases the current connection, if any.
@@ -305,7 +267,9 @@ public class SyncDatabase : IDisposable
             catch (IOException ex) when (i < maxRetries - 1)
             {
                 _logger.LogDebug(ex, "Failed to delete {FilePath}, retrying ({Attempt}/{Max})", filePath, i + 1, maxRetries);
+#pragma warning disable RS0030 // The caller holds the write lock, which no await may cross, and this waits 150 ms at most.
                 System.Threading.Thread.Sleep(50 * (i + 1));
+#pragma warning restore RS0030
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -432,6 +396,13 @@ public class SyncDatabase : IDisposable
             CloseConnection();
             DatabaseSchema.SetAside(_dbPath, reason, 3, _logger);
         });
+
+        // The same file opened again would read as a fresh database and fail on every query.
+        if (File.Exists(_dbPath))
+        {
+            throw new IOException($"The sync database at {_dbPath} cannot be used and could not be moved aside");
+        }
+
         _connection = OpenConnection();
         OpenSchema(_connection);
         _logger.LogInformation("Database recreated with fresh schema v{Version}", SyncSchema.CurrentSchemaVersion);

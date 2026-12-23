@@ -70,8 +70,9 @@ public sealed class AddressLock
     /// </summary>
     /// <param name="connection">The connection.</param>
     /// <param name="remote">The caller's address.</param>
+    /// <param name="cancellationToken">Stops waiting for a host name's first look up.</param>
     /// <returns><c>true</c> when the lock is empty or an entry covers the address.</returns>
-    public bool Allows(ConnectionKeys connection, IPAddress? remote)
+    public async Task<bool> AllowsAsync(ConnectionKeys connection, IPAddress? remote, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(connection);
         if (connection.AddressLock.Count == 0)
@@ -95,7 +96,7 @@ public sealed class AddressLock
                     return true;
                 }
             }
-            else if (AddressLockEntry.TryHost(entry, out var host) && Resolve(host, now).Contains(address))
+            else if (AddressLockEntry.TryHost(entry, out var host) && (await ResolveAsync(host, now, cancellationToken).ConfigureAwait(false)).Contains(address))
             {
                 return true;
             }
@@ -144,7 +145,7 @@ public sealed class AddressLock
     /// <summary>
     /// Gets a host name's addresses, starting a look up when they are stale. Only a host never looked up waits for it.
     /// </summary>
-    private IPAddress[] Resolve(string host, DateTimeOffset now)
+    private async Task<IPAddress[]> ResolveAsync(string host, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var entry = _hosts.GetOrAdd(host, _ => new HostEntry());
         Task? pending;
@@ -152,7 +153,7 @@ public sealed class AddressLock
         {
             if (entry.Lookup is null && now >= entry.NextLookup)
             {
-                entry.Lookup = Task.Run(() => LookUpAsync(host, entry));
+                entry.Lookup = Task.Run(() => LookUpAsync(host, entry), CancellationToken.None);
             }
 
             if (entry.Addresses.Length > 0 || entry.Lookup is null || entry.Looked)
@@ -163,7 +164,15 @@ public sealed class AddressLock
             pending = entry.Lookup;
         }
 
-        pending.Wait(FirstLookupWait);
+        try
+        {
+            await pending.WaitAsync(FirstLookupWait, cancellationToken).ConfigureAwait(false);
+        }
+        // A look up slower than this goes on, and the next call reads its answer.
+        catch (TimeoutException)
+        {
+        }
+
         lock (entry)
         {
             return entry.Addresses;
