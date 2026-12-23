@@ -204,36 +204,12 @@ public sealed class HintSuppressionTests
     }
 
     /// <summary>
-    /// At the cap, a new note first drops the holds that have run out.
-    /// True: live holds survive a full list.
-    /// False: a full list throws away holds that still apply, and declined hints are sent again.
+    /// At the cap, a new note drops the oldest hold and leaves the rest.
+    /// True: the list never grows past its cap, and holds that still apply survive a full list.
+    /// False: a peer that declines everything grows this server's memory without bound, or a full list sends every declined hint again.
     /// </summary>
     [Fact]
-    public void Note_AtTheCapWithExpiredHolds_DropsOnlyTheExpired()
-    {
-        var suppression = new HintSuppression();
-        var old = Now - HintSuppression.Hold;
-        for (var i = 0; i < HintSuppression.MaxHeld - 1; i++)
-        {
-            suppression.Note("peer", HintKind.Metadata, "old" + i.ToString(CultureInfo.InvariantCulture), HintCode.NotMapped, "rev", old);
-        }
-
-        suppression.Note("peer", HintKind.Metadata, "live", HintCode.NotMapped, "rev", Now);
-
-        suppression.Note("peer", HintKind.Metadata, "new", HintCode.NotMapped, "rev", Now);
-
-        Assert.Equal(2, suppression.Count);
-        Assert.True(suppression.IsHeld("peer", HintKind.Metadata, "live", "rev", Now));
-        Assert.True(suppression.IsHeld("peer", HintKind.Metadata, "new", "rev", Now));
-    }
-
-    /// <summary>
-    /// At the cap with nothing expired, the list starts over with the new note.
-    /// True: the list never grows past its cap, whatever a peer declines.
-    /// False: a peer that declines everything grows this server's memory without bound.
-    /// </summary>
-    [Fact]
-    public void Note_AtTheCapWithNothingExpired_StartsOver()
+    public void Note_AtTheCap_DropsOnlyTheOldest()
     {
         var suppression = new HintSuppression();
         for (var i = 0; i < HintSuppression.MaxHeld; i++)
@@ -243,7 +219,9 @@ public sealed class HintSuppressionTests
 
         suppression.Note("peer", HintKind.Metadata, "new", HintCode.NotMapped, "rev", Now);
 
-        Assert.Equal(1, suppression.Count);
+        Assert.Equal(HintSuppression.MaxHeld, suppression.Count);
+        Assert.False(suppression.IsHeld("peer", HintKind.Metadata, "live0", "rev", Now));
+        Assert.True(suppression.IsHeld("peer", HintKind.Metadata, "live1", "rev", Now));
         Assert.True(suppression.IsHeld("peer", HintKind.Metadata, "new", "rev", Now));
     }
 }

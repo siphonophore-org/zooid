@@ -1,7 +1,6 @@
 using System;
-using System.Collections.Concurrent;
-using System.Linq;
 using Jellyfin.Plugin.Zooid.Utilities;
+using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Services.Queue;
 
@@ -14,7 +13,7 @@ public static class ProviderFills
     /// <summary>How long a fill is remembered.</summary>
     public static readonly TimeSpan Remembered = TimeSpan.FromMinutes(5);
 
-    private static readonly ConcurrentDictionary<string, DateTime> Keys = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ExpiringMap<string, DateTime> Keys = new(100_000, Remembered, comparer: StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Notes that the provider filled the item at a path.</summary>
     /// <param name="path">The item's local path.</param>
@@ -36,26 +35,16 @@ public static class ProviderFills
     /// <summary>Forgets every fill.</summary>
     public static void Clear() => Keys.Clear();
 
-    /// <summary>Remembers a key, and drops expired keys once the list grows large.</summary>
+    /// <summary>Remembers a key.</summary>
     private static void Mark(string? key)
     {
-        if (key is null)
+        if (key is not null)
         {
-            return;
-        }
-
-        var now = DateTime.UtcNow;
-        Keys[key] = now;
-        if (Keys.Count > 20000)
-        {
-            foreach (var old in Keys.Where(p => now - p.Value > Remembered).Select(p => p.Key).ToList())
-            {
-                Keys.TryRemove(old, out _);
-            }
+            Keys.Set(key, DateTime.UtcNow);
         }
     }
 
     /// <summary>Whether a key was marked within the remembered time.</summary>
     private static bool Was(string? key, DateTime utcNow)
-        => key is not null && Keys.TryGetValue(key, out var at) && utcNow - at < Remembered;
+        => key is not null && Keys.TryGet(key, out var at) && utcNow - at < Remembered;
 }

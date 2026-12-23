@@ -1,7 +1,7 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using Jellyfin.Plugin.Zooid.Models.Queue;
+using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Services.Queue;
 
@@ -16,7 +16,7 @@ public static class LoopBreaker
     /// <summary>The window announcements are counted over.</summary>
     public static readonly TimeSpan Window = TimeSpan.FromMinutes(10);
 
-    private static readonly ConcurrentDictionary<string, Queue<DateTime>> Announced = new(StringComparer.Ordinal);
+    private static readonly ExpiringMap<string, Queue<DateTime>> Announced = new(100_000, Window, comparer: StringComparer.Ordinal);
 
     /// <summary>Counts an announcement of an object and says whether it is one too many.</summary>
     /// <param name="kind">The sync type of the object.</param>
@@ -26,37 +26,25 @@ public static class LoopBreaker
     public static bool Trips(HintKind kind, string localKey, DateTime utcNow)
     {
         ArgumentNullException.ThrowIfNull(localKey);
-        var times = Announced.GetOrAdd(HintProtocol.GuardKey(kind, localKey), _ => new Queue<DateTime>());
-        lock (times)
+        var trips = false;
+        Announced.Update(HintProtocol.GuardKey(kind, localKey), (_, known) =>
         {
+            var times = known ?? new Queue<DateTime>();
             while (times.Count > 0 && utcNow - times.Peek() > Window)
             {
                 times.Dequeue();
             }
 
-            if (times.Count >= Limit)
+            trips = times.Count >= Limit;
+            if (!trips)
             {
-                return true;
+                times.Enqueue(utcNow);
             }
 
-            times.Enqueue(utcNow);
-        }
+            return times;
+        });
 
-        if (Announced.Count > 10000)
-        {
-            foreach (var (key, queue) in Announced)
-            {
-                lock (queue)
-                {
-                    if (queue.Count == 0 || utcNow - queue.Peek() > Window)
-                    {
-                        Announced.TryRemove(key, out _);
-                    }
-                }
-            }
-        }
-
-        return false;
+        return trips;
     }
 
     /// <summary>Forgets every count.</summary>

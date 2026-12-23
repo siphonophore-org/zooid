@@ -1,25 +1,29 @@
 using System;
-using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Sockets;
 using Jellyfin.Plugin.Zooid.Services;
 using Microsoft.Extensions.DependencyInjection;
+using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Services.Connections;
 
 /// <summary>
-/// Limits how often one address may call the routes open before two servers share a key, so codes cannot be guessed.
+/// Limits how often one caller may use the routes open before two servers share a key, so codes cannot be guessed.
+/// An IPv6 caller is counted by its /64 network, since one host can use any address in it.
 /// </summary>
 [PluginService(ServiceLifetime.Singleton)]
 public sealed class JoinRateLimiter
 {
-    /// <summary>The most calls one address may make in a window.</summary>
+    /// <summary>The most calls one caller may make in a window.</summary>
     public const int PerWindow = 20;
 
     /// <summary>How long a window lasts.</summary>
     public static readonly TimeSpan Window = TimeSpan.FromMinutes(10);
 
-    private readonly ConcurrentDictionary<string, (DateTimeOffset Start, int Count)> _calls = new(StringComparer.Ordinal);
-    private readonly TimeProvider _time;
+    // A call from no known address counts under this one network, so all of them share a limit.
+    private static readonly IPNetwork Unknown = new(IPAddress.Any, 0);
+
+    private readonly SlidingWindowLimiter<IPNetwork> _calls;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="JoinRateLimiter"/> class.
@@ -28,27 +32,22 @@ public sealed class JoinRateLimiter
     public JoinRateLimiter(TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(time);
-        _time = time;
+        _calls = new SlidingWindowLimiter<IPNetwork>(PerWindow, Window, time: time);
     }
 
     /// <summary>
     /// Counts a call from an address.
     /// </summary>
     /// <param name="address">The caller's address, or null when unknown.</param>
-    /// <returns><c>true</c> while the address is under its limit.</returns>
+    /// <returns><c>true</c> while the caller is under its limit.</returns>
     public bool TryCall(IPAddress? address)
     {
-        var key = address?.ToString() ?? "unknown";
-        var now = _time.GetUtcNow();
-        if (_calls.Count > 10_000)
+        if (address is null)
         {
-            _calls.Clear();
+            return _calls.TryAcquire(Unknown);
         }
 
-        var entry = _calls.AddOrUpdate(
-            key,
-            _ => (now, 1),
-            (_, old) => now - old.Start >= Window ? (now, 1) : (old.Start, old.Count + 1));
-        return entry.Count <= PerWindow;
+        address = IpAddresses.Normalize(address);
+        return _calls.TryAcquire(IpAddresses.NetworkOf(address, address.AddressFamily == AddressFamily.InterNetworkV6 ? 64 : 32));
     }
 }

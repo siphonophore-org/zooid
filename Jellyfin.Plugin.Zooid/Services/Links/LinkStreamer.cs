@@ -31,6 +31,8 @@ namespace Jellyfin.Plugin.Zooid.Services.Links;
 [PluginService(ServiceLifetime.Singleton)]
 public sealed class LinkStreamer
 {
+    private const int MaxPieceLists = 1000;
+
     /// <summary>How many times one read is picked up again after its source drops it.</summary>
     public const int MaxResumes = 3;
 
@@ -52,7 +54,7 @@ public sealed class LinkStreamer
     private readonly ILogger<LinkStreamer> _logger;
     private readonly TimeSpan _stallTimeout;
     private readonly LinkCache? _cache;
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (SourcePieces Pieces, DateTime At)> _pieceLists = new(StringComparer.Ordinal);
+    private readonly ExpiringMap<string, SourcePieces> _pieceLists = new(MaxPieceLists, PieceListLife, comparer: StringComparer.Ordinal);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="LinkStreamer"/> class.
@@ -558,15 +560,9 @@ public sealed class LinkStreamer
     /// </summary>
     private async Task<SourcePieces?> PiecesForAsync(LinkEntry link, string fileId, CancellationToken aborted)
     {
-        var now = DateTime.UtcNow;
-        foreach (var old in _pieceLists.Where(p => now - p.Value.At >= PieceListLife).Select(p => p.Key).ToList())
+        if (_pieceLists.TryGet(fileId, out var kept))
         {
-            _pieceLists.TryRemove(old, out _);
-        }
-
-        if (_pieceLists.TryGetValue(fileId, out var kept))
-        {
-            return kept.Pieces;
+            return kept;
         }
 
         if (_configManager.Configuration.FindServer(link.ServerKey) is not { IsEnabled: true, IsConfigured: true } source
@@ -584,7 +580,7 @@ public sealed class LinkStreamer
                 return null;
             }
 
-            _pieceLists[fileId] = (list, now);
+            _pieceLists.Set(fileId, list);
             return list;
         }
         catch (HttpRequestException ex)

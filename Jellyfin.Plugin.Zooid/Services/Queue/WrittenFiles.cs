@@ -1,7 +1,6 @@
 using System;
-using System.Collections.Concurrent;
-using System.Linq;
 using Jellyfin.Plugin.Zooid.Utilities;
+using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Services.Queue;
 
@@ -12,9 +11,12 @@ namespace Jellyfin.Plugin.Zooid.Services.Queue;
 /// </summary>
 public static class WrittenFiles
 {
+    /// <summary>The most files remembered at once, enough for the first sync of a large library.</summary>
+    private const int MaxFiles = 200_000;
+
     private static readonly TimeSpan Remembered = TimeSpan.FromDays(1);
-    private static readonly ConcurrentDictionary<string, DateTime> Paths = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly ConcurrentDictionary<string, DateTime> Removed = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ExpiringMap<string, byte> Paths = new(MaxFiles, Remembered, comparer: StringComparer.OrdinalIgnoreCase);
+    private static readonly ExpiringMap<string, byte> Removed = new(MaxFiles, Remembered, comparer: StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Notes that a file was written by a sync.</summary>
     /// <param name="path">The file's local path.</param>
@@ -38,26 +40,14 @@ public static class WrittenFiles
     /// <returns><c>true</c> when it did.</returns>
     public static bool WasRemoved(string? path) => Seen(Removed, path);
 
-    private static void Remember(ConcurrentDictionary<string, DateTime> paths, string? path)
+    private static void Remember(ExpiringMap<string, byte> paths, string? path)
     {
-        if (string.IsNullOrEmpty(path))
+        if (!string.IsNullOrEmpty(path))
         {
-            return;
-        }
-
-        var now = DateTime.UtcNow;
-        paths[PathUtilities.ForwardSlashes(path)] = now;
-        if (paths.Count > 5000)
-        {
-            foreach (var old in paths.Where(p => now - p.Value > Remembered).Select(p => p.Key).ToList())
-            {
-                paths.TryRemove(old, out _);
-            }
+            paths.Set(PathUtilities.ForwardSlashes(path), 0);
         }
     }
 
-    private static bool Seen(ConcurrentDictionary<string, DateTime> paths, string? path)
-        => !string.IsNullOrEmpty(path)
-           && paths.TryGetValue(PathUtilities.ForwardSlashes(path), out var at)
-           && DateTime.UtcNow - at < Remembered;
+    private static bool Seen(ExpiringMap<string, byte> paths, string? path)
+        => !string.IsNullOrEmpty(path) && paths.Contains(PathUtilities.ForwardSlashes(path));
 }

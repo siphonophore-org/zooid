@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Concurrent;
-using System.Linq;
 using Jellyfin.Plugin.Zooid.Services;
 using Microsoft.Extensions.DependencyInjection;
+using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Services.Connections;
 
@@ -15,9 +15,10 @@ public sealed class NonceCache
     /// <summary>How far a request's time may be from this server's, after the connection's clock offset.</summary>
     public static readonly TimeSpan Window = TimeSpan.FromMinutes(5);
 
-    private const int MaxPerSender = 100_000;
+    // Dropping a live nonce would let its request be sent twice, so this is far past what one connection can send in the window.
+    private const int MaxPerSender = 1_000_000;
 
-    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, DateTimeOffset>> _seen = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, ExpiringMap<string, byte>> _seen = new(StringComparer.Ordinal);
     private readonly TimeProvider _time;
 
     /// <summary>
@@ -40,21 +41,6 @@ public sealed class NonceCache
     {
         ArgumentException.ThrowIfNullOrEmpty(sender);
         ArgumentException.ThrowIfNullOrEmpty(nonce);
-        var now = _time.GetUtcNow();
-        var seen = _seen.GetOrAdd(sender, _ => new ConcurrentDictionary<string, DateTimeOffset>(StringComparer.Ordinal));
-        if (seen.Count > MaxPerSender)
-        {
-            Sweep(seen, now);
-        }
-
-        return seen.TryAdd(nonce, now + Window + Window);
-    }
-
-    private static void Sweep(ConcurrentDictionary<string, DateTimeOffset> seen, DateTimeOffset now)
-    {
-        foreach (var gone in seen.Where(e => e.Value <= now).Select(e => e.Key).ToList())
-        {
-            seen.TryRemove(gone, out _);
-        }
+        return _seen.GetOrAdd(sender, _ => new ExpiringMap<string, byte>(MaxPerSender, Window + Window, _time, StringComparer.Ordinal)).TryAdd(nonce, 0);
     }
 }

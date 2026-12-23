@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using Microsoft.Extensions.DependencyInjection;
+using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Services.Queue;
 
@@ -12,7 +13,7 @@ namespace Jellyfin.Plugin.Zooid.Services.Queue;
 [PluginService(ServiceLifetime.Singleton)]
 public sealed class ApplyGuard
 {
-    private static readonly ConcurrentDictionary<string, DateTime> RecentApplies = new(StringComparer.Ordinal);
+    private static readonly ExpiringMap<string, DateTime> RecentApplies = new(100_000, TimeSpan.FromHours(1), comparer: StringComparer.Ordinal);
 
     private readonly ConcurrentDictionary<string, int> _active = new(StringComparer.Ordinal);
 
@@ -25,14 +26,14 @@ public sealed class ApplyGuard
     public static bool AppliedRecently(string guardKey, TimeSpan window)
     {
         ArgumentException.ThrowIfNullOrEmpty(guardKey);
-        if (RecentApplies.TryGetValue(guardKey, out var at) && DateTime.UtcNow - at < window)
+        if (RecentApplies.TryGet(guardKey, out var at) && DateTime.UtcNow - at < window)
         {
             return true;
         }
 
         var split = guardKey.IndexOf(':', StringComparison.Ordinal);
         return split > 0
-            && RecentApplies.TryGetValue(string.Concat(guardKey.AsSpan(0, split + 1), "*"), out var all)
+            && RecentApplies.TryGet(string.Concat(guardKey.AsSpan(0, split + 1), "*"), out var all)
             && DateTime.UtcNow - all < window;
     }
 
@@ -65,17 +66,7 @@ public sealed class ApplyGuard
     /// <summary>Ends one registration and remembers when the apply ended.</summary>
     private void Leave(string guardKey)
     {
-        RecentApplies[guardKey] = DateTime.UtcNow;
-        if (RecentApplies.Count > 10000)
-        {
-            foreach (var (key, at) in RecentApplies)
-            {
-                if (DateTime.UtcNow - at > TimeSpan.FromHours(1))
-                {
-                    RecentApplies.TryRemove(key, out _);
-                }
-            }
-        }
+        RecentApplies.Set(guardKey, DateTime.UtcNow);
 
         while (_active.TryGetValue(guardKey, out var count))
         {

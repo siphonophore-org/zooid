@@ -1,9 +1,8 @@
 using System;
-using System.Collections.Concurrent;
 using System.Globalization;
-using System.Linq;
 using Jellyfin.Plugin.Zooid.Models.Queue;
 using Microsoft.Extensions.DependencyInjection;
+using Siphonophore.Stolon;
 
 namespace Jellyfin.Plugin.Zooid.Services.Queue;
 
@@ -20,7 +19,7 @@ public sealed class HintSuppression
     /// <summary>The most objects held back at once.</summary>
     public const int MaxHeld = 100_000;
 
-    private readonly ConcurrentDictionary<string, (DateTime Until, string? Revision, HintCode Code)> _held = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ExpiringMap<string, (DateTime Until, string? Revision)> _held = new(MaxHeld, Hold, comparer: StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Gets how many objects are held back.</summary>
     public int Count => _held.Count;
@@ -53,20 +52,7 @@ public sealed class HintSuppression
             return false;
         }
 
-        if (_held.Count >= MaxHeld)
-        {
-            foreach (var expired in _held.Where(p => p.Value.Until <= utcNow).Select(p => p.Key).ToList())
-            {
-                _held.TryRemove(expired, out _);
-            }
-
-            if (_held.Count >= MaxHeld)
-            {
-                _held.Clear();
-            }
-        }
-
-        _held[Name(peerKey, kind, key)] = (utcNow + Hold, revision, code);
+        _held.Set(Name(peerKey, kind, key), (utcNow + Hold, revision));
         return true;
     }
 
@@ -80,14 +66,14 @@ public sealed class HintSuppression
     public bool IsHeld(string peerKey, HintKind kind, string key, string? revision, DateTime utcNow)
     {
         var name = Name(peerKey, kind, key);
-        if (!_held.TryGetValue(name, out var held))
+        if (!_held.TryGet(name, out var held))
         {
             return false;
         }
 
         if (held.Until <= utcNow || !string.Equals(held.Revision, revision, StringComparison.Ordinal))
         {
-            _held.TryRemove(name, out _);
+            _held.Remove(name);
             return false;
         }
 
@@ -103,16 +89,7 @@ public sealed class HintSuppression
     public int ClearPeer(string peerKey)
     {
         var prefix = peerKey + "|";
-        var removed = 0;
-        foreach (var name in _held.Keys.Where(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList())
-        {
-            if (_held.TryRemove(name, out _))
-            {
-                removed++;
-            }
-        }
-
-        return removed;
+        return _held.RemoveWhere((name, _) => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Builds the key an object is held under for one peer.</summary>
