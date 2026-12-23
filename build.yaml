@@ -30,6 +30,8 @@ changelog:
   - "Stopping a scan partway marked the library as unreadable. A stopped scan is recorded as stopped"
   - "A file that changed while its pieces were being read kept a piece list that did not match it. The list is dropped, and the file is read again"
   - "Playing a file from the depot pool rewrote the pool's index every few seconds. The time of the last play is written at most every 5 minutes"
+  - "A film removed from one server was queued on another that reads it with a Plays as user, until the next library scan, and that copy failed. The removed film is left alone"
+  - "A copy that failed left an empty folder in the library. The folder is removed"
   - "Join attempts over IPv6 were limited per address, so one network could try many. They are limited per network"
   developer:
   - "Uses Siphonophore.Stolon 12.4.39, whose worker, expiring maps, scaled progress, paging, address checks, and SQLite connections replace local copies"

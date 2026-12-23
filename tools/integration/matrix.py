@@ -662,6 +662,21 @@ def interrupt_round(creds, apis, storage):
     docker("start", "zooid-mx-n1")
     origin.wait_ready()
     it.wait_scans_idle(origin)
+
+    def late_synced():
+        """Runs one copy pass and tells whether the late film has synced."""
+        if not synced_late():
+            it.run_task(child, "ZooidDownloadContent")
+            time.sleep(5)
+        return synced_late()
+
+    def synced_late():
+        """Tells whether the late film's row has synced."""
+        found = [r for r in rows(child, tag) if "Late" in (r.get("SourcePath") or "")]
+        return bool(found) and all(r.get("Status") == "Synced" for r in found)
+
+    # Five failed runs pause calls to the main server for 5 minutes, so the late film may need that long.
+    wait_until(late_synced, 330, "n2 after the main server came back: the late film syncs once the pause after five failures ends")
     settle(apis, creds, tag, storage, "after the main server came back")
 
     failed = len(it._failures) - before
