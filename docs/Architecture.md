@@ -302,7 +302,7 @@ A `LibraryMapping` joins an offered library of a connection to a library and roo
 
 A change travels as a hint that names the object, never the value. The receiver pulls the value itself.
 
-1. **Observe.** `Services/Queue/LocalChangeObserver` listens to Jellyfin's library events. It stays quiet for a write Zooid made itself, a file it downloaded, a metadata fill from another server, and anything no peer wants. A file rewritten in place is told by a file time later than its Content stamp. A file that leaves the library is held for `HintProtocol.RemovalHold` before it is published, so the file that replaces it after a rename goes first.
+1. **Observe.** `Services/Queue/LocalChangeObserver` listens to Jellyfin's library events. It queues each one and works through them on its own, so a library scan never waits on Zooid's database. It stays quiet for a write Zooid made itself, a file it downloaded, a metadata fill from another server, and anything no peer wants. A file rewritten in place is told by a file time later than its Content stamp. A file that leaves the library is held for `HintProtocol.RemovalHold` before it is published, so the file that replaces it after a rename goes first.
 2. **Stamp.** A hand made edit is stamped at once in `ObjectVersions` with this server and the time.
 3. **Gather.** The change waits until the item has gone untouched for **Send changes after**.
 4. **Publish.** `LocalHintPublisher` writes one `OutboundHints` row per server that this one pushes to and that wants it. `LoopBreaker` holds a change that keeps coming back.
@@ -365,7 +365,7 @@ A holder keeps whole titles in its pool cache for its connections. The classes l
 | Serve a pool file within the stream limits | `ZooidDepotController`, `LinkSessions`, Stolon's `ThrottledReadStream` and `MeteredReadStream` |
 | Show the pool cache on the **Storage** page | `GET /zooid/poolcache` and `GET /zooid/poolcache/titles` in `ConfigurationController.Pool` |
 
-* The pool's index is `index.json` in the pool's folder, and its marker is `zooid-pool.id`. A pool whose marker is missing or does not match reads as **Storage offline**, so it neither fills, drops, nor serves.
+* The pool's index is `index.json` in the pool's folder, and its marker is `zooid-pool.id`. `PoolStore` holds the index in memory and saves when each file was last read at most every five minutes. A pool whose marker is missing or does not match reads as **Storage offline**, so it neither fills, drops, nor serves.
 * Every holder plans for every holder it knows the same way, and acts only on its own part.
 * A fill waits while this server streams anything to another server, through `LinkSessions.Count`.
 

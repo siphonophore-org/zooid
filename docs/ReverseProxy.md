@@ -37,6 +37,8 @@ Each signed call covers its method, path, query, `Range` header, and body. Each 
 
 Each server's **Server URLs**, under **Settings > This server**, are the addresses other servers use. Behind a proxy, list the address the proxy answers at, such as `https://media.example.com`, with the base path when there is one, such as `https://media.example.com/jellyfin`. A server on the same network may also be reached at a private address, such as `http://192.168.1.20:8096`. List that one too, and turn on **Allow private network address** for that address on the other server.
 
+Zooid calls other servers directly. It does not use the outgoing proxy set for the system or in `HTTP_PROXY`, so each server must be able to reach the others' **Server URLs** itself.
+
 ## Examples
 
 ### nginx

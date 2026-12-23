@@ -44,6 +44,12 @@ At the repository root, `tools/integration/` holds the Docker pool and matrix, `
 | HTTP handlers | `StolonRetryHandler` with `StolonRetryOptions`, and `RedirectRefusingHandler` |
 | Addresses another server or a user supplied | `SsrfGuard`, with `requireHttpsForPublic: true` |
 | Retry and backoff | `RetryPolicy`, `BackoffPolicy`, `CircuitBreaker` |
+| Whether a cancel is a stop or a slow server | `CancellationChecks`, as `ex.IsUnreachable(token)`, `IsTimeout`, and `IsCancelledBy` |
+| A loop that runs on an interval or when woken | `StolonWorker` |
+| Remembering things for a while, with a limit | `ExpiringMap<TKey, TValue>` |
+| Counting calls in a moving window | `SlidingWindowLimiter<TKey>` |
+| What kind of network an address is on | `IpAddresses` |
+| Progress of one step inside a longer run | `ScaledProgress` |
 | Parallel work | `ConcurrentTaskRunner` |
 | Secrets | `SecretProtector`, `AddPluginSecretProtector` |
 | Comparing a presented secret | `SecretCompare.FixedTimeEquals` |
@@ -57,7 +63,7 @@ At the repository root, `tools/integration/` holds the Docker pool and matrix, `
 | The clock | `TimeProvider`, and `UtcTime` for stored times |
 | Activity log | `ActivityLogger`, `ActivitySummary`, `ActivityText` |
 | Paged lists | `PagedResult<T>`, `PagedQuery` |
-| SQLite versioning | `DatabaseSchema` |
+| SQLite connections and versioning | `SqliteConnections.Open`, `DatabaseSchema` |
 | JSON state file | `JsonFileStore<T>` |
 | Formatting and names | `FormatUtilities`, `ItemTitles`, `RateUtilities`, `FileNameSanitizer` |
 | Config page lifecycle | `createConfigPage`, through `createZooidPage` in `zooid_shared.js` |
@@ -246,12 +252,15 @@ The plugin runs in Jellyfin's process. Its threads, memory, disk, and database a
 * Never block on a task with `.Result`, `.Wait()`, or `GetAwaiter().GetResult()`. Await it all the way up.
 * Never start long work with a bare `Task.Run` or a discarded `_ =` task. Hand it to a service or queue that owns it, logs its failure, and stops it on shutdown. A short call that catches its own failure, such as `ActivityLogger.Log`, is the exception.
 * Never call `Thread.Sleep`. Wait with `Task.Delay` and the token.
+* The build fails on the blocking calls in Stolon's ban list. Rewrite the call. Where blocking is right, such as inside a synchronous Jellyfin interface, turn `RS0030` off for that line only, with the reason in the same comment.
 * Stop every loop, wait, and child process when its token is cancelled, so Jellyfin never waits on the plugin to shut down.
 * Hold a lock for the shortest time, and never across an `await`.
 
 ### Jellyfin Events
 
 * A handler for a library, playback, session, or task event checks whether the event concerns it, queues the work, and returns. A library scan fires thousands of events, on Jellyfin's own thread.
+* Capture in the handler only what is true at that moment, such as the time and whether this plugin made the change. Read the database, the disk, and the library in the `StolonWorker` that works through the queue, as `LocalChangeObserver` does.
+* Do work inside the handler only when a later event would otherwise win over it. `LocalChangeObserver` stamps an edit made by hand before it returns, so an older edit from another server never replaces it.
 * Batch or debounce what the handler queues, so a scan of 10,000 items is one pass and not 10,000.
 * Never throw from a handler. Catch, log, and return.
 * Subscribe in `StartAsync` and unsubscribe in `StopAsync` or `Dispose`. A handler left behind keeps its service alive and runs after it stops.
@@ -281,10 +290,10 @@ The plugin runs in Jellyfin's process. Its threads, memory, disk, and database a
 ### Background Work
 
 * Put heavy or periodic work in a scheduled task through `PluginScheduledTask`, so an admin can see, move, and cancel it. A hosted service only reacts to events or holds a connection open.
-* A loop in a hosted service waits with `PeriodicTimer` or `Task.Delay`, never a spin. Add jitter when it calls another server.
+* A hosted service with a loop derives from `StolonWorker`, which waits, wakes, logs a failure, and stops. Return `null` from `Interval` while there is nothing to wait for. Add jitter when it calls another server.
 * A tool that is off costs nothing. It subscribes to no event, runs no timer, starts no process, and opens no file. Check the switch at start and on every settings change.
 * Keep constructors and `StartAsync` cheap. Never scan, call out, or open a large file while Jellyfin starts. Defer it to the first use or the first task run.
-* Bound every queue, cache, and degree of parallelism. Nothing grows without a limit.
+* Bound every queue, cache, and degree of parallelism. Nothing grows without a limit. Keep what expires in an `ExpiringMap`, which drops the oldest at its limit.
 
 ### Settings and Stored Data
 
@@ -310,6 +319,7 @@ The plugin runs in Jellyfin's process. Its threads, memory, disk, and database a
 * Never send this server's private keys or a pair key to the browser or to another server. Two servers work a pair key out with `PairKeyCache`, and neither sends it.
 * Pass every value from a request, a peer, or a file through `FormatUtilities.SanitizeForLog` before logging it.
 * Call a connection only through a `SourceServerClient` from `SourceServerClientFactory`, or through `PeerCaller` for the steps of an introduction and a disconnect. Their named `HttpClient`s carry the SSRF guard, the redirect refusal, the retry handler, and `ZooidSigningHandler`, so every call is signed. Only `HttpJoinTransport` calls a server before the two share a key.
+* Build every handler that calls another server with `ConfigurationUtilities.CreateServerHandler`, which leaves the system proxy out, since a proxy resolves the name itself and passes the SSRF guard by.
 * Never follow a redirect to another host, and never call an address a peer supplied without the SSRF guard.
 * Check a Server URL with `ConfigurationUtilities.ValidateServerUrlForSsrfAsync`, which refuses plain HTTP to a public address.
 * Compare a secret a caller presents with `SecretCompare.FixedTimeEquals`, never `==`.
