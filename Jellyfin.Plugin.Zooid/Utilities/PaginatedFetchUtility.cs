@@ -60,6 +60,7 @@ public static class PaginatedFetchUtility
     /// <param name="cancellationToken">Cancels the loop.</param>
     /// <param name="onItemProcessed">Called after each item, or null.</param>
     /// <returns>How many items were handled and whether the loop reached the end.</returns>
+    /// <exception cref="OperationCanceledException">The caller cancelled, which is not an unread library.</exception>
     public static async Task<PaginatedFetchOutcome> FetchAllPagesAsync(
         FetchPageAsync fetchPage,
         ProcessItemAsync processItem,
@@ -163,10 +164,7 @@ public static class PaginatedFetchUtility
 
         while (true)
         {
-            if (cancellationToken.IsCancellationRequested)
-            {
-                break;
-            }
+            cancellationToken.ThrowIfCancellationRequested();
 
             BaseItemDtoQueryResult? result;
             try
@@ -189,14 +187,7 @@ public static class PaginatedFetchUtility
                     break;
                 }
 
-                try
-                {
-                    await Task.Delay(TimeSpan.FromSeconds(consecutiveErrors * 2), cancellationToken).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
+                await Task.Delay(TimeSpan.FromSeconds(consecutiveErrors * 2), cancellationToken).ConfigureAwait(false);
 
                 continue;
             }
@@ -217,14 +208,7 @@ public static class PaginatedFetchUtility
                     break;
                 }
 
-                try
-                {
-                    await Task.Delay(TimeSpan.FromSeconds(consecutiveErrors * 2), cancellationToken).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
+                await Task.Delay(TimeSpan.FromSeconds(consecutiveErrors * 2), cancellationToken).ConfigureAwait(false);
 
                 continue;
             }
@@ -241,10 +225,7 @@ public static class PaginatedFetchUtility
 
             foreach (var item in result.Items)
             {
-                if (cancellationToken.IsCancellationRequested)
-                {
-                    break;
-                }
+                cancellationToken.ThrowIfCancellationRequested();
 
                 if (item.Id == null)
                 {
@@ -300,10 +281,7 @@ public static class PaginatedFetchUtility
             }
 
             // A cancel mid page leaves items unprocessed, so the pass must not report complete.
-            if (cancellationToken.IsCancellationRequested)
-            {
-                break;
-            }
+            cancellationToken.ThrowIfCancellationRequested();
 
             startIndex += DefaultBatchSize;
 

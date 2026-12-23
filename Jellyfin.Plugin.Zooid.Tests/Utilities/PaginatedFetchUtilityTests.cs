@@ -196,24 +196,44 @@ public class PaginatedFetchUtilityTests
     }
 
     /// <summary>
-    /// Cancellation mid-run must not report complete discovery, the
-    /// remaining items were never enumerated and are not "removed".
+    /// A cancel mid run throws instead of ending the list.
+    /// True: a stopped task is reported as stopped, and nothing is pruned.
+    /// False: the source would be recorded as unreadable because someone stopped the task.
     /// </summary>
     [Fact]
-    public async Task CancellationMidRun_ReportsIncomplete()
+    public async Task CancellationMidRun_Throws()
     {
         using var cts = new CancellationTokenSource();
         var items = Items(3);
-        var outcome = await RunAsync(
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => RunAsync(
             Pager(new() { [0] = Page(3, items) }),
             (_, _) =>
             {
                 cts.Cancel();
                 return Task.FromResult(true);
             },
-            cts.Token);
+            cts.Token));
+    }
 
-        Assert.False(outcome.CompletedFully);
+    /// <summary>
+    /// A cancel during the wait before a retry throws too.
+    /// True: stopping a run against a server that fails is a stop.
+    /// False: it would read as a library that could not be listed.
+    /// </summary>
+    [Fact]
+    public async Task CancellationDuringRetryWait_Throws()
+    {
+        using var cts = new CancellationTokenSource();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => RunAsync(
+            (_, _, _) =>
+            {
+                cts.CancelAfter(50);
+                return Task.FromResult<Jellyfin.Sdk.Generated.Models.BaseItemDtoQueryResult?>(null);
+            },
+            (_, _) => Task.FromResult(true),
+            cts.Token));
     }
 
     /// <summary>
