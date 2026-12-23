@@ -583,7 +583,7 @@ public sealed class LinkStreamer
             _pieceLists.Set(fileId, list);
             return list;
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (ex.IsUnreachable(aborted))
         {
             _logger.LogDebug(ex, "Could not read the piece list of a link's file from its own server");
             return null;

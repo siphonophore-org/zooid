@@ -149,7 +149,7 @@ public class ConnectController : ControllerBase
             _logger.LogInformation("Did not carry a ticket from {ServerId}: {Reason}", from.ServerId, ex.Message);
             return StatusCode(StatusCodes.Status403Forbidden);
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (ex.IsUnreachable(cancellationToken))
         {
             _logger.LogInformation("Could not carry a ticket from {ServerId}: {Reason}", from.ServerId, ex.Message);
             return StatusCode(StatusCodes.Status502BadGateway);

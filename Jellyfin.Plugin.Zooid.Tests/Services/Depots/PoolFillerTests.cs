@@ -293,4 +293,23 @@ public sealed class PoolFillerTests : IDisposable
         Assert.Empty(Pool.KeptParts());
         Assert.False(File.Exists(Pool.PartPathFor("9-old")));
     }
+
+    /// <summary>
+    /// A source that does not answer in time fails only that file, and a file request that times out is tried again.
+    /// True: one slow server costs one file, and the run goes on to the next.
+    /// False: a timeout would end the whole pool fill as if someone had stopped it.
+    /// </summary>
+    [Fact]
+    public async Task FillAsync_SourceTimesOut_FailsOrRetriesOnlyThatFile()
+    {
+        _handler.PiecesTimeOut = true;
+        var noList = await Filler().FillAsync(Pool, _source, Row(), Title, CancellationToken.None);
+        _handler.PiecesTimeOut = false;
+        _handler.FirstFileTimesOut = true;
+
+        var retried = await Filler().FillAsync(Pool, _source, Row(), Title, CancellationToken.None);
+
+        Assert.Equal((PoolFill.Failed, PoolFill.Filled), (noList, retried));
+        Assert.Equal(2, FileRequests);
+    }
 }

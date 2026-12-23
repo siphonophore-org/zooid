@@ -69,7 +69,7 @@ public class ManagedController : ControllerBase
             var managed = await client.GetManagedAsync(cancellationToken).ConfigureAwait(false);
             ManagedMarks.Mark(_config, serverId, managed is not null, _logger);
             return managed is null ? NotManaged() : managed;
-        });
+        }, cancellationToken);
 
     /// <summary>Saves a managed server's cache settings.</summary>
     /// <param name="serverId">The managed server's ID.</param>
@@ -85,7 +85,7 @@ public class ManagedController : ControllerBase
         {
             await client.SaveManagedCacheAsync(cache, cancellationToken).ConfigureAwait(false);
             return NoContent();
-        }).ConfigureAwait(false)).Result!;
+        }, cancellationToken).ConfigureAwait(false)).Result!;
 
     /// <summary>Saves an edit of one of a managed server's connections.</summary>
     /// <param name="serverId">The managed server's ID.</param>
@@ -102,7 +102,7 @@ public class ManagedController : ControllerBase
         {
             await client.SaveManagedConnectionAsync(peerId, edit, cancellationToken).ConfigureAwait(false);
             return NoContent();
-        }).ConfigureAwait(false)).Result!;
+        }, cancellationToken).ConfigureAwait(false)).Result!;
 
     /// <summary>Lists the libraries one of a managed server's connections offers it.</summary>
     /// <param name="serverId">The managed server's ID.</param>
@@ -114,10 +114,10 @@ public class ManagedController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status502BadGateway)]
     public Task<ActionResult<List<LibraryDto>>> ConnectionLibraries(string serverId, string peerId, CancellationToken cancellationToken)
-        => Call(serverId, async client => (ActionResult<List<LibraryDto>>)await client.GetManagedLibrariesAsync(peerId, cancellationToken).ConfigureAwait(false));
+        => Call(serverId, async client => (ActionResult<List<LibraryDto>>)await client.GetManagedLibrariesAsync(peerId, cancellationToken).ConfigureAwait(false), cancellationToken);
 
     /// <summary>Runs one call on a managed server, and turns a failure into 502 with its reason.</summary>
-    private async Task<ActionResult<T>> Call<T>(string serverId, Func<SourceServerClient, Task<ActionResult<T>>> call)
+    private async Task<ActionResult<T>> Call<T>(string serverId, Func<SourceServerClient, Task<ActionResult<T>>> call, CancellationToken cancellationToken)
     {
         if (_book.Find(serverId) is not { IsEnabled: true, IsConfigured: true } server)
         {
@@ -129,7 +129,7 @@ public class ManagedController : ControllerBase
             using var client = _clients.Create(server);
             return await call(client).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is HttpRequestException or ArgumentException or TaskCanceledException or System.Text.Json.JsonException)
+        catch (Exception ex) when (ex is ArgumentException or System.Text.Json.JsonException || ex.IsUnreachable(cancellationToken))
         {
             _logger.LogWarning(ex, "Could not manage '{Server}'", FormatUtilities.SanitizeForLog(server.DisplayName));
             return StatusCode(StatusCodes.Status502BadGateway, ReasonText.Read(ReasonText.Of(ex), Language));

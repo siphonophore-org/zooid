@@ -45,6 +45,12 @@ public sealed class PoolSourceHandler : HttpMessageHandler
     /// <summary>Gets or sets a value indicating whether the source is still making its piece list, which answers 202.</summary>
     public bool PiecesPending { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether the piece list request runs out of time.</summary>
+    public bool PiecesTimeOut { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether the first file request runs out of time.</summary>
+    public bool FirstFileTimesOut { get; set; }
+
     /// <summary>Gets or sets the bytes the source's file route sends, which a test can make differ from the list.</summary>
     public byte[] Served { get; set; }
 
@@ -75,6 +81,11 @@ public sealed class PoolSourceHandler : HttpMessageHandler
         var path = uri.AbsolutePath;
         if (path.StartsWith(SourceServerClient.PiecesPath, StringComparison.Ordinal))
         {
+            if (PiecesTimeOut)
+            {
+                throw new TaskCanceledException("timed out", new TimeoutException());
+            }
+
             if (PiecesPending)
             {
                 return new HttpResponseMessage(HttpStatusCode.Accepted);
@@ -93,6 +104,11 @@ public sealed class PoolSourceHandler : HttpMessageHandler
         if (path.StartsWith("/Zooid/Content/File/", StringComparison.Ordinal))
         {
             var first = Requests.Count(r => r.Path.StartsWith("/Zooid/Content/File/", StringComparison.Ordinal)) == 1;
+            if (first && FirstFileTimesOut)
+            {
+                throw new TaskCanceledException("timed out", new TimeoutException());
+            }
+
             var answer = Ranged(Served, request.Headers.Range, first ? CutFirstAfter : null);
             answer.Headers.ETag = new EntityTagHeaderValue("\"v1\"");
             return answer;

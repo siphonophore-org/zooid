@@ -79,7 +79,7 @@ public partial class ConfigurationController
             Response.Headers.XContentTypeOptions = "nosniff";
             return File(bytes, contentType);
         }
-        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or UriFormatException or ArgumentException)
+        catch (Exception ex) when (ex is InvalidOperationException or UriFormatException or ArgumentException or System.IO.IOException || ex.IsUnreachable(cancellationToken))
         {
             _logger.LogDebug(ex, "Image proxy fetch failed for {ItemId}", itemId);
             return NotFound();

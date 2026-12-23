@@ -267,4 +267,24 @@ public sealed class ConfigurationControllerConfigurationTests : IDisposable
     {
         ControllerRouteAssert.Elevated(typeof(ConfigurationController), action, verb, template);
     }
+
+    /// <summary>
+    /// A server that does not answer in time is a 400 with a reason on both routes, and a request the page dropped is not.
+    /// True: the picker says the server did not answer, and closing it logs no failure.
+    /// False: a timeout would escape as an unhandled error, or a closed picker would log one.
+    /// </summary>
+    [Fact]
+    public async Task SourceRoutes_Timeout_Answers400_AndADroppedRequestThrows()
+    {
+        var entry = _harness.AddPeer();
+        _harness.Peer = _ => throw new TaskCanceledException("timed out", new TimeoutException());
+        using var dropped = new CancellationTokenSource();
+        await dropped.CancelAsync();
+        var request = new TestConnectionRequest { ServerKey = entry.Key };
+
+        Assert.IsType<BadRequestObjectResult>((await _harness.Configuration().GetSourceLibraries(request, CancellationToken.None)).Result);
+        Assert.IsType<BadRequestObjectResult>((await _harness.Configuration().GetSourceLibraryItems(ItemId)).Result);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _harness.Configuration().GetSourceLibraries(request, dropped.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _harness.Configuration().GetSourceLibraryItems(ItemId, cancellationToken: dropped.Token));
+    }
 }

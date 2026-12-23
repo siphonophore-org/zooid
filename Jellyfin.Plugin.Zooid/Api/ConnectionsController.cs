@@ -257,7 +257,7 @@ public class ConnectionsController : ControllerBase
         {
             return Ok(Said(400, ReasonText.Of(ex)));
         }
-        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException)
+        catch (Exception ex) when (ex is System.Text.Json.JsonException || ex.IsUnreachable(cancellationToken))
         {
             return Ok(Said(502, ReasonText.Of(TranslationKeys.ErrorUnreachableTryLater)));
         }
@@ -317,7 +317,7 @@ public class ConnectionsController : ControllerBase
         {
             return Ok(Said(400, ReasonText.Of(ex)));
         }
-        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException)
+        catch (Exception ex) when (ex is System.Text.Json.JsonException || ex.IsUnreachable(cancellationToken))
         {
             return Ok(Said(502, ReasonText.Of(TranslationKeys.ErrorUnreachableTryLater)));
         }

@@ -201,7 +201,7 @@ public class ZooidManageController : ControllerBase
             var libraries = await client.GetLibrariesAsync(cancellationToken).ConfigureAwait(false);
             return libraries.Select(l => new LibraryDto { Id = l.ItemId ?? string.Empty, Name = l.Name ?? string.Empty, Locations = l.Locations?.ToList() ?? new List<string>() }).ToList();
         }
-        catch (Exception ex) when (ex is ArgumentException or HttpRequestException or System.Text.Json.JsonException or TaskCanceledException)
+        catch (Exception ex) when (ex is ArgumentException or System.Text.Json.JsonException || ex.IsUnreachable(cancellationToken))
         {
             _logger.LogWarning(ex, "Could not read the libraries '{Server}' offers for this server's manager", FormatUtilities.SanitizeForLog(server.DisplayName));
             return StatusCode(StatusCodes.Status502BadGateway, ReasonText.Of(TranslationKeys.ErrorLoadTheirLibraries));

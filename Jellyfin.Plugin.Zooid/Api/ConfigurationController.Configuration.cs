@@ -57,7 +57,7 @@ public partial class ConfigurationController
         {
             return BadRequest(ex.Message);
         }
-        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException)
+        catch (Exception ex) when (ex is System.Text.Json.JsonException || ex.IsUnreachable(cancellationToken))
         {
             _logger.LogError(ex, "Failed to get libraries from source server");
             return BadRequest(Text(TranslationKeys.ErrorConnectSeeLog));
@@ -165,7 +165,7 @@ public partial class ConfigurationController
                 TotalCount = result.TotalRecordCount ?? items.Count
             });
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ex.IsCancelledBy(cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to get source files for library {LibraryId}", SanitizeForLog(libraryId));
             return BadRequest(Text(TranslationKeys.ErrorLoadServerItems));

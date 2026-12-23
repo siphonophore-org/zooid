@@ -160,7 +160,7 @@ public sealed class ConfigurationControllerImageProxyTests : IDisposable
     }
 
     /// <summary>
-    /// A source that answers with an error, or cannot be reached, answers 404.
+    /// A source that answers with an error, cannot be reached, or does not answer in time, answers 404.
     /// True: a missing image or an unreachable source shows as no image.
     /// False: a failing source would break the dashboard's tables.
     /// </summary>
@@ -168,11 +168,17 @@ public sealed class ConfigurationControllerImageProxyTests : IDisposable
     [InlineData(HttpStatusCode.NotFound)]
     [InlineData(HttpStatusCode.Unauthorized)]
     [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.RequestTimeout)]
     [InlineData(null)]
     public async Task GetSourceImage_SourceFails_Answers404(HttpStatusCode? status)
     {
         _harness.AddPeer();
-        _harness.Peer = _ => status is { } code ? new HttpResponseMessage(code) : throw new HttpRequestException("connection refused");
+        _harness.Peer = _ => status switch
+        {
+            null => throw new HttpRequestException("connection refused"),
+            HttpStatusCode.RequestTimeout => throw new TaskCanceledException("timed out", new TimeoutException()),
+            { } code => new HttpResponseMessage(code)
+        };
 
         var result = await _harness.Configuration().GetSourceImage(ItemId);
 

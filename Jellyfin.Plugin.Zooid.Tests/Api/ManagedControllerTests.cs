@@ -86,4 +86,22 @@ public sealed class ManagedControllerTests : IDisposable
         Assert.Equal(204, Status(saved));
         Assert.Contains("/Zooid/Manage/Connections/abc", _harness.PeerPaths);
     }
+
+    /// <summary>
+    /// A managed server that does not answer in time is 502, and a request the page dropped is not answered as a failure.
+    /// True: the page hears of a slow server, and closing it writes no warning about a server that is fine.
+    /// False: a timeout would throw into the page, or every closed page would log an unreachable server.
+    /// </summary>
+    [Fact]
+    public async Task Timeout_IsAnswered_AndADroppedRequestIsNot()
+    {
+        _harness.Peer = _ => throw new TaskCanceledException("timed out", new System.TimeoutException());
+        using var dropped = new CancellationTokenSource();
+        await dropped.CancelAsync();
+
+        var slow = await Controller().Get(ControllerTestHarness.PeerId, CancellationToken.None);
+
+        Assert.Equal(502, Status(slow.Result));
+        await Assert.ThrowsAnyAsync<System.OperationCanceledException>(() => Controller().Get(ControllerTestHarness.PeerId, dropped.Token));
+    }
 }

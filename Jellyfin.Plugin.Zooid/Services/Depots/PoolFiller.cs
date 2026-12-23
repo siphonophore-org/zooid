@@ -145,7 +145,7 @@ public sealed class PoolFiller
         {
             pieces = (await client.GetPieceListAsync(itemId, row.SourceSize, cancellationToken).ConfigureAwait(false))?.List;
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (ex.IsUnreachable(cancellationToken))
         {
             _logger.LogDebug(ex, "Could not read the piece list of {Path} from '{Server}', so it is not filled this run", FormatUtilities.SanitizeForLog(row.SourcePath), FormatUtilities.SanitizeForLog(server.DisplayName));
             return PoolFill.Failed;
@@ -225,7 +225,7 @@ public sealed class PoolFiller
             Discard(pool, pieces.FileId, part);
             throw;
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _logger.LogWarning(ex, "Could not write {Path} into the pool cache", FormatUtilities.SanitizeForLog(row.SourcePath));
             Discard(pool, pieces.FileId, part);
@@ -261,7 +261,7 @@ public sealed class PoolFiller
                         return (ended.Value, validator);
                     }
                 }
-                catch (Exception ex) when (ex is IOException or HttpRequestException or InvalidOperationException && !cancellationToken.IsCancellationRequested)
+                catch (Exception ex) when ((ex is IOException or InvalidOperationException || ex.IsUnreachable(cancellationToken)) && !cancellationToken.IsCancellationRequested)
                 {
                     if (++resumes > MaxResumes)
                     {
