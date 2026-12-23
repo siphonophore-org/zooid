@@ -50,38 +50,22 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddHostedService(sp => sp.GetRequiredService<Services.Connections.OutgoingJoinRetrier>());
         serviceCollection.AddHostedService(sp => sp.GetRequiredService<Services.Manage.ManagerNotifier>());
 
-        serviceCollection
-            .AddHttpClient(SourceServerClient.HttpClientName, c =>
-            {
-                c.Timeout = SourceServerClient.AnswerLimit;
-            })
-            .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
-            {
-                ConnectTimeout = Services.Queue.HintProtocol.ConnectTimeout,
-                AllowAutoRedirect = false,
-                ConnectCallback = Utilities.ConfigurationUtilities.ConnectPrivateAllowedAsync
-            })
-            .AddHttpMessageHandler(() => new Siphonophore.Stolon.StolonRetryHandler())
-            .AddHttpMessageHandler(() => new RedirectRefusingHandler(ServerWording.Get(TranslationKeys.AdviceRedirect)))
-            .AddHttpMessageHandler(sp => new Services.Connections.ZooidSigningHandler(() => sp.GetRequiredService<Services.Connections.RequestSigner>()))
-            .SetHandlerLifetime(TimeSpan.FromMinutes(5));
-
-        serviceCollection
-            .AddHttpClient(SourceServerClient.PublicHttpClientName, c =>
-            {
-                c.Timeout = SourceServerClient.AnswerLimit;
-            })
-            .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
-            {
-                ConnectTimeout = Services.Queue.HintProtocol.ConnectTimeout,
-                AllowAutoRedirect = false,
-                ConnectCallback = Utilities.ConfigurationUtilities.ConnectPublicOnlyAsync
-            })
-            .AddHttpMessageHandler(() => new Siphonophore.Stolon.StolonRetryHandler())
-            .AddHttpMessageHandler(() => new RedirectRefusingHandler(ServerWording.Get(TranslationKeys.AdviceRedirect)))
-            .AddHttpMessageHandler(sp => new Services.Connections.ZooidSigningHandler(() => sp.GetRequiredService<Services.Connections.RequestSigner>()))
-            .SetHandlerLifetime(TimeSpan.FromMinutes(5));
+        AddServerClient(serviceCollection, SourceServerClient.HttpClientName, allowPrivateNetwork: true);
+        AddServerClient(serviceCollection, SourceServerClient.PublicHttpClientName, allowPrivateNetwork: false);
     }
+
+    /// <summary>Registers a client for other servers, which reaches private addresses or public ones only.</summary>
+    private static void AddServerClient(IServiceCollection serviceCollection, string name, bool allowPrivateNetwork)
+        => serviceCollection
+            .AddHttpClient(name, c =>
+            {
+                c.Timeout = SourceServerClient.AnswerLimit;
+            })
+            .ConfigurePrimaryHttpMessageHandler(() => ConfigurationUtilities.CreateServerHandler(allowPrivateNetwork))
+            .AddHttpMessageHandler(() => new StolonRetryHandler())
+            .AddHttpMessageHandler(() => new RedirectRefusingHandler(ServerWording.Get(TranslationKeys.AdviceRedirect)))
+            .AddHttpMessageHandler(sp => new Services.Connections.ZooidSigningHandler(() => sp.GetRequiredService<Services.Connections.RequestSigner>()))
+            .SetHandlerLifetime(TimeSpan.FromMinutes(5));
 
     /// <summary>Finds every concrete class in the assembly that carries the service attribute.</summary>
     private static IEnumerable<(Type Impl, PluginServiceAttribute Attr)> DiscoverAnnotatedServices(Assembly assembly)

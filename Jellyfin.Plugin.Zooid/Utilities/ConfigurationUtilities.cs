@@ -51,22 +51,13 @@ public static class ConfigurationUtilities
         => ClimbsOut(url) ? PathRefusal() : Sentence(await Guard(allowPrivateNetwork).ValidateUrlAsync(url, allowUnresolved: allowPrivateNetwork, cancellationToken).ConfigureAwait(false));
 
     /// <summary>
-    /// Connects for the client that reaches public addresses only, checking each address at the moment of connecting.
+    /// Creates the handler for calls to another server, which checks each address at the moment of connecting.
+    /// It never uses a proxy, since the check would then see the proxy's address and not the server's, and hands over bytes as sent, since answers are signed.
     /// </summary>
-    /// <param name="context">The connection the HTTP handler is opening.</param>
-    /// <param name="cancellationToken">Cancels the connection.</param>
-    /// <returns>The connected stream.</returns>
-    public static ValueTask<Stream> ConnectPublicOnlyAsync(SocketsHttpConnectionContext context, CancellationToken cancellationToken)
-        => PublicGuard.ConnectAsync(context, cancellationToken);
-
-    /// <summary>
-    /// Connects for the client that may reach private addresses, checking each address at the moment of connecting.
-    /// </summary>
-    /// <param name="context">The connection the HTTP handler is opening.</param>
-    /// <param name="cancellationToken">Cancels the connection.</param>
-    /// <returns>The connected stream.</returns>
-    public static ValueTask<Stream> ConnectPrivateAllowedAsync(SocketsHttpConnectionContext context, CancellationToken cancellationToken)
-        => PrivateGuard.ConnectAsync(context, cancellationToken);
+    /// <param name="allowPrivateNetwork">Whether a loopback, LAN, or carrier NAT address is allowed.</param>
+    /// <returns>A new handler, which the caller owns.</returns>
+    public static SocketsHttpHandler CreateServerHandler(bool allowPrivateNetwork)
+        => Guard(allowPrivateNetwork).CreateHandler(Services.Queue.HintProtocol.ConnectTimeout, DecompressionMethods.None);
 
     // A path with a parent or current folder step is refused before it is read as a URL, which would fold the step away.
     private static bool ClimbsOut(string? url)

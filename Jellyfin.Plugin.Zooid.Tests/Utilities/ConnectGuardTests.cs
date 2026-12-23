@@ -11,7 +11,7 @@ using Xunit;
 namespace Jellyfin.Plugin.Zooid.Tests.Utilities;
 
 /// <summary>
-/// The connect callbacks behind the source clients. The URL check runs when an entry is saved, but a
+/// The connect checks behind the source clients. The URL check runs when an entry is saved, but a
 /// name can resolve elsewhere later (DNS rebinding), so every connection classifies the addresses the
 /// name resolves to at that moment. Run against a real listener on loopback.
 /// </summary>
@@ -57,8 +57,8 @@ public sealed class ConnectGuardTests : IDisposable
         }
     }
 
-    private static HttpClient ClientWith(Func<SocketsHttpConnectionContext, CancellationToken, ValueTask<System.IO.Stream>> connect)
-        => new(new SocketsHttpHandler { ConnectCallback = connect, AllowAutoRedirect = false });
+    private static HttpClient ClientWith(bool allowPrivateNetwork)
+        => new(ConfigurationUtilities.CreateServerHandler(allowPrivateNetwork));
 
     private static string Flatten(Exception ex)
     {
@@ -80,7 +80,7 @@ public sealed class ConnectGuardTests : IDisposable
     [Fact]
     public async Task PublicOnly_NameResolvingToLoopback_IsRefusedBeforeConnecting()
     {
-        using var client = ClientWith(ConfigurationUtilities.ConnectPublicOnlyAsync);
+        using var client = ClientWith(allowPrivateNetwork: false);
 
         var ex = await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync(new Uri($"http://localhost:{Port}/System/Info")));
 
@@ -98,7 +98,7 @@ public sealed class ConnectGuardTests : IDisposable
     [Fact]
     public async Task PublicOnly_LoopbackLiteral_IsRefused()
     {
-        using var client = ClientWith(ConfigurationUtilities.ConnectPublicOnlyAsync);
+        using var client = ClientWith(allowPrivateNetwork: false);
 
         await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync(new Uri($"http://127.0.0.1:{Port}/System/Info")));
 
@@ -113,7 +113,7 @@ public sealed class ConnectGuardTests : IDisposable
     [Fact]
     public async Task PrivateAllowed_NameResolvingToLoopback_Connects()
     {
-        using var client = ClientWith(ConfigurationUtilities.ConnectPrivateAllowedAsync);
+        using var client = ClientWith(allowPrivateNetwork: true);
 
         using var response = await client.GetAsync(new Uri($"http://localhost:{Port}/System/Info"));
 
@@ -129,10 +129,29 @@ public sealed class ConnectGuardTests : IDisposable
     [Fact]
     public async Task PrivateAllowed_LinkLocalLiteral_IsRefused()
     {
-        using var client = ClientWith(ConfigurationUtilities.ConnectPrivateAllowedAsync);
+        using var client = ClientWith(allowPrivateNetwork: true);
 
         var ex = await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync(new Uri("http://169.254.169.254/latest")));
 
         Assert.Contains("link local", Flatten(ex), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A client for another server never uses a proxy, follows no redirect, and asks for no compression.
+    /// True: the address check sees the server's own address, and a signature covers the bytes as sent.
+    /// False: with a proxy set for the system, the check would pass the proxy's address and let any target through.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CreateServerHandler_GoesStraightToTheServer(bool allowPrivateNetwork)
+    {
+        using var handler = ConfigurationUtilities.CreateServerHandler(allowPrivateNetwork);
+
+        Assert.False(handler.UseProxy);
+        Assert.False(handler.AllowAutoRedirect);
+        Assert.Equal(DecompressionMethods.None, handler.AutomaticDecompression);
+        Assert.Equal(Jellyfin.Plugin.Zooid.Services.Queue.HintProtocol.ConnectTimeout, handler.ConnectTimeout);
+        Assert.NotNull(handler.ConnectCallback);
     }
 }
