@@ -278,4 +278,58 @@ public sealed class PoolStoreTests : IDisposable
         File.WriteAllBytes(store.PartPathFor(entry.FileId), new byte[entry.Size]);
         Assert.True(store.Complete(entry));
     }
+
+    /// <summary>
+    /// A read counts at once, but the index is written at most every five minutes, and any other change writes it too.
+    /// True: a file in play is never dropped for room, and a player's many range requests write one file every few minutes.
+    /// False: every range request rewrites the index, or a playing file reads as idle and is dropped.
+    /// </summary>
+    [Fact]
+    public void Read_CountsAtOnce_AndIsWrittenNowAndThen()
+    {
+        var store = Ready();
+        Fill(store, Entry("1-a", 4));
+        var other = Second(store);
+        var at = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
+        var soon = at + PoolStore.ReadWriteEvery - TimeSpan.FromSeconds(1);
+        var later = at + PoolStore.ReadWriteEvery;
+
+        store.Read("1-a", at);
+        store.Read("1-a", soon);
+
+        Assert.Equal(soon, Assert.Single(store.List()).LastReadUtc);
+        Assert.Equal(at, Assert.Single(other.List()).LastReadUtc);
+        store.Read("1-a", later);
+        Assert.Equal(later, Assert.Single(other.List()).LastReadUtc);
+        store.Read("1-a", later.AddSeconds(1));
+        store.NoteSwap(series: false, later);
+        Assert.Equal(later.AddSeconds(1), Assert.Single(other.List()).LastReadUtc);
+    }
+
+    /// <summary>
+    /// A change made to the index by another store is seen, and an index that goes with its folder is not remembered.
+    /// True: the pool always lists what its drive holds.
+    /// False: a pool wiped or changed elsewhere would go on listing files it does not have.
+    /// </summary>
+    [Fact]
+    public void List_IndexChangedElsewhere_IsReadAgain()
+    {
+        var store = Ready();
+        var other = Second(store);
+        Assert.Empty(other.List());
+
+        Fill(store, Entry("1-a", 4));
+        var seen = other.List().Count;
+        var marker = File.ReadAllText(Path.Combine(store.Root, PoolStore.MarkerFile));
+        PoolStore.WipeFolder(_location);
+        Directory.CreateDirectory(store.Root);
+        File.WriteAllText(Path.Combine(store.Root, PoolStore.MarkerFile), marker);
+
+        Assert.Equal(1, seen);
+        Assert.Empty(store.List());
+        Assert.Null(store.PathFor("1-a"));
+    }
+
+    private PoolStore Second(PoolStore store)
+        => new(_location, File.ReadAllText(Path.Combine(store.Root, PoolStore.MarkerFile)), NullLogger.Instance);
 }

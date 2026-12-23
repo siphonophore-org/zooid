@@ -31,7 +31,17 @@ public sealed class PoolStore
     private readonly string _root;
     private readonly string _marker;
     private readonly JsonFileStore<PoolIndex> _index;
+    private readonly object _heldLock = new();
+    private readonly Dictionary<string, DateTime> _reads = new(StringComparer.Ordinal);
+    private PoolIndex? _held;
+    private (DateTime Written, long Length) _heldStamp;
     private readonly ILogger _logger;
+
+    /// <summary>
+    /// How often the time a file was last read is written to the disk while it is played. A player asks for a range every few
+    /// seconds, and this stays below <see cref="DepotRunner.PlayingWindow"/>, so a file in play still reads as played after a restart.
+    /// </summary>
+    public static readonly TimeSpan ReadWriteEvery = TimeSpan.FromMinutes(5);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PoolStore"/> class.
@@ -105,7 +115,7 @@ public sealed class PoolStore
     /// Lists every file in the pool.
     /// </summary>
     /// <returns>The entries, or none while offline.</returns>
-    public IReadOnlyList<PoolEntry> List() => IsOnline() ? _index.Load().Entries.ToList() : Array.Empty<PoolEntry>();
+    public IReadOnlyList<PoolEntry> List() => IsOnline() ? Entries() : Array.Empty<PoolEntry>();
 
     /// <summary>
     /// Gets how much the pool holds.
@@ -159,34 +169,42 @@ public sealed class PoolStore
             }
 
             File.Move(part, FilePath(entry.FileId, entry.Extension), overwrite: true);
-            _index.Update(i =>
+            Change(i =>
             {
                 i.Marker = _marker;
                 i.Entries.RemoveAll(e => e.FileId == entry.FileId);
                 i.Entries.Add(entry);
                 i.Kept.RemoveAll(k => k.FileId == entry.FileId);
+                return true;
             });
             return true;
         }
     }
 
     /// <summary>
-    /// Notes a read, for removal order.
+    /// Notes a read, for removal order. It counts at once, and is written to the disk at most every <see cref="ReadWriteEvery"/>.
     /// </summary>
     /// <param name="fileId">The File ID read.</param>
     /// <param name="nowUtc">The time.</param>
-    public void Read(string fileId, DateTime nowUtc) =>
-        _index.UpdateIf(i =>
+    public void Read(string fileId, DateTime nowUtc)
+    {
+        lock (_heldLock)
         {
-            var entry = i.Entries.FirstOrDefault(e => e.FileId == fileId);
-            if (entry is null)
+            if (Index().Entries.Find(e => e.FileId == fileId) is not { } entry)
             {
-                return false;
+                return;
             }
 
-            entry.LastReadUtc = nowUtc;
-            return true;
-        });
+            _reads[fileId] = nowUtc;
+            if (entry.LastReadUtc is { } written && nowUtc >= written && nowUtc - written < ReadWriteEvery)
+            {
+                return;
+            }
+
+            // Every change writes the reads noted since the last one, so there is nothing else to set.
+            Change(_ => true);
+        }
+    }
 
     /// <summary>
     /// Drops a file. Nothing is dropped while offline.
@@ -202,14 +220,14 @@ public sealed class PoolStore
 
         lock (_lock)
         {
-            var entry = _index.Load().Entries.FirstOrDefault(e => e.FileId == fileId);
+            var entry = Index().Entries.FirstOrDefault(e => e.FileId == fileId);
             if (entry is null)
             {
                 return false;
             }
 
             TryDelete(FilePath(entry.FileId, entry.Extension));
-            _index.Update(i => i.Entries.RemoveAll(e => e.FileId == fileId));
+            Change(i => i.Entries.RemoveAll(e => e.FileId == fileId) > 0);
             return true;
         }
     }
@@ -234,7 +252,7 @@ public sealed class PoolStore
             return;
         }
 
-        _index.UpdateIf(i =>
+        Change(i =>
         {
             var changed = false;
             foreach (var entry in i.Entries)
@@ -261,7 +279,7 @@ public sealed class PoolStore
         var list = titleIds.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
         if (IsOnline())
         {
-            _index.UpdateIf(i =>
+            Change(i =>
             {
                 if (i.Linkable.SequenceEqual(list, StringComparer.Ordinal))
                 {
@@ -278,7 +296,7 @@ public sealed class PoolStore
     /// Gets the titles this server links, from its last plan.
     /// </summary>
     /// <returns>The title IDs.</returns>
-    public IReadOnlyList<string> Linkable() => IsOnline() ? _index.Load().Linkable.ToList() : Array.Empty<string>();
+    public IReadOnlyList<string> Linkable() => IsOnline() ? Index().Linkable.ToList() : Array.Empty<string>();
 
     /// <summary>
     /// Gets when the pool last swapped in a film and a series.
@@ -291,7 +309,7 @@ public sealed class PoolStore
             return (null, null);
         }
 
-        var index = _index.Load();
+        var index = Index();
         return (index.LastFilmSwapUtc, index.LastSeriesSwapUtc);
     }
 
@@ -307,7 +325,7 @@ public sealed class PoolStore
             return;
         }
 
-        _index.Update(i =>
+        Change(i =>
         {
             if (series)
             {
@@ -317,6 +335,8 @@ public sealed class PoolStore
             {
                 i.LastFilmSwapUtc = nowUtc;
             }
+
+            return true;
         });
     }
 
@@ -332,11 +352,12 @@ public sealed class PoolStore
             return;
         }
 
-        _index.Update(i =>
+        Change(i =>
         {
             i.Marker = _marker;
             i.Kept.RemoveAll(k => k.FileId == part.FileId);
             i.Kept.Add(part);
+            return true;
         });
     }
 
@@ -344,7 +365,7 @@ public sealed class PoolStore
     /// Lists the part files kept while Monthly data is used up.
     /// </summary>
     /// <returns>The kept fills, or none while offline.</returns>
-    public IReadOnlyList<PoolPart> KeptParts() => IsOnline() ? _index.Load().Kept.ToList() : Array.Empty<PoolPart>();
+    public IReadOnlyList<PoolPart> KeptParts() => IsOnline() ? Index().Kept.ToList() : Array.Empty<PoolPart>();
 
     /// <summary>
     /// Deletes a part file and forgets it was kept.
@@ -358,7 +379,7 @@ public sealed class PoolStore
             TryDelete(PartPathFor(fileId));
             if (IsOnline())
             {
-                _index.UpdateIf(i => i.Kept.RemoveAll(k => k.FileId == fileId) > 0);
+                Change(i => i.Kept.RemoveAll(k => k.FileId == fileId) > 0);
             }
         }
     }
@@ -451,8 +472,8 @@ public sealed class PoolStore
 
         lock (_lock)
         {
-            _index.UpdateIf(i => i.Kept.RemoveAll(k => !File.Exists(PartPathFor(k.FileId))) > 0);
-            var index = _index.Load();
+            Change(i => i.Kept.RemoveAll(k => !File.Exists(PartPathFor(k.FileId))) > 0);
+            var index = Index();
             var known = index.Entries.Select(e => Safe(e.FileId) + e.Extension)
                 .Concat(index.Kept.Select(k => Safe(k.FileId) + PartExtension))
                 .ToHashSet(StringComparer.Ordinal);
@@ -469,6 +490,79 @@ public sealed class PoolStore
         }
     }
 
+    /// <summary>
+    /// Gets the index from memory, read again only when the file on the disk is not the one last read.
+    /// What it holds is never changed, only replaced.
+    /// </summary>
+    private PoolIndex Index()
+    {
+        lock (_heldLock)
+        {
+            // The stamp is taken before the read, so a write in between is seen next time.
+            var file = new FileInfo(Path.Combine(_root, IndexFile));
+            var stamp = file.Exists ? (file.LastWriteTimeUtc, file.Length) : default;
+            if (_held is null || stamp != _heldStamp)
+            {
+                _held = _index.Load();
+                _heldStamp = stamp;
+            }
+
+            return _held;
+        }
+    }
+
+    /// <summary>Lists the entries, each with its last read, written to the disk or not.</summary>
+    private List<PoolEntry> Entries()
+    {
+        lock (_heldLock)
+        {
+            return Index().Entries
+                .Select(e => _reads.TryGetValue(e.FileId, out var read) && read != e.LastReadUtc ? ReadAt(e, read) : e)
+                .ToList();
+        }
+    }
+
+    /// <summary>Changes the index on the disk, and writes the reads noted since the last change with it.</summary>
+    private void Change(Func<PoolIndex, bool> change)
+    {
+        lock (_heldLock)
+        {
+            _index.UpdateIf(i =>
+            {
+                if (!change(i))
+                {
+                    return false;
+                }
+
+                foreach (var entry in i.Entries)
+                {
+                    if (_reads.Remove(entry.FileId, out var read))
+                    {
+                        entry.LastReadUtc = read;
+                    }
+                }
+
+                _reads.Clear();
+                return true;
+            });
+            _held = null;
+        }
+    }
+
+    private static PoolEntry ReadAt(PoolEntry entry, DateTime readUtc) => new()
+    {
+        FileId = entry.FileId,
+        TitleId = entry.TitleId,
+        FromServerId = entry.FromServerId,
+        SourceItemId = entry.SourceItemId,
+        Size = entry.Size,
+        Extension = entry.Extension,
+        FilledUtc = entry.FilledUtc,
+        LastReadUtc = readUtc,
+        Score = entry.Score,
+        Reason = entry.Reason
+    };
+
     private string FilePath(string fileId, string extension) => Path.Combine(_root, Safe(fileId) + extension);
 
     private static string Safe(string fileId) => FileNameSanitizer.Sanitize(fileId);
@@ -479,7 +573,7 @@ public sealed class PoolStore
         {
             File.Delete(path);
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _logger.LogWarning("Could not delete the pool file {Path}: {Reason}", path, ex.Message);
         }
