@@ -15,7 +15,6 @@ using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Utilities;
 using MediaBrowser.Controller.Library;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.Zooid.Services.Queue;
@@ -25,7 +24,7 @@ namespace Jellyfin.Plugin.Zooid.Services.Queue;
 /// A peer that cannot take hints is paused with the reason, anything else is retried with backoff, and a lost hint is sent again.
 /// </summary>
 [PluginService(ServiceLifetime.Singleton)]
-public sealed class OutboundHintWorker : IHostedService, IDisposable
+public sealed class OutboundHintWorker : StolonWorker
 {
     private const int BatchSize = 100;
     private static readonly TimeSpan IdleWait = TimeSpan.FromSeconds(30);
@@ -39,14 +38,12 @@ public sealed class OutboundHintWorker : IHostedService, IDisposable
     private readonly HintSuppression _suppression;
     private readonly ILibraryManager _libraryManager;
     private readonly ILogger<OutboundHintWorker> _logger;
-    private readonly SemaphoreSlim _wake = new(0, 1);
 
     /// <summary>Lets one delivery pass run at a time, so two passes never send the same rows.</summary>
     private readonly SemaphoreSlim _pass = new(1, 1);
     private readonly ConcurrentDictionary<string, PeerDeliveryState> _peers = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, DateTime> _lastStatusCheck = new(StringComparer.OrdinalIgnoreCase);
-    private CancellationTokenSource? _stopping;
-    private Task? _loop;
+    private bool _more;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="OutboundHintWorker"/> class.
@@ -68,6 +65,7 @@ public sealed class OutboundHintWorker : IHostedService, IDisposable
         HintSuppression suppression,
         ILibraryManager libraryManager,
         ILogger<OutboundHintWorker> logger)
+        : base(logger)
     {
         _suppression = suppression;
         _libraryManager = libraryManager;
@@ -135,48 +133,6 @@ public sealed class OutboundHintWorker : IHostedService, IDisposable
         }
 
         return _outbound.Complete(peer.Key, completed);
-    }
-
-    /// <summary>Asks the worker to deliver at once and not at its next idle tick.</summary>
-    public void Wake()
-    {
-        try
-        {
-            _wake.Release();
-        }
-        // A full gate means the worker is already awake.
-        catch (SemaphoreFullException)
-        {
-        }
-    }
-
-    /// <inheritdoc />
-    public Task StartAsync(CancellationToken cancellationToken)
-    {
-        _stopping = new CancellationTokenSource();
-        _loop = Task.Run(() => RunAsync(_stopping.Token), CancellationToken.None);
-        return Task.CompletedTask;
-    }
-
-    /// <inheritdoc />
-    public async Task StopAsync(CancellationToken cancellationToken)
-    {
-        if (_stopping is not null)
-        {
-            await _stopping.CancelAsync().ConfigureAwait(false);
-        }
-
-        if (_loop is not null)
-        {
-            try
-            {
-                await _loop.ConfigureAwait(false);
-            }
-            // The loop ends by cancellation when the service stops.
-            catch (OperationCanceledException)
-            {
-            }
-        }
     }
 
     /// <summary>
@@ -268,39 +224,20 @@ public sealed class OutboundHintWorker : IHostedService, IDisposable
     }
 
     /// <inheritdoc />
-    public void Dispose()
+    public override void Dispose()
     {
-        _wake.Dispose();
         _pass.Dispose();
-        _stopping?.Dispose();
+        base.Dispose();
     }
 
-    /// <summary>Delivers until stopped, going again at once after a full batch so a backlog drains at the pace the peers answer.</summary>
-    private async Task RunAsync(CancellationToken cancellationToken)
-    {
-        var more = false;
-        while (!cancellationToken.IsCancellationRequested)
-        {
-            try
-            {
-                if (!more)
-                {
-                    await _wake.WaitAsync(IdleWait, cancellationToken).ConfigureAwait(false);
-                }
+    /// <summary>Gets no wait after a full batch, so a backlog drains at the pace the peers answer.</summary>
+    protected override TimeSpan? Interval => _more ? TimeSpan.Zero : IdleWait;
 
-                more = await DeliverAsync(cancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                return;
-            }
-            // The loop must outlive a failed pass, which then waits like an idle one.
-            catch (Exception ex)
-            {
-                more = false;
-                _logger.LogError(ex, "Outbound hint worker pass failed");
-            }
-        }
+    /// <inheritdoc />
+    protected override async Task RunOnceAsync(CancellationToken cancellationToken)
+    {
+        _more = false;
+        _more = await DeliverAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Delivers to one peer, so a failure with it never stops delivery to the others.</summary>

@@ -5,7 +5,6 @@ using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
 using MediaBrowser.Model.Plugins;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Siphonophore.Stolon;
 
@@ -16,7 +15,7 @@ namespace Jellyfin.Plugin.Zooid.Services.Manage;
 /// It tells at start, at once when Manager changes, every two minutes while the manager cannot be reached, and every six hours after.
 /// </summary>
 [PluginService(ServiceLifetime.Singleton)]
-public sealed class ManagerNotifier : BackgroundService
+public sealed class ManagerNotifier : StolonWorker
 {
     /// <summary>How long to wait before telling a manager that could not be reached again.</summary>
     public static readonly TimeSpan RetryEvery = TimeSpan.FromMinutes(2);
@@ -29,10 +28,10 @@ public sealed class ManagerNotifier : BackgroundService
     private readonly IPluginConfigurationManager _config;
     private readonly ISourceServerClientFactory _clients;
     private readonly ILogger<ManagerNotifier> _logger;
-    private readonly SemaphoreSlim _wake = new(0, 1);
     private readonly object _gate = new();
     private string _told = string.Empty;
     private string _untold = string.Empty;
+    private bool _heard;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ManagerNotifier"/> class.
@@ -41,6 +40,7 @@ public sealed class ManagerNotifier : BackgroundService
     /// <param name="clients">Builds a client for each manager told.</param>
     /// <param name="logger">Writes log entries.</param>
     public ManagerNotifier(IPluginConfigurationManager config, ISourceServerClientFactory clients, ILogger<ManagerNotifier> logger)
+        : base(logger)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(clients);
@@ -70,13 +70,6 @@ public sealed class ManagerNotifier : BackgroundService
         }
 
         return base.StopAsync(cancellationToken);
-    }
-
-    /// <inheritdoc />
-    public override void Dispose()
-    {
-        _wake.Dispose();
-        base.Dispose();
     }
 
     /// <summary>
@@ -115,20 +108,16 @@ public sealed class ManagerNotifier : BackgroundService
     }
 
     /// <inheritdoc />
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override TimeSpan? Interval => _heard && _untold.Length == 0 ? RepeatEvery : RetryEvery;
+
+    /// <inheritdoc />
+    protected override TimeSpan? FirstRunAfter => TimeSpan.Zero;
+
+    /// <inheritdoc />
+    protected override async Task RunOnceAsync(CancellationToken cancellationToken)
     {
-        while (!stoppingToken.IsCancellationRequested)
-        {
-            var heard = await NotifyAsync(stoppingToken).ConfigureAwait(false);
-            try
-            {
-                await _wake.WaitAsync(heard && _untold.Length == 0 ? RepeatEvery : RetryEvery, stoppingToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
-        }
+        _heard = false;
+        _heard = await NotifyAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private void OnConfigurationChanged(object? sender, BasePluginConfiguration e)
@@ -141,17 +130,8 @@ public sealed class ManagerNotifier : BackgroundService
             }
         }
 
-        // A save never waits on a notice, so the loop is woken to send it.
-        if (_wake.CurrentCount == 0)
-        {
-            try
-            {
-                _wake.Release();
-            }
-            catch (SemaphoreFullException)
-            {
-            }
-        }
+        // A save never waits on a notice, so the worker is woken to send it.
+        Wake();
     }
 
     private async Task<bool> TellAsync(string serverId, bool manages, CancellationToken cancellationToken)

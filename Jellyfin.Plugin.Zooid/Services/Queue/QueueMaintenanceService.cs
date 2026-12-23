@@ -18,7 +18,6 @@ using Jellyfin.Plugin.Zooid.Utilities;
 using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Controller.Library;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.Zooid.Services.Queue;
@@ -28,10 +27,8 @@ namespace Jellyfin.Plugin.Zooid.Services.Queue;
 /// It removes what has settled or gone stale, gives errored rows fresh retries, and tells the administrator what keeps failing.
 /// </summary>
 [PluginService(ServiceLifetime.Singleton)]
-public sealed class QueueMaintenanceService : IHostedService, IDisposable
+public sealed class QueueMaintenanceService : StolonWorker
 {
-    private static readonly TimeSpan FirstRunDelay = TimeSpan.FromMinutes(2);
-    private static readonly TimeSpan Interval = TimeSpan.FromHours(6);
     private static readonly TimeSpan SettledKept = TimeSpan.FromDays(7);
     private static readonly TimeSpan PendingKept = TimeSpan.FromDays(14);
 
@@ -50,8 +47,6 @@ public sealed class QueueMaintenanceService : IHostedService, IDisposable
     private readonly ILibraryManager _libraryManager;
     private readonly IServiceProvider _services;
     private readonly ILogger<QueueMaintenanceService> _logger;
-    private CancellationTokenSource? _stopping;
-    private Task? _loop;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="QueueMaintenanceService"/> class.
@@ -71,6 +66,7 @@ public sealed class QueueMaintenanceService : IHostedService, IDisposable
         ILibraryManager libraryManager,
         IServiceProvider services,
         ILogger<QueueMaintenanceService> logger)
+        : base(logger)
     {
         ArgumentNullException.ThrowIfNull(outbound);
         ArgumentNullException.ThrowIfNull(versions);
@@ -90,36 +86,10 @@ public sealed class QueueMaintenanceService : IHostedService, IDisposable
     }
 
     /// <inheritdoc />
-    public Task StartAsync(CancellationToken cancellationToken)
-    {
-        _stopping = new CancellationTokenSource();
-        _loop = Task.Run(() => RunAsync(_stopping.Token), CancellationToken.None);
-        return Task.CompletedTask;
-    }
+    protected override TimeSpan? Interval => TimeSpan.FromHours(6);
 
     /// <inheritdoc />
-    public async Task StopAsync(CancellationToken cancellationToken)
-    {
-        if (_stopping is not null)
-        {
-            await _stopping.CancelAsync().ConfigureAwait(false);
-        }
-
-        if (_loop is not null)
-        {
-            try
-            {
-                await _loop.ConfigureAwait(false);
-            }
-            // The loop ends by cancellation when the service stops.
-            catch (OperationCanceledException)
-            {
-            }
-        }
-    }
-
-    /// <inheritdoc />
-    public void Dispose() => _stopping?.Dispose();
+    protected override TimeSpan? FirstRunAfter => TimeSpan.FromMinutes(2);
 
     /// <summary>Runs one round of upkeep.</summary>
     public void RunOnce()
@@ -312,22 +282,11 @@ public sealed class QueueMaintenanceService : IHostedService, IDisposable
         }
     }
 
-    /// <summary>Runs upkeep after a first delay and then at every interval until stopped.</summary>
-    private async Task RunAsync(CancellationToken cancellationToken)
+    /// <inheritdoc />
+    protected override Task RunOnceAsync(CancellationToken cancellationToken)
     {
-        try
-        {
-            await Task.Delay(FirstRunDelay, cancellationToken).ConfigureAwait(false);
-            while (!cancellationToken.IsCancellationRequested)
-            {
-                RunOnce();
-                await Task.Delay(Interval, cancellationToken).ConfigureAwait(false);
-            }
-        }
-        // The loop ends by cancellation when the service stops.
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-        }
+        RunOnce();
+        return Task.CompletedTask;
     }
 
     /// <summary>Runs one step and logs what it did, so a failing step never stops the others.</summary>

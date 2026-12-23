@@ -9,7 +9,6 @@ using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.IO;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.Zooid.Services.Links;
@@ -20,7 +19,7 @@ namespace Jellyfin.Plugin.Zooid.Services.Links;
 /// until the item has settled, since a scan still refreshing it can save over the result, and is tried a few times.
 /// </summary>
 [PluginService(ServiceLifetime.Singleton)]
-public sealed class LinkProbe : IHostedService, IDisposable
+public sealed class LinkProbe : StolonWorker
 {
     /// <summary>How long after the library adds a link before it is probed.</summary>
     public static readonly TimeSpan Settle = TimeSpan.FromSeconds(20);
@@ -46,7 +45,6 @@ public sealed class LinkProbe : IHostedService, IDisposable
     private readonly ConcurrentDictionary<Guid, byte> _inFlight = new();
     private readonly ConcurrentDictionary<Task, byte> _ships = new();
     private readonly CancellationTokenSource _stopping = new();
-    private Timer? _timer;
     private int _sweeping;
 
     /// <summary>
@@ -76,6 +74,7 @@ public sealed class LinkProbe : IHostedService, IDisposable
     /// <param name="now">Reads the current time, so a test can move it.</param>
     /// <param name="mediaInfo">Takes the source's media info before a probe is tried, or null to always probe.</param>
     public LinkProbe(ILibraryManager libraryManager, IProviderManager providerManager, IFileSystem fileSystem, ILinkRegistry links, LinkGrants grants, ILogger<LinkProbe> logger, Func<DateTime> now, LinkMediaInfo? mediaInfo = null)
+        : base(logger)
     {
         _mediaInfo = mediaInfo;
         _libraryManager = libraryManager;
@@ -90,29 +89,31 @@ public sealed class LinkProbe : IHostedService, IDisposable
     /// <summary>Gets how many links wait for a probe or its check.</summary>
     public int Waiting => _pending.Count;
 
+    /// <summary>Gets the wait before the next look, or null while no link waits, which a new one ends.</summary>
+    protected override TimeSpan? Interval => _pending.IsEmpty ? null : Tick;
+
     /// <inheritdoc />
-    public Task StartAsync(CancellationToken cancellationToken)
+    public override Task StartAsync(CancellationToken cancellationToken)
     {
         _libraryManager.ItemAdded += OnItemAdded;
-        _timer = new Timer(_ => Sweep(), null, Tick, Tick);
-        return Task.CompletedTask;
+        return base.StartAsync(cancellationToken);
     }
 
     /// <inheritdoc />
-    public async Task StopAsync(CancellationToken cancellationToken)
+    public override async Task StopAsync(CancellationToken cancellationToken)
     {
         _libraryManager.ItemAdded -= OnItemAdded;
-        _timer?.Change(Timeout.Infinite, Timeout.Infinite);
+        await base.StopAsync(cancellationToken).ConfigureAwait(false);
         await _stopping.CancelAsync().ConfigureAwait(false);
         await Task.WhenAll(_ships.Keys).WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public void Dispose()
+    public override void Dispose()
     {
-        _timer?.Dispose();
         _shipping.Dispose();
         _stopping.Dispose();
+        base.Dispose();
     }
 
     /// <summary>Starts watching a newly added item, if it is one of this server's links.</summary>
@@ -134,6 +135,11 @@ public sealed class LinkProbe : IHostedService, IDisposable
             }
 
             _pending[item!.Id] = new Pending(link.LinkId, _now() + Settle, 0);
+            // The worker only waits without an end while nothing is pending, so a scan that adds many wakes it once.
+            if (_pending.Count == 1)
+            {
+                Wake();
+            }
         }
         catch (Exception ex)
         {
@@ -149,7 +155,6 @@ public sealed class LinkProbe : IHostedService, IDisposable
             return;
         }
 
-        // A throw from a timer callback would take the server down.
         try
         {
             var now = _now();
@@ -198,6 +203,13 @@ public sealed class LinkProbe : IHostedService, IDisposable
         {
             Interlocked.Exchange(ref _sweeping, 0);
         }
+    }
+
+    /// <inheritdoc />
+    protected override Task RunOnceAsync(CancellationToken cancellationToken)
+    {
+        Sweep();
+        return Task.CompletedTask;
     }
 
     /// <summary>

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -38,14 +37,12 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
     private readonly HintActivityLog _activity;
     private readonly HintTriage _triage;
     private readonly ILogger<InboundHintWorker> _logger;
-    private readonly SemaphoreSlim _wake = new(0, 1);
-    private readonly SemaphoreSlim _wakeContent = new(0, 1);
+    private readonly Lane _quick;
+    private readonly Lane _files;
     private readonly SemaphoreSlim _quickPass = new(1, 1);
     private readonly SemaphoreSlim _contentPass = new(1, 1);
-    private readonly ConcurrentDictionary<string, (DateTime At, DateTime Version, HintCode Code, string? Reason)> _completed = new(StringComparer.Ordinal);
-    private CancellationTokenSource? _stopping;
-    private Task? _loop;
-    private Task? _contentLoop;
+    private readonly ExpiringMap<string, CompletedHint> _completed = new(HintProtocol.MaxRememberedCompletions, TimeSpan.FromDays(1), comparer: StringComparer.Ordinal);
+    private Task _shortening = Task.CompletedTask;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="InboundHintWorker"/> class.
@@ -76,42 +73,18 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
         _items = items;
         _content = content;
         _logger = logger;
+        _quick = new Lane(this, content: false, logger);
+        _files = new Lane(this, content: true, logger);
     }
 
     /// <summary>
     /// Gets the hints finished in the last day, each with the stamp it applied, for the status a peer reads.
     /// They are kept in memory only, so after a restart an origin sends the hint again and it applies as unchanged.
     /// </summary>
-    public IReadOnlyList<CompletedHint> RecentlyCompleted
-    {
-        get
-        {
-            var cutoff = DateTime.UtcNow.AddDays(-1);
-            foreach (var pair in _completed.Where(entry => entry.Value.At < cutoff))
-            {
-                _completed.TryRemove(pair.Key, out _);
-            }
+    public IReadOnlyList<CompletedHint> RecentlyCompleted => _completed.Snapshot().Select(done => done.Value).ToList();
 
-            return _completed.Select(pair => new CompletedHint { HintId = pair.Key, VersionTimestamp = pair.Value.Version, Code = pair.Value.Code, Reason = pair.Value.Reason }).ToList();
-        }
-    }
-
-    /// <summary>Remembers a finished hint, dropping the oldest once the list runs past its cap.</summary>
-    private void Remember(CompletedHint done)
-    {
-        _completed[done.HintId] = (DateTime.UtcNow, done.VersionTimestamp, done.Code, done.Reason);
-
-        // Trimming only once a tenth over the cap keeps the sort off most completions.
-        if (_completed.Count <= HintProtocol.MaxRememberedCompletions + (HintProtocol.MaxRememberedCompletions / 10))
-        {
-            return;
-        }
-
-        foreach (var pair in _completed.OrderBy(p => p.Value.At).Take(_completed.Count - HintProtocol.MaxRememberedCompletions))
-        {
-            _completed.TryRemove(pair.Key, out _);
-        }
-    }
+    /// <summary>Remembers a finished hint, dropping the oldest once the list is full.</summary>
+    private void Remember(CompletedHint done) => _completed.Set(done.HintId, done);
 
     /// <summary>
     /// Discards one row for the operator, remembering it as finished so its origin does not send it again.
@@ -139,17 +112,8 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
     /// <summary>Asks the worker to apply at once and not at its next idle tick.</summary>
     public void Wake()
     {
-        foreach (var gate in new[] { _wake, _wakeContent })
-        {
-            try
-            {
-                gate.Release();
-            }
-            // A full gate means the lane is already awake.
-            catch (SemaphoreFullException)
-            {
-            }
-        }
+        _quick.Wake();
+        _files.Wake();
     }
 
     /// <summary>Makes the rows parked under a key due and wakes the worker to apply them.</summary>
@@ -169,19 +133,12 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
     }
 
     /// <inheritdoc />
-    public Task StartAsync(CancellationToken cancellationToken)
+    public async Task StartAsync(CancellationToken cancellationToken)
     {
-        _stopping = new CancellationTokenSource();
-        var stopping = _stopping.Token;
-        _loop = Task.Run(
-            () =>
-            {
-                ShortenParked();
-                return RunAsync(_wake, content: false, stopping);
-            },
-            CancellationToken.None);
-        _contentLoop = Task.Run(() => RunAsync(_wakeContent, content: true, stopping), CancellationToken.None);
-        return Task.CompletedTask;
+        // It opens the sync database, so Jellyfin's startup does not wait for it.
+        _shortening = Task.Run(ShortenParked, CancellationToken.None);
+        await _quick.StartAsync(cancellationToken).ConfigureAwait(false);
+        await _files.StartAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Moves the rows parked past the current window into it, off Jellyfin's startup since it opens the sync database.</summary>
@@ -205,27 +162,8 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
     /// <inheritdoc />
     public async Task StopAsync(CancellationToken cancellationToken)
     {
-        if (_stopping is not null)
-        {
-            await _stopping.CancelAsync().ConfigureAwait(false);
-        }
-
-        foreach (var loop in new[] { _loop, _contentLoop })
-        {
-            if (loop is null)
-            {
-                continue;
-            }
-
-            try
-            {
-                await loop.ConfigureAwait(false);
-            }
-            // The loops end by cancellation when the service stops.
-            catch (OperationCanceledException)
-            {
-            }
-        }
+        await Task.WhenAll(_quick.StopAsync(cancellationToken), _files.StopAsync(cancellationToken)).ConfigureAwait(false);
+        await _shortening.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Runs one apply pass over every due row in both lanes.</summary>
@@ -363,39 +301,10 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
     /// <inheritdoc />
     public void Dispose()
     {
-        _wake.Dispose();
-        _wakeContent.Dispose();
+        _quick.Dispose();
+        _files.Dispose();
         _quickPass.Dispose();
         _contentPass.Dispose();
-        _stopping?.Dispose();
-    }
-
-    /// <summary>Runs a lane until stopped, going again at once after a full batch and waiting otherwise.</summary>
-    private async Task RunAsync(SemaphoreSlim gate, bool content, CancellationToken cancellationToken)
-    {
-        var more = false;
-        while (!cancellationToken.IsCancellationRequested)
-        {
-            try
-            {
-                if (!more)
-                {
-                    await gate.WaitAsync(IdleWait, cancellationToken).ConfigureAwait(false);
-                }
-
-                more = (await ApplyLaneAsync(content, cancellationToken).ConfigureAwait(false)).Full;
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                return;
-            }
-            // The loop must outlive a failed pass, which then waits like an idle one.
-            catch (Exception ex)
-            {
-                more = false;
-                _logger.LogError(ex, "Inbound hint worker pass failed");
-            }
-        }
     }
 
     /// <summary>Gets the pass's client for an origin, or the reason when the factory refuses its address.</summary>
@@ -593,6 +502,31 @@ public sealed class InboundHintWorker : IHostedService, IDisposable
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "Could not tell '{Origin}' that {Count} hint(s) are complete. It will check back later", FormatUtilities.SanitizeForLog(origin.DisplayName), done.Count);
+        }
+    }
+
+    /// <summary>
+    /// One lane, which goes again at once after a full batch and waits otherwise.
+    /// </summary>
+    private sealed class Lane : StolonWorker
+    {
+        private readonly InboundHintWorker _worker;
+        private readonly bool _content;
+        private bool _more;
+
+        public Lane(InboundHintWorker worker, bool content, ILogger logger)
+            : base(logger)
+        {
+            _worker = worker;
+            _content = content;
+        }
+
+        protected override TimeSpan? Interval => _more ? TimeSpan.Zero : IdleWait;
+
+        protected override async Task RunOnceAsync(CancellationToken cancellationToken)
+        {
+            _more = false;
+            _more = (await _worker.ApplyLaneAsync(_content, cancellationToken).ConfigureAwait(false)).Full;
         }
     }
 }
