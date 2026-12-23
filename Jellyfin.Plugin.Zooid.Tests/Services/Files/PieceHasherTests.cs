@@ -67,6 +67,36 @@ public sealed class PieceHasherTests : IDisposable
         Assert.Null(hasher.ListFor(refused));
     }
 
+    /// <summary>
+    /// A file written while it is hashed keeps no list, and the next hash keeps one.
+    /// True: a list always describes the file it is kept for.
+    /// False: a list of the old bytes would be kept under the new time, and every copy of the file would fail its check.
+    /// </summary>
+    [Fact]
+    public async Task HashNow_FileChangedMeanwhile_KeepsNoList()
+    {
+        var path = File("changing.mkv");
+        var change = true;
+        using var hasher = new PieceHasher(_store, NullLogger<PieceHasher>.Instance, async (stream, token) =>
+        {
+            var list = await PieceList.HashAsync(stream, token);
+            if (change)
+            {
+                System.IO.File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(5));
+            }
+
+            return list;
+        });
+
+        await hasher.HashNowAsync(path, CancellationToken.None);
+        var kept = hasher.ListFor(path);
+        change = false;
+        await hasher.HashNowAsync(path, CancellationToken.None);
+
+        Assert.Null(kept);
+        Assert.NotNull(hasher.ListFor(path));
+    }
+
     /// <summary>Writes a small file in the test folder and opens the database the store uses.</summary>
     private string File(string name)
     {

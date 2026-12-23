@@ -23,6 +23,7 @@ public sealed class PieceHasher : BackgroundService
     private readonly ILogger<PieceHasher> _logger;
     private readonly Channel<string> _queue = Channel.CreateUnbounded<string>();
     private readonly ConcurrentDictionary<string, byte> _queued = new(StringComparer.Ordinal);
+    private readonly Func<Stream, CancellationToken, Task<PieceList>> _hash;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PieceHasher"/> class.
@@ -30,7 +31,20 @@ public sealed class PieceHasher : BackgroundService
     /// <param name="store">Keeps the piece lists.</param>
     /// <param name="logger">Writes log entries.</param>
     public PieceHasher(PieceListStore store, ILogger<PieceHasher> logger)
+        : this(store, logger, PieceList.HashAsync)
     {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="PieceHasher"/> class with its own way to hash, so a test can change the file meanwhile.
+    /// </summary>
+    /// <param name="store">Keeps the piece lists.</param>
+    /// <param name="logger">Writes log entries.</param>
+    /// <param name="hash">Hashes an open file.</param>
+    public PieceHasher(PieceListStore store, ILogger<PieceHasher> logger, Func<Stream, CancellationToken, Task<PieceList>> hash)
+    {
+        ArgumentNullException.ThrowIfNull(hash);
+        _hash = hash;
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(logger);
         _store = store;
@@ -66,7 +80,7 @@ public sealed class PieceHasher : BackgroundService
     }
 
     /// <summary>
-    /// Hashes a file now and keeps its list.
+    /// Hashes a file now and keeps its list, unless the file changed while it was read.
     /// </summary>
     /// <param name="path">The file's path.</param>
     /// <param name="cancellationToken">Cancels the hashing.</param>
@@ -74,15 +88,24 @@ public sealed class PieceHasher : BackgroundService
     public async Task<PieceList> HashNowAsync(string path, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
-        var file = new FileInfo(path);
+        var before = new FileInfo(path);
+        before.Refresh();
         PieceList list;
         var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, PieceList.PieceSize, FileOptions.SequentialScan | FileOptions.Asynchronous);
         await using (stream.ConfigureAwait(false))
         {
-            list = await PieceList.HashAsync(stream, cancellationToken).ConfigureAwait(false);
+            list = await _hash(stream, cancellationToken).ConfigureAwait(false);
         }
 
-        _store.Set(path, file.LastWriteTimeUtc.Ticks, list);
+        // A list saved under the new time would vouch for bytes the file no longer holds. The next ask hashes it again.
+        var after = new FileInfo(path);
+        if (!after.Exists || after.LastWriteTimeUtc != before.LastWriteTimeUtc || after.Length != before.Length || list.Size != after.Length)
+        {
+            _logger.LogDebug("{Path} changed while it was hashed, so its piece list is not kept", FormatUtilities.SanitizeForLog(path));
+            return list;
+        }
+
+        _store.Set(path, before.LastWriteTimeUtc.Ticks, list);
         return list;
     }
 
