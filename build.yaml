@@ -2,7 +2,7 @@
 name: "Zooid"
 guid: "d25d4326-c40f-450a-95d1-377254a318ac"
 imageUrl: "https://raw.githubusercontent.com/siphonophore-org/siphonophore/main/brand/zooid/catalog.svg"
-version: "12.4.5.0"
+version: "12.4.5.1"
 targetAbi: "12.4.0.0"
 framework: "net10.0"
 overview: "Keeps your whole collection of Jellyfin servers in sync with one another."
@@ -22,11 +22,17 @@ artifacts:
 - "Microsoft.IO.RecyclableMemoryStream.dll"
 - "Std.UriTemplate.dll"
 changelog:
-  added:
-  - "Compatibility mode, for links. A player that streams with no token, such as Kodi with JellyCon or some Android players, plays a link as the user whose signed-in play opened its play session. A source allows it per connection under Linking, and the linking server sets Disabled, Cached only, or Enabled under Settings"
   changed:
-  - "Compatibility mode streams from a source only when both servers run this release. A source on an earlier release counts as not allowing it, and its links play for such players only from the link cache"
+  - "Zooid always calls other servers directly, and never through a system proxy or HTTP_PROXY, which could reach addresses Zooid refuses. A server that can only reach the others through an outgoing proxy no longer connects"
+  fixed:
+  - "A library scan waited on Zooid's database for every item it changed. The changes are recorded in the background, so a scan runs at full speed"
+  - "A server that answered slowly was taken for a request to stop, which ended the whole pool fill. Only the file from that server fails, and the rest go on"
+  - "Stopping a scan partway marked the library as unreadable. A stopped scan is recorded as stopped"
+  - "A file that changed while its pieces were being read kept a piece list that did not match it. The list is dropped, and the file is read again"
+  - "Playing a file from the depot pool rewrote the pool's index every few seconds. The time of the last play is written at most every 5 minutes"
+  - "Join attempts over IPv6 were limited per address, so one network could try many. They are limited per network"
   developer:
-  - "Uses Siphonophore.Stolon 12.4.38, which reads picked files before it clears the file input"
-  - "The answer to POST /zooid/peer/stream/check carries Compatibility. The protocol is unchanged"
-  - "A pool scenario streams a link with no token under each compatibility mode. The pool runs as the compose project zooidpool"
+  - "Uses Siphonophore.Stolon 12.4.39, whose worker, expiring maps, scaled progress, paging, address checks, and SQLite connections replace local copies"
+  - "A request from another server is refused as soon as it passes the size limit, before it is read whole"
+  - "A take of 0 or less on a paged route gives 50 rows, where it gave 1"
+  - "The build fails on calls that block a thread and on text formatted without a culture"
