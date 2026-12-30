@@ -426,12 +426,12 @@ The three sync table managers extend `SyncTableManagerBase`, and every other sto
 
 History sync lives in `Services/History/` and shares nothing with the sync tables or hints. The server that matched a user does all the work, and the server that offers the user only answers.
 
-* `HistoryOffer` answers a connection. It checks `HistoryUserIds` on every call, and reads items through `CatalogService.ReadRule`, so only files in offered libraries are named or written.
+* `HistoryOffer` answers a connection. It checks `HistoryUserIds` and `SourceServer.Syncs` on every call, and reads items through `CatalogService.ReadRule`, so only files in offered libraries are named or written.
 * `HistorySync` runs a match. It reads the changes after the number in `HistoryProgress`, or everything on a full run, pairs files through `HistoryPaths`, and settles each pair through `HistoryMerge`.
-* `HistoryMerge` compares both states with the one last agreed on. It gives the same answer with the sides swapped, so two servers that both match a pair settle on one state. `Follow` is its one way form, for a file only one side takes.
-* Each run first asks whether the other server takes changes, and combines that with this side's `Pulls` and `Pushes`. A direction that carries nothing is stored as -1 in `HistoryProgress`, so everything is compared once it opens. Files a user here touched are not asked about while nothing travels there.
+* `HistoryMerge` compares both states with the one last agreed on. It gives the same answer with the sides swapped, so two servers that both match a pair settle on one state.
+* Both servers need `Sync` as their `Mode`. `HistorySync` runs only connections that `Syncs` holds for, and asks each first whether it holds there too, which `TakesChanges` answers. When it does not, the match's `HistoryProgress` is cleared, so everything is compared once both do.
 * A write to the other server carries the state that was read. When the file holds another state by then, nothing is written, the current state comes back, and the pair is merged again.
-* `HistoryWorker` listens to `UserDataSaved`, numbers each change to a synced user in `HistoryChanges`, and syncs the matches it touches on connections this server pushes to. For an offered user it calls, on those same connections, `POST /zooid/peer/history/changed`, which names nobody, and the other server reads what is new when it pulls from this one. `ApplyGuard` keeps its own writes from being heard as changes.
+* `HistoryWorker` listens to `UserDataSaved`, numbers each change to a synced user in `HistoryChanges`, and syncs the matches it touches on connections set to `Sync`. For an offered user it calls, on those same connections, `POST /zooid/peer/history/changed`, which names nobody, and the other server reads what is new. `ApplyGuard` keeps its own writes from being heard as changes.
 * `ManagedSettings.ConnectionsOf` leaves both user lists out of what a manager reads.
 
 ## Config Pages

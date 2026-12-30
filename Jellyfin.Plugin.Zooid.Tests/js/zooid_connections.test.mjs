@@ -671,6 +671,7 @@ test('the editor shows where the connection last called from and that the addres
 // Turns history sync on, with Ana offered to Den and one of Den's users matched with Ana.
 function withHistory(stored) {
     stored.EnableHistorySync = true;
+    stored.Servers[0].Mode = 'Sync';
     stored.Servers[0].HistoryUserIds = ['u1'];
     stored.Servers[0].HistoryMatches = [{ SourceUserId: 't1', SourceUserName: 'Tess', LocalUserId: 'u1' }];
 }
@@ -710,7 +711,7 @@ test('History keeps the matches when Den does not answer, and lets one no longer
     assert.deepEqual(opened.stored().Servers[0].HistoryMatches, []);
 });
 
-test('History refuses one user here matched twice, and is left out while history sync is off', async function () {
+test('History refuses one user here matched twice, and asks nobody while history sync is off', async function () {
     var routes = {};
     routes['GET Zooid/Sync/History/Users/' + DEN_ID] = [{ Id: 't1', Name: 'Tess' }, { Id: 't2', Name: 'Tom' }];
     var opened = await openPage({ edit: withHistory, routes: routes });
@@ -724,4 +725,43 @@ test('History refuses one user here matched twice, and is left out while history
     side = await openEditor(opened, 'Den');
     assert.equal(field(side, 'Tess'), null);
     assert.equal(sent(opened, 'GET', 'Zooid/Sync/History').length, 0);
+    assert.equal(historyFields(side).hasAttribute('inert'), true);
+    assert.match(side.textContent, /Turn on Enable history sync under Settings/);
+});
+
+// historyFields
+// Finds what the History section grays out.
+function historyFields(side) {
+    var title = Array.from(side.querySelectorAll('h3')).filter(function (h) { return h.textContent === 'Offered users'; })[0];
+    return title.parentNode;
+}
+
+// pickDirection
+// Chooses a Direction as a click on its card does.
+function pickDirection(side, value) {
+    var group = side.querySelector('.stolon-choice-group');
+    Array.from(group.querySelectorAll('input')).forEach(function (input) { input.checked = input.value === value; });
+    group.dispatchEvent(new Event('change'));
+}
+
+test('History is grayed out until Direction is Sync, and keeps who was chosen', async function () {
+    var routes = {};
+    routes['GET Zooid/Sync/History/Users/' + DEN_ID] = [{ Id: 't1', Name: 'Tess' }];
+    var opened = await openPage({ edit: function (stored) { withHistory(stored); stored.Servers[0].Mode = 'Pull'; }, routes: routes });
+    var side = await openEditor(opened, 'Den');
+    var fields = historyFields(side);
+    assert.equal(fields.hasAttribute('inert'), true);
+    assert.equal(fields.classList.contains('zooid-inactive'), true);
+    assert.match(side.textContent, /Set Direction to Sync to use history/);
+    button(side, 'Save').click();
+    await settle(30);
+    assert.deepEqual(opened.stored().Servers[0].HistoryUserIds, ['u1']);
+    assert.equal(opened.stored().Servers[0].HistoryMatches.length, 1);
+
+    side = await openEditor(opened, 'Den');
+    pickDirection(side, 'Sync');
+    fields = historyFields(side);
+    assert.equal(fields.hasAttribute('inert'), false);
+    assert.equal(fields.classList.contains('zooid-inactive'), false);
+    assert.doesNotMatch(side.textContent, /Set Direction to Sync to use history/);
 });

@@ -1062,6 +1062,7 @@ export default function (view) {
 
     // historySection
     // Builds the History section: the users here that connection may sync, and who each user it offers is here.
+    // It is grayed out, with the reason above it, while history sync is off or the Direction is not Sync.
     //
     // Inputs
     // body [HTMLElement]: The editor's body.
@@ -1069,19 +1070,25 @@ export default function (view) {
     // ctx [object]: The editor's context.
     //
     // Output
-    // [object]: ready, which resolves once the lists are drawn, and read(), which gives the fields to save.
+    // [object]: ready, which resolves once the lists are drawn, read(), which gives the fields to save, valid(), and
+    // reflect(mode), which grays the section out or not.
     function historySection(body, server, ctx) {
         var section = editorSection(body, tr('LabelHistory'), 'history', false);
-        section.content.appendChild(make('h3', 'stolon-subsection-title', null, tr('HeaderOfferedUsers')));
-        section.content.appendChild(help(tr('HelpHistoryOffered')));
+        var reason = make('div', 'stolon-callout-info');
+        section.content.appendChild(reason);
+        var fields = make('div', 'stolon-stack');
+        section.content.appendChild(fields);
+        var active = false;
+        fields.appendChild(make('h3', 'stolon-subsection-title', null, tr('HeaderOfferedUsers')));
+        fields.appendChild(help(tr('HelpHistoryOffered')));
         var offeredHolder = make('div');
-        section.content.appendChild(offeredHolder);
-        section.content.appendChild(make('h3', 'stolon-subsection-title', null, tr('HeaderMatchedUsers')));
-        section.content.appendChild(help(tr('HelpHistoryMatches')));
+        fields.appendChild(offeredHolder);
+        fields.appendChild(make('h3', 'stolon-subsection-title', null, tr('HeaderMatchedUsers')));
+        fields.appendChild(help(tr('HelpHistoryMatches')));
         var note = help(tr('StatusLoadingHistoryUsers'));
-        section.content.appendChild(note);
+        fields.appendChild(note);
         var matchHolder = make('div', 'stolon-stack');
-        section.content.appendChild(matchHolder);
+        fields.appendChild(matchHolder);
         var offered = null;
         var rows = null;
         var saved = server.HistoryMatches || [];
@@ -1102,8 +1109,8 @@ export default function (view) {
                 matchHolder.appendChild(field.element);
                 return { user: user, field: field };
             });
-            note.textContent = rows.length ? '' : tr('EmptyHistoryUsers');
-            note.classList.toggle('stolon-hidden', rows.length > 0);
+            note.textContent = theirs.length ? '' : tr('EmptyHistoryUsers');
+            note.classList.toggle('stolon-hidden', theirs.length > 0);
         }
 
         var ready = ctx.fetchUsers().then(function (users) {
@@ -1117,6 +1124,11 @@ export default function (view) {
                 renderRow: function (user) { return { label: user.Name }; }
             });
             offeredHolder.appendChild(offered.element);
+            // Nobody is asked while history sync is off here, and the matches stay as they are.
+            if (!ctx.history) {
+                note.classList.add('stolon-hidden');
+                return null;
+            }
             return ctx.theirUsers(server).then(function (theirs) { drawMatches(theirs || [], users); }, function () {
                 // The matches stay as they are while the connection does not answer.
                 note.textContent = tr('ErrorLoadHistoryUsers');
@@ -1137,7 +1149,14 @@ export default function (view) {
             },
             valid: function () {
                 var picked = (rows || []).map(function (row) { return row.field.getValue(); }).filter(Boolean);
-                return picked.length === new Set(picked).size;
+                return !active || picked.length === new Set(picked).size;
+            },
+            reflect: function (mode) {
+                active = ctx.history && mode === 'Sync';
+                reason.textContent = active ? '' : tr(ctx.history ? 'HistoryNeedsSyncHere' : 'HistoryOffHere');
+                reason.classList.toggle('stolon-hidden', active);
+                fields.classList.toggle('zooid-inactive', !active);
+                if (active) fields.removeAttribute('inert'); else fields.setAttribute('inert', '');
             }
         };
     }
@@ -1240,7 +1259,7 @@ export default function (view) {
         reflectOffered();
 
         // History, for this server's own connections, since whose history is shared is between the two servers.
-        var history = !ctx.managed && ctx.history ? historySection(body, server, ctx) : null;
+        var history = !ctx.managed ? historySection(body, server, ctx) : null;
 
         // Linking, for Push and Sync, since a Pull connection never links here. A holder also serves its pool cache
         // to every connection, under the same limits.
@@ -1434,11 +1453,12 @@ export default function (view) {
         introduce.element.classList.toggle('stolon-hidden', others.length === 0 || ctx.managed);
 
         // reflectDirection
-        // Shows Linking for Push and Sync only.
+        // Shows Linking for Push and Sync only, and opens History for Sync.
         function reflectDirection() {
             var pull = (direction.get() || 'Pull') === 'Pull';
             linking.element.classList.toggle('stolon-hidden', pull && !holder);
             allowLinking.element.classList.toggle('stolon-hidden', pull);
+            if (history) history.reflect(direction.get() || 'Pull');
             reflectLinking();
         }
 

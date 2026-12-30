@@ -37,6 +37,17 @@ The same, but `cabin` has no room for copies, so it streams from `home`.
 
 `cabin` writes a small `.strm` for each file and streams it from `home` when played. Set a **Cache size** under **Settings > Synchronization > Content > Link cache** on `cabin` to keep what is watched there. Each Link library caches its links while **Cache this library's links** is on, on the **Storage** page. See [Links](Links.md).
 
+### Parent and Child With History
+
+The same as [Parent and Child](#parent-and-child), and what each person watches shows on both servers. History needs **Sync** on both sides, so `home` turns its **Sync types** off to take nothing else.
+
+| On | Connection | Direction | Offered libraries | Other settings |
+| :--- | :--- | :--- | :--- | :--- |
+| `home` | `cabin` | **Sync** | Movies, Shows | Under **Sync types**, turn **Content**, **Metadata**, and **People** off. Under **History**, turn on each person under **Offered users** |
+| `cabin` | `home` | **Sync** | None | Map Movies and Shows. Under **History**, pick who each person is under **Matched users** |
+
+Turn on **Enable history sync** under **Settings > Synchronization > History** on both. `home` still sends its own changes to `cabin` as they happen, since **Sync types** only decides what `home` takes. See [History](History.md).
+
 ### Metadata Only
 
 `home` and `cabin` each hold their own files, of the same films, at the same paths. `cabin` takes only `home`'s metadata edits and people.

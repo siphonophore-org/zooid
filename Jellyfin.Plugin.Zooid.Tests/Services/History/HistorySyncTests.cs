@@ -7,6 +7,7 @@ using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.History;
 using Jellyfin.Plugin.Zooid.Services.Clients;
+using Jellyfin.Plugin.Zooid.Services.History;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Model.Entities;
@@ -307,170 +308,64 @@ public sealed class HistorySyncTests : IDisposable
     }
 
     /// <summary>
-    /// The full sync carries history to a server only when that server pulls, and from the matching server only when it pushes too.
-    /// True: history follows the Direction each admin set, as content does.
-    /// False: a server set to only give, or only take, would have its users' history changed or sent.
+    /// History syncs only while both servers set Sync as their Direction, by the task and live, and is never read or named otherwise.
+    /// True: either admin stops it for both by choosing Pull or Push, and the match says why while this server is set to Sync.
+    /// False: history would move one way, or be told to a server that only takes or only gives.
     /// </summary>
     /// <param name="offering">The Direction on the server that offers the user.</param>
     /// <param name="matching">The Direction on the server that matched the user.</param>
-    /// <param name="arrivesHere">Whether the matching server gets the other's history.</param>
-    /// <param name="arrivesThere">Whether the offering server gets the other's history.</param>
     [Theory]
-    [InlineData(ServerMode.Sync, ServerMode.Sync, true, true)]
-    [InlineData(ServerMode.Pull, ServerMode.Sync, true, true)]
-    [InlineData(ServerMode.Push, ServerMode.Sync, true, false)]
-    [InlineData(ServerMode.Sync, ServerMode.Pull, true, false)]
-    [InlineData(ServerMode.Push, ServerMode.Pull, true, false)]
-    [InlineData(ServerMode.Pull, ServerMode.Pull, true, false)]
-    [InlineData(ServerMode.Sync, ServerMode.Push, false, true)]
-    [InlineData(ServerMode.Pull, ServerMode.Push, false, true)]
-    [InlineData(ServerMode.Push, ServerMode.Push, false, false)]
-    public async Task RunAsync_FollowsDirection(ServerMode offering, ServerMode matching, bool arrivesHere, bool arrivesThere)
+    [InlineData(ServerMode.Sync, ServerMode.Sync)]
+    [InlineData(ServerMode.Pull, ServerMode.Sync)]
+    [InlineData(ServerMode.Push, ServerMode.Sync)]
+    [InlineData(ServerMode.Sync, ServerMode.Pull)]
+    [InlineData(ServerMode.Sync, ServerMode.Push)]
+    [InlineData(ServerMode.Push, ServerMode.Pull)]
+    [InlineData(ServerMode.Pull, ServerMode.Push)]
+    public async Task History_NeedsSyncOnBothServers(ServerMode offering, ServerMode matching)
     {
         (_a.Entry.Mode, _b.Entry.Mode) = (offering, matching);
-        var (secondA, secondB) = (_a.AddFilm("Two"), _b.AddFilm("Two"));
-        _a.Set(_alice, _filmA, Watched);
-        _b.Set(_bob, secondB, Halfway);
-
-        var failed = await Full();
-        await Full();
-
-        Assert.Equal(arrivesHere ? Watched : HistoryState.Untouched, _b.Get(_bob, _filmB));
-        Assert.Equal(arrivesThere ? Halfway : HistoryState.Untouched, _a.Get(_alice, secondA));
-        Assert.Equal(arrivesHere || arrivesThere ? 0 : 1, failed);
-        Assert.Equal((arrivesHere ? 1 : 0) + (arrivesThere ? 1 : 0), _b.Store.Counts().Total);
-    }
-
-    /// <summary>
-    /// A live change travels only from a server that pushes to one that pulls.
-    /// True: a change notice is sent and heard by the same rule as a live content or metadata change.
-    /// False: history would move live against the Direction, or wait for the schedule where it should not.
-    /// </summary>
-    /// <param name="offering">The Direction on the server that offers the user.</param>
-    /// <param name="matching">The Direction on the server that matched the user.</param>
-    /// <param name="fromThere">Whether a change on the offering server arrives live.</param>
-    /// <param name="fromHere">Whether a change on the matching server arrives live.</param>
-    [Theory]
-    [InlineData(ServerMode.Sync, ServerMode.Sync, true, true)]
-    [InlineData(ServerMode.Pull, ServerMode.Sync, false, true)]
-    [InlineData(ServerMode.Push, ServerMode.Sync, true, false)]
-    [InlineData(ServerMode.Sync, ServerMode.Pull, true, false)]
-    [InlineData(ServerMode.Push, ServerMode.Pull, true, false)]
-    [InlineData(ServerMode.Pull, ServerMode.Pull, false, false)]
-    [InlineData(ServerMode.Sync, ServerMode.Push, false, true)]
-    [InlineData(ServerMode.Pull, ServerMode.Push, false, true)]
-    [InlineData(ServerMode.Push, ServerMode.Push, false, false)]
-    public async Task CarryAsync_FollowsDirection(ServerMode offering, ServerMode matching, bool fromThere, bool fromHere)
-    {
-        (_a.Entry.Mode, _b.Entry.Mode) = (offering, matching);
+        var both = offering == ServerMode.Sync && matching == ServerMode.Sync;
         await _a.Worker.StartAsync(CancellationToken.None);
         await _b.Worker.StartAsync(CancellationToken.None);
-        await Settle();
-        _a.Called.Clear();
-
-        _a.Set(_alice, _filmA, Watched);
-        await Settle();
-        Assert.Equal(fromThere ? Watched : HistoryState.Untouched, _b.Get(_bob, _filmB));
-        Assert.Equal(offering != ServerMode.Pull, _a.Called.Contains(SourceServerClient.HistoryChangedPath));
-
         var (secondA, secondB) = (_a.AddFilm("Two"), _b.AddFilm("Two"));
+        _a.Set(_alice, _filmA, Watched);
         _b.Set(_bob, secondB, Halfway);
         await Settle();
-        Assert.Equal(fromHere ? Halfway : HistoryState.Untouched, _a.Get(_alice, secondA));
+
+        var failed = await Full();
         await _a.Worker.StopAsync(CancellationToken.None);
         await _b.Worker.StopAsync(CancellationToken.None);
+
+        Assert.Equal(both ? Watched : HistoryState.Untouched, _b.Get(_bob, _filmB));
+        Assert.Equal(both ? Halfway : HistoryState.Untouched, _a.Get(_alice, secondA));
+        Assert.Equal(!both && matching == ServerMode.Sync ? 1 : 0, failed);
+        Assert.Equal(failed == 1, _b.Sync.ProblemOf(HistorySync.KeyOf(_b.Entry, _b.Entry.HistoryMatches[0])) is not null);
+        Assert.Equal(offering == ServerMode.Sync ? 1 : 0, _a.Offer.Users(_a.Entry).Count);
+        Assert.Equal(matching == ServerMode.Sync, _b.Called.Count > 0);
+        Assert.Equal(both, _b.Traffic.Concat(_a.Traffic).Any(t => t.Contains(".mkv", StringComparison.Ordinal)));
     }
 
     /// <summary>
-    /// On a Pull connection a newer change made here stays, is not sent, and gives way to a later one from there.
-    /// True: each run settles on the newest change without undoing what the user here did.
-    /// False: the next sync would put an older state back over it.
-    /// </summary>
-    [Fact]
-    public async Task RunAsync_PullOnly_KeepsNewerChangeHere()
-    {
-        _b.Entry.Mode = ServerMode.Pull;
-        await _b.Worker.StartAsync(CancellationToken.None);
-        _a.Set(_alice, _filmA, Watched);
-        await Full();
-
-        _b.Set(_bob, _filmB, HistoryState.Untouched);
-        await _b.Worker.CarryAsync(CancellationToken.None);
-        await Full();
-        await Full();
-        Assert.Equal(HistoryState.Untouched, _b.Get(_bob, _filmB));
-        Assert.Equal(Watched, _a.Get(_alice, _filmA));
-
-        _a.Set(_alice, _filmA, Halfway);
-        _a.Store.Record(_alice.Id, _filmA.Id, DateTime.UtcNow.AddMinutes(1), null);
-        await Full();
-        await _b.Worker.StopAsync(CancellationToken.None);
-
-        Assert.Equal(Halfway, _b.Get(_bob, _filmB));
-    }
-
-    /// <summary>
-    /// On a Push connection a newer change made there stays, and nothing is written here.
-    /// True: the server that takes keeps what its own user did last.
-    /// False: an older state here would undo it, or it would leak back.
-    /// </summary>
-    [Fact]
-    public async Task RunAsync_PushOnly_KeepsNewerChangeThere()
-    {
-        _b.Entry.Mode = ServerMode.Push;
-        _b.Set(_bob, _filmB, Watched);
-        await Full();
-        Assert.Equal(Watched, _a.Get(_alice, _filmA));
-
-        _a.Set(_alice, _filmA, Halfway);
-        await Full();
-        await Full();
-
-        Assert.Equal(Halfway, _a.Get(_alice, _filmA));
-        Assert.Equal(Watched, _b.Get(_bob, _filmB));
-    }
-
-    /// <summary>
-    /// A Pull connection is never told which films a user here touched.
-    /// True: taking history gives none away.
-    /// False: the other server could read what was watched here from the questions.
-    /// </summary>
-    [Fact]
-    public async Task RunAsync_PullOnly_NamesNoFilmTouchedHere()
-    {
-        _b.Entry.Mode = ServerMode.Pull;
-        await _b.Worker.StartAsync(CancellationToken.None);
-        _a.AddFilm("Private");
-        await Full();
-        _b.Set(_bob, _b.AddFilm("Private"), Watched);
-        await _b.Worker.CarryAsync(CancellationToken.None);
-        await _b.Sync.RunAsync(false, null, null, CancellationToken.None);
-        await Full();
-        await _b.Worker.StopAsync(CancellationToken.None);
-
-        Assert.DoesNotContain(_b.Traffic, t => t.Contains("Private", StringComparison.Ordinal));
-        Assert.DoesNotContain(SourceServerClient.HistoryApplyPath, _b.Called);
-    }
-
-    /// <summary>
-    /// Opening a direction compares everything at once, so history from before it is carried too.
-    /// True: switching to Sync catches up without waiting for the schedule.
+    /// Setting the last of the two servers to Sync carries what both users did before it.
+    /// True: a match kept through another Direction catches up without anyone choosing it again.
     /// False: only changes made after the switch would travel.
     /// </summary>
-    /// <param name="before">The Direction before the switch to Sync.</param>
+    /// <param name="offeringLast">Whether the server that offers the user switches last.</param>
     [Theory]
-    [InlineData(ServerMode.Pull)]
-    [InlineData(ServerMode.Push)]
-    public async Task SettingsChanged_ToSync_CatchesUp(ServerMode before)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BothSetToSync_CatchesUp(bool offeringLast)
     {
-        _b.Entry.Mode = before;
+        var last = offeringLast ? _a : _b;
+        last.Entry.Mode = ServerMode.Pull;
         var (secondA, secondB) = (_a.AddFilm("Two"), _b.AddFilm("Two"));
         _a.Set(_alice, _filmA, Watched);
         _b.Set(_bob, secondB, Halfway);
         _b.Worker.SettingsChanged();
         await _b.Worker.CarryAsync(CancellationToken.None);
 
-        _b.Entry.Mode = ServerMode.Sync;
+        last.Entry.Mode = ServerMode.Sync;
         _b.Worker.SettingsChanged();
         await _b.Worker.CarryAsync(CancellationToken.None);
 
@@ -479,14 +374,40 @@ public sealed class HistorySyncTests : IDisposable
     }
 
     /// <summary>
-    /// A server that does not pull refuses a write, whatever the caller sends.
+    /// A match with a side that was never read compares every file.
+    /// True: progress that holds -1 for a side brings in what that side did before.
+    /// False: it would be read from change -1 on, and older history would wait for the schedule.
+    /// </summary>
+    /// <param name="source">How far the other server's changes were read.</param>
+    /// <param name="local">How far the changes here were read.</param>
+    [Theory]
+    [InlineData(-1, 0)]
+    [InlineData(0, -1)]
+    public async Task RunAsync_SideNeverRead_ComparesEverything(long source, long local)
+    {
+        var (secondA, secondB) = (_a.AddFilm("Two"), _b.AddFilm("Two"));
+        _a.Set(_alice, _filmA, Watched);
+        _b.Set(_bob, secondB, Halfway);
+        _b.Store.SetProgress(HistorySync.KeyOf(_b.Entry, _b.Entry.HistoryMatches[0]), (source, local));
+
+        await _b.Sync.RunAsync(false, null, null, CancellationToken.None);
+
+        Assert.Equal(Watched, _b.Get(_bob, _filmB));
+        Assert.Equal(Halfway, _a.Get(_alice, secondA));
+    }
+
+    /// <summary>
+    /// A server that is not set to Sync refuses a write, whatever the caller sends.
     /// True: its own Direction protects its users' history.
     /// False: the other admin's Direction alone would decide.
     /// </summary>
-    [Fact]
-    public void Apply_NotPulling_WritesNothing()
+    /// <param name="mode">The Direction of the server written to.</param>
+    [Theory]
+    [InlineData(ServerMode.Pull)]
+    [InlineData(ServerMode.Push)]
+    public void Apply_NotSync_WritesNothing(ServerMode mode)
     {
-        _a.Entry.Mode = ServerMode.Push;
+        _a.Entry.Mode = mode;
 
         var results = _a.Offer.Apply(_a.Entry, new HistoryProposals { UserId = _alice.Id.ToString("N"), Items = { new HistoryProposal { ItemId = _filmA.Id.ToString("N"), Expected = HistoryState.Untouched, Proposed = Watched } } });
 

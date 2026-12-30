@@ -2,7 +2,7 @@
 name: "Zooid"
 guid: "d25d4326-c40f-450a-95d1-377254a318ac"
 imageUrl: "https://raw.githubusercontent.com/siphonophore-org/siphonophore/main/brand/zooid/catalog.svg"
-version: "12.4.6.0"
+version: "12.4.6.1"
 targetAbi: "12.4.0.0"
 framework: "net10.0"
 overview: "Keeps your whole collection of Jellyfin servers in sync with one another."
@@ -22,17 +22,10 @@ artifacts:
 - "Microsoft.IO.RecyclableMemoryStream.dll"
 - "Std.UriTemplate.dll"
 changelog:
-  added:
-  - "History sync. Each server's admin offers the users they choose, and the other admin matches each with a user there. Watched marks, resume positions, play counts and dates then follow the connection's Direction, and neither server sees anyone else. Favorites are a separate switch"
-  - "Songs in a library kept as links are linked, and stream like films and episodes"
   changed:
-  - "Every connected server needs 12.4.6.0. A server on 12.4.5.1 or older cannot sync, stream links or join until it is updated, so update them together. Connections, settings and files stay as they are"
-  - "12.4.6.0 is the last version that updates from 12.4.5.1 or older. A server on one of those installs 12.4.6.0 first, and any later version after it"
-  - "Links have a new address, /Zooid/Videos for video and /Zooid/Audio for songs. The next content scan updates every link already written, and a link does not play until then. Run Sync content after updating to do it right away"
-  - "A reverse proxy rule that names /Zooid/Link needs the new addresses. The Reverse Proxy page has the current rules"
-  fixed:
-  - "Links did not play directly on a server with a plugin that waits on unknown streams, such as Achievement Badges. They play at an address such plugins leave alone"
+  - "History sync goes both ways only, and needs Direction set to Sync on both servers. History that went one way on a Pull or Push connection stops until both are set to Sync. Nothing already synced is lost, and the chosen users are kept"
+  - "History always shows on a connection, grayed out with the reason until it can be used"
+  - "12.4.6.0 is the last version that updates from 12.4.5.1 or older. A server on one of those installs 12.4.6.0 first and runs Sync content once, or it starts with a fresh database and its links stop playing"
   developer:
-  - "Routes are grouped under /Zooid/Config, /Zooid/Sync, /Zooid/Cache, /Zooid/Connections and /Zooid/Peer. The old routes are gone, so scripts that call them need the new ones from the API page"
-  - "The protocol is 2, and the oldest it speaks is 2"
-  - "The database schema is 3. A database from schema 2 is brought forward with everything it holds"
+  - "Upgrade steps for database schema 2 and for links at /Zooid/Link are gone"
+  - "The history items route answers no files while the Direction is not Sync. TakesChanges says whether it is"

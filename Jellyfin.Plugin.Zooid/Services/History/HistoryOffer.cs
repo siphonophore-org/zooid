@@ -14,7 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Jellyfin.Plugin.Zooid.Services.History;
 
 /// <summary>
-/// Answers connections about the users this server offers them for history. A connection learns of no other user, and reads and changes only files in the libraries offered to it.
+/// Answers connections about the users this server offers them for history. A connection learns of no other user, and reads and changes only files in the libraries offered to it, while this server's Direction for it is Sync.
 /// </summary>
 [PluginService(ServiceLifetime.Singleton)]
 public sealed class HistoryOffer
@@ -60,18 +60,18 @@ public sealed class HistoryOffer
     /// Lists the users offered to a connection.
     /// </summary>
     /// <param name="server">The connection's entry.</param>
-    /// <returns>The users by name, or none while history sync is off.</returns>
+    /// <returns>The users by name, or none while history sync is off or the Direction is not Sync.</returns>
     public IReadOnlyList<HistoryUser> Users(SourceServer server)
     {
         ArgumentNullException.ThrowIfNull(server);
-        return server.HistoryUserIds.Select(id => Offered(server, id)).OfType<User>()
+        return !server.Syncs ? Array.Empty<HistoryUser>() : server.HistoryUserIds.Select(id => Offered(server, id)).OfType<User>()
             .OrderBy(u => u.Username, StringComparer.OrdinalIgnoreCase)
             .Select(u => new HistoryUser { Id = u.Id.ToString("N"), Name = u.Username })
             .ToList();
     }
 
     /// <summary>
-    /// Reads one page of an offered user's history.
+    /// Reads one page of an offered user's history. While the Direction is not Sync the page is empty and says so.
     /// </summary>
     /// <param name="server">The connection's entry.</param>
     /// <param name="query">The question.</param>
@@ -85,9 +85,14 @@ public sealed class HistoryOffer
             return null;
         }
 
+        if (!server.Syncs)
+        {
+            return new HistoryPage();
+        }
+
         var may = _catalog.ReadRule(server);
         // The newest change is read first, so one that lands during the read is read again rather than missed.
-        var page = new HistoryPage { LastChange = _store.LastChange(), TakesChanges = server.Pulls };
+        var page = new HistoryPage { LastChange = _store.LastChange(), TakesChanges = true };
         if (query.Paths is { } paths)
         {
             page.Items = paths.Take(HistoryQuery.MaxItems).Select(p => _localItems.FindByPath(p, false)).OfType<BaseItem>()
@@ -113,7 +118,7 @@ public sealed class HistoryOffer
     }
 
     /// <summary>
-    /// Writes the states a connection proposes for an offered user. Each is written only while the file still holds the state the connection read, and none while this server does not pull from the connection.
+    /// Writes the states a connection proposes for an offered user. Each is written only while the file still holds the state the connection read, and none while the Direction is not Sync.
     /// </summary>
     /// <param name="server">The connection's entry.</param>
     /// <param name="proposals">The proposed states.</param>
@@ -140,7 +145,7 @@ public sealed class HistoryOffer
             return result;
         }
 
-        if (!server.Pulls)
+        if (!server.Syncs)
         {
             return result;
         }

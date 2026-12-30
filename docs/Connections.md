@@ -136,7 +136,7 @@ A connection that joins starts as **Sync** and **Enabled**, takes the other serv
 
 ### History
 
-**History** shows while history sync is on under **Settings**. **Offered users** picks the users here that connection may sync, and **Matched users** picks who each user it offers is here. Their history travels the way **Direction** says. See [History](History.md#choosing-users).
+**History** is grayed out until **Direction** is **Sync** and history sync is on under **Settings**. **Offered users** picks the users here that connection may sync, and **Matched users** picks who each user it offers is here. Their history then syncs both ways, while the other server is set to **Sync** too. See [History](History.md#choosing-users).
 
 ### Linking
 

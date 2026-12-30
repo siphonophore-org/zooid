@@ -33,7 +33,7 @@ The unstable channel, `https://repo.siphonophore.org/unstable`, lists only test 
 
 Each release carries three numbers besides its version.
 
-| Number | 12.4.6.0 | What it decides |
+| Number | 12.4.6.1 | What it decides |
 | :--- | :--- | :--- |
 | Protocol | 2, oldest 2 | Which connections this one exchanges signed calls, live changes, and conflict checks with |
 | Database schema | 3 | The layout of `zooid/sync.db` in the Jellyfin data folder |
@@ -45,6 +45,8 @@ A release raises the protocol only when a hint, a signed route, the way calls ar
 
 !!! warning "12.4.6.0 needs a matching version"
     A server on 12.4.6.0 connects only to servers on 12.4.6.0 or a later version with the same protocol. Servers on 12.4.5.1 and older cannot sync with it, stream links from it, or join it. Update every connected server together. Connections, settings, and synced files stay as they are, and changes that wait in the queue are sent once both sides match.
+
+History needs **Sync** as the **Direction** on both servers from 12.4.6.1 on. A server on 12.4.6.0 still takes history one way while its own side is **Pull**, from a server set to **Sync**, until it is updated.
 
 Servers in a pool do not need the same plugin version while their protocols match. Each build speaks a numbered protocol and names the oldest protocol it still speaks. Two servers talk as long as those ranges overlap. Every signed call carries the `X-Zooid-Protocol` and `X-Zooid-Min-Protocol` headers, and calls to the peer routes also carry the plugin version in `X-Zooid-Version`, so the receiver can tell. See [API](API.md#protocol).
 

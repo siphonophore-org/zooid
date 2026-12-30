@@ -114,13 +114,13 @@ public sealed class HistoryWorker : StolonWorker
     }
 
     /// <summary>
-    /// Syncs a connection's matches soon, since it said something changed there. A connection this server does not pull from is not heard.
+    /// Syncs a connection's matches soon, since it said something changed there. A connection whose Direction is not Sync is not heard.
     /// </summary>
     /// <param name="serverKey">The connection's entry key.</param>
     public void ReadSoon(string serverKey)
     {
         ArgumentException.ThrowIfNullOrEmpty(serverKey);
-        if (!_config.Configuration.EnableHistorySync || _config.Configuration.Servers.Find(s => s.Key == serverKey) is not { Pulls: true, HistoryMatches.Count: > 0 })
+        if (!_config.Configuration.EnableHistorySync || _config.Configuration.Servers.Find(s => s.Key == serverKey) is not { Syncs: true, HistoryMatches.Count: > 0 })
         {
             return;
         }
@@ -139,8 +139,8 @@ public sealed class HistoryWorker : StolonWorker
     public void SettingsChanged()
     {
         var config = _config.Configuration;
-        var servers = config.EnableHistorySync ? config.Servers.Where(s => s.IsEnabled && s.IsConfigured && s.HistoryMatches.Count > 0).ToList() : new List<SourceServer>();
-        var settings = config.HistorySyncFavorites + string.Concat(servers.SelectMany(s => s.HistoryMatches.Select(m => "|" + s.Key + s.Mode + m.SourceUserId + m.LocalUserId)));
+        var servers = config.EnableHistorySync ? config.Servers.Where(s => s.Syncs && s.HistoryMatches.Count > 0).ToList() : new List<SourceServer>();
+        var settings = config.HistorySyncFavorites + string.Concat(servers.SelectMany(s => s.HistoryMatches.Select(m => "|" + s.Key + m.SourceUserId + m.LocalUserId)));
         lock (_gate)
         {
             if (settings == _settings || servers.Count == 0)
@@ -157,7 +157,7 @@ public sealed class HistoryWorker : StolonWorker
     }
 
     /// <summary>
-    /// Records the gathered changes, then syncs the matches they touch and tells the connections that sync an offered user, on the connections this server pushes to.
+    /// Records the gathered changes, then syncs the matches they touch and tells the connections that sync an offered user, on the connections whose Direction is Sync.
     /// </summary>
     /// <param name="cancellationToken">Cancels the work.</param>
     /// <returns>A task that completes when the work is done.</returns>
@@ -201,7 +201,7 @@ public sealed class HistoryWorker : StolonWorker
             _tell.Clear();
         }
 
-        foreach (var server in _config.Configuration.Servers.Where(s => s.Pushes && tell.Contains(s.Key)).ToList())
+        foreach (var server in _config.Configuration.Servers.Where(s => s.Syncs && tell.Contains(s.Key)).ToList())
         {
             await TellAsync(server, cancellationToken).ConfigureAwait(false);
         }
@@ -257,7 +257,7 @@ public sealed class HistoryWorker : StolonWorker
 
     private void OnRecorded(object? sender, HistoryRecordedEventArgs e)
     {
-        var servers = _config.Configuration.Servers.Where(s => s.Pushes && s.Key != e.Origin).ToList();
+        var servers = _config.Configuration.Servers.Where(s => s.Syncs && s.Key != e.Origin).ToList();
         lock (_gate)
         {
             _read.UnionWith(servers.Where(s => Holds(s.HistoryMatches.Select(m => m.LocalUserId), e.UserId)).Select(s => s.Key));

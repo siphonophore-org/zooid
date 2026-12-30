@@ -24,14 +24,11 @@ using Siphonophore.Stolon;
 namespace Jellyfin.Plugin.Zooid.Services.History;
 
 /// <summary>
-/// Syncs each matched user with the user a connection offers. It reads what changed on both servers, merges it, and writes the result to whichever server lacks it and takes changes. This server takes them on a connection it pulls from, and that one takes them when this server pushes to it and it pulls from this one.
+/// Syncs each matched user with the user a connection offers. It reads what changed on both servers, merges it, and writes the result to whichever server lacks it. Both servers need Sync as their Direction for each other.
 /// </summary>
 [PluginService(ServiceLifetime.Singleton)]
 public sealed class HistorySync : IDisposable
 {
-    // Stands for a side whose changes do not travel, so everything is compared once they do.
-    private const long NotCarried = -1;
-
     private readonly IPluginConfigurationManager _config;
     private readonly ISourceServerClientFactory _clients;
     private readonly IUserManager _users;
@@ -126,7 +123,7 @@ public sealed class HistorySync : IDisposable
                 Tidy(config);
             }
 
-            var work = config.Servers.Where(s => s.IsEnabled && s.IsConfigured && (serverKeys is null || serverKeys.Contains(s.Key)))
+            var work = config.Servers.Where(s => s.Syncs && (serverKeys is null || serverKeys.Contains(s.Key)))
                 .SelectMany(s => s.HistoryMatches.Select(m => (Server: s, Match: m))).ToList();
             var failed = 0;
             for (var i = 0; i < work.Count; i++)
@@ -170,20 +167,13 @@ public sealed class HistorySync : IDisposable
 
             using var client = _clients.Create(server);
             var pass = new Pass(server, key, user, client);
-            var changed = await SyncAsync(pass, full, cancellationToken).ConfigureAwait(false);
-            if (changed && !pass.Takes && !pass.Gives)
+            var synced = await SyncAsync(pass, full, cancellationToken).ConfigureAwait(false);
+            if (!synced)
             {
-                _problems[key] = ServerWording.Get(TranslationKeys.HistoryNotTaken);
-                _logger.LogDebug("'{Server}' does not take changes from this server, so a match this server only pushes waits", name);
-                return false;
-            }
-
-            if (!changed)
-            {
-                // The next sync starts over, since changes made while the user was not offered were never listed.
+                // The next sync starts over, since changes made while the match waited were never listed.
                 _store.SetProgress(key, null);
-                _problems[key] = ServerWording.Get(TranslationKeys.HistoryUserNotOffered);
-                _logger.LogDebug("'{Server}' does not offer a user matched for history, so that match waits", name);
+                _problems[key] = ServerWording.Get(pass.Refused ? TranslationKeys.HistoryNeedsSync : TranslationKeys.HistoryUserNotOffered);
+                _logger.LogDebug("'{Server}' does not sync a user matched for history, so that match waits", name);
                 return false;
             }
 
@@ -200,28 +190,29 @@ public sealed class HistorySync : IDisposable
         }
     }
 
-    /// <summary>Syncs one match, and returns false when the connection does not offer its user.</summary>
+    /// <summary>Syncs one match, and returns false when the connection does not offer its user, or its Direction is not Sync.</summary>
     private async Task<bool> SyncAsync(Pass pass, bool full, CancellationToken cancellationToken)
     {
-        // Asked about no files, the connection still says whether it offers the user and takes changes.
+        // Asked about no files, the connection still says whether it offers the user and syncs history.
         if (await pass.Client.ReadHistoryAsync(new HistoryQuery { UserId = pass.SourceUser, Paths = new List<string>() }, cancellationToken).ConfigureAwait(false) is not { } first)
         {
             return false;
         }
 
-        pass.Gives = pass.Server.Pushes && first.TakesChanges;
-        if (!pass.Takes && !pass.Gives)
+        if (!first.TakesChanges)
         {
-            return true;
+            pass.Refused = true;
+            return false;
         }
 
         var before = _store.LastChange();
         var progress = _store.Progress(pass.Key);
         var seen = new HashSet<Guid>();
-        var sourceChange = first.LastChange;
-        if (full || progress is not { } from || (pass.Takes && from.Source == NotCarried) || (pass.Gives && from.Local == NotCarried))
+        long sourceChange;
+        // A number below 0 stands for a side that was never read, so every file is compared.
+        if (full || progress is not { Source: >= 0, Local: >= 0 } from)
         {
-            if ((pass.Takes ? await ReadAllAsync(pass, seen, cancellationToken).ConfigureAwait(false) : sourceChange) is not { } read
+            if (await ReadAllAsync(pass, seen, cancellationToken).ConfigureAwait(false) is not { } read
                 || !await AskAboutAsync(pass, Unseen(pass, seen), cancellationToken).ConfigureAwait(false))
             {
                 return false;
@@ -231,8 +222,8 @@ public sealed class HistorySync : IDisposable
         }
         else
         {
-            var more = pass.Takes;
-            sourceChange = pass.Takes ? from.Source : sourceChange;
+            var more = true;
+            sourceChange = from.Source;
             while (more)
             {
                 if (await pass.Client.ReadHistoryAsync(new HistoryQuery { UserId = pass.SourceUser, Since = sourceChange }, cancellationToken).ConfigureAwait(false) is not { } answer)
@@ -255,13 +246,13 @@ public sealed class HistorySync : IDisposable
                 more = answer.More;
             }
 
-            if (pass.Gives && !await AskAboutAsync(pass, ChangedHere(pass, from.Local, seen), cancellationToken).ConfigureAwait(false))
+            if (!await AskAboutAsync(pass, ChangedHere(pass, from.Local, seen), cancellationToken).ConfigureAwait(false))
             {
                 return false;
             }
         }
 
-        _store.SetProgress(pass.Key, (pass.Takes ? sourceChange : NotCarried, pass.Gives ? before : NotCarried));
+        _store.SetProgress(pass.Key, (sourceChange, before));
         return true;
     }
 
@@ -287,13 +278,12 @@ public sealed class HistorySync : IDisposable
 
     /// <summary>
     /// Lists the files here the connection did not mention: those the user touched, and those the two agreed on before.
-    /// While nothing here travels there, the touched files are left out, so the connection never learns of them.
     /// </summary>
     private IEnumerable<BaseItem> Unseen(Pass pass, HashSet<Guid> seen)
     {
         var libraries = pass.Server.GetEnabledLibraryMappings().Select(m => Guid.TryParse(m.LocalLibraryId, out var id) ? id : Guid.Empty).Where(id => id != Guid.Empty).Distinct().ToList();
         var start = 0;
-        var more = pass.Gives;
+        var more = true;
         while (more)
         {
             var files = _catalog.Files(libraries, start, HistoryQuery.MaxItems);
@@ -361,12 +351,12 @@ public sealed class HistorySync : IDisposable
         // A file that changed there between the read and the write is merged once more with what it holds then.
         for (var attempt = 0; attempt < 2 && open.Count > 0; attempt++)
         {
-            foreach (var done in open.Where(m => HistoryMerge.Same(m.ResultThere, m.There)))
+            foreach (var done in open.Where(m => HistoryMerge.Same(m.Result, m.There)))
             {
                 WriteHere(pass, done);
             }
 
-            var proposals = open.Where(m => !HistoryMerge.Same(m.ResultThere, m.There)).ToDictionary(m => m.Entry.ItemId, StringComparer.OrdinalIgnoreCase);
+            var proposals = open.Where(m => !HistoryMerge.Same(m.Result, m.There)).ToDictionary(m => m.Entry.ItemId, StringComparer.OrdinalIgnoreCase);
             open.Clear();
             if (proposals.Count == 0)
             {
@@ -376,7 +366,7 @@ public sealed class HistorySync : IDisposable
             var request = new HistoryProposals
             {
                 UserId = pass.SourceUser,
-                Items = proposals.Values.Select(m => new HistoryProposal { ItemId = m.Entry.ItemId, Expected = m.There, Proposed = m.ResultThere, ChangedAt = TimeThere(pass, m) }).ToList()
+                Items = proposals.Values.Select(m => new HistoryProposal { ItemId = m.Entry.ItemId, Expected = m.There, Proposed = m.Result, ChangedAt = Shift(pass, _store.ChangedAt(pass.User.Id, m.Item.Id), 1) }).ToList()
             };
             if (await pass.Client.ApplyHistoryAsync(request, cancellationToken).ConfigureAwait(false) is not { } results)
             {
@@ -424,38 +414,8 @@ public sealed class HistorySync : IDisposable
         var here = _history.Read(pass.User, item);
         var agreed = _store.Find(pass.Key, item.Id, false);
         var (hereAt, thereAt) = (_store.ChangedAt(pass.User.Id, item.Id), Shift(pass, entry.ChangedAt, -1));
-        if (pass.Takes && pass.Gives)
-        {
-            var both = HistoryMerge.Merge(agreed?.State, agreed?.SyncedAt, here, hereAt, entry.State, thereAt);
-            return new Merged(entry, item, here, entry.State, both, both, both);
-        }
-
-        // One way, the two agree once the side that takes holds the plays of the side they come from.
-        if (pass.Takes)
-        {
-            var taken = HistoryMerge.Follow(agreed?.State, agreed?.SyncedAt, entry.State, thereAt, here, hereAt);
-            return new Merged(entry, item, here, entry.State, taken, entry.State, HistoryMerge.SamePlays(taken, entry.State) ? entry.State : null);
-        }
-
-        var given = HistoryMerge.Follow(agreed?.State, agreed?.SyncedAt, here, hereAt, entry.State, thereAt);
-        return new Merged(entry, item, here, entry.State, here, given, HistoryMerge.SamePlays(given, here) ? here : null);
+        return new Merged(entry, item, here, entry.State, HistoryMerge.Merge(agreed?.State, agreed?.SyncedAt, here, hereAt, entry.State, thereAt));
     }
-
-    /// <summary>Says when the state written there changed, in the connection's time. One way, a state that keeps its own newer plays keeps their time too.</summary>
-    private DateTime? TimeThere(Pass pass, Merged merged)
-    {
-        var at = Shift(pass, _store.ChangedAt(pass.User.Id, merged.Item.Id), 1);
-        return pass.Takes ? at : Later(at, merged.Entry.ChangedAt);
-    }
-
-    /// <summary>Says when the state written here changed, in this server's time, under the same rule as <see cref="TimeThere"/>.</summary>
-    private DateTime? TimeHere(Pass pass, Merged merged)
-    {
-        var at = Shift(pass, merged.Entry.ChangedAt, -1);
-        return pass.Gives ? at : Later(at, _store.ChangedAt(pass.User.Id, merged.Item.Id));
-    }
-
-    private static DateTime? Later(DateTime? a, DateTime? b) => a is null || b > a ? b : a;
 
     private void WriteHere(Pass pass, Merged merged)
     {
@@ -465,9 +425,9 @@ public sealed class HistorySync : IDisposable
             return;
         }
 
-        if (!HistoryMerge.Same(merged.ResultHere, merged.Here))
+        if (!HistoryMerge.Same(merged.Result, merged.Here))
         {
-            if (!_history.Write(pass.User, merged.Item, merged.ResultHere, TimeHere(pass, merged), pass.Server.Key))
+            if (!_history.Write(pass.User, merged.Item, merged.Result, Shift(pass, merged.Entry.ChangedAt, -1), pass.Server.Key))
             {
                 return;
             }
@@ -475,18 +435,15 @@ public sealed class HistorySync : IDisposable
             pass.WrittenHere++;
         }
 
-        if (merged.Agreed is { } agreed)
-        {
-            _store.Save(new HistoryRecord(pass.Key, Guid.Parse(merged.Entry.ItemId), merged.Item.Id, ItemTitles.LineOf(merged.Item), agreed, DateTime.UtcNow));
-        }
+        _store.Save(new HistoryRecord(pass.Key, Guid.Parse(merged.Entry.ItemId), merged.Item.Id, ItemTitles.LineOf(merged.Item), merged.Result, DateTime.UtcNow));
     }
 
     /// <summary>Moves a time between this server's clock and the connection's, 1 for theirs and -1 for ours.</summary>
     private DateTime? Shift(Pass pass, DateTime? time, int direction)
         => time is { } at ? UtcTime.AsUtc(at).AddSeconds(direction * _clocks.Offset(pass.Server.PeerId)) : null;
 
-    /// <summary>One file on both servers: what each holds, what each should hold, and what the two then agree on, or null when they stay apart.</summary>
-    private sealed record Merged(HistoryEntry Entry, BaseItem Item, HistoryState Here, HistoryState There, HistoryState ResultHere, HistoryState ResultThere, HistoryState? Agreed);
+    /// <summary>One file on both servers: what each holds, and what both should hold.</summary>
+    private sealed record Merged(HistoryEntry Entry, BaseItem Item, HistoryState Here, HistoryState There, HistoryState Result);
 
     private sealed class Pass(SourceServer server, HistoryKey key, User user, SourceServerClient client)
     {
@@ -500,11 +457,8 @@ public sealed class HistorySync : IDisposable
 
         public string SourceUser { get; } = key.SourceUserId.ToString("N");
 
-        // Whether changes there are written here.
-        public bool Takes { get; } = server.Pulls;
-
-        // Whether changes here are written there, which that server has a say in.
-        public bool Gives { get; set; }
+        // Whether the connection said its Direction is not Sync.
+        public bool Refused { get; set; }
 
         public int WrittenHere { get; set; }
 

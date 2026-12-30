@@ -19,6 +19,6 @@ public class HistoryPage
     /// <summary>Gets or sets a value indicating whether more changes follow this page.</summary>
     public bool More { get; set; }
 
-    /// <summary>Gets or sets a value indicating whether this server takes changes from the caller, which its Direction for the caller decides.</summary>
+    /// <summary>Gets or sets a value indicating whether history syncs with the caller, which takes Sync as this server's Direction for it.</summary>
     public bool TakesChanges { get; set; }
 }

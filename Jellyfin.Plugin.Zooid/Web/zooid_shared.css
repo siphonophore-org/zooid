@@ -522,3 +522,7 @@ div:not(.zooid-form-row) + .zooid-form-row {
     flex: 0 0 auto;
     white-space: nowrap;
 }
+
+/* Fields that cannot be used until another setting changes, which the script also makes inert */
+/* Example: <div class="stolon-stack zooid-inactive" inert></div> */
+.zooid-inactive { opacity: 0.45; }

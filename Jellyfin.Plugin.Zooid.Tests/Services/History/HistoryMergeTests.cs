@@ -97,36 +97,4 @@ public sealed class HistoryMergeTests
             HistoryMerge.Merge(c.agreed, c.agreed is null ? null : Noon, c.a, c.aAt, c.b, c.bAt),
             HistoryMerge.Merge(c.agreed, c.agreed is null ? null : Noon, c.b, c.bAt, c.a, c.aAt))));
     }
-
-    /// <summary>
-    /// One way, the taking server follows the newest change, keeps its own newer one, and takes a play count as it is.
-    /// True: the taking server ends on a state one of the two really held.
-    /// False: it would hold a mix that never settles.
-    /// </summary>
-    [Fact]
-    public void Follow_TakesTheNewestWhole()
-    {
-        var more = Watched with { PlayCount = 5 };
-
-        Assert.Equal(Watched, HistoryMerge.Follow(null, null, Watched, null, Blank, null));
-        Assert.Equal(Watched, HistoryMerge.Follow(null, null, Watched, Noon.AddHours(2), more, Noon.AddHours(1)));
-        Assert.Equal(more, HistoryMerge.Follow(null, null, Watched, Noon.AddHours(1), more, Noon.AddHours(2)));
-        Assert.Equal(Blank, HistoryMerge.Follow(Watched, Noon, Watched, null, Blank, Noon.AddHours(1)));
-        Assert.Equal(Halfway, HistoryMerge.Follow(Watched, Noon, Halfway, null, Watched, null));
-    }
-
-    /// <summary>
-    /// One way, a favorite marked on the taking server stays through a play that arrives.
-    /// True: each mark follows the side that changed it.
-    /// False: every play from there would clear favorites here.
-    /// </summary>
-    [Fact]
-    public void Follow_KeepsAFavoriteMarkedHere()
-    {
-        var agreed = Blank with { Favorite = false };
-
-        var result = HistoryMerge.Follow(agreed, Noon, Watched with { Favorite = false }, Noon.AddHours(1), Blank with { Favorite = true }, Noon.AddHours(1));
-
-        Assert.Equal(Watched with { Favorite = true }, result);
-    }
 }

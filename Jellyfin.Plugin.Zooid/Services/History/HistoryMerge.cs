@@ -33,23 +33,6 @@ public static class HistoryMerge
     }
 
     /// <summary>
-    /// Decides what one server should hold when changes only travel to it. It takes the other server's state under the rules of <see cref="Merge"/>, and keeps its own where that one wins.
-    /// </summary>
-    /// <param name="agreed">The state both held after the last sync, or null for the first one.</param>
-    /// <param name="agreedAt">When the two last agreed, or null for the first sync.</param>
-    /// <param name="from">The state changes come from.</param>
-    /// <param name="fromAt">When that state changed, or null when that was not seen.</param>
-    /// <param name="to">The state on the server that takes them.</param>
-    /// <param name="toAt">When that one changed, or null.</param>
-    /// <returns>The state the taking server should hold.</returns>
-    public static HistoryState Follow(HistoryState? agreed, DateTime? agreedAt, HistoryState from, DateTime? fromAt, HistoryState to, DateTime? toAt)
-    {
-        ArgumentNullException.ThrowIfNull(from);
-        ArgumentNullException.ThrowIfNull(to);
-        return Winner(agreed, agreedAt, from, fromAt, to, toAt) with { Favorite = Favorite(agreed?.Favorite, from.Favorite, to.Favorite) };
-    }
-
-    /// <summary>
     /// Compares two states and leaves favorites out, with dates to the second.
     /// </summary>
     /// <param name="a">One state.</param>

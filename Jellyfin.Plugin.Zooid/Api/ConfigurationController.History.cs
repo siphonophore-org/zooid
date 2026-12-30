@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.History;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.History;
@@ -91,14 +92,16 @@ public partial class ConfigurationController
             ServerName = s.DisplayName,
             SourceUserName = m.SourceUserName,
             UserName = users.GetUserById(Guid.Parse(m.LocalUserId))?.Username ?? string.Empty,
-            Problem = sync.ProblemOf(HistorySync.KeyOf(s, m))
+            Problem = s.Mode != ServerMode.Sync ? Text(TranslationKeys.HistoryNeedsSyncHere) : s.Syncs ? sync.ProblemOf(HistorySync.KeyOf(s, m)) : null
         })).ToList();
+        // A match on a connection that is not set to Sync waits by choice, so it says why and is not counted as failed.
+        var failed = _configManager.Configuration.Servers.Where(s => s.Syncs).Sum(s => s.HistoryMatches.Count(m => sync.ProblemOf(HistorySync.KeyOf(s, m)) is not null));
         return Ok(new HistoryStatusResponse
         {
             Synced = counts.Total,
             Watched = counts.Watched,
             InProgress = counts.InProgress,
-            Errored = matches.Count(m => m.Problem is not null),
+            Errored = failed,
             LastSyncTime = _configManager.Configuration.LastHistorySyncTime,
             Matches = matches,
             Days = store.Days(DateTime.UtcNow, 14).Select(count => new HistoryDay(count)).ToList()

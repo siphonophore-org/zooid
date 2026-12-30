@@ -898,11 +898,11 @@ Every user of this server counts. An item is answered only when it is a file in 
 
 ## History Routes
 
-A connection syncs the history of offered users through these routes. They are signed, and answer only an accepted connection that is on. A user is answered for only while history sync is on here and the user is offered to that connection. Every read and write is held to files in the libraries offered to it, and nothing is written while this server does not pull from that connection. The answers are signed. See [History](History.md).
+A connection syncs the history of offered users through these routes. They are signed, and answer only an accepted connection that is on. A user is answered for only while history sync is on here and the user is offered to that connection. Every read and write is held to files in the libraries offered to it, and nothing is read or written while this server's Direction for that connection is not Sync. The answers are signed. See [History](History.md).
 
 ### GET /zooid/peer/history/users
 
-Lists the users offered to the caller, by name. The connection editor calls it. The list is empty while history sync is off here.
+Lists the users offered to the caller, by name. The connection editor calls it. The list is empty while history sync is off here, or while this server's Direction for the caller is not Sync.
 
 ```json
 [ { "Id": "5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e", "Name": "Ana" } ]
@@ -938,7 +938,7 @@ Reads one page of an offered user's history. With `Paths` it answers those files
 }
 ```
 
-A page holds at most 500 files. `LastChange` is the number to send as `Since` next time. `More` says that further changes follow, and `NextStartIndex` is where the next page of a full read starts. `ChangedAt` is null when no change was seen. `Favorite` is null while this server does not sync favorites. `TakesChanges` says whether this server set the caller to Pull or Sync, and so takes what it sends to the apply route.
+A page holds at most 500 files. `LastChange` is the number to send as `Since` next time. `More` says that further changes follow, and `NextStartIndex` is where the next page of a full read starts. `ChangedAt` is null when no change was seen. `Favorite` is null while this server does not sync favorites. `TakesChanges` says whether this server set the caller to Sync. While it is false, `Items` is empty and `LastChange` is 0.
 
 | Status | Meaning |
 | :--- | :--- |
@@ -949,7 +949,7 @@ A page holds at most 500 files. `LastChange` is the number to send as `Since` ne
 
 ### POST /zooid/peer/history/apply
 
-Writes states for an offered user. Each is written only while the file still holds the `Expected` state, so a play that lands in between is never lost. `Current` is what the file holds when it holds another state, and is null otherwise. A file the caller may not reach, and every file while this server does not pull from the caller, answers `Applied` false with no `Current`.
+Writes states for an offered user. Each is written only while the file still holds the `Expected` state, so a play that lands in between is never lost. `Current` is what the file holds when it holds another state, and is null otherwise. A file the caller may not reach, and every file while this server's Direction for the caller is not Sync, answers `Applied` false with no `Current`.
 
 ```json
 {
@@ -978,7 +978,7 @@ Writes states for an offered user. Each is written only while the file still hol
 
 ### POST /zooid/peer/history/changed
 
-Tells this server that something changed for a user the caller offers. It takes no body and names nobody. This server then reads the changes of its matches on that connection, and does nothing when it does not pull from it.
+Tells this server that something changed for a user the caller offers. It takes no body and names nobody. This server then reads the changes of its matches on that connection, and does nothing while its Direction for it is not Sync.
 
 | Status | Meaning |
 | :--- | :--- |
@@ -1885,7 +1885,7 @@ Lists a page of synced files for the History tool, the newest first. `status` is
 
 #### GET /zooid/sync/history/status
 
-Counts the synced files and lists the matches. `Problem` says why a match failed, and is null when it did not. `Days` holds how many files synced on each of the last 14 days, oldest first.
+Counts the synced files and lists the matches. `Problem` says why a match failed or waits for Sync, and is null otherwise. `Errored` counts only the failed ones. `Days` holds how many files synced on each of the last 14 days, oldest first.
 
 ```json
 {

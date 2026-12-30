@@ -169,6 +169,11 @@ public class SourceServer
     [JsonIgnore]
     public bool Pushes => IsEnabled && IsConfigured && Mode is ServerMode.Push or ServerMode.Sync;
 
+    /// <summary>Gets a value indicating whether this server both scans the peer and sends hints to it, which history needs on both servers.</summary>
+    [XmlIgnore]
+    [JsonIgnore]
+    public bool Syncs => Pulls && Pushes;
+
     /// <summary>
     /// Gets a value indicating whether the peer may link to this server's files, which takes Allow linking and a Push or Sync direction.
     /// </summary>
