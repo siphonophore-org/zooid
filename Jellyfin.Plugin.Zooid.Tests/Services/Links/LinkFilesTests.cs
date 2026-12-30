@@ -292,7 +292,7 @@ public sealed class LinkFilesTests : IDisposable
     [InlineData("", false)]
     [InlineData("http://127.0.0.1:8096/Zooid/Videos/abc?k=s", true)]
     [InlineData("http://127.0.0.1:8096/zooid/videos/abc?k=s", true)]
-    [InlineData("http://127.0.0.1:8096/Zooid/Link/abc?k=s", true)]
+    [InlineData("http://127.0.0.1:8096/Zooid/Link/abc?k=s", false)]
     [InlineData("http://127.0.0.1:8096/Zooid/Audio/abc?k=s", true)]
     [InlineData("http://127.0.0.1:8096/Audio/abc/stream", false)]
     [InlineData("http://127.0.0.1:8096/Zooid/Linker/abc", false)]
@@ -317,7 +317,6 @@ public sealed class LinkFilesTests : IDisposable
     /// <param name="expected">Whether it is this plugin's link.</param>
     [Theory]
     [InlineData("Own.strm", "http://127.0.0.1:8096/Zooid/Videos/abc?k=s", true)]
-    [InlineData("Legacy.strm", "http://127.0.0.1:8096/Zooid/Link/abc?k=s", true)]
     [InlineData("Own.STRM", "http://127.0.0.1:8096/Zooid/Videos/abc?k=s", true)]
     [InlineData("Users.strm", "http://example.invalid/stream", false)]
     [InlineData("Empty.strm", "", false)]

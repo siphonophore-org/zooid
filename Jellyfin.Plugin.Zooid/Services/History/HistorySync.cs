@@ -376,7 +376,7 @@ public sealed class HistorySync : IDisposable
             var request = new HistoryProposals
             {
                 UserId = pass.SourceUser,
-                Items = proposals.Values.Select(m => new HistoryProposal { ItemId = m.Entry.ItemId, Expected = m.There, Proposed = m.ResultThere, ChangedAt = ChangedThere(pass, m) }).ToList()
+                Items = proposals.Values.Select(m => new HistoryProposal { ItemId = m.Entry.ItemId, Expected = m.There, Proposed = m.ResultThere, ChangedAt = TimeThere(pass, m) }).ToList()
             };
             if (await pass.Client.ApplyHistoryAsync(request, cancellationToken).ConfigureAwait(false) is not { } results)
             {
@@ -442,13 +442,14 @@ public sealed class HistorySync : IDisposable
     }
 
     /// <summary>Says when the state written there changed, in the connection's time. One way, a state that keeps its own newer plays keeps their time too.</summary>
-    private DateTime? ChangedThere(Pass pass, Merged merged)
+    private DateTime? TimeThere(Pass pass, Merged merged)
     {
         var at = Shift(pass, _store.ChangedAt(pass.User.Id, merged.Item.Id), 1);
         return pass.Takes ? at : Later(at, merged.Entry.ChangedAt);
     }
 
-    private DateTime? ChangedHere(Pass pass, Merged merged)
+    /// <summary>Says when the state written here changed, in this server's time, under the same rule as <see cref="TimeThere"/>.</summary>
+    private DateTime? TimeHere(Pass pass, Merged merged)
     {
         var at = Shift(pass, merged.Entry.ChangedAt, -1);
         return pass.Gives ? at : Later(at, _store.ChangedAt(pass.User.Id, merged.Item.Id));
@@ -466,7 +467,7 @@ public sealed class HistorySync : IDisposable
 
         if (!HistoryMerge.Same(merged.ResultHere, merged.Here))
         {
-            if (!_history.Write(pass.User, merged.Item, merged.ResultHere, ChangedHere(pass, merged), pass.Server.Key))
+            if (!_history.Write(pass.User, merged.Item, merged.ResultHere, TimeHere(pass, merged), pass.Server.Key))
             {
                 return;
             }

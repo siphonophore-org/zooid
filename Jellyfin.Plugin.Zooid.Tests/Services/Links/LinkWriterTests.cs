@@ -150,7 +150,6 @@ public sealed class LinkWriterTests : IDisposable
     [InlineData("")]
     [InlineData("# nothing here\n")]
     [InlineData("http://127.0.0.1:8096/Zooid/Videos/old?k=stale\n")]
-    [InlineData("http://127.0.0.1:8096/Zooid/Link/aaaa?k=stale\n")]
     public void Write_EmptyOrOwnStaleStrm_IsReplaced(string existing)
     {
         var row = LinkTestTable.Row("aaaa", _store.Media("Film.strm"));

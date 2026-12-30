@@ -2871,22 +2871,22 @@ def scenario_link_hls(creds, apis):
 
 
 def scenario_link_old_address(creds, apis):
-    """A link holding the /Zooid/Link address is given the /Zooid/Videos one by a content scan, in the file and in Jellyfin, and plays."""
+    """A link holding an address this server no longer answers at is given the current one by a content scan, in the file and in Jellyfin, and plays."""
     film = LinkedFilm(creds, apis).setup()
     try:
         with open(film.link, encoding="utf-8") as f:
             good = f.read()
-        old = good.replace("/Zooid/Videos/", "/Zooid/Link/")
-        expect(old != good, "the link is written with the /Zooid/Videos address")
+        expect("/Zooid/Videos/" in good, "the link is written with the /Zooid/Videos address")
+        old = good.split("?k=")[0] + "?k=stale\n"
         with open(film.link, "w", encoding="utf-8") as f:
             f.write(old)
         film.local.post(f"/Items/{film.item['Id']}/Refresh?metadataRefreshMode=FullRefresh", None, expect=204)
         wait_scans_idle(film.local)
         got = in_local(old.strip())
-        expect(got == "404", f"nothing answers at the /Zooid/Link address ({got})")
+        expect(got == "403", f"the old address is refused ({got})")
         run_task(film.local, "ZooidUpdateTables")
         with open(film.link, encoding="utf-8") as f:
-            expect(f.read() == good, "the content scan alone writes the /Zooid/Videos address")
+            expect(f.read() == good, "the content scan alone writes the current address")
         film.play_info()
         base = f"/Videos/{film.item['Id']}/stream"
         status, body = film.local.call("GET", f"{base}?static=true&mediaSourceId={film.source['Id']}", raw=True)

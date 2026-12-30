@@ -28,8 +28,8 @@ public sealed class LinkFiles
     /// <summary>The route the URL in every song link points at, whose Audio segment matters as the one in <see cref="VideoRoute"/> does.</summary>
     public const string AudioRoute = "Zooid/Audio";
 
-    /// <summary>The routes a .strm this plugin wrote may name. No controller answers the last one, which a link holds until a content scan updates it.</summary>
-    private static readonly string[] Routes = { VideoRoute, AudioRoute, "Zooid/Link" };
+    /// <summary>The routes a .strm this plugin wrote may name.</summary>
+    private static readonly string[] Routes = { VideoRoute, AudioRoute };
 
     private const string KeyFile = "zooid-link.key";
 

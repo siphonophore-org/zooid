@@ -52,12 +52,15 @@ public sealed class SyncDatabaseTests : IDisposable
     }
 
     /// <summary>
-    /// A database too old to bring forward is kept as an .older-* backup, and a fresh one starts at the current schema.
+    /// A database from any older schema is kept as an .older-* backup, and a fresh one starts at the current schema.
     /// True: the plugin starts with a working database and the old file stays on disk.
     /// False: the old layout would be used and every query on a missing table would fail.
     /// </summary>
-    [Fact]
-    public void Constructor_OlderSchema_SetsItAsideAndStartsFresh()
+    /// <param name="version">The older schema.</param>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(SyncSchema.CurrentSchemaVersion - 1)]
+    public void Constructor_OlderSchema_SetsItAsideAndStartsFresh(int version)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_folder.DatabaseFile)!);
         using (var old = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={_folder.DatabaseFile};Pooling=False"))
@@ -66,7 +69,7 @@ public sealed class SyncDatabaseTests : IDisposable
             using var cmd = old.CreateCommand();
             cmd.CommandText = "CREATE TABLE SyncItems (Id INTEGER PRIMARY KEY, ServerKey TEXT); INSERT INTO SyncItems (ServerKey) VALUES ('old');";
             cmd.ExecuteNonQuery();
-            Siphonophore.Stolon.DatabaseSchema.Stamp(old, 1, 1);
+            Siphonophore.Stolon.DatabaseSchema.Stamp(old, version, version);
         }
 
         using (new SyncDatabase(NullLogger<SyncDatabase>.Instance, _folder.DataPath))
@@ -80,38 +83,6 @@ public sealed class SyncDatabaseTests : IDisposable
         using var count = conn.CreateCommand();
         count.CommandText = "SELECT COUNT(*) FROM SyncItems";
         Assert.Equal(0L, (long)count.ExecuteScalar()!);
-    }
-
-    /// <summary>
-    /// A database at schema 2 gains the history tables and keeps every row it holds.
-    /// True: an update keeps deletions, ignored rows, and everything else the server tracked.
-    /// False: the update would start over with an empty database.
-    /// </summary>
-    [Fact]
-    public void Constructor_SchemaTwo_KeepsItsRowsAndGainsHistory()
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(_folder.DatabaseFile)!);
-        using (var old = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={_folder.DatabaseFile};Pooling=False"))
-        {
-            old.Open();
-            SyncSchema.Create(old);
-            using var cmd = old.CreateCommand();
-            cmd.CommandText = "DROP TABLE HistoryChanges; DROP TABLE HistoryItems; DROP TABLE HistoryProgress; INSERT INTO HandDeletions (LocalRoot, TitleFolder) VALUES ('/films', 'One');";
-            cmd.ExecuteNonQuery();
-            Siphonophore.Stolon.DatabaseSchema.Stamp(old, 2, 2);
-        }
-
-        using (new SyncDatabase(NullLogger<SyncDatabase>.Instance, _folder.DataPath))
-        {
-        }
-
-        Assert.Empty(Directory.GetFiles(_folder.DatabaseFolder, "sync.db.older-*"));
-        using var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={_folder.DatabaseFile};Mode=ReadOnly;Pooling=False");
-        conn.Open();
-        Assert.Equal(SyncSchema.CurrentSchemaVersion, Siphonophore.Stolon.DatabaseSchema.GetVersion(conn));
-        using var count = conn.CreateCommand();
-        count.CommandText = "SELECT (SELECT COUNT(*) FROM HandDeletions) + (SELECT COUNT(*) FROM HistoryItems)";
-        Assert.Equal(1L, (long)count.ExecuteScalar()!);
     }
 
     /// <summary>

@@ -16,7 +16,7 @@ namespace Jellyfin.Plugin.Zooid.Tests.Services.Links;
 /// </summary>
 public sealed class LinkAddressUpdaterTests : IDisposable
 {
-    private const string Old = "http://127.0.0.1:8096/Zooid/Link/a?k=s";
+    private const string Old = "http://127.0.0.1:8097/Zooid/Videos/a?k=s";
     private readonly LinkTestTable _store = new();
     private readonly LinkFakeRegistry _registry = new();
     private readonly LinkFiles _files;
@@ -39,7 +39,7 @@ public sealed class LinkAddressUpdaterTests : IDisposable
     public void Dispose() => _store.Dispose();
 
     /// <summary>
-    /// A link with the old address gets the route of its kind, in the .strm and in the item Jellyfin keeps.
+    /// A link holding another port or secret gets the current address of its kind, in the .strm and in the item Jellyfin keeps.
     /// True: the link plays right after the scan, transcodes included.
     /// False: Jellyfin would go on asking for an address nothing answers.
     /// </summary>

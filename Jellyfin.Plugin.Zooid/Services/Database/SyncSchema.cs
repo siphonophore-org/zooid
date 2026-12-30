@@ -39,24 +39,6 @@ public static class SyncSchema
     }
 
     /// <summary>
-    /// Brings an older database to this schema by adding the tables it lacks, which keeps every row it holds.
-    /// </summary>
-    /// <param name="connection">The open database.</param>
-    /// <param name="stored">The version it is at.</param>
-    /// <returns><c>false</c> for a version too old to bring forward.</returns>
-    public static bool Migrate(SqliteConnection connection, int stored)
-    {
-        ArgumentNullException.ThrowIfNull(connection);
-        if (stored < 2)
-        {
-            return false;
-        }
-
-        CreateHistoryTables(connection);
-        return true;
-    }
-
-    /// <summary>
     /// Creates the Content sync table, one row for each file to download, replace, or delete, where a change shows as a new size.
     /// PendingType names the operation apart from Status, StorageMode says copy or link, and OriginServerId names a copy's origin.
     /// </summary>

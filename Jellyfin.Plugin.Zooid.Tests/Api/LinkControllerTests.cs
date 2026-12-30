@@ -212,9 +212,9 @@ public sealed class LinkControllerTests : IDisposable
     }
 
     /// <summary>
-    /// Each route streams links of its own kind only, and the deprecated route streams videos as the video route does.
-    /// True: a song is always read at Zooid/Audio, a video at Zooid/Videos, and a .strm holding Zooid/Link still plays.
-    /// False: a song's secret would open the video route, or videos holding the deprecated address would stop playing.
+    /// Each route streams links of its own kind only.
+    /// True: a song is always read at Zooid/Audio, and a video at Zooid/Videos.
+    /// False: a song's secret would open the video route, or a video's the audio route.
     /// </summary>
     /// <param name="route">The route read.</param>
     /// <param name="song">Whether the link stands in for a song.</param>

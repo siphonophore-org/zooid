@@ -339,7 +339,7 @@ public class SyncDatabase : IDisposable
                     return;
 
                 case SchemaAction.MigrationFailed:
-                    // A schema too old to bring forward becomes a backup.
+                    // No older schema is read, so an older database becomes a backup.
                     _logger.LogError("Sync database is older than this plugin's schema v{Version}. It is kept as an .older-* backup and a fresh database is started", SyncSchema.CurrentSchemaVersion);
                     RecreateDatabase("older");
                     return;
@@ -372,8 +372,8 @@ public class SyncDatabase : IDisposable
     }
 
     /// <summary>
-    /// Creates the schema in an empty database, or checks the version of one already there. An older
-    /// database gains the tables it lacks, and one too old for that is refused.
+    /// Creates the schema in an empty database, or checks the version of one already there. No older
+    /// schema is brought forward, so an older database is refused.
     /// </summary>
     private static SchemaAction OpenSchema(SqliteConnection connection)
         => DatabaseSchema.Open(
@@ -381,7 +381,7 @@ public class SyncDatabase : IDisposable
             SyncSchema.CurrentSchemaVersion,
             SyncSchema.MinReaderVersion,
             c => SyncSchema.Create((SqliteConnection)c),
-            (c, stored) => SyncSchema.Migrate((SqliteConnection)c, stored),
+            (_, _) => false,
             transactional: true);
 
     /// <summary>
