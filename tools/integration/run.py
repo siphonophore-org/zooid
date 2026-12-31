@@ -4254,7 +4254,7 @@ def scenario_history_needs_sync(creds, apis, here, there):
         expect(not user_data(local, bob, one_l)["Played"], "nothing watched there reaches this server, live or by the task")
         expect(not user_data(a, alice, two_a)["Played"], "nothing watched here reaches that server, live or by the task")
         status = local.get("/Zooid/Sync/History/Status")
-        expect("Sync" in (status["Matches"][0]["Problem"] or "") and status["Errored"] == (1 if here == "Sync" else 0), f"the History page says why ({status['Matches'][0]['Problem']})")
+        expect("Sync" in (status["Matches"][0].get("Problem") or "") and status["Errored"] == (1 if here == "Sync" else 0), f"the History page says why ({status['Matches'][0].get('Problem')})")
 
         set_entry(a, "local", Mode="Sync")
         set_entry(local, "source-a", Mode="Sync")
@@ -4262,7 +4262,7 @@ def scenario_history_needs_sync(creds, apis, here, there):
             run_task(local, "ZooidHistory")
         wait_until(lambda: user_data(local, bob, one_l)["Played"] and user_data(a, alice, two_a)["Played"], 60,
                    "once both sides are Sync, what came before is carried both ways")
-        expect(local.get("/Zooid/Sync/History/Status")["Matches"][0]["Problem"] is None, "and the History page shows no problem")
+        expect(local.get("/Zooid/Sync/History/Status")["Matches"][0].get("Problem") is None, "and the History page shows no problem")
     finally:
         for api, user_id in made:
             api.call("DELETE", f"/Users/{user_id}")
