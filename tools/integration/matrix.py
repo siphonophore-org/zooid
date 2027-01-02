@@ -780,7 +780,7 @@ def holders_round(creds, apis):
     played = plays(other)
     time.sleep(2)
     logs = subprocess.run(["docker", "logs", "--since", since + "Z", "zooid-mx-n2"], capture_output=True, text=True)
-    moved = [line for line in (logs.stdout + logs.stderr).splitlines() if other in line and "which has more room" in line]
+    moved = [line for line in (logs.stdout + logs.stderr).splitlines() if other in line and "with more time for it than" in line]
     # With one link streaming and a limit of one in all, the next play is refused, and plays again
     # once the limit is lifted.
     set_flag(apis, ["n2"], LinkMaxStreamsTotal=1)
