@@ -143,6 +143,15 @@ public sealed class ItemHintHandler
             return HintApplyResult.Dropped(HintCode.SourceGone, ReasonText.Of(TranslationKeys.HintItemGoneFrom, origin.DisplayName));
         }
 
+        try
+        {
+            await client.UseOriginalPathsAsync(new[] { dto }, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            return HintApplyResult.RetryLater(ReasonText.Of(TranslationKeys.HintItemUnread, origin.DisplayName, ReasonText.Of(ex)));
+        }
+
         mapping = HintMapping.FindBySourcePath(origin, dto.Path);
         if (mapping is null)
         {

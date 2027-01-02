@@ -98,6 +98,7 @@ public class DownloadService
     /// <param name="includeCompanionFiles">Whether to download the item's external subtitles too.</param>
     /// <param name="config">Supplies the retry count, speed, free space, and Recycling bin settings.</param>
     /// <param name="progress">Receives the fraction of the main file downloaded, from 0 to 1, or null.</param>
+    /// <param name="conversionId">The converted file to download in place of the original, or null for the original. Its size is the row's <see cref="SyncItem.ConvertedSize"/>.</param>
     /// <param name="cancellationToken">Cancels the download and removes its temp file.</param>
     /// <returns>Whether the download succeeded, with the reason when it did not and the companions written when it did.</returns>
     public async Task<DownloadResult> DownloadItemAsync(
@@ -108,6 +109,7 @@ public class DownloadService
         bool includeCompanionFiles,
         PluginConfiguration config,
         IProgress<double>? progress = null,
+        string? conversionId = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(client);
@@ -134,7 +136,7 @@ public class DownloadService
                 async ct =>
                 {
                     var kept = validator is null ? 0 : ExistingLength(tempFilePath);
-                    var download = await client.DownloadFileFromAsync(itemId, kept, validator, ct).ConfigureAwait(false);
+                    var download = await client.DownloadFileFromAsync(itemId, kept, validator, conversionId, ct).ConfigureAwait(false);
                     validator = download.Validator;
                     using (download.Stream)
                     {
@@ -152,7 +154,7 @@ public class DownloadService
                         var most = MostBytesToAccept(download.TotalLength, download.Offset, item, tempFilePath, config);
                         using (var fileStream = OpenForDownload(tempFilePath, mode))
                         {
-                            var expectedBytes = download.TotalLength ?? (item.SourceSize > 0 ? item.SourceSize : (long?)null);
+                            var expectedBytes = download.TotalLength ?? (item.SizeHere > 0 ? item.SizeHere : (long?)null);
                             Stream destination = progress != null && expectedBytes > 0
                                 ? new ProgressReportingStream(fileStream, expectedBytes.Value, progress, download.Offset)
                                 : fileStream;
@@ -175,21 +177,21 @@ public class DownloadService
                     }
 
                     // With no stated length, a size mismatch must never replace a file already here.
-                    if (!download.TotalLength.HasValue && item.SourceSize > 0 && downloadedInfo.Length != item.SourceSize
+                    if (!download.TotalLength.HasValue && item.SizeHere > 0 && downloadedInfo.Length != item.SizeHere
                         && !string.IsNullOrEmpty(item.LocalPath) && File.Exists(item.LocalPath))
                     {
                         validator = null;
                         CleanupTempFile(tempFilePath);
-                        throw new ReasonIOException(TranslationKeys.RowDownloadWrongSize, null, downloadedInfo.Length, item.SourceSize);
+                        throw new ReasonIOException(TranslationKeys.RowDownloadWrongSize, null, downloadedInfo.Length, item.SizeHere);
                     }
 
-                    if (item.SourceSize > 0 && downloadedInfo.Length != item.SourceSize)
+                    if (item.SizeHere > 0 && downloadedInfo.Length != item.SizeHere)
                     {
                         _logger.LogDebug(
                             "Downloaded {FileName}: actual {Actual} bytes differs from recorded SourceSize {Expected} bytes (likely stale source metadata)",
                             FormatUtilities.SanitizeForLog(fileName),
                             downloadedInfo.Length,
-                            item.SourceSize);
+                            item.SizeHere);
                     }
                 },
                 networkRetries,
@@ -198,7 +200,7 @@ public class DownloadService
                 cancellationToken).ConfigureAwait(false);
 
             // The copy is checked against the source's piece list before it replaces anything.
-            var pieces = await CheckPiecesAsync(client, itemId, tempFilePath, cancellationToken).ConfigureAwait(false);
+            var pieces = await CheckPiecesAsync(client, itemId, tempFilePath, conversionId, cancellationToken).ConfigureAwait(false);
             if (pieces.Mismatch)
             {
                 CleanupTempFile(tempFilePath);
@@ -475,7 +477,7 @@ public class DownloadService
             return (false, pathValidation.ErrorMessage);
         }
 
-        if (!DiskSpaceService.HasSufficientSpaceForFile(item.LocalPath, item.SourceSize, config.MinimumFreeDiskSpaceGb))
+        if (!DiskSpaceService.HasSufficientSpaceForFile(item.LocalPath, item.SizeHere, config.MinimumFreeDiskSpaceGb))
         {
             return (false, ReasonText.Of(TranslationKeys.RowNoSpace));
         }
@@ -490,13 +492,15 @@ public class DownloadService
 
     /// <summary>
     /// Hashes a downloaded file and compares it with the source's piece list. A source still making its list is trusted for this copy.
+    /// A converted file always has its list, so one without it is refused.
     /// </summary>
     /// <param name="client">The source's client.</param>
     /// <param name="itemId">The item on the source.</param>
     /// <param name="path">The downloaded file.</param>
+    /// <param name="conversionId">The converted file it is, or null for the original.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
     /// <returns>The file's own piece list, and whether it differs from the source's.</returns>
-    public static async Task<(PieceList Local, bool Mismatch)> CheckPiecesAsync(SourceServerClient client, Guid itemId, string path, CancellationToken cancellationToken)
+    public static async Task<(PieceList Local, bool Mismatch)> CheckPiecesAsync(SourceServerClient client, Guid itemId, string path, string? conversionId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(client);
         PieceList local;
@@ -506,8 +510,10 @@ public class DownloadService
             local = await PieceList.HashAsync(stream, cancellationToken).ConfigureAwait(false);
         }
 
-        var source = (await client.GetPieceListAsync(itemId, local.Size, cancellationToken).ConfigureAwait(false))?.List;
-        return (local, source is not null && !string.Equals(source.FileId, local.FileId, StringComparison.Ordinal));
+        var source = (conversionId is null
+            ? await client.GetPieceListAsync(itemId, local.Size, cancellationToken).ConfigureAwait(false)
+            : await client.GetConvertedPieceListAsync(itemId, conversionId, local.Size, cancellationToken).ConfigureAwait(false))?.List;
+        return (local, source is null ? conversionId is not null : !string.Equals(source.FileId, local.FileId, StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -595,15 +601,15 @@ public class DownloadService
         if (totalLength.HasValue)
         {
             most = Math.Max(0, totalLength.Value - offset);
-            if (totalLength.Value > item.SourceSize
+            if (totalLength.Value > item.SizeHere
                 && !DiskSpaceService.HasSufficientSpaceForFile(item.LocalPath, totalLength.Value, config.MinimumFreeDiskSpaceGb))
             {
-                throw new ReasonException(TranslationKeys.RowSourceSendsMore, FormatUtilities.FormatBytes(totalLength.Value), FormatUtilities.FormatBytes(item.SourceSize));
+                throw new ReasonException(TranslationKeys.RowSourceSendsMore, FormatUtilities.FormatBytes(totalLength.Value), FormatUtilities.FormatBytes(item.SizeHere));
             }
         }
-        else if (item.SourceSize > 0)
+        else if (item.SizeHere > 0)
         {
-            most = Math.Max(0, item.SourceSize - offset) + (item.SourceSize / 10) + UnstatedLengthSlackBytes;
+            most = Math.Max(0, item.SizeHere - offset) + (item.SizeHere / 10) + UnstatedLengthSlackBytes;
         }
         else
         {
@@ -731,6 +737,18 @@ public class DownloadService
         {
             _logger.LogDebug(ex, "Could not stamp the replacement backup {Path}", FormatUtilities.SanitizeForLog(backupPath));
         }
+    }
+
+    /// <summary>
+    /// Removes a row's earlier file once the new one is in place under another extension, to the Recycling bin or for good.
+    /// </summary>
+    /// <param name="path">The earlier file.</param>
+    /// <param name="config">Supplies the Recycling bin settings.</param>
+    public void RemoveReplaced(string path, PluginConfiguration config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        Queue.WrittenFiles.MarkRemoved(path);
+        ArchiveOrDeleteSidecar(path, path, config);
     }
 
     /// <summary>

@@ -58,6 +58,8 @@ public sealed class LocalChangeObserver : StolonWorker
     /// <summary>The most unmatched changes kept to check again, so mappings that miss a whole library do not hold every change made there.</summary>
     private const int MaxUnmatched = 1000;
 
+    private readonly Links.ILinkRegistry? _links;
+
     private readonly ConcurrentDictionary<string, UnmatchedChange> _unmatched = new(StringComparer.Ordinal);
 
     /// <summary>
@@ -75,6 +77,7 @@ public sealed class LocalChangeObserver : StolonWorker
     /// <param name="identity">Gives this server's ID.</param>
     /// <param name="logger">Writes a change that could not be recorded or raised.</param>
     /// <param name="removed">Writes down each media file that leaves the library, or null.</param>
+    /// <param name="links">Names the original a converted copy stands in for, or null.</param>
     public LocalChangeObserver(
         ILibraryManager libraryManager,
         IHttpContextAccessor httpContext,
@@ -87,7 +90,8 @@ public sealed class LocalChangeObserver : StolonWorker
         InboundHintWorker inboundWorker,
         IdentityStore identity,
         ILogger<LocalChangeObserver> logger,
-        RemovedItemsStore? removed = null)
+        RemovedItemsStore? removed = null,
+        Links.ILinkRegistry? links = null)
         : base(logger)
     {
         ArgumentNullException.ThrowIfNull(libraryManager);
@@ -101,6 +105,7 @@ public sealed class LocalChangeObserver : StolonWorker
         ArgumentNullException.ThrowIfNull(inboundWorker);
         ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(logger);
+        _links = links;
 
         _removed = removed;
         _suppression = suppression;
@@ -424,8 +429,9 @@ public sealed class LocalChangeObserver : StolonWorker
             }
             else if (!string.IsNullOrEmpty(e.Item.Path))
             {
-                var parked = HintTriage.PathParkKey(e.Item.Path);
-                Queue(() => _inboundWorker.WakeParked(parked));
+                // A hint waits for the original's name, which a converted copy answers to.
+                var path = _links?.CopiedPathFor(e.Item.Path) ?? e.Item.Path;
+                Queue(() => _inboundWorker.WakeParked(HintTriage.PathParkKey(path)));
             }
 
             if (e.Item is Folder || e.Item is Person || string.IsNullOrEmpty(e.Item.Path) || e.Item.IsVirtualItem)

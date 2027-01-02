@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text.Json.Serialization;
 using System.Xml.Serialization;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
+using Jellyfin.Plugin.Zooid.Models.Conversion;
 using Siphonophore.Stolon;
 using Jellyfin.Plugin.Zooid.Models.ContentSync.Configuration;
 using MediaBrowser.Model.Plugins;
@@ -171,6 +172,42 @@ public class PluginConfiguration : BasePluginConfiguration
 
     /// <summary>Gets or sets how many files download at once, clamped 1 to 10.</summary>
     public int MaxConcurrentDownloads { get; set; } = 2;
+
+    /// <summary>Gets or sets a value indicating whether this server converts files for the servers that copy from it.</summary>
+    public bool ConvertDownloads { get; set; }
+
+    /// <summary>Gets or sets the most gigabytes of converted files kept until they are downloaded, clamped 1 to 100,000.</summary>
+    public int ConvertedStorageGb { get; set; } = 100;
+
+    /// <summary>Gets or sets the format videos are asked for in. A source that converts nothing sends its own files.</summary>
+    public ConversionProfile ConversionProfile { get; set; } = ConversionProfile.Original;
+
+    /// <summary>Gets or sets the video codec of a custom profile.</summary>
+    public ConversionVideoCodec ConversionVideoCodec { get; set; } = ConversionVideoCodec.Hevc;
+
+    /// <summary>Gets or sets the container of a custom profile.</summary>
+    public ConversionContainer ConversionContainer { get; set; } = ConversionContainer.Mp4;
+
+    /// <summary>Gets or sets what a custom profile does with HDR.</summary>
+    public ConversionHdr ConversionHdr { get; set; } = ConversionHdr.KeepSimple;
+
+    /// <summary>Gets or sets the audio codec of a custom profile.</summary>
+    public ConversionAudioCodec ConversionAudioCodec { get; set; } = ConversionAudioCodec.Aac;
+
+    /// <summary>Gets or sets the most audio channels of a custom profile, clamped 0 to 8. 0 keeps them all.</summary>
+    public int ConversionMaxChannels { get; set; }
+
+    /// <summary>Gets or sets the most Mbps a converted video may use, clamped 0 to 1,000. 0 is no limit.</summary>
+    public int ConversionMaxBitrateMbps { get; set; }
+
+    /// <summary>Gets or sets the most lines a converted video may have, clamped 0 to 4,320. 0 is no limit.</summary>
+    public int ConversionMaxHeight { get; set; }
+
+    /// <summary>Gets or sets the format music is asked for in.</summary>
+    public ConversionMusicFormat ConversionMusicFormat { get; set; } = ConversionMusicFormat.Original;
+
+    /// <summary>Gets or sets the kbps of converted music, clamped 64 to 512.</summary>
+    public int ConversionMusicBitrateKbps { get; set; } = 256;
 
     /// <summary>
     /// Gets or sets the most all downloads to this server together may use, in Mbps. 0 is no limit.
@@ -513,6 +550,11 @@ public class PluginConfiguration : BasePluginConfiguration
 
         MaxConcurrentDownloads = Math.Clamp(MaxConcurrentDownloads, 1, 10);
         MaxDownloadSpeed = Math.Max(0, MaxDownloadSpeed);
+        ConvertedStorageGb = Math.Clamp(ConvertedStorageGb, 1, 100_000);
+        ConversionMaxChannels = Math.Clamp(ConversionMaxChannels, 0, 8);
+        ConversionMaxBitrateMbps = Math.Clamp(ConversionMaxBitrateMbps, 0, 1000);
+        ConversionMaxHeight = ConversionMaxHeight <= 0 ? 0 : Math.Clamp(ConversionMaxHeight, 240, 4320);
+        ConversionMusicBitrateKbps = Math.Clamp(ConversionMusicBitrateKbps, 64, 512);
 
         LinkCacheSizeGb = Math.Clamp(LinkCacheSizeGb, 0, 1_000_000);
 

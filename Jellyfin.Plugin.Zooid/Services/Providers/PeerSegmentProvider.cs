@@ -112,7 +112,7 @@ public sealed class PeerSegmentProvider : IMediaSegmentProvider, IHasOrder
         }
 
         // Segments fit one file, so another file at the same path takes none.
-        if (!SameFile(item, held))
+        if (!SameFile(item, held, OriginalSizeOf(item)))
         {
             _logger.LogDebug("The source's file for {Path} differs in size or runtime, so its media segments are not used", item.Path);
             return Array.Empty<MediaSegmentDto>();
@@ -235,18 +235,25 @@ public sealed class PeerSegmentProvider : IMediaSegmentProvider, IHasOrder
     /// <inheritdoc />
     public Task CleanupExtractedData(Guid itemId, CancellationToken cancellationToken) => Task.CompletedTask;
 
+    /// <summary>Gets the size of the original a converted copy was made from, which keeps its running time and so its segments.</summary>
+    private long OriginalSizeOf(BaseItem item)
+        => !string.IsNullOrEmpty(item.Path) && _services.GetService(typeof(ContentSync.Tables.ContentSyncTableManager)) is ContentSync.Tables.ContentSyncTableManager table
+            ? table.GetByLocalPath(item.Path)?.ConvertedFrom ?? 0
+            : 0;
+
     /// <summary>
     /// Says whether the local item's file is the one the source's segments fit. Sizes must match when both are known and the local item is not a link,
     /// and runtimes must be within <see cref="RunTimeTolerance"/> when both are known.
     /// </summary>
     /// <param name="item">The local item.</param>
     /// <param name="held">The segments and the source file they fit.</param>
+    /// <param name="originalSize">The size of the original a converted copy was made from, or 0 for any other file.</param>
     /// <returns><c>true</c> when nothing known says the files differ.</returns>
-    public static bool SameFile(BaseItem item, SourceMediaSegments held)
+    public static bool SameFile(BaseItem item, SourceMediaSegments held, long originalSize = 0)
     {
         ArgumentNullException.ThrowIfNull(item);
         ArgumentNullException.ThrowIfNull(held);
-        if (!item.IsShortcut && item.Size is > 0 && held.Size is > 0 && item.Size != held.Size)
+        if (!item.IsShortcut && (originalSize <= 0 || held.Size != originalSize) && item.Size is > 0 && held.Size is > 0 && item.Size != held.Size)
         {
             return false;
         }

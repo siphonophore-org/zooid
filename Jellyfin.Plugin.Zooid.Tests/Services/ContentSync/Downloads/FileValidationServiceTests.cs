@@ -302,4 +302,22 @@ public sealed class FileValidationServiceTests : IDisposable
         Assert.False(missing);
         Assert.Throws<ArgumentNullException>(() => FileValidationService.ShouldSkipDownload(null!, 0, out _));
     }
+
+    /// <summary>
+    /// The one rule that says whether the file here is the row's meets plain copies, converted ones, and ones passed on.
+    /// True: a converted copy counts only at its own size and only while its original is the one it was made from.
+    /// False: a size that differs because of a conversion would read as a change, or a changed original would be missed.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 0, 100, 100, true)]
+    [InlineData(0, 0, 10, 100, false)]
+    [InlineData(10, 100, 10, 100, true)]
+    [InlineData(10, 100, 9, 100, false)]
+    [InlineData(10, 100, 10, 101, false)]
+    [InlineData(10, 100, 100, 100, true)]
+    [InlineData(10, 0, 10, 10, true)]
+    [InlineData(10, 0, 10, 100, false)]
+    [InlineData(10, 0, 10, 0, false)]
+    public void IsRowsFile_ComparesLikeWithLike(long converted, long from, long here, long source, bool expected)
+        => Assert.Equal(expected, FileValidationService.IsRowsFile(new SyncItem { ConvertedSize = converted, ConvertedFrom = from }, here, source, 0));
 }

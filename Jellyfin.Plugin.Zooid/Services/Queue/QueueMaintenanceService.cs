@@ -237,7 +237,7 @@ public sealed class QueueMaintenanceService : StolonWorker
             {
                 if (string.IsNullOrEmpty(row.LocalPath)
                     || !File.Exists(row.LocalPath)
-                    || (row.SourceSize > 0 && new FileInfo(row.LocalPath).Length != row.SourceSize)
+                    || (row.SourceSize > 0 && !FileValidationService.IsRowsFile(row, new FileInfo(row.LocalPath).Length, row.SourceSize, 0))
                     || Path.GetDirectoryName(row.LocalPath) is not { Length: > 0 } folder)
                 {
                     continue;

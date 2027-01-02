@@ -395,6 +395,7 @@ public class RefreshMetadataSyncTableTask
                 async (chunk, innerCt) =>
                 {
                     var items = await client.GetItemsByIdsAsync(chunk, requested, batchSize: heavyBatchSize, cancellationToken: innerCt).ConfigureAwait(false);
+                    await client.UseOriginalPathsAsync(items, innerCt).ConfigureAwait(false);
                     foreach (var item in items)
                     {
                         work.Add(new MetadataWork(source, mapping, item, isFolder, castFetched));
@@ -538,6 +539,7 @@ public class RefreshMetadataSyncTableTask
             try
             {
                 page = await client.GetLibraryItemPathsAsync(sourceLibraryId, includeTypes, startIndex, pageSize, changedSince, cancellationToken).ConfigureAwait(false);
+                await client.UseOriginalPathsAsync(page?.Items, cancellationToken).ConfigureAwait(false);
             }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
@@ -730,6 +732,7 @@ public class RefreshMetadataSyncTableTask
             var full = (await source.Source.Client.GetItemsByIdsAsync(new[] { source.SourceItem.Id!.Value }, BuildRequestedFields(config), batchSize: 1, cancellationToken: cancellationToken).ConfigureAwait(false)).FirstOrDefault();
             if (full is not null)
             {
+                await source.Source.Client.UseOriginalPathsAsync(new[] { full }, cancellationToken).ConfigureAwait(false);
                 return await BuildRecordAsync(source with { SourceItem = full, CastFetched = true }, existing, cancellationToken).ConfigureAwait(false);
             }
         }

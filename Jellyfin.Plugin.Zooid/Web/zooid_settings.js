@@ -50,6 +50,32 @@ export function poolSettingsOf(fields) {
     };
 }
 
+// What each profile of converted downloads is, shown under the choice.
+var PROFILE_HELP = {
+    Original: 'HelpProfileOriginal',
+    Compatible: 'HelpProfileCompatible',
+    Modern: 'HelpProfileModern',
+    Advanced: 'HelpProfileAdvanced',
+    Custom: 'HelpProfileCustom'
+};
+
+// converterState
+// Says whether converted downloads can be asked for, from what each source answered, and the message that explains it.
+//
+// Inputs
+// sources [object[]]: One entry per source, with Name, Reachable, and Converts.
+//
+// Output
+// [object]: usable, and the message's key and names.
+export function converterState(sources) {
+    var names = function (list) { return list.map(function (s) { return s.Name; }).join(', '); };
+    var converting = sources.filter(function (s) { return s.Converts; });
+    var silent = sources.filter(function (s) { return !s.Reachable; });
+    if (converting.length) return { usable: true, key: 'ConvertersNamed', names: names(converting) };
+    if (!sources.length) return { usable: false, key: 'ConvertersNoSources', names: '' };
+    return silent.length ? { usable: false, key: 'ConvertersNoAnswer', names: names(silent) } : { usable: false, key: 'ConvertersNone', names: '' };
+}
+
 // zooid_settings
 // Builds the Settings page. It loads the config into each section, saves a section on its own, and resets
 // sync tables after a question.
@@ -140,7 +166,7 @@ export default function (view) {
         setValue('txtMaxConcurrentDownloads', config.MaxConcurrentDownloads || 2);
         setValue('txtTempDownloadPath', config.TempDownloadPath || '');
         setValue('txtMinFreeDiskSpace', config.MinimumFreeDiskSpaceGb == null ? 10 : config.MinimumFreeDiskSpaceGb);
-
+        loadConversionSettings(config);
 
         // The cache's other settings only matter while it is on, and each size choice shows its own field.
         var cacheSizing = getEl('selLinkCacheSizing');
@@ -166,6 +192,84 @@ export default function (view) {
         }
         reflectPool();
         ZooidShared.bindReveal('chkEnableRecyclingBin', 'recyclingBinSettings');
+    }
+
+    // loadConversionSettings
+    // Fills both sides of converted downloads, and shows each choice's fields only while they matter.
+    //
+    // Inputs
+    // config [object]: The config to show.
+    function loadConversionSettings(config) {
+        setValue('selConversionProfile', config.ConversionProfile || 'Original');
+        setValue('selConversionVideoCodec', config.ConversionVideoCodec || 'Hevc');
+        setValue('selConversionContainer', config.ConversionContainer || 'Mp4');
+        setValue('selConversionHdr', config.ConversionHdr || 'KeepSimple');
+        setValue('selConversionAudioCodec', config.ConversionAudioCodec || 'Aac');
+        setValue('selConversionMaxChannels', config.ConversionMaxChannels || 0);
+        setValue('selConversionMaxHeight', config.ConversionMaxHeight || 0);
+        setValue('txtConversionMaxBitrateMbps', config.ConversionMaxBitrateMbps || 0);
+        setValue('selConversionMusicFormat', config.ConversionMusicFormat || 'Original');
+        setValue('txtConversionMusicBitrateKbps', config.ConversionMusicBitrateKbps || 256);
+        setChecked('chkConvertDownloads', config.ConvertDownloads === true);
+        setValue('txtConvertedStorageGb', config.ConvertedStorageGb || 100);
+
+        var reflect = function () {
+            var profile = getValue('selConversionProfile', 'Original');
+            var music = getValue('selConversionMusicFormat', 'Original');
+            setVisible('conversionLimits', profile !== 'Original');
+            setVisible('conversionCustom', profile === 'Custom');
+            setVisible('conversionMusicBitrateRow', music !== 'Original' && music !== 'Flac');
+            var help = getEl('conversionProfileHelp');
+            if (help) help.textContent = ZooidShared.t.tr(PROFILE_HELP[profile]);
+        };
+        ['selConversionProfile', 'selConversionMusicFormat'].forEach(function (id) {
+            var field = getEl(id);
+            if (!field || field.dataset.bound) return;
+            field.dataset.bound = '1';
+            field.addEventListener('change', reflect);
+        });
+        reflect();
+        loadConverters();
+    }
+
+    // loadConverters
+    // Asks which sources convert downloads, and leaves the fields unusable with the reason while none does.
+    function loadConverters() {
+        var fields = getEl('conversionFields');
+        var status = getEl('conversionStatus');
+        if (!fields || !status) return;
+        var show = function (usable, text) {
+            status.textContent = text;
+            status.classList.remove('stolon-hidden');
+            fields.classList.toggle('zooid-inactive', !usable);
+            if (usable) fields.removeAttribute('inert'); else fields.setAttribute('inert', '');
+        };
+        apiRequest('Sync/Content/Converters', 'GET').then(function (sources) {
+            var state = converterState(sources || []);
+            show(state.usable, ZooidShared.t.format(state.key, state.names));
+        }).catch(function () {
+            show(false, ZooidShared.t.tr('ConvertersUnread'));
+        });
+    }
+
+    // readConversionSettings
+    // Writes both sides of converted downloads into the config being saved.
+    //
+    // Inputs
+    // config [object]: The config to change.
+    function readConversionSettings(config) {
+        config.ConversionProfile = getValue('selConversionProfile', 'Original');
+        config.ConversionVideoCodec = getValue('selConversionVideoCodec', 'Hevc');
+        config.ConversionContainer = getValue('selConversionContainer', 'Mp4');
+        config.ConversionHdr = getValue('selConversionHdr', 'KeepSimple');
+        config.ConversionAudioCodec = getValue('selConversionAudioCodec', 'Aac');
+        config.ConversionMaxChannels = wholeIn(getValue('selConversionMaxChannels'), 0, 8, 0);
+        config.ConversionMaxHeight = wholeIn(getValue('selConversionMaxHeight'), 0, 4320, 0);
+        config.ConversionMaxBitrateMbps = wholeIn(getValue('txtConversionMaxBitrateMbps'), 0, 1000, 0);
+        config.ConversionMusicFormat = getValue('selConversionMusicFormat', 'Original');
+        config.ConversionMusicBitrateKbps = wholeIn(getValue('txtConversionMusicBitrateKbps'), 64, 512, 256);
+        config.ConvertDownloads = getChecked('chkConvertDownloads');
+        config.ConvertedStorageGb = wholeIn(getValue('txtConvertedStorageGb'), 1, 100000, 100);
     }
 
     // scheduleHours
@@ -316,6 +420,7 @@ export default function (view) {
             config.MaxConcurrentDownloads = getIntValue('txtMaxConcurrentDownloads', 2);
             config.TempDownloadPath = getValue('txtTempDownloadPath') || null;
             config.MinimumFreeDiskSpaceGb = getIntValue('txtMinFreeDiskSpace', 10);
+            readConversionSettings(config);
         }).then(loadLinkCacheStatus);
     }
 
@@ -518,7 +623,7 @@ export default function (view) {
             // A sync type's options only show while it is on.
             [['chkEnableContentSync', 'contentSyncOptions'],
                 ['chkEnableMetadataSync', 'metadataSyncOptions'], ['chkEnablePeopleSync', 'peopleSyncOptions'],
-                ['chkEnableHistorySync', 'historySyncOptions'],
+                ['chkEnableHistorySync', 'historySyncOptions'], ['chkConvertDownloads', 'convertDownloadsOptions'],
                 ['chkMetadataSyncSegmentProvider', 'segmentProviderOptions']].forEach(function (pair) {
                 ZooidShared.bindReveal(pair[0], pair[1]);
             });
@@ -553,10 +658,10 @@ export default function (view) {
         });
     }
 
-    // Each sync type's master switch is a large checkbox, built over the plain one in the page so its id stays.
+    // Each sync type's master switch, and the one for converting, is a large checkbox, built over the plain one in the page so its id stays.
     var bigChecks = {};
     function buildBigChecks() {
-        ['chkEnableContentSync', 'chkEnableMetadataSync', 'chkEnablePeopleSync', 'chkEnableHistorySync'].forEach(function (id) {
+        ['chkEnableContentSync', 'chkEnableMetadataSync', 'chkEnablePeopleSync', 'chkEnableHistorySync', 'chkConvertDownloads'].forEach(function (id) {
             var input = getEl(id);
             var container = input && input.closest('.checkboxContainer');
             if (!container) return;

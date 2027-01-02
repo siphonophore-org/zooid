@@ -229,6 +229,106 @@
                                         <div class="fieldDescription" data-str="HelpKeepsMuchSpaceFree">Space to keep free on a library's disk. A file that would leave less is not downloaded.</div>
                                     </div>
 
+                                    <!-- Converted downloads -->
+                                    <h3 class="stolon-subsection-title" data-str="HeaderConvertedDownloads">Converted downloads</h3>
+                                    <div class="fieldDescription" data-str="HelpConvertedDownloads">Asks a source to convert files before they are sent. Files already here stay as they are.</div>
+                                    <div id="conversionStatus" class="stolon-callout-info stolon-hidden"></div>
+                                    <div id="conversionFields" class="zooid-inactive" inert>
+                                    <div class="selectContainer">
+                                        <label for="selConversionProfile" data-str="MediaInfoProfile">Profile</label>
+                                        <select is="emby-select" id="selConversionProfile">
+                                            <option value="Original" data-str="Original">Original</option>
+                                            <option value="Compatible" data-str="OptionProfileCompatible">Compatible</option>
+                                            <option value="Modern" data-str="OptionProfileModern">Modern</option>
+                                            <option value="Advanced" data-str="OptionProfileAdvanced">Advanced</option>
+                                            <option value="Custom" data-str="Custom">Custom</option>
+                                        </select>
+                                        <div class="fieldDescription" id="conversionProfileHelp"></div>
+                                    </div>
+                                    <div id="conversionLimits">
+                                    <div id="conversionCustom">
+                                    <div class="selectContainer">
+                                        <label for="selConversionVideoCodec" data-str="LabelVideoCodec">Video codec</label>
+                                        <select is="emby-select" id="selConversionVideoCodec">
+                                            <option value="Avc">AVC</option>
+                                            <option value="Hevc">HEVC</option>
+                                            <option value="Av1">AV1</option>
+                                        </select>
+                                    </div>
+                                    <div class="selectContainer">
+                                        <label for="selConversionContainer" data-str="MediaInfoContainer">Container</label>
+                                        <select is="emby-select" id="selConversionContainer">
+                                            <option value="Mp4">MP4</option>
+                                            <option value="Mkv">MKV</option>
+                                        </select>
+                                        <div class="fieldDescription" data-str="HelpContainer">MP4 plays on more devices. MKV also keeps image subtitles and fonts.</div>
+                                    </div>
+                                    <div class="selectContainer">
+                                        <label for="selConversionHdr">HDR</label>
+                                        <select is="emby-select" id="selConversionHdr">
+                                            <option value="ToneMap" data-str="OptionToneMap">Turn into SDR</option>
+                                            <option value="KeepSimple" data-str="OptionKeepSimpleHdr">Keep HDR10 and HLG</option>
+                                            <option value="KeepAll" data-str="OptionKeepAllHdr">Keep all HDR</option>
+                                        </select>
+                                        <div class="fieldDescription" data-str="HelpHdr">AVC video always becomes SDR.</div>
+                                    </div>
+                                    <div class="selectContainer">
+                                        <label for="selConversionAudioCodec" data-str="LabelAudioCodec">Audio codec</label>
+                                        <select is="emby-select" id="selConversionAudioCodec">
+                                            <option value="Aac">AAC</option>
+                                            <option value="Ac3">AC3</option>
+                                            <option value="Eac3">EAC3</option>
+                                            <option value="Opus">Opus</option>
+                                            <option value="Flac">FLAC</option>
+                                        </select>
+                                        <div class="fieldDescription" data-str="HelpAudioCodec">FLAC converts lossless audio only.</div>
+                                    </div>
+                                    <div class="selectContainer">
+                                        <label for="selConversionMaxChannels" data-str="LabelAudioChannels">Audio channels</label>
+                                        <select is="emby-select" id="selConversionMaxChannels">
+                                            <option value="0" data-str="OptionKeepAllChannels">Keep all</option>
+                                            <option value="2" data-str="LabelSelectStereo">Stereo</option>
+                                            <option value="6">5.1</option>
+                                            <option value="8">7.1</option>
+                                        </select>
+                                    </div>
+                                    </div>
+                                    <div class="selectContainer">
+                                        <label for="selConversionMaxHeight" data-str="LabelMaximumResolution">Maximum resolution</label>
+                                        <select is="emby-select" id="selConversionMaxHeight">
+                                            <option value="0" data-str="OptionNoLimit">No limit</option>
+                                            <option value="2160">2160p</option>
+                                            <option value="1440">1440p</option>
+                                            <option value="1080">1080p</option>
+                                            <option value="720">720p</option>
+                                            <option value="480">480p</option>
+                                        </select>
+                                        <div class="fieldDescription" data-str="HelpMaximumResolution">Larger pictures are scaled down to it.</div>
+                                    </div>
+                                    <div class="inputContainer">
+                                        <label for="txtConversionMaxBitrateMbps" data-str="LabelMaximumBitrate">Maximum bitrate (Mbps)</label>
+                                        <input is="emby-input" type="number" id="txtConversionMaxBitrateMbps" min="0" max="1000" />
+                                        <div class="fieldDescription" data-str="HelpMaximumBitrate">Videos above it are converted down to it. 0 is no limit.</div>
+                                    </div>
+                                    </div>
+                                    <div class="selectContainer">
+                                        <label for="selConversionMusicFormat" data-str="LabelMusicFormat">Music format</label>
+                                        <select is="emby-select" id="selConversionMusicFormat">
+                                            <option value="Original" data-str="Original">Original</option>
+                                            <option value="Aac">AAC</option>
+                                            <option value="Mp3">MP3</option>
+                                            <option value="Opus">Opus</option>
+                                            <option value="Flac">FLAC</option>
+                                        </select>
+                                        <div class="fieldDescription" data-str="HelpMusicFormat">Also applies to audiobooks. FLAC converts lossless music only.</div>
+                                    </div>
+                                    <div class="inputContainer" id="conversionMusicBitrateRow">
+                                        <label for="txtConversionMusicBitrateKbps" data-str="LabelMusicBitrate">Music bitrate (kbps)</label>
+                                        <input is="emby-input" type="number" id="txtConversionMusicBitrateKbps" min="64" max="512" />
+                                        <div class="fieldDescription" data-str="HelpMusicBitrate">Sets the bitrate of converted music. 64 to 512.</div>
+                                    </div>
+                                    </div>
+
                                     <h3 class="stolon-subsection-title" data-str="ChartLinks">Links</h3>
                                     <div class="checkboxContainer checkboxContainer-withDescription">
                                         <label class="emby-checkbox-label">
@@ -350,6 +450,25 @@
                                     </div>
                                     </div>
                                     <div id="linkCacheStatus" class="stolon-callout-neutral"></div>
+                                </div>
+                            </div>
+
+                            <!-- Converting for other servers, which needs no content sync here -->
+                            <h3 class="stolon-subsection-title" data-str="HeaderConvertForOthers">Converting for other servers</h3>
+                            <div class="zooid-settings-group">
+                                <div class="checkboxContainer checkboxContainer-withDescription">
+                                    <label class="emby-checkbox-label">
+                                        <input type="checkbox" is="emby-checkbox" id="chkConvertDownloads" />
+                                        <span class="checkboxLabel" data-str="LabelConvertDownloads">Convert downloads for other servers</span>
+                                    </label>
+                                    <div class="fieldDescription checkboxFieldDescription" data-str="HelpConvertDownloads">Converts files for servers that ask, one at a time. This can use the whole processor.</div>
+                                </div>
+                                <div id="convertDownloadsOptions">
+                                <div class="inputContainer">
+                                    <label for="txtConvertedStorageGb" data-str="LabelConvertedStorage">Space for converted files (GB)</label>
+                                    <input is="emby-input" type="number" id="txtConvertedStorageGb" min="1" max="100000" />
+                                    <div class="fieldDescription" data-str="HelpConvertedStorage">Sets the most space for files waiting to be downloaded. Conversion pauses while it is full.</div>
+                                </div>
                                 </div>
                             </div>
 

@@ -40,6 +40,12 @@ public class SyncItemDto
     /// <summary>Gets or sets <see cref="SourceSize"/> as text, such as 1.2 GB.</summary>
     public string? SourceSizeFormatted { get; set; }
 
+    /// <summary>Gets or sets the size of the converted copy here in bytes, or null when the file here is not converted.</summary>
+    public long? ConvertedSize { get; set; }
+
+    /// <summary>Gets or sets <see cref="ConvertedSize"/> as text, such as 800 MB.</summary>
+    public string? ConvertedSizeFormatted { get; set; }
+
     /// <summary>Gets or sets when the file was created on the source.</summary>
     public DateTime SourceCreateDate { get; set; }
 

@@ -712,4 +712,24 @@ public sealed class PeerControllerLinksTests : IDisposable
             _harness.LibraryStub.Answer(nameof(ILibraryManager.GetItemById), _ => new Movie { Id = ItemId, Path = link });
         }
     }
+
+    /// <summary>
+    /// A converted copy is listed beside a plain one.
+    /// True: it is marked, and names its original's path when this server had it converted.
+    /// False: a third server would take a smaller copy for a changed original.
+    /// </summary>
+    [Fact]
+    public void Copies_ConvertedCopy_IsMarked()
+    {
+        _harness.AddContent("own", change: r => (r.LocalPath, r.SourcePath, r.OriginServerId, r.ConvertedSize, r.ConvertedFrom) = ("/m/A.mp4", "/src/A.mkv", "o", 4, 9));
+        _harness.AddContent("passed", change: r => (r.LocalPath, r.SourcePath, r.OriginServerId, r.ConvertedSize) = ("/m/B.mp4", "/src/B.mp4", "o", 4));
+        _harness.AddContent("plain", change: r => (r.LocalPath, r.OriginServerId) = ("/m/C.mkv", "o"));
+
+        var result = _harness.PeerRoutes().Copies(_harness.Content, _harness.UserManager, _harness.Library);
+
+        var copies = Assert.IsType<PeerCopiesResponse>(Assert.IsType<OkObjectResult>(result.Result).Value).Copies;
+        Assert.Equal(
+            new[] { ("/m/A.mp4", true, "/m/A.mkv"), ("/m/B.mp4", true, null), ("/m/C.mkv", false, null) },
+            copies.Select(c => (c.Path, c.Converted, c.OriginalPath)).OrderBy(c => c.Path, StringComparer.Ordinal).ToArray());
+    }
 }

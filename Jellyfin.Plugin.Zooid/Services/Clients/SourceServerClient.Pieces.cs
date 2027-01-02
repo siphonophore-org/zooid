@@ -25,10 +25,24 @@ public partial class SourceServerClient
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The list and its permit, or null while the server is still making it.</returns>
     /// <exception cref="HttpRequestException">The server refused, or sent a list that does not make the File ID it named.</exception>
-    public virtual async Task<SourcePieces?> GetPieceListAsync(Guid itemId, long size, CancellationToken cancellationToken = default)
+    public virtual Task<SourcePieces?> GetPieceListAsync(Guid itemId, long size, CancellationToken cancellationToken = default)
+        => ReadPiecesAsync(PiecesPath(itemId), size, cancellationToken);
+
+    /// <summary>Reads a converted file's piece list, checked against the File ID the server names.</summary>
+    /// <param name="itemId">The item on the connected server.</param>
+    /// <param name="conversionId">The converted file's id.</param>
+    /// <param name="size">The converted file's size, which the list must fit.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The list.</returns>
+    /// <exception cref="HttpRequestException">The server refused, or sent a list that does not make the File ID it named.</exception>
+    public Task<SourcePieces?> GetConvertedPieceListAsync(Guid itemId, string conversionId, long size, CancellationToken cancellationToken = default)
+        => ReadPiecesAsync(ConvertedPath(itemId) + "/" + Uri.EscapeDataString(conversionId) + "/Pieces", size, cancellationToken);
+
+    /// <summary>Reads the piece list at a route.</summary>
+    private async Task<SourcePieces?> ReadPiecesAsync(string path, long size, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        using var request = new HttpRequestMessage(HttpMethod.Get, _serverUrl + PiecesPath(itemId));
+        using var request = new HttpRequestMessage(HttpMethod.Get, _serverUrl + path);
         using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         if (response.StatusCode == System.Net.HttpStatusCode.Accepted)
         {

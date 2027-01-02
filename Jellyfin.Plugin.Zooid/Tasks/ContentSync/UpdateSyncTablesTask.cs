@@ -10,11 +10,13 @@ using Jellyfin.Plugin.Zooid.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Common;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.ContentSync;
+using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Models.ContentSync.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Jellyfin.Plugin.Zooid.Services.ContentSync;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Cleanup;
+using Jellyfin.Plugin.Zooid.Services.ContentSync.Downloads;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Tables;
 using Jellyfin.Plugin.Zooid.Services.Database;
 using Jellyfin.Plugin.Zooid.Services.Links;
@@ -32,7 +34,7 @@ namespace Jellyfin.Plugin.Zooid.Tasks.ContentSync;
 /// Scans Content: walks every enabled library mapping, fetches its items, and turns each into a <see cref="SyncItem"/> whose status follows the approval settings.
 /// Items the sources no longer hold are settled by Removed files.
 /// </summary>
-public class UpdateSyncTablesTask
+public partial class UpdateSyncTablesTask
     : RefreshSyncTaskBase<SyncItem, ContentRefreshWork, string>
 {
     /// <summary>How many resolved rows are saved in one write.</summary>
@@ -227,11 +229,11 @@ public class UpdateSyncTablesTask
     /// <summary>
     /// What a settled row says when this server's own file is not the file the other server holds.
     /// </summary>
-    private static string? OwnFileNote(ContentRefreshWork source, string localPath, long sourceSize)
+    private static string? OwnFileNote(ContentRefreshWork source, string localPath, long sourceSize, SyncItem? row = null)
     {
         try
         {
-            return sourceSize > 0 && new FileInfo(localPath).Length != sourceSize
+            return sourceSize > 0 && !FileValidationService.IsRowsFile(row ?? new SyncItem(), new FileInfo(localPath).Length, sourceSize, 0)
                 ? ReasonText.Of(TranslationKeys.RowOwnFileDiffers, source.Source.Name)
                 : null;
         }
@@ -434,14 +436,17 @@ public class UpdateSyncTablesTask
         ArgumentNullException.ThrowIfNull(items);
         var config = ConfigManager.Configuration;
         var kept = new List<ContentRefreshWork>(items.Count);
+        var converted = new Dictionary<ContentRefreshWork, PeerCopy>(ReferenceEqualityComparer.Instance);
         foreach (var item in items)
         {
             var path = item.SourceItem.Path;
-            string? origin = null;
+            PeerCopy? copy = null;
             if (!string.IsNullOrEmpty(path) && item.SourceItem.Id.HasValue)
             {
-                origin = await item.Source.Client.OriginOfAsync(path, cancellationToken).ConfigureAwait(false);
+                copy = await item.Source.Client.CopyAtAsync(path, cancellationToken).ConfigureAwait(false);
             }
+
+            var origin = copy?.OriginServerId;
 
             // In a Link library every holder's offer counts, so only copies are checked.
             if (origin is not null
@@ -455,8 +460,13 @@ public class UpdateSyncTablesTask
             }
 
             kept.Add(item);
+            if (copy?.Converted == true)
+            {
+                converted[item] = copy;
+            }
         }
 
+        kept = DropCoveredConversions(kept, converted);
         if (kept.Count < items.Count)
         {
             Logger.LogDebug("{Task}: {Count} file(s) offered by a server that was given them were left to the server they first came from", Name, items.Count - kept.Count);
@@ -470,7 +480,7 @@ public class UpdateSyncTablesTask
     /// </summary>
     private List<ContentRefreshWork> KeepOneFolderPerFilm(List<ContentRefreshWork> offers)
     {
-        SyncItem? HeldAt(ContentRefreshWork offer) => LocalPathOf(offer, offer.SourceItem.Path!) is { } here ? (Manager as ContentSyncTableManager)?.GetByLocalPath(here) : null;
+        SyncItem? HeldAt(ContentRefreshWork offer) => LocalPathOf(offer, offer.SourceItem.Path!) is { } here ? (Manager as ContentSyncTableManager)?.GetHoldingPath(here) : null;
         var now = DateTime.UtcNow;
         var playing = PlayingPaths();
         var dropped = FilmFoldersToDrop(offers, HeldAt, now, playing);
@@ -678,6 +688,7 @@ public class UpdateSyncTablesTask
         _seenPerMapping.Clear();
         _scopeForRun = null;
         _notTheirs.Clear();
+        ResetConversions();
         _blacklistExcludedByMapping.Clear();
         _linkingOffered.Clear();
         _linkingAtStart = new Dictionary<string, bool>(_linkingKnown, StringComparer.OrdinalIgnoreCase);
@@ -1116,14 +1127,37 @@ public class UpdateSyncTablesTask
         {
             if (existingItem?.Status != SyncStatus.Queued)
             {
+                existingItem?.ClearConversion();
                 return Task.FromResult<SyncItem?>(BuildWaiting(source.Mapping, source.SourceItem, sourceItemId, sourceSize, sourceCreateDate, localPath, existingItem, HandDeletedReason));
             }
 
             _deletions!.Forget(deletedUnder, HandDeletionObserver.KeyOf(deletedUnder, localPath)!);
         }
 
+        // A converted copy of the title is taken over, so no second file arrives beside it.
+        var originalPath = localPath;
+        if (existingItem is null)
+        {
+            existingItem = TakeOver(source, sourceItemId, localPath, out var leave);
+            if (leave)
+            {
+                return Task.FromResult<SyncItem?>(null);
+            }
+        }
+        else if (existingItem is { IsConverted: true, Status: not SyncStatus.Ignored } && !MayTakeOver(existingItem, source, toOriginal: true))
+        {
+            Logger.LogDebug("Passed over {Path}: its id belongs to a converted copy from another server, which is away", FormatUtilities.SanitizeForLog(sourcePath));
+            return Task.FromResult<SyncItem?>(null);
+        }
+
+        // The row of a converted copy keeps the copy's own extension.
+        if (existingItem is { IsConverted: true, LocalPath.Length: > 0 })
+        {
+            localPath = LinkPaths.StemOf(localPath) + Path.GetExtension(existingItem.LocalPath);
+        }
+
         // Two servers can report the same id, so another server's row is left alone.
-        if (existingItem is not null && BelongsToAnotherServer(existingItem, source.Source.Key, localPath))
+        if (existingItem is not null && !_takeovers.ContainsKey(sourceItemId) && BelongsToAnotherServer(existingItem, source.Source.Key, localPath))
         {
             Logger.LogDebug("Skipped {Path}: its id is already tracked for another server at {LocalPath}", FormatUtilities.SanitizeForLog(sourcePath), FormatUtilities.SanitizeForLog(existingItem.LocalPath));
             return Task.FromResult<SyncItem?>(null);
@@ -1200,7 +1234,7 @@ public class UpdateSyncTablesTask
             existingItem.SourceSize = sourceSize;
             existingItem.Status = SyncStatus.Synced;
             existingItem.PendingType = null;
-            existingItem.Reason = OwnFileNote(source, localPath, sourceSize);
+            existingItem.Reason = OwnFileNote(source, localPath, sourceSize, existingItem);
             return Task.FromResult(Stamp(existingItem, source));
         }
 
@@ -1249,6 +1283,10 @@ public class UpdateSyncTablesTask
         else if (fresh is not null && picked)
         {
             fresh.Kept = KeptReason.Pick;
+        }
+        else if (fresh is not null)
+        {
+            return AdoptConvertedAsync(fresh, source, originalPath, cancellationToken);
         }
 
         return Task.FromResult(Stamp(fresh, source));
@@ -1403,7 +1441,7 @@ public class UpdateSyncTablesTask
         var winners = new Dictionary<string, ContentRefreshWork>(StringComparer.OrdinalIgnoreCase);
         foreach (var (localPath, offers) in contested)
         {
-            var held = (Manager as ContentSyncTableManager)?.GetByLocalPath(localPath);
+            var held = Table?.GetHoldingPath(localPath);
             var candidates = offers.Select((offer, rank) => Candidate(offer, rank, held, playing, now)).ToList();
             var keep = VersionChooser.Choose(offers[0].Mapping.VersionRule, candidates, 1, now);
             var winner = keep.Count == 0 ? null : offers.FirstOrDefault(o => CandidateId(o) == keep[0]);
@@ -1453,6 +1491,12 @@ public class UpdateSyncTablesTask
             return LinkPaths.CopiedPathOf(record);
         }
 
+        // So is a converted copy.
+        if (record.IsConverted)
+        {
+            return LinkPaths.CopiedPathOf(record);
+        }
+
         return string.IsNullOrEmpty(record.LocalPath) ? null : record.LocalPath;
     }
 
@@ -1495,6 +1539,7 @@ public class UpdateSyncTablesTask
         ArgumentNullException.ThrowIfNull(record);
         // With Removed files on Keep only a link is ever pruned.
         return !KeptAsItIs(record)
+            && !_takenOver.ContainsKey(record.SourceItemId)
             && record.Status != SyncStatus.Ignored
             && record.Status != SyncStatus.Deleting
             && !(record.Status == SyncStatus.Pending && record.PendingType == PendingType.Deletion)
@@ -1704,11 +1749,21 @@ public class UpdateSyncTablesTask
         || ConfigManager.Configuration.GetEnabledLibraryMappings().Any(m => m.StorageMode == StorageMode.Link);
 
     /// <summary>
-    /// Does nothing, since <see cref="BuildRecordAsync"/> sets the status itself from the approval settings.
+    /// Leaves the status as it is, since <see cref="BuildRecordAsync"/> sets it from the approval settings. It is the last step before a row is stored, so a takeover settles here.
     /// </summary>
     /// <inheritdoc />
     protected override void DecideStatus(SyncItem record)
     {
+        ArgumentNullException.ThrowIfNull(record);
+        SettleTakeover(record);
+    }
+
+    /// <summary>Keeps a row whose converted copy moved to another offer this run, since it is that offer's row now.</summary>
+    /// <inheritdoc />
+    protected override bool CanRetire(SyncItem record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        return base.CanRetire(record) && !_takenOver.ContainsKey(record.SourceItemId);
     }
 
     /// <inheritdoc />
@@ -1734,7 +1789,7 @@ public class UpdateSyncTablesTask
         var blockedMappings = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var kvp in existing)
         {
-            if (seenKeys.Contains(kvp.Key) || !IsInScope(kvp.Value) || KeptAsItIs(kvp.Value))
+            if (seenKeys.Contains(kvp.Key) || !IsInScope(kvp.Value) || KeptAsItIs(kvp.Value) || _takenOver.ContainsKey(kvp.Key))
             {
                 continue;
             }

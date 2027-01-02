@@ -323,4 +323,20 @@ public class PluginConfigurationTests
         Assert.Equal(1_000_000L, config.GetPoolFillSpeedBytes(3));
         Assert.Equal(10_000_000L, config.GetPoolFillSpeedBytes(12));
     }
+
+    /// <summary>
+    /// The conversion settings are out of range, as a hand edited file can have them.
+    /// True: each is brought into its range, and converting is off until chosen.
+    /// False: a source would convert for others without being told to, or ask for an impossible format.
+    /// </summary>
+    [Fact]
+    public void SanitizeValues_Conversion_IsClampedAndOffByDefault()
+    {
+        var config = new PluginConfiguration { ConvertedStorageGb = 0, ConversionMaxChannels = 99, ConversionMaxBitrateMbps = -1, ConversionMaxHeight = 50, ConversionMusicBitrateKbps = 9 };
+        config.SanitizeValues();
+
+        Assert.Equal((1, 8, 0, 240, 64), (config.ConvertedStorageGb, config.ConversionMaxChannels, config.ConversionMaxBitrateMbps, config.ConversionMaxHeight, config.ConversionMusicBitrateKbps));
+        Assert.False(config.ConvertDownloads);
+        Assert.Equal(Jellyfin.Plugin.Zooid.Models.Conversion.ConversionProfile.Original, config.ConversionProfile);
+    }
 }

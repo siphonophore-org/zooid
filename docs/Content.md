@@ -22,6 +22,7 @@ Under **Settings > Synchronization > Content**:
 * **Downloads at once** limits how many files download at the same time, from 1 to 10.
 * **Temporary folder** is where files download before they move into place. Leave it blank to use a `zooid` folder in Jellyfin's cache folder.
 * **Minimum free space (GB)** keeps this much space free on a library's disk. Downloads running at the same time hold space for each other, so several large files cannot together fill a disk that each would fit on alone. A file that fits only once another download finishes waits for it.
+* **Converted downloads** and **Converting for other servers** are covered in [Converted Downloads](#converted-downloads).
 * The **Links** and **Link cache** settings are covered in [Links](Links.md#the-link-cache).
 
 Elsewhere:
@@ -95,10 +96,65 @@ A piece list is the SHA-256 of each 1 MiB of a file. A file ID is the file's siz
 
 * A server hashes a file the first time a connection asks for its piece list, one file at a time in the background, and keeps the list until the file's size or modified time differs. A library is never hashed whole.
 * Every copy is checked against the source's piece list before it replaces anything. A copy whose file ID differs is thrown away and the download fails with "The file that arrived does not match the source's piece list". It is tried again like any failed download.
-* A source still making its piece list answers that it is not ready, and that one copy is trusted on its size.
+* A source still making its piece list answers that it is not ready, and that one copy is trusted on its size. A converted file always has its list.
 * This server keeps the piece list of each file it downloads, so it can serve that list to another connection without hashing the file again.
 
 Each copy also records where it came from, the connection it arrived through and the server it was first added on. See [Servers That Sync With Each Other](#servers-that-sync-with-each-other).
+
+## Converted Downloads
+
+A source can convert a file before it sends it, so a 4K HEVC film can arrive as a smaller AVC one. Both servers take part. The source converts only when it is told to, and each server that copies from it picks its own format. A source that does not convert sends its own files, whatever this server asks for.
+
+### On the Source
+
+**Convert downloads for other servers**, under **Converting for other servers**, lets this server's connections ask for converted files. It is off by default, and needs no content sync on this server.
+
+* Files convert one at a time with Jellyfin's ffmpeg, in software. A long film in HEVC or AV1 can take hours and use the whole processor.
+* Converted files wait in Zooid's temporary folder until the server that asked has downloaded them. Two servers that ask for the same file in the same format share one. **Space for converted files (GB)** is the most they may take, and conversion pauses while it is full.
+* A file nobody asks about for a while is deleted, and its conversion stops.
+* The source's own files are never changed.
+
+![Converting for other servers](screenshots/settings/Converting.png)
+
+### On the Server That Copies
+
+The settings under **Converted downloads** can be used while at least one **Pull** or **Sync** connection converts downloads. The line above them names the ones that do. **Profile** picks the format of videos:
+
+| Profile | Video | Audio | Container | HDR |
+| :--- | :--- | :--- | :--- | :--- |
+| **Original** | As the source has it | As the source has it | As the source has it | As the source has it |
+| **Compatible** | AVC | AAC, up to 5.1 | MP4 | Turned into SDR |
+| **Modern** | HEVC | AC3, up to 5.1 | MP4 | HDR10 and HLG stay. Dolby Vision is taken out, which leaves the HDR10 or HLG under it |
+| **Advanced** | AV1 | EAC3, up to 5.1 | MP4 | All of it stays, with Dolby Vision as profile 10.1 |
+| **Custom** | AVC, HEVC, or AV1 | AAC, AC3, EAC3, Opus, or FLAC | MP4 or MKV | Your choice |
+
+* **Maximum resolution** and **Maximum bitrate (Mbps)** limit every profile but **Original**. A video under them is not made larger.
+* **Music format** and **Music bitrate (kbps)** do the same for music and audiobooks, and work with every profile. A song in a lossy format that is already small enough stays as it is. An audiobook in M4B stays an M4B, so it keeps its chapters. An Opus file carries no cover.
+* Only what does not fit is converted. A file that fits already arrives as it is, and a file in the wrong container with the right video keeps its video untouched.
+* Dolby Vision profile 5 has nothing under it that other screens can show, so it becomes SDR when it has to be converted.
+* MP4 holds text subtitles only. Image subtitles, such as those from a Blu-ray, are left out of an MP4 and kept in an MKV.
+
+A file the source is still converting shows in the **Content** table as Queued, with the reason "Being converted on" and the source's name. Zooid asks again every 20 seconds and downloads it once it is ready. Waiting uses up no retries.
+
+![Converted downloads](screenshots/settings/Converted%20Downloads.png)
+
+Libraries kept as links always stream the source's own file. So does everything in the pool cache.
+
+### How Converted Copies Match
+
+A converted copy has another size than the file it was made from, and often another extension. Each one records the size of the source's file it was made from, and that is what scans compare.
+
+* A converted copy stays as it is until the source's file differs. It is then converted and downloaded again under **Changed files**, and the old copy is deleted or moved to the recycling bin, also when the new one has another extension.
+* Files already here stay when the profile or a limit differs later. Queue a row after deleting its file to fetch it in the new format.
+* A file that would take the name of another file here is not converted. The original arrives in its place.
+* Metadata, people, history, live changes, and media segments match a converted copy to its original by name.
+
+A converted copy is never taken for the original by another server. Say A has the original, B copies it from A converted, and C copies from B:
+
+* When C also has a connection to A, C takes the title from A, in the format C asked for. It never takes B's copy, also while A does not answer.
+* When C has no connection to A, it takes B's converted copy as it is.
+* When C connects to A later, its next scan replaces that copy with A's file under **Changed files**.
+* A never takes a converted copy of its own file back.
 
 ## Deleted Here by Hand
 

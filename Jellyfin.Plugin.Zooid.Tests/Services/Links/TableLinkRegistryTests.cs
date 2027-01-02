@@ -32,15 +32,15 @@ public sealed class TableLinkRegistryTests : IDisposable
     }
 
     /// <summary>
-    /// A path that is empty or not a .strm is answered without reading the table.
-    /// True: the path misses Jellyfin raises for ordinary files cost nothing.
+    /// A path that is empty or neither a .strm nor in a container a converted copy can have is answered without reading the table.
+    /// True: the lookups Jellyfin makes for such files cost nothing.
     /// False: every lookup of every video would open the database.
     /// </summary>
     /// <param name="path">The path asked about.</param>
     [Theory]
     [InlineData(null)]
     [InlineData("")]
-    [InlineData("/media/Film.mkv")]
+    [InlineData("/media/Film.avi")]
     [InlineData("/media/Film.strm.bak")]
     public void Find_NotAStrmPath_NeverReadsTheTable(string? path)
     {
@@ -116,4 +116,28 @@ public sealed class TableLinkRegistryTests : IDisposable
 
     private TableLinkRegistry Registry()
         => new(new ServiceCollection().AddSingleton(_store.Table).BuildServiceProvider());
+
+    /// <summary>
+    /// A copy converted for this server, and one another server passed on, are asked for by their originals' names.
+    /// True: each stands in for its original, and only the first knows its original's own path.
+    /// False: metadata, history, and hints would find nothing for a converted title.
+    /// </summary>
+    [Fact]
+    public void ConvertedCopies_StandInForTheirOriginals()
+    {
+        var own = LinkTestTable.Row("own", _store.Media("Own.mp4"), StorageMode.Copy, sourcePath: "/src/Own.mkv");
+        (own.SourceSize, own.ConvertedSize, own.ConvertedFrom) = (100, 10, 100);
+        var passed = LinkTestTable.Row("passed", _store.Media("Passed.mp4"), StorageMode.Copy, sourcePath: "/src/Passed.mp4");
+        (passed.SourceSize, passed.ConvertedSize) = (10, 10);
+        _store.Table.Upsert(own);
+        _store.Table.Upsert(passed);
+        var registry = Registry();
+
+        Assert.Equal(_store.Media("Own.mkv"), registry.CopiedPathFor(_store.Media("Own.mp4")));
+        Assert.Equal(_store.Media("Own.mp4"), registry.LinkPathFor(_store.Media("Own.mkv")));
+        Assert.Null(registry.LinkPathFor(_store.Media("Own.avi")));
+        Assert.Equal(_store.Media("Passed.mp4"), registry.LinkPathFor(_store.Media("Passed.avi")));
+        Assert.Null(registry.LinkPathFor(_store.Media("Passed.mp4")));
+        Assert.Null(registry.Find(_store.Media("Own.mp4")));
+    }
 }

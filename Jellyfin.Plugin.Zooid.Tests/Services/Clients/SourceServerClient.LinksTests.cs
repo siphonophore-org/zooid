@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.Net;
 using System.Net.Http;
@@ -194,5 +195,26 @@ public sealed class SourceServerClientLinksTests
         await cancelled.CancelAsync();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.OriginOfAsync("/m/a.mkv", cancelled.Token));
+    }
+
+    /// <summary>
+    /// A peer's converted copy is read for anything but its file.
+    /// True: it takes its original's path, and every other item keeps its own.
+    /// False: metadata would look for an MP4 this server has as an MKV.
+    /// </summary>
+    [Fact]
+    public async Task UseOriginalPathsAsync_RenamesOnlyConvertedCopies()
+    {
+        var server = new ClientStubServer().OnJson(
+            CopiesPath,
+            "{\"Copies\":[{\"Path\":\"/m/a.mp4\",\"OriginServerId\":\"o\",\"Converted\":true,\"OriginalPath\":\"/m/a.mkv\"},{\"Path\":\"/m/b.mp4\",\"OriginServerId\":\"o\"}]}");
+        using var client = server.Client();
+        var items = new[] { new Jellyfin.Sdk.Generated.Models.BaseItemDto { Path = "/m/a.mp4" }, new Jellyfin.Sdk.Generated.Models.BaseItemDto { Path = "/m/b.mp4" }, new Jellyfin.Sdk.Generated.Models.BaseItemDto { Path = "/m/c.mp4" } };
+
+        await client.UseOriginalPathsAsync(items, CancellationToken.None);
+        await client.UseOriginalPathsAsync(null, CancellationToken.None);
+
+        Assert.Equal(["/m/a.mkv", "/m/b.mp4", "/m/c.mp4"], items.Select(i => i.Path));
+        Assert.True((await client.CopyAtAsync("/m/a.mp4", CancellationToken.None))!.Converted);
     }
 }

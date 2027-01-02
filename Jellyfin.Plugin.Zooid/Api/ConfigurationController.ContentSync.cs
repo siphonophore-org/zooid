@@ -2,8 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Common;
+using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.ContentSync;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Cleanup;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Downloads;
@@ -102,6 +105,8 @@ public partial class ConfigurationController
                     LocalPath = i.LocalPath,
                     SourceSize = i.SourceSize,
                     SourceSizeFormatted = FormatUtilities.FormatBytes(i.SourceSize),
+                    ConvertedSize = i.IsConverted ? i.ConvertedSize : null,
+                    ConvertedSizeFormatted = i.IsConverted ? FormatUtilities.FormatBytes(i.ConvertedSize) : null,
                     SourceCreateDate = i.SourceCreateDate,
                     LocalItemId = i.LocalItemId,
                     Status = i.Status.ToString(),
@@ -244,6 +249,32 @@ public partial class ConfigurationController
         {
             _logger.LogError(ex, "Failed to queue {Count} content item(s)", request.SourceItemIds.Count);
             return StatusCode(500, new { Error = Text(TranslationKeys.ErrorQueueItemsSeeLog) });
+        }
+    }
+
+    /// <summary>Asks every Pull and Sync connection at once whether it converts downloads for this server.</summary>
+    /// <param name="cancellationToken">Cancels the questions.</param>
+    /// <returns>One entry per connection, with its name, whether it answered, and whether it converts.</returns>
+    [HttpGet("Sync/Content/Converters")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<ActionResult> GetConverters(CancellationToken cancellationToken)
+    {
+        return Ok(await Task.WhenAll(_configManager.Configuration.GetPullServers().Select(AskAsync)).ConfigureAwait(false));
+
+        async Task<object> AskAsync(SourceServer server)
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(TimeSpan.FromSeconds(10));
+            try
+            {
+                using var client = _clientFactory.Create(server);
+                return new { Name = server.DisplayName, Reachable = true, Converts = await client.ConvertsAsync(deadline.Token).ConfigureAwait(false) };
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                _logger.LogDebug(ex, "Could not ask '{Server}' whether it converts downloads", FormatUtilities.SanitizeForLog(server.DisplayName));
+                return new { Name = server.DisplayName, Reachable = false, Converts = false };
+            }
         }
     }
 

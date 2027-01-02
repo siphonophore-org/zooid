@@ -67,7 +67,25 @@ public partial class SourceServerClient
     }
 
     private readonly SemaphoreSlim _peerCopiesLock = new(1, 1);
-    private Dictionary<string, string>? _peerCopies;
+    private Dictionary<string, Models.Peer.PeerCopy>? _peerCopies;
+
+    /// <summary>
+    /// Gives each item that is a converted copy on the peer the path of its original, so it matches this server's file by name.
+    /// A content scan reads the real paths, since it downloads the files.
+    /// </summary>
+    /// <param name="items">The items, as read from the peer.</param>
+    /// <param name="cancellationToken">Cancels the read of the peer's copies.</param>
+    /// <returns>A task that completes when the paths are set.</returns>
+    public async Task UseOriginalPathsAsync(IEnumerable<BaseItemDto>? items, CancellationToken cancellationToken)
+    {
+        foreach (var item in items ?? Enumerable.Empty<BaseItemDto>())
+        {
+            if (item.IsFolder != true && (await CopyAtAsync(item.Path, cancellationToken).ConfigureAwait(false))?.OriginalPath is { Length: > 0 } original)
+            {
+                item.Path = original;
+            }
+        }
+    }
 
     /// <summary>
     /// Gets the origin of a file on the peer, reading the peer's copies once for this client.
@@ -77,6 +95,15 @@ public partial class SourceServerClient
     /// <param name="cancellationToken">Cancels the read of the peer's copies.</param>
     /// <returns>The origin server's id, or null for the peer's own file or a peer with no copies route.</returns>
     public virtual async Task<string?> OriginOfAsync(string? peerPath, CancellationToken cancellationToken)
+        => (await CopyAtAsync(peerPath, cancellationToken).ConfigureAwait(false))?.OriginServerId;
+
+    /// <summary>
+    /// Gets what the peer says about a copy it holds, under the same rules as <see cref="OriginOfAsync"/>.
+    /// </summary>
+    /// <param name="peerPath">The file's path on the peer.</param>
+    /// <param name="cancellationToken">Cancels the read of the peer's copies.</param>
+    /// <returns>The copy, or null for the peer's own file.</returns>
+    public async Task<Models.Peer.PeerCopy?> CopyAtAsync(string? peerPath, CancellationToken cancellationToken)
     {
         if (string.IsNullOrEmpty(peerPath))
         {
@@ -90,12 +117,12 @@ public partial class SourceServerClient
             {
                 if (_peerCopies is null)
                 {
-                    var copies = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    var copies = new Dictionary<string, Models.Peer.PeerCopy>(StringComparer.OrdinalIgnoreCase);
                     foreach (var copy in (await GetPeerCopiesAsync(cancellationToken).ConfigureAwait(false))?.Copies ?? new List<Models.Peer.PeerCopy>())
                     {
                         if (!string.IsNullOrEmpty(copy.Path) && !string.IsNullOrEmpty(copy.OriginServerId))
                         {
-                            copies[copy.Path] = copy.OriginServerId;
+                            copies[copy.Path] = copy;
                         }
                     }
 
@@ -108,7 +135,7 @@ public partial class SourceServerClient
             }
         }
 
-        return _peerCopies.TryGetValue(peerPath, out var origin) ? origin : null;
+        return _peerCopies.GetValueOrDefault(peerPath);
     }
 
     /// <summary>

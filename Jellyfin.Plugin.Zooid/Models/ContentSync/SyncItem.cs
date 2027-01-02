@@ -77,6 +77,32 @@ public class SyncItem : SyncRecord
     public string? OriginServerId { get; set; }
 
     /// <summary>
+    /// Gets or sets the size of the file here when it is a converted copy, or 0. <see cref="SourceSize"/> stays the size of the source's own file.
+    /// </summary>
+    public long ConvertedSize { get; set; }
+
+    /// <summary>
+    /// Gets or sets the size of the original a converted copy was made from, or 0 for a copy that was already converted on the server it came from.
+    /// </summary>
+    public long ConvertedFrom { get; set; }
+
+    /// <summary>Gets a value indicating whether the file here is a converted copy.</summary>
+    public bool IsConverted => ConvertedSize > 0;
+
+    /// <summary>Gets a value indicating whether the source converted its original for this server, and did not pass on a converted copy it holds.</summary>
+    public bool ConvertedForHere => ConvertedSize > 0 && ConvertedFrom > 0;
+
+    /// <summary>Gets the size the file here has, or will have when it is not a converted copy.</summary>
+    public long SizeHere => ConvertedSize > 0 ? ConvertedSize : SourceSize;
+
+    /// <summary>Forgets that the file here was a converted copy.</summary>
+    public void ClearConversion()
+    {
+        ConvertedSize = 0;
+        ConvertedFrom = 0;
+    }
+
+    /// <summary>
     /// Gets a value indicating whether the row has work waiting, which Content reads from the status and <see cref="PendingType"/> and never from a hash.
     /// </summary>
     public override bool HasChanges

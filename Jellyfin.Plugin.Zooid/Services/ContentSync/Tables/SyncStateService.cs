@@ -167,7 +167,7 @@ public static class SyncStateService
                 if (File.Exists(pathToCheck))
                 {
                     var localInfo = new FileInfo(pathToCheck);
-                    if (FileValidationService.IsSizeWithinDriftTolerance(localInfo.Length, sourceSize, sizeMatchToleranceBytes))
+                    if (FileValidationService.IsRowsFile(existingItem, localInfo.Length, sourceSize, sizeMatchToleranceBytes))
                     {
                         existingItem.Status = SyncStatus.Synced;
                         existingItem.PendingType = null;
@@ -322,8 +322,8 @@ public static class SyncStateService
         var sizeChanged = existingItem.SourceSize != sourceSize;
         UpdateItemMetadata(existingItem, sourcePath, sourceSize, sourceCreateDate, localPath, logger);
 
-        // A rename alone changes no bytes, so a file at the expected size needs no download.
-        if (!sizeChanged && LocalFileMatches(existingItem.LocalPath, sourceSize, sizeMatchToleranceBytes, logger))
+        // A rename alone changes no bytes, so a file at the expected size needs no download. Nor does a copy converted from the file the source has now.
+        if ((!sizeChanged || existingItem.IsConverted) && LocalFileMatches(existingItem, sourceSize, sizeMatchToleranceBytes, logger))
         {
             return existingItem;
         }
@@ -365,7 +365,7 @@ public static class SyncStateService
             if (File.Exists(localPath))
             {
                 var localInfo = new FileInfo(localPath);
-                if (sourceSize > 0 && !FileValidationService.IsSizeWithinDriftTolerance(localInfo.Length, sourceSize, sizeMatchToleranceBytes))
+                if (sourceSize > 0 && !FileValidationService.IsRowsFile(existingItem, localInfo.Length, sourceSize, sizeMatchToleranceBytes))
                 {
                     if (replaceMode == ApprovalMode.Disabled)
                     {
@@ -443,8 +443,9 @@ public static class SyncStateService
         }
     }
 
-    private static bool LocalFileMatches(string? path, long sourceSize, long sizeMatchToleranceBytes, ILogger logger)
+    private static bool LocalFileMatches(SyncItem row, long sourceSize, long sizeMatchToleranceBytes, ILogger logger)
     {
+        var path = row.LocalPath;
         if (string.IsNullOrEmpty(path))
         {
             return false;
@@ -453,7 +454,7 @@ public static class SyncStateService
         try
         {
             return File.Exists(path)
-                && FileValidationService.IsSizeWithinDriftTolerance(new FileInfo(path).Length, sourceSize, sizeMatchToleranceBytes);
+                && FileValidationService.IsRowsFile(row, new FileInfo(path).Length, sourceSize, sizeMatchToleranceBytes);
         }
         catch (IOException ex)
         {

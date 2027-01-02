@@ -418,4 +418,20 @@ public sealed class PeerSegmentProviderTests : IDisposable
 
     private static List<MediaSegmentDto> Existing()
         => new() { new MediaSegmentDto { Id = Guid.NewGuid(), ItemId = LocalId, Type = MediaSegmentType.Intro, StartTicks = 1, EndTicks = 2 } };
+
+    /// <summary>
+    /// A converted copy is smaller than the file the source's segments fit.
+    /// True: it takes them while it was made from that very file.
+    /// False: a converted episode would have no intro to skip.
+    /// </summary>
+    [Theory]
+    [InlineData(Size, true)]
+    [InlineData(0, false)]
+    [InlineData(Size + 1, false)]
+    public void SameFile_ConvertedCopy_IsJudgedByItsOriginal(long original, bool same)
+    {
+        var copy = new Movie { Path = "/local/movies/film.mp4", RunTimeTicks = RunTime, Size = 40 };
+
+        Assert.Equal(same, PeerSegmentProvider.SameFile(copy, new SourceMediaSegments(LocalId.ToString("N"), "a", "source", [], Size, RunTime), original));
+    }
 }

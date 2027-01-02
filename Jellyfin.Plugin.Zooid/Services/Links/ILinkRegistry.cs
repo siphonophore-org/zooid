@@ -7,17 +7,17 @@ namespace Jellyfin.Plugin.Zooid.Services.Links;
 public interface ILinkRegistry
 {
     /// <summary>
-    /// The link standing in for a copy that would sit at <paramref name="copiedPath"/>, or null.
+    /// The link or converted copy standing in for a file that would sit at <paramref name="copiedPath"/>, or null.
     /// </summary>
     /// <param name="copiedPath">The path the copy would have.</param>
-    /// <returns>The link's path, or null.</returns>
+    /// <returns>The path of what stands in for it, or null.</returns>
     string? LinkPathFor(string copiedPath);
 
     /// <summary>
     /// The path a full copy would have where <paramref name="linkPath"/> sits, with the source file's
-    /// extension, or null when <paramref name="linkPath"/> is not one of this server's links.
+    /// extension, or null when <paramref name="linkPath"/> is neither a link nor a copy converted for this server.
     /// </summary>
-    /// <param name="linkPath">The link's path.</param>
+    /// <param name="linkPath">The path of the link or converted copy.</param>
     /// <returns>The copy's path, or null.</returns>
     string? CopiedPathFor(string linkPath);
 

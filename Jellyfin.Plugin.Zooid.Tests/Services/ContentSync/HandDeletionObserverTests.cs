@@ -1,3 +1,5 @@
+using System.IO;
+using Microsoft.Extensions.DependencyInjection;
 using System;
 using Jellyfin.Plugin.Zooid.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
@@ -115,5 +117,33 @@ public sealed class HandDeletionObserverTests : IDisposable
     public void KeyOf_Shapes(string root, string path, string? expected)
     {
         Assert.Equal(expected, HandDeletionObserver.KeyOf(root, path));
+    }
+
+    /// <summary>
+    /// A converted copy is deleted by hand.
+    /// True: it is noted under its original's name, the one a source offers.
+    /// False: the next scan would bring the title back.
+    /// </summary>
+    [Fact]
+    public void Note_ConvertedCopy_IsNotedAsItsOriginal()
+    {
+        var root = _folder.DataPath;
+        Directory.CreateDirectory(Path.Combine(root, "Dune"));
+        var config = new PluginConfiguration();
+        config.Servers.Add(new SourceServer
+        {
+            Url = "https://a.test",
+            Mode = ServerMode.Pull,
+            Identity = new ConnectionIdentity { ServerId = "a", Accepted = true },
+            LibraryMappings = { new LibraryMapping { SourceRootPath = "/src", LocalRootPath = root, StorageMode = StorageMode.Copy } },
+        });
+        var table = new Jellyfin.Plugin.Zooid.Services.ContentSync.Tables.ContentSyncTableManager(new FixedProvider(_database), NullLogger<Jellyfin.Plugin.Zooid.Services.ContentSync.Tables.ContentSyncTableManager>.Instance);
+        table.Upsert(new Jellyfin.Plugin.Zooid.Models.ContentSync.SyncItem { SourceItemId = "a", SourceLibraryId = "lib", LocalLibraryId = "here", SourcePath = "/src/Dune/Dune.mkv", LocalPath = Path.Combine(root, "Dune", "Dune.mp4"), SourceSize = 9, ConvertedSize = 4, ConvertedFrom = 9, StatusDate = DateTime.UtcNow, SourceCreateDate = DateTime.UtcNow });
+        using var services = new ServiceCollection().AddSingleton(table).BuildServiceProvider();
+        var observer = new HandDeletionObserver(InterfaceStub.Create<ILibraryManager>().Proxy, new FakeConfigManager(config), _store, NullLogger<HandDeletionObserver>.Instance, new Jellyfin.Plugin.Zooid.Services.Links.TableLinkRegistry(services));
+
+        observer.Note(Path.Combine(root, "Dune", "Dune.mp4"));
+
+        Assert.True(HandDeletionStore.Contains(_store.All(), root, "Dune/Dune.mkv"));
     }
 }

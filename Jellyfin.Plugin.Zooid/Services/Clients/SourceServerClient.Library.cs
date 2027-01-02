@@ -491,6 +491,15 @@ public partial class SourceServerClient
         return true;
     }
 
+    /// <summary>Downloads an item's original file, as <see cref="DownloadFileFromAsync(Guid, long, string?, string?, CancellationToken)"/> does.</summary>
+    /// <param name="itemId">The source id of the item whose file is downloaded.</param>
+    /// <param name="from">The byte to start from, 0 for the whole file.</param>
+    /// <param name="validator">The validator from the earlier answer, or null when there was none.</param>
+    /// <param name="cancellationToken">Cancels the download.</param>
+    /// <returns>The download, saying where its bytes start.</returns>
+    public Task<SourceDownload> DownloadFileFromAsync(Guid itemId, long from, string? validator, CancellationToken cancellationToken = default)
+        => DownloadFileFromAsync(itemId, from, validator, null, cancellationToken);
+
     /// <summary>
     /// Downloads an item's file from the source server, from a byte offset when the source can resume it. The
     /// range is sent with the earlier answer's validator, so a file that changed since then comes back whole.
@@ -498,17 +507,18 @@ public partial class SourceServerClient
     /// <param name="itemId">The source id of the item whose file is downloaded.</param>
     /// <param name="from">The byte to start from, 0 for the whole file.</param>
     /// <param name="validator">The validator from the earlier answer, or null when there was none.</param>
+    /// <param name="conversionId">The converted file to download, or null for the original.</param>
     /// <param name="cancellationToken">Cancels the download.</param>
     /// <returns>The download, saying where its bytes start.</returns>
     /// <exception cref="InvalidOperationException">Thrown when the download could not start, with the cause in the message.</exception>
-    public async Task<SourceDownload> DownloadFileFromAsync(Guid itemId, long from, string? validator, CancellationToken cancellationToken = default)
+    public async Task<SourceDownload> DownloadFileFromAsync(Guid itemId, long from, string? validator, string? conversionId, CancellationToken cancellationToken = default)
     {
         HttpResponseMessage? response = null;
         HttpRequestMessage? request = null;
         var ownershipTransferred = false;
         try
         {
-            var url = _serverUrl + FilePath(itemId);
+            var url = _serverUrl + (conversionId is null ? FilePath(itemId) : ConvertedPath(itemId) + "/" + Uri.EscapeDataString(conversionId) + "/File");
             RangeConditionHeaderValue? ifRange = null;
             var resume = from > 0 && SourceDownload.TryParseIfRange(validator, out ifRange);
             request = new HttpRequestMessage(HttpMethod.Get, url);
@@ -528,7 +538,7 @@ public partial class SourceServerClient
                 response = null;
                 request = null;
                 ownershipTransferred = true;
-                return await DownloadFileFromAsync(itemId, 0, null, cancellationToken).ConfigureAwait(false);
+                return await DownloadFileFromAsync(itemId, 0, null, conversionId, cancellationToken).ConfigureAwait(false);
             }
 
             response.EnsureSuccessStatusCode();

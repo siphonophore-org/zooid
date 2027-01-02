@@ -102,8 +102,25 @@ public partial class PeerController : ControllerBase
             ProtocolVersion = HintProtocol.ProtocolVersion,
             MinProtocolVersion = HintProtocol.MinProtocolVersion,
             Accepts = HintProtocol.AcceptedKinds(_configManager.Configuration).Select(k => k.ToString()).ToList(),
-            Features = Services.Links.LinkFeature.Offered(_configManager.Configuration) ? new List<string> { Services.Links.LinkFeature.Name } : new List<string>()
+            Features = FeaturesOf(_configManager.Configuration)
         });
+    }
+
+    /// <summary>Lists the optional features this server has turned on.</summary>
+    private static List<string> FeaturesOf(Configuration.PluginConfiguration config)
+    {
+        var features = new List<string>();
+        if (Services.Links.LinkFeature.Offered(config))
+        {
+            features.Add(Services.Links.LinkFeature.Name);
+        }
+
+        if (Services.Conversion.ConversionFeature.Offered(config))
+        {
+            features.Add(Services.Conversion.ConversionFeature.Name);
+        }
+
+        return features;
     }
 
     /// <summary>

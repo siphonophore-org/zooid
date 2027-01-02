@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Common;
 using Jellyfin.Plugin.Zooid.Models.ContentSync;
+using Jellyfin.Plugin.Zooid.Models.Conversion;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Jellyfin.Plugin.Zooid.Services.ContentSync;
@@ -30,7 +31,7 @@ namespace Jellyfin.Plugin.Zooid.Tasks.ContentSync;
 /// Downloads the queued Content rows in parallel, up to <see cref="PluginConfiguration.MaxConcurrentDownloads"/> at once, then processes pending deletions and refreshes the library.
 /// The checks before a run live in <see cref="BeforeRunAsync"/>, and the work after it in <see cref="FinalizeAsync"/>.
 /// </summary>
-public class SyncMissingContentTask
+public partial class SyncMissingContentTask
     : SyncQueueTaskBase<SyncItem, string>
 {
     private const int DefaultMaxRetries = 3;
@@ -78,6 +79,7 @@ public class SyncMissingContentTask
     /// <param name="placements">Says where each title of a split is, or null when splits never move.</param>
     /// <param name="mover">Moves a title folder that no longer fits, or null when splits never move.</param>
     /// <param name="removedItems">Records each removed copy with its origin, or null.</param>
+    /// <param name="conversions">Names the original each converted copy stands in for, or null when nothing reads it.</param>
     public SyncMissingContentTask(
         ILogger<SyncMissingContentTask> logger,
         ILibraryManager libraryManager,
@@ -94,11 +96,13 @@ public class SyncMissingContentTask
         MappingPaths? paths = null,
         TitlePlacementStore? placements = null,
         FolderMover? mover = null,
-        RemovedItemsStore? removedItems = null)
+        RemovedItemsStore? removedItems = null,
+        ILinkRegistry? conversions = null)
         : base(logger, manager, clientFactory, configManager)
     {
         _linkCache = linkCache;
         _removedItems = removedItems;
+        _conversions = conversions;
         _pieces = pieces;
         _paths = paths;
         _placements = placements;
@@ -120,6 +124,7 @@ public class SyncMissingContentTask
     private readonly TitlePlacementStore? _placements;
     private readonly FolderMover? _mover;
     private readonly RemovedItemsStore? _removedItems;
+    private readonly ILinkRegistry? _conversions;
     private readonly ConcurrentDictionary<string, byte> _movedToToday = new(StringComparer.Ordinal);
 
     /// <inheritdoc />
@@ -288,6 +293,7 @@ public class SyncMissingContentTask
             _libraryManager.QueueLibraryScan();
         }
 
+        _conversions?.Invalidate();
         _tempPath = null;
         return Task.CompletedTask;
     }
@@ -527,6 +533,7 @@ public class SyncMissingContentTask
         }
 
         record.Kept = KeptReason.None;
+        record.ClearConversion();
         if (File.Exists(copyPath))
         {
             if (_linkCache is not null && await Task.Run(() => _linkCache.Adopt(record.SourceItemId, copyPath, record.SourceSize), cancellationToken).ConfigureAwait(false))
@@ -669,12 +676,40 @@ public class SyncMissingContentTask
             throw new ReasonException(TranslationKeys.RowNoLocalPath, record.SourcePath ?? record.SourceItemId);
         }
 
+        // What an interrupted replacement set aside goes back first.
+        ReplacementRecovery.Restore(record.LocalPath, Logger);
+
+        var earlier = record.LocalPath;
+        var converted = await AskConvertedAsync(record, source, cancellationToken).ConfigureAwait(false);
+        var skips = FileValidationService.ShouldSkipDownload(record, 0, out var skipReason);
+        var putBack = skips ? null : PointAt(record, converted);
+        try
+        {
+            await DownloadFileAsync(record, source, breaker, converted, skips ? skipReason : null, itemProgress, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            putBack?.Invoke();
+            throw;
+        }
+
+        if (!skips)
+        {
+            await SettleArrivedAsync(record, source, converted, earlier, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Downloads the file a row points at, after the disk space and path checks.
+    /// </summary>
+    private async Task DownloadFileAsync(SyncItem record, ScanSource source, CircuitBreaker breaker, ConversionAnswer? converted, string? skipReason, IProgress<double>? itemProgress, CancellationToken cancellationToken)
+    {
         var config = ConfigManager.Configuration;
-        var fileName = Path.GetFileName(record.LocalPath);
-        var fileSize = FormatUtilities.FormatBytes(record.SourceSize);
+        var fileName = Path.GetFileName(record.LocalPath!);
+        var fileSize = FormatUtilities.FormatBytes(record.SizeHere);
 
         // Held until the download ends, so parallel downloads cannot overfill the disk together.
-        using var spaceHold = await DiskSpaceService.ReserveForFileAsync(record.LocalPath, record.SourceSize, config.MinimumFreeDiskSpaceGb, cancellationToken).ConfigureAwait(false)
+        using var spaceHold = await DiskSpaceService.ReserveForFileAsync(record.LocalPath!, record.SizeHere, config.MinimumFreeDiskSpaceGb, cancellationToken).ConfigureAwait(false)
             ?? await MoveAndReserveAsync(record, source, config.MinimumFreeDiskSpaceGb, cancellationToken).ConfigureAwait(false)
             ?? throw new ReasonIOException(TranslationKeys.RowNoSpaceFor, null, fileName, fileSize, config.MinimumFreeDiskSpaceGb);
 
@@ -686,19 +721,16 @@ public class SyncMissingContentTask
             throw new ReasonException(TranslationKeys.RowCheckFailed, fileName, validationError ?? ReasonText.Of(TranslationKeys.ReasonNoDetail));
         }
 
-        // What an interrupted replacement set aside goes back first.
-        ReplacementRecovery.Restore(record.LocalPath, Logger);
-
-        if (FileValidationService.ShouldSkipDownload(record, 0, out var skipReason))
+        if (skipReason is not null)
         {
             Logger.LogDebug("Skipped: {FileName} ({Size}) - {Reason}", FormatUtilities.SanitizeForLog(fileName), fileSize, FormatUtilities.SanitizeForLog(skipReason, 300));
             Interlocked.Increment(ref _successCount);
-            _changedFiles.Enqueue(record.LocalPath);
+            _changedFiles.Enqueue(record.LocalPath!);
             return;
         }
 
-        var tempFileName = FileNameSanitizer.SanitizeTempFileName(record.SourceItemId, record.LocalPath);
-        var tempFilePath = Path.Combine(_tempPath, tempFileName);
+        var tempFileName = FileNameSanitizer.SanitizeTempFileName(record.SourceItemId, record.LocalPath!);
+        var tempFilePath = Path.Combine(_tempPath!, tempFileName);
 
         if (!ActiveDownloadTracker.TryStartDownload(record.SourceItemId, tempFilePath))
         {
@@ -711,8 +743,8 @@ public class SyncMissingContentTask
         try
         {
             var result = await _downloadService.DownloadItemAsync(
-                source.Client, record, _tempPath, _speedLimit,
-                config.IncludeCompanionFiles, config, itemProgress, cancellationToken).ConfigureAwait(false);
+                source.Client, record, _tempPath!, _speedLimit,
+                config.IncludeCompanionFiles, config, itemProgress, converted?.Id, cancellationToken).ConfigureAwait(false);
 
             if (result.Success)
             {
@@ -728,7 +760,7 @@ public class SyncMissingContentTask
                 }
                 await RetireReplacedCopiesAsync(record, source, cancellationToken).ConfigureAwait(false);
                 Interlocked.Increment(ref _successCount);
-                _changedFiles.Enqueue(record.LocalPath);
+                _changedFiles.Enqueue(record.LocalPath!);
                 Logger.LogDebug("Downloaded {FileName} ({Size}) to {LocalPath}", FormatUtilities.SanitizeForLog(fileName), fileSize, FormatUtilities.SanitizeForLog(record.LocalPath));
             }
             else
@@ -828,7 +860,7 @@ public class SyncMissingContentTask
         var key = MappingPaths.KeyOf(source.Server, mapping);
         var folder = Path.Combine(root, title);
         var folderBytes = Directory.Exists(folder) ? Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length) : 0;
-        var target = PathPlacement.PickMove(root, _paths.Rooms(mapping.LocalRoots()), folderBytes, record.SourceSize, _placements.Get(key, title)?.MovedAt, _movedToToday.Keys.ToHashSet(StringComparer.Ordinal), DateTime.UtcNow);
+        var target = PathPlacement.PickMove(root, _paths.Rooms(mapping.LocalRoots()), folderBytes, record.SizeHere, _placements.Get(key, title)?.MovedAt, _movedToToday.Keys.ToHashSet(StringComparer.Ordinal), DateTime.UtcNow);
         if (target is null || !await _mover.MoveAsync(key, title, root, target, cancellationToken).ConfigureAwait(false))
         {
             return null;
@@ -839,7 +871,7 @@ public class SyncMissingContentTask
         record.LocalPath = Path.Combine(target, Path.GetRelativePath(root, record.LocalPath));
         _changedFiles.Enqueue(Path.Combine(root, title));
         _changedFiles.Enqueue(record.LocalPath);
-        return await DiskSpaceService.ReserveForFileAsync(record.LocalPath, record.SourceSize, minimumFreeGb, cancellationToken).ConfigureAwait(false);
+        return await DiskSpaceService.ReserveForFileAsync(record.LocalPath, record.SizeHere, minimumFreeGb, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -858,12 +890,19 @@ public class SyncMissingContentTask
     /// <summary>
     /// Gets the server a downloaded file first came from, which is the origin its source names or else the source itself.
     /// It is left empty when the source cannot say, so a file of unknown origin is never treated as another server's.
+    /// A copy the source holds converted is marked as converted here too.
     /// </summary>
     private async Task<string?> OriginOfDownloadAsync(ScanSource source, SyncItem record, CancellationToken cancellationToken)
     {
         try
         {
-            var named = await source.Client.OriginOfAsync(record.SourcePath, cancellationToken).ConfigureAwait(false);
+            var copy = await source.Client.CopyAtAsync(record.SourcePath, cancellationToken).ConfigureAwait(false);
+            if (copy?.Converted == true && !record.IsConverted)
+            {
+                record.ConvertedSize = record.SourceSize;
+            }
+
+            var named = copy?.OriginServerId;
             return !string.IsNullOrEmpty(named) ? named : string.IsNullOrEmpty(source.Server.PeerId) ? null : source.Server.PeerId;
         }
         catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or IOException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
@@ -917,6 +956,8 @@ public class SyncMissingContentTask
         }
 
         Interlocked.Add(ref _deletedCount, deleted);
+
+        _conversions?.Invalidate();
 
         // A server that connected with nothing to download has its old connection failures forgotten.
         if (!cancellationToken.IsCancellationRequested)

@@ -276,7 +276,7 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : PluginScheduledTask
     /// <param name="record">The queued row.</param>
     /// <param name="source">The connected server the row came from.</param>
     /// <param name="cancellationToken">Cancels the wait for the mutex and the apply.</param>
-    /// <returns><c>true</c> when the row is now synced. On failure the row holds the reason.</returns>
+    /// <returns><c>true</c> when the row is now synced. On failure the row holds the reason, and a row that waits for its source is still queued.</returns>
     public async Task<bool> ApplyRowAsync(TRecord record, ScanSource source, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(record);
@@ -301,7 +301,7 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : PluginScheduledTask
             }
 
             await PrepareGroupAsync(new List<TRecord> { record }, cancellationToken).ConfigureAwait(false);
-            var ok = await ApplyOneAsync(record, null, cancellationToken).ConfigureAwait(false);
+            var ok = await ApplyOneAsync(record, null, cancellationToken).ConfigureAwait(false) == Outcome.Synced;
             await AfterRowAsync(ok, cancellationToken).ConfigureAwait(false);
             return ok;
         }
@@ -489,6 +489,23 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : PluginScheduledTask
 
         var successes = 0;
         var failures = 0;
+        var waiting = 0;
+
+        void Count(Outcome outcome)
+        {
+            switch (outcome)
+            {
+                case Outcome.Synced:
+                    Interlocked.Increment(ref successes);
+                    break;
+                case Outcome.Waiting:
+                    Interlocked.Increment(ref waiting);
+                    break;
+                default:
+                    Interlocked.Increment(ref failures);
+                    break;
+            }
+        }
 
         long totalWeight = 0;
         foreach (var record in queued)
@@ -569,17 +586,9 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : PluginScheduledTask
 
                     if (batch.Count > 1)
                     {
-                        foreach (var (record, ok) in await ApplyManyAsync(batch, cancellationToken).ConfigureAwait(false))
+                        foreach (var (record, outcome) in await ApplyManyAsync(batch, cancellationToken).ConfigureAwait(false))
                         {
-                            if (ok)
-                            {
-                                successes++;
-                            }
-                            else
-                            {
-                                failures++;
-                            }
-
+                            Count(outcome);
                             OnItemDone(record, Math.Max(1, GetApplyWeight(record)));
                         }
 
@@ -589,15 +598,7 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : PluginScheduledTask
                     var single = batch[0];
                     var weight = Math.Max(1, GetApplyWeight(single));
                     var itemProgress = new ScaledProgress(f => OnItemProgress(single, weight, f));
-                    if (await ApplyOneAsync(single, itemProgress, cancellationToken).ConfigureAwait(false))
-                    {
-                        successes++;
-                    }
-                    else
-                    {
-                        failures++;
-                    }
-
+                    Count(await ApplyOneAsync(single, itemProgress, cancellationToken).ConfigureAwait(false));
                     OnItemDone(single, weight);
                 }
             }
@@ -615,15 +616,7 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : PluginScheduledTask
                     {
                         var weight = Math.Max(1, GetApplyWeight(record));
                         var itemProgress = new ScaledProgress(f => OnItemProgress(record, weight, f));
-                        if (await ApplyOneAsync(record, itemProgress, ct).ConfigureAwait(false))
-                        {
-                            Interlocked.Increment(ref successes);
-                        }
-                        else
-                        {
-                            Interlocked.Increment(ref failures);
-                        }
-
+                        Count(await ApplyOneAsync(record, itemProgress, ct).ConfigureAwait(false));
                         OnItemDone(record, weight);
                     }).ConfigureAwait(false);
                 }
@@ -646,6 +639,10 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : PluginScheduledTask
         progress.Report(100);
 
         Logger.LogInformation("{Task} complete: {Success} synced, {Failure} errored out of {Total}", Name, successes, failures, queued.Count);
+        if (waiting > 0)
+        {
+            Logger.LogInformation("{Task}: {Waiting} row(s) wait for their source and are picked up when it is ready", Name, waiting);
+        }
 
         // Any errored row makes the run unclean, which the dashboard shows.
         if (failures > 0)
@@ -668,8 +665,21 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : PluginScheduledTask
     private void ClearRunFailure()
         => RunFailureLog.Clear(_configManager, ModuleMutexKey, "Sync", Logger, Name);
 
-    /// <summary>Applies and verifies one row, then stores it as Synced or Errored.</summary>
-    private async Task<bool> ApplyOneAsync(TRecord record, IProgress<double>? itemProgress, CancellationToken cancellationToken)
+    /// <summary>How one row's apply ended.</summary>
+    private enum Outcome
+    {
+        /// <summary>The row is stored as Errored.</summary>
+        Errored,
+
+        /// <summary>The row is stored as Synced.</summary>
+        Synced,
+
+        /// <summary>The row stays Queued, since its source is not ready.</summary>
+        Waiting
+    }
+
+    /// <summary>Applies and verifies one row, then stores how it ended.</summary>
+    private async Task<Outcome> ApplyOneAsync(TRecord record, IProgress<double>? itemProgress, CancellationToken cancellationToken)
     {
         Exception? error = null;
         try
@@ -692,8 +702,8 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : PluginScheduledTask
     /// <summary>
     /// Applies a batch with every row's apply guard held, verifies each row that applied, then stores each as Synced or Errored.
     /// </summary>
-    /// <returns>Each row with whether it synced, in batch order.</returns>
-    private async Task<List<(TRecord Record, bool Ok)>> ApplyManyAsync(IReadOnlyList<TRecord> batch, CancellationToken cancellationToken)
+    /// <returns>Each row with how it ended, in batch order.</returns>
+    private async Task<List<(TRecord Record, Outcome Outcome)>> ApplyManyAsync(IReadOnlyList<TRecord> batch, CancellationToken cancellationToken)
     {
         var failures = new Dictionary<TRecord, Exception>(ReferenceEqualityComparer.Instance);
         var guards = new List<IDisposable?>(batch.Count);
@@ -731,7 +741,7 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : PluginScheduledTask
             }
         }
 
-        var results = new List<(TRecord, bool)>(batch.Count);
+        var results = new List<(TRecord, Outcome)>(batch.Count);
         foreach (var record in batch)
         {
             results.Add((record, await StoreOutcomeAsync(record, failures.GetValueOrDefault(record), cancellationToken).ConfigureAwait(false)));
@@ -740,9 +750,12 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : PluginScheduledTask
         return results;
     }
 
-    /// <summary>Stores a row as Synced, or as Errored with the reason when it failed or its success could not be recorded.</summary>
-    /// <returns><c>true</c> when the row is stored as Synced.</returns>
-    private async Task<bool> StoreOutcomeAsync(TRecord record, Exception? error, CancellationToken cancellationToken)
+    /// <summary>
+    /// Stores a row as Synced, or as Errored with the reason when it failed or its success could not be recorded.
+    /// A row whose source is not ready stays Queued with the reason and keeps its retries.
+    /// </summary>
+    /// <returns>How the row ended.</returns>
+    private async Task<Outcome> StoreOutcomeAsync(TRecord record, Exception? error, CancellationToken cancellationToken)
     {
         if (error is null)
         {
@@ -756,7 +769,7 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : PluginScheduledTask
                 record.Reason = null;
                 Manager.Upsert(record);
                 LogOutcome(record, null);
-                return true;
+                return Outcome.Synced;
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
@@ -764,9 +777,14 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : PluginScheduledTask
             }
         }
 
-        LogOutcome(record, error);
-        OnApplyFailed(record);
-        record.Status = SyncStatus.Errored;
+        var waits = error is ApplyWaitingException;
+        if (!waits)
+        {
+            LogOutcome(record, error);
+            OnApplyFailed(record);
+        }
+
+        record.Status = waits ? SyncStatus.Queued : SyncStatus.Errored;
         record.StatusDate = DateTime.UtcNow;
         record.Reason = ReasonText.Of(error);
         try
@@ -776,9 +794,9 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : PluginScheduledTask
         // A failed write must not stop the rows that remain.
         catch (Exception persistEx)
         {
-            Logger.LogError(persistEx, "{Task}: failed to persist Errored status for record id {Id}", Name, record.Id);
+            Logger.LogError(persistEx, "{Task}: failed to persist {Status} status for record id {Id}", Name, record.Status, record.Id);
         }
 
-        return false;
+        return waits ? Outcome.Waiting : Outcome.Errored;
     }
 }

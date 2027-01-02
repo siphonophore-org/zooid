@@ -112,7 +112,7 @@ The answer names the request's nonce, so it fits one request only. The caller re
 
 A refusal from the checks answers unsigned, except the clock answer. A route that fails with an error answers `500` unsigned, since the error is written after the signing step.
 
-Routes that stream files answer unsigned, with ranges. These are `GET /zooid/peer/items/{itemid}/stream`, `GET /zooid/peer/links/{itemid}/images/{kind}/{index}`, `GET /zooid/peer/items/{itemid}/file`, `GET /zooid/peer/items/{itemid}/companions/{streamindex}`, and `GET /zooid/peer/items/{itemid}/images/{imagetype}/{imageindex}`. A copy checks its file against the piece list from `GET /zooid/peer/items/{itemid}/pieces` instead.
+Routes that stream files answer unsigned, with ranges. These are `GET /zooid/peer/items/{itemid}/stream`, `GET /zooid/peer/links/{itemid}/images/{kind}/{index}`, `GET /zooid/peer/items/{itemid}/file`, `GET /zooid/peer/items/{itemid}/converted/{conversionid}/file`, `GET /zooid/peer/items/{itemid}/companions/{streamindex}`, and `GET /zooid/peer/items/{itemid}/images/{imagetype}/{imageindex}`. A copy checks its file against the piece list from `GET /zooid/peer/items/{itemid}/pieces` instead.
 
 ### Protocol
 
@@ -301,7 +301,7 @@ Says which server this is and what it applies, so a caller can tell a missing pl
 ```json
 {
   "ServerId": "k7q2m4xwz5r3b6n2c4d5e6f7g2h3j4k5",
-  "PluginVersion": "12.4.6.0",
+  "PluginVersion": "12.4.7.0",
   "ProtocolVersion": 2,
   "MinProtocolVersion": 2,
   "Accepts": ["Metadata", "People", "Content"],
@@ -309,7 +309,7 @@ Says which server this is and what it applies, so a caller can tell a missing pl
 }
 ```
 
-`Accepts` lists the kinds this server applies, which are the sync types that are on. `Features` holds `Link` when this server allows linking for at least one connection. See [Links](Links.md).
+`Accepts` lists the kinds this server applies, which are the sync types that are on. `Features` holds `Link` when this server allows linking for at least one connection, and `Convert` when it converts downloads for its connections. See [Links](Links.md) and [Converted Downloads](Content.md#converted-downloads).
 
 | Status | Meaning |
 | :--- | :--- |
@@ -743,10 +743,13 @@ Lists the copies this server downloaded from other servers, each with the server
 ```json
 {
   "Copies": [
-    { "Path": "/media/Movies/Only C (2020)/Only C (2020).mkv", "OriginServerId": "c2d3e4f5g6h7j2k3m4n5p6q7r2s3t4u5" }
+    { "Path": "/media/Movies/Only C (2020)/Only C (2020).mkv", "OriginServerId": "c2d3e4f5g6h7j2k3m4n5p6q7r2s3t4u5", "Converted": false },
+    { "Path": "/media/Movies/Film (2021)/Film (2021).mp4", "OriginServerId": "c2d3e4f5g6h7j2k3m4n5p6q7r2s3t4u5", "Converted": true, "OriginalPath": "/media/Movies/Film (2021)/Film (2021).mkv" }
   ]
 }
 ```
+
+`Converted` marks a converted copy, which a peer never takes for the original. `OriginalPath` is where its original would sit here, and is left out for any other file and for a copy this server took already converted.
 
 | Status | Meaning |
 | :--- | :--- |
@@ -864,6 +867,79 @@ Serves an item's file, with ranges, so a copy that stopped resumes where it left
 | `206` | The part of the file the range asked for |
 | `403` | The **Plays as** user may not download |
 | `404` | The item is not offered, is a folder, cannot be seen, or has no file |
+
+### POST /zooid/peer/items/{itemid}/converted
+
+Asks for an item's file in a format. The caller's **Sync content** calls it before it copies a file, and asks again until the file is ready. Asking keeps the file's place in line. The caller asks only a server with `Convert` among its features. The answer is signed.
+
+```json
+{
+  "KeepVideo": false,
+  "VideoCodec": "Hevc",
+  "Container": "Mp4",
+  "Hdr": "KeepSimple",
+  "AudioCodec": "Ac3",
+  "MaxBitrateMbps": 20,
+  "MaxHeight": 1080,
+  "MaxChannels": 0,
+  "MusicFormat": "Original",
+  "MusicBitrateKbps": 256
+}
+```
+
+| Field | Values |
+| :--- | :--- |
+| `KeepVideo` | `true` leaves videos as they are and converts only music |
+| `VideoCodec` | `Avc`, `Hevc`, or `Av1` |
+| `Container` | `Mp4` or `Mkv` |
+| `Hdr` | `ToneMap`, `KeepSimple`, or `KeepAll` |
+| `AudioCodec` | `Aac`, `Ac3`, `Eac3`, `Opus`, or `Flac` |
+| `MaxBitrateMbps`, `MaxHeight`, `MaxChannels` | A limit, or 0 for none |
+| `MusicFormat` | `Original`, `Aac`, `Mp3`, `Opus`, or `Flac` |
+| `MusicBitrateKbps` | 64 to 512 |
+
+```json
+{ "State": "Ready", "Id": "0123456789abcdef0123456789abcdef", "Size": 1482039210, "SourceSize": 24820392100, "Extension": ".mp4", "Progress": 1 }
+```
+
+`State` is `Queued`, `Working`, `Ready`, `Failed` with a `Reason`, or `Original` when the caller takes the file as it is. `SourceSize` is the size of the file it is made from.
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | How far the file is |
+| `400` | The format is not one this version knows |
+| `403` | The **Plays as** user may not download |
+| `404` | The item is not offered, is a folder, or cannot be seen |
+
+### GET /zooid/peer/items/{itemid}/converted/{conversionid}/file
+
+Serves a converted file to the connection that asked for it, with ranges, and `HEAD` answers the same way without the body. The answer is not signed.
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | The file |
+| `206` | The part of the file the range asked for |
+| `403` | The **Plays as** user may not download |
+| `404` | The item is not offered or cannot be seen, or the caller has no such converted file |
+
+### GET /zooid/peer/items/{itemid}/converted/{conversionid}/pieces
+
+Serves a converted file's piece list, in the form of [the original's](#get-zooidpeeritemsitemidpieces) and without a permit. The answer is signed.
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | The piece list |
+| `403` | The **Plays as** user may not download |
+| `404` | The item is not offered or cannot be seen, or the caller has no such converted file |
+
+### DELETE /zooid/peer/items/{itemid}/converted/{conversionid}
+
+Says the caller is done with a converted file. It is deleted once every connection that asked for it is done.
+
+| Status | Meaning |
+| :--- | :--- |
+| `204` | The caller has no more use for the file |
+| `403` | The request was not signed by a connection |
 
 ### GET /zooid/peer/items/{itemid}/companions/{streamindex}
 
@@ -1689,6 +1765,8 @@ Lists a page of Content rows for the Content tool and the **Storage** page. `pen
   "LocalItemId": "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e",
   "SourceSize": 1482039210,
   "SourceSizeFormatted": "1.4 GB",
+  "ConvertedSize": null,
+  "ConvertedSizeFormatted": null,
   "SourceCreateDate": "2026-09-30T10:00:00.0000000Z",
   "Status": "Synced",
   "PendingType": null,
@@ -1976,6 +2054,18 @@ Sums the bytes waiting to sync, which is downloads plus replacements plus queued
 | Status | Meaning |
 | :--- | :--- |
 | `200` | The total |
+
+#### GET /zooid/sync/content/converters
+
+Asks every **Pull** and **Sync** connection whether it converts downloads. The **Settings** page calls it. A connection that does not answer within 10 seconds has `Reachable` at `false`.
+
+```json
+[{ "Name": "Basement", "Reachable": true, "Converts": true }]
+```
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | One entry per connection |
 
 #### POST /zooid/sync/content/items/retry
 

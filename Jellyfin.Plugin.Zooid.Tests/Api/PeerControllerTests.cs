@@ -537,4 +537,21 @@ public sealed class PeerControllerTests : IDisposable
 
     private void Receive(string origin, string id)
         => _harness.Inbound.Enqueue(new InboundHint { HintId = origin + ":" + id, OriginServerId = origin, Kind = HintKind.Metadata, Key = "key-" + id, VersionServerId = origin, VersionTimestamp = DateTime.UtcNow.AddMinutes(-1), ReceivedAt = DateTime.UtcNow, NextAttempt = DateTime.UtcNow });
+
+    /// <summary>
+    /// The conversion feature is offered only while it is turned on here.
+    /// True: a peer asks for converted files only from a server that makes them.
+    /// False: peers would wait for files this server never converts.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void GetCapabilities_Convert_FollowsTheSetting(bool on)
+    {
+        _harness.Config.Configuration.ConvertDownloads = on;
+
+        var body = Assert.IsType<PeerCapabilities>(Assert.IsType<OkObjectResult>(_harness.PeerRoutes().GetCapabilities().Result).Value);
+
+        Assert.Equal(on, body.Features.Contains("Convert"));
+    }
 }

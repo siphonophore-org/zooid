@@ -103,6 +103,7 @@ var config = {
     EnablePeopleSync: true, PeopleSyncPrecedence: 'Rank', PeopleSyncImages: true, PeopleSyncProvider: true, LastPeopleSyncTime: ago(46),
     EnableHistorySync: true, HistorySyncFavorites: true, LastHistorySyncTime: ago(46),
     RefreshParallelism: 8, FullScanIntervalHours: 24, HintDebounceSeconds: 60, HintRetrySeconds: 30, HintRetryMaxMinutes: 60, HintMaxRetries: 0, HintRefusedRetryMinutes: 15, HintRefusedMaxRetries: 0,
+    ConversionProfile: 'Modern', ConversionMaxHeight: 1080, ConversionMaxBitrateMbps: 20, ConversionMusicFormat: 'Aac', ConversionMusicBitrateKbps: 256, ConvertDownloads: true, ConvertedStorageGb: 100,
     DeepImageVerification: false, MirrorSyncedCollections: true, LastRunFailures: []
 };
 
@@ -396,6 +397,7 @@ function route(path, q, method, body) {
     if (path === 'Sync/Metadata/Status') return counts(METADATA);
     if (path === 'Sync/Metadata/Items') return page(filtered(METADATA, q), q);
     if (/^Sync\/Metadata\/Items\/\d+$/.test(path)) return METADATA.find(function (r) { return String(r.Id) === path.split('/')[3]; }) || null;
+    if (path === 'Sync/Content/Converters') return [{ Name: 'Basement', Reachable: true, Converts: true }, { Name: 'Cabin', Reachable: true, Converts: false }];
     if (path === 'Cache/Links') return { Enabled: true, LimitBytes: 500e9, UsedBytes: 318e9 };
     if (path === 'Config/Tables') return { Content: 1248, Metadata: 860, People: 412, History: 963 };
     if (path === 'Sync/Content/Libraries') return LIBRARY_STORAGE[serverKeyName(q.get('serverKey'))] || [];

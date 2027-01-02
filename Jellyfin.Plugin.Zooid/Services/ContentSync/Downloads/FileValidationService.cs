@@ -33,6 +33,22 @@ public static class FileValidationService
     }
 
     /// <summary>
+    /// Says whether the file here is the one a row stands for. A converted copy is compared with its own size, as long as the source's file is still the one it was made from.
+    /// Every check of a local file against its source goes through here, so converted and plain copies never mix.
+    /// </summary>
+    /// <param name="row">The row.</param>
+    /// <param name="localSize">The size of the file here.</param>
+    /// <param name="sourceSize">The size of the source's file now.</param>
+    /// <param name="toleranceBytes">How far the sizes may differ.</param>
+    /// <returns><c>true</c> when the file here needs no download.</returns>
+    public static bool IsRowsFile(SyncItem row, long localSize, long sourceSize, long toleranceBytes)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return (row.IsConverted && sourceSize > 0 && row.ConvertedFrom == sourceSize && localSize == row.ConvertedSize)
+            || IsSizeWithinDriftTolerance(localSize, sourceSize, toleranceBytes);
+    }
+
+    /// <summary>
     /// Checks that a download's path is set, lies inside a root folder, and is not used by another item.
     /// </summary>
     /// <param name="localPath">The path the download would write to.</param>
@@ -164,7 +180,7 @@ public static class FileValidationService
         {
             var localInfo = new FileInfo(item.LocalPath);
 
-            if (IsSizeWithinDriftTolerance(localInfo.Length, item.SourceSize, sizeMatchToleranceBytes))
+            if (IsRowsFile(item, localInfo.Length, item.SourceSize, sizeMatchToleranceBytes))
             {
                 skipReason = $"Local file already exists with matching size ({FormatUtilities.FormatBytes(localInfo.Length)})";
                 return true;

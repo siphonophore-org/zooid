@@ -52,14 +52,14 @@ public sealed class SyncDatabaseTests : IDisposable
     }
 
     /// <summary>
-    /// A database from any older schema is kept as an .older-* backup, and a fresh one starts at the current schema.
+    /// A database from a schema too old to bring forward is kept as an .older-* backup, and a fresh one starts at the current schema.
     /// True: the plugin starts with a working database and the old file stays on disk.
     /// False: the old layout would be used and every query on a missing table would fail.
     /// </summary>
     /// <param name="version">The older schema.</param>
     [Theory]
     [InlineData(1)]
-    [InlineData(SyncSchema.CurrentSchemaVersion - 1)]
+    [InlineData(2)]
     public void Constructor_OlderSchema_SetsItAsideAndStartsFresh(int version)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_folder.DatabaseFile)!);
@@ -83,6 +83,42 @@ public sealed class SyncDatabaseTests : IDisposable
         using var count = conn.CreateCommand();
         count.CommandText = "SELECT COUNT(*) FROM SyncItems";
         Assert.Equal(0L, (long)count.ExecuteScalar()!);
+    }
+
+    /// <summary>
+    /// A database of schema 3, the one 12.4.6.0 writes, gets the two columns for converted copies and keeps its rows.
+    /// True: an update keeps what is tracked, so nothing is downloaded or removed again.
+    /// False: every row would be lost, or every read would fail on a missing column.
+    /// </summary>
+    [Fact]
+    public void Constructor_SchemaThree_IsBroughtForwardWithItsRows()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_folder.DatabaseFile)!);
+        using (var old = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={_folder.DatabaseFile};Pooling=False"))
+        {
+            old.Open();
+            SyncSchema.Create(old);
+            using var cmd = old.CreateCommand();
+            cmd.CommandText = @"ALTER TABLE SyncItems DROP COLUMN ConvertedSize; ALTER TABLE SyncItems DROP COLUMN ConvertedFrom;
+                INSERT INTO SyncItems (SourceLibraryId, LocalLibraryId, SourceItemId, SourcePath, SourceSize, SourceCreateDate, LocalPath, Status, StatusDate, RetryCount)
+                VALUES ('lib', 'here', 'a', '/src/a.mkv', 7, '2026-01-01T00:00:00Z', '/here/a.mkv', 2, '2026-01-01T00:00:00Z', 0);";
+            cmd.ExecuteNonQuery();
+            Siphonophore.Stolon.DatabaseSchema.Stamp(old, 3, 2);
+        }
+
+        using (var database = new SyncDatabase(NullLogger<SyncDatabase>.Instance, _folder.DataPath))
+        {
+            var row = new Jellyfin.Plugin.Zooid.Services.ContentSync.Tables.ContentSyncTableManager(new FixedProvider(database), NullLogger<Jellyfin.Plugin.Zooid.Services.ContentSync.Tables.ContentSyncTableManager>.Instance).GetByKey("a");
+
+            Assert.Equal(7, row!.SourceSize);
+            Assert.False(row.IsConverted);
+            Assert.Equal(0, row.ConvertedFrom);
+        }
+
+        Assert.Empty(Directory.GetFiles(_folder.DatabaseFolder, "sync.db.older-*"));
+        using var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={_folder.DatabaseFile};Mode=ReadOnly;Pooling=False");
+        conn.Open();
+        Assert.Equal(SyncSchema.CurrentSchemaVersion, Siphonophore.Stolon.DatabaseSchema.GetVersion(conn));
     }
 
     /// <summary>

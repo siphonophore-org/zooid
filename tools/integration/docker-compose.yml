@@ -25,6 +25,8 @@ services:
       - ./.state/source-b/config:/config
       - ./.state/source-b/cache:/cache
       - ./.state/media/source-b:/media:ro
+      # Its own files stay read only. What a scenario has it copy from others goes here.
+      - ./.state/media/source-b-copies:/copies
       - ./.plugin:/config/plugins/${PLUGIN_FOLDER:-Zooid_0.0.0.0}
     environment:
       - JELLYFIN_PublishedServerUrl=http://source-b:8096

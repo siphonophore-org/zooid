@@ -372,8 +372,8 @@ public class SyncDatabase : IDisposable
     }
 
     /// <summary>
-    /// Creates the schema in an empty database, or checks the version of one already there. No older
-    /// schema is brought forward, so an older database is refused.
+    /// Creates the schema in an empty database, or brings one already there to this version.
+    /// A database older than <see cref="SyncSchema.Migrate"/> knows is refused.
     /// </summary>
     private static SchemaAction OpenSchema(SqliteConnection connection)
         => DatabaseSchema.Open(
@@ -381,7 +381,7 @@ public class SyncDatabase : IDisposable
             SyncSchema.CurrentSchemaVersion,
             SyncSchema.MinReaderVersion,
             c => SyncSchema.Create((SqliteConnection)c),
-            (_, _) => false,
+            (c, version) => SyncSchema.Migrate((SqliteConnection)c, version),
             transactional: true);
 
     /// <summary>

@@ -675,4 +675,26 @@ public sealed class ConfigurationControllerContentSyncTests : IDisposable
         var (sessions, _) = InterfaceStub.Create<ISessionManager>();
         return new LinkCacheFiller(cache, links, new ServiceCollection().BuildServiceProvider(), _harness.Config, _harness.Clients, sessions, _harness.Library, NullLogger<LinkCacheFiller>.Instance);
     }
+
+    /// <summary>
+    /// The sources are asked whether they convert downloads.
+    /// True: each is named with its answer, and one that cannot be reached is told apart from one that does not convert.
+    /// False: the page would offer a setting no source follows, or blame a source that is only away.
+    /// </summary>
+    [Theory]
+    [InlineData("Convert", true, true)]
+    [InlineData("Link", true, false)]
+    [InlineData(null, false, false)]
+    public async System.Threading.Tasks.Task GetConverters_TellsConvertingFromAway(string? feature, bool reachable, bool converts)
+    {
+        _harness.Peer = _ => feature is null
+            ? throw new System.Net.Http.HttpRequestException("away")
+            : new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new System.Net.Http.StringContent("{\"Features\":[\"" + feature + "\"]}", System.Text.Encoding.UTF8, "application/json") };
+
+        var answer = Assert.IsType<OkObjectResult>(await _harness.Configuration().GetConverters(System.Threading.CancellationToken.None)).Value;
+
+        Assert.Equal(
+            "[{\"Name\":\"Peer\",\"Reachable\":" + (reachable ? "true" : "false") + ",\"Converts\":" + (converts ? "true" : "false") + "}]",
+            System.Text.Json.JsonSerializer.Serialize(answer));
+    }
 }

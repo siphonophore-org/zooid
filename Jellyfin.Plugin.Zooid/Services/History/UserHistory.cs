@@ -143,7 +143,7 @@ public sealed class UserHistory
     }
 
     /// <summary>
-    /// Gets a file's path, with a link given as the file it stands in for.
+    /// Gets a file's path, with a link or converted copy given as the file it stands in for.
     /// </summary>
     /// <param name="item">The file.</param>
     /// <returns>The path.</returns>
@@ -151,6 +151,6 @@ public sealed class UserHistory
     {
         ArgumentNullException.ThrowIfNull(item);
         var path = item.Path ?? string.Empty;
-        return path.EndsWith(".strm", StringComparison.OrdinalIgnoreCase) ? _links.CopiedPathFor(path) ?? path : path;
+        return _links.CopiedPathFor(path) ?? path;
     }
 }

@@ -218,6 +218,7 @@ public class SyncCollectionsTask : PluginScheduledTask
         }
 
         var leaves = await client.GetWhitelistedItemLeavesAsync(sourceId, cancellationToken: cancellationToken).ConfigureAwait(false);
+        await client.UseOriginalPathsAsync(leaves, cancellationToken).ConfigureAwait(false);
 
         var targetIds = new HashSet<Guid>();
         foreach (var leaf in leaves)

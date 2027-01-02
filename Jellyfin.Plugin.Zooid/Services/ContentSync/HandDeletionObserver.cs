@@ -28,6 +28,7 @@ public sealed class HandDeletionObserver : IHostedService
     private readonly ILibraryManager _library;
     private readonly IPluginConfigurationManager _config;
     private readonly HandDeletionStore _deletions;
+    private readonly Links.ILinkRegistry? _links;
     private readonly ILogger<HandDeletionObserver> _logger;
 
     /// <summary>
@@ -37,7 +38,8 @@ public sealed class HandDeletionObserver : IHostedService
     /// <param name="config">Reads the library mappings.</param>
     /// <param name="deletions">Keeps the hand deletions.</param>
     /// <param name="logger">Writes log entries.</param>
-    public HandDeletionObserver(ILibraryManager library, IPluginConfigurationManager config, HandDeletionStore deletions, ILogger<HandDeletionObserver> logger)
+    /// <param name="links">Names the original a converted copy stands in for, or null when nothing is converted.</param>
+    public HandDeletionObserver(ILibraryManager library, IPluginConfigurationManager config, HandDeletionStore deletions, ILogger<HandDeletionObserver> logger, Links.ILinkRegistry? links = null)
     {
         ArgumentNullException.ThrowIfNull(library);
         ArgumentNullException.ThrowIfNull(config);
@@ -47,6 +49,7 @@ public sealed class HandDeletionObserver : IHostedService
         _config = config;
         _deletions = deletions;
         _logger = logger;
+        _links = links;
     }
 
     /// <summary>
@@ -87,6 +90,8 @@ public sealed class HandDeletionObserver : IHostedService
             return;
         }
 
+        // A converted copy is noted under its original's name, which is the one a source offers.
+        path = _links?.CopiedPathFor(path) ?? path;
         foreach (var mapping in _config.Configuration.GetPullServers().SelectMany(s => s.GetEnabledLibraryMappings()).Where(m => m.StorageMode == StorageMode.Copy))
         {
             foreach (var root in mapping.LocalRoots())

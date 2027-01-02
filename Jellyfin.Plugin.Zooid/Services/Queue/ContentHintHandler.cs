@@ -169,18 +169,24 @@ public sealed class ContentHintHandler
             return HintApplyResult.Dropped(HintCode.Priority, ReasonText.Of(TranslationKeys.HintPriority, owner));
         }
 
-        var firstFrom = await client.OriginOfAsync(dto.Path, cancellationToken).ConfigureAwait(false);
+        var copy = await client.CopyAtAsync(dto.Path, cancellationToken).ConfigureAwait(false);
         var localServerId = _services.GetService<Connections.IdentityStore>()?.ServerId();
 
         // A file the announcing server was itself given is left to its origin.
         if (Links.AlwaysKeep.StorageFor(mapping, dto.Path) != StorageMode.Link
-            && UpdateSyncTablesTask.DecidedElsewhere(config, localServerId, origin.Key, firstFrom, localPath) is { } decider)
+            && UpdateSyncTablesTask.DecidedElsewhere(config, localServerId, origin.Key, copy?.OriginServerId, localPath) is { } decider)
         {
             return HintApplyResult.Dropped(HintCode.Priority, ReasonText.Of(TranslationKeys.HintDecidedElsewhere, decider));
         }
 
         var source = new ScanSource(origin, client, Math.Max(0, originIndex));
         var refresh = ActivatorUtilities.CreateInstance<UpdateSyncTablesTask>(_services);
+
+        // A converted copy of a title this server has in another form is not a second file to take.
+        if (copy?.Converted == true && refresh.HoldsConvertedTitle(new ContentRefreshWork(source, mapping, dto), copy))
+        {
+            return HintApplyResult.Dropped(HintCode.Priority, ReasonText.Of(TranslationKeys.HintConvertedTitleHere));
+        }
 
         // A new id may be an old file renamed or given a new container, so its row follows the file instead of a second copy arriving.
         var key = originItemId.ToString("N", System.Globalization.CultureInfo.InvariantCulture);
@@ -231,6 +237,7 @@ public sealed class ContentHintHandler
         }
 
         string? failure = null;
+        string? waiting = null;
         var applied = 0;
         foreach (var row in records.Where(r => r is not null && r.Status == SyncStatus.Queued))
         {
@@ -244,6 +251,11 @@ public sealed class ContentHintHandler
                     FormatUtilities.SanitizeForLog(row.LocalPath),
                     FormatUtilities.SanitizeForLog(origin.DisplayName));
             }
+            else if (row!.Status == SyncStatus.Queued)
+            {
+                // The source is still converting the file, which is collected once it is ready.
+                waiting = row.Reason;
+            }
             else
             {
                 failure ??= row!.Reason ?? (StorageModes.IsLink(row.StorageMode) ? ReasonText.Of(TranslationKeys.HintLinkNotWritten) : ReasonText.Of(TranslationKeys.HintDownloadFailed));
@@ -254,6 +266,11 @@ public sealed class ContentHintHandler
         if (failure is not null)
         {
             return HintApplyResult.RetryLater(failure);
+        }
+
+        if (applied == 0 && waiting is not null)
+        {
+            return HintApplyResult.Kept(HintCode.Unchanged, waiting);
         }
 
         if (applied == 0)
@@ -363,9 +380,10 @@ public sealed class ContentHintHandler
     /// <summary>Names the first server ranked above the origin that already provides the file at this path, or null when none does.</summary>
     private string? HigherPriorityServer(List<SourceServer> scanServers, int originIndex, SourceServer origin, string localPath)
     {
-        var tracked = _table.GetByLocalPath(localPath)
+        var tracked = _table.GetHoldingPath(localPath)
             ?? (Links.LinkPaths.LinkPathFor(localPath) is { } linkPath && _table.GetByLocalPath(linkPath) is { } link && StorageModes.IsLink(link.StorageMode) ? link : null);
-        if (tracked is null || string.Equals(tracked.ServerKey, origin.Key, StringComparison.OrdinalIgnoreCase))
+        // A converted copy that was passed on gives way to any original.
+        if (tracked is null || tracked is { IsConverted: true, ConvertedForHere: false } || string.Equals(tracked.ServerKey, origin.Key, StringComparison.OrdinalIgnoreCase))
         {
             return null;
         }

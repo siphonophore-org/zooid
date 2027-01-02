@@ -13,7 +13,7 @@ public static class SyncSchema
     /// <summary>
     /// The schema version. Raise it when the schema changes.
     /// </summary>
-    public const int CurrentSchemaVersion = 3;
+    public const int CurrentSchemaVersion = 4;
 
     /// <summary>
     /// The oldest schema version whose code can still use a database at <see cref="CurrentSchemaVersion"/>, written into the database so an older build can tell.
@@ -38,9 +38,30 @@ public static class SyncSchema
         CreateHistoryTables(connection);
     }
 
+    /// <summary>Brings a database of an earlier release to this version.</summary>
+    /// <param name="connection">The open database.</param>
+    /// <param name="fromVersion">The version the database has.</param>
+    /// <returns><c>true</c> when this release knows the step.</returns>
+    public static bool Migrate(SqliteConnection connection, int fromVersion)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        if (fromVersion != 3)
+        {
+            return false;
+        }
+
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = @"
+            ALTER TABLE SyncItems ADD COLUMN ConvertedSize INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE SyncItems ADD COLUMN ConvertedFrom INTEGER NOT NULL DEFAULT 0;";
+        cmd.ExecuteNonQuery();
+        return true;
+    }
+
     /// <summary>
     /// Creates the Content sync table, one row for each file to download, replace, or delete, where a change shows as a new size.
     /// PendingType names the operation apart from Status, StorageMode says copy or link, and OriginServerId names a copy's origin.
+    /// ConvertedSize and ConvertedFrom are the sizes of a converted copy and of its original, and 0 for any other file.
     /// </summary>
     private static void CreateContentTable(SqliteConnection connection)
     {
@@ -67,6 +88,8 @@ public static class SyncSchema
                 StorageMode INTEGER NOT NULL DEFAULT 0,
                 Kept INTEGER NOT NULL DEFAULT 0,
                 OriginServerId TEXT,
+                ConvertedSize INTEGER NOT NULL DEFAULT 0,
+                ConvertedFrom INTEGER NOT NULL DEFAULT 0,
                 UNIQUE(SourceItemId)
             );
             CREATE INDEX IF NOT EXISTS idx_source_item ON SyncItems(SourceItemId);

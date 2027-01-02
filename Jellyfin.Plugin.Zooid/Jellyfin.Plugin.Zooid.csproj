@@ -51,6 +51,7 @@
     <JellyfinString Include="ButtonClose" />
     <JellyfinString Include="Collections" />
     <JellyfinString Include="Copy" />
+    <JellyfinString Include="Custom" />
     <JellyfinString Include="Default" />
     <JellyfinString Include="Delete" />
     <JellyfinString Include="Disabled" />
@@ -71,6 +72,8 @@
     <JellyfinString Include="ItemCount" />
     <JellyfinString Include="Items" />
     <JellyfinString Include="Label3DFormat" />
+    <JellyfinString Include="LabelAudioChannels" />
+    <JellyfinString Include="LabelAudioCodec" />
     <JellyfinString Include="LabelBirthDate" />
     <JellyfinString Include="LabelCountry" />
     <JellyfinString Include="LabelCustomRating" />
@@ -80,13 +83,17 @@
     <JellyfinString Include="LabelMetadata" />
     <JellyfinString Include="LabelName" />
     <JellyfinString Include="LabelOriginalTitle" />
+    <JellyfinString Include="LabelSelectStereo" />
     <JellyfinString Include="LabelSize" />
     <JellyfinString Include="LabelSource" />
     <JellyfinString Include="LabelTagline" />
     <JellyfinString Include="LabelType" />
     <JellyfinString Include="LabelUser" />
+    <JellyfinString Include="LabelVideoCodec" />
     <JellyfinString Include="LabelYear" />
     <JellyfinString Include="Live" />
+    <JellyfinString Include="MediaInfoContainer" />
+    <JellyfinString Include="MediaInfoProfile" />
     <JellyfinString Include="Name" />
     <JellyfinString Include="Never" />
     <JellyfinString Include="New" />
@@ -98,6 +105,7 @@
     <JellyfinString Include="OptionParentalRating" Case="sentence" />
     <JellyfinString Include="OptionRandom" />
     <JellyfinString Include="OptionReleaseDate" Case="sentence" />
+    <JellyfinString Include="Original" />
     <JellyfinString Include="Overview" />
     <JellyfinString Include="People" />
     <JellyfinString Include="PriorityIdle" />
@@ -127,6 +135,7 @@
     <JellyfinTextMatch Include="StatusCopied" />
     <JellyfinTextMatch Include="HeaderSpace" />
     <JellyfinTextMatch Include="LabelRole" />
+    <JellyfinTextMatch Include="OptionProfileAdvanced" />
     <JellyfinTextMatch Include="RatingHigh" />
   </ItemGroup>
 

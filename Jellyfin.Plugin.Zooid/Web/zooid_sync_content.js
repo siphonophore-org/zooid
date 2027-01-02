@@ -137,7 +137,8 @@ export function createContentSyncTableModule(ctx, kit) {
                         if (item.Status === 'Synced') {
                             return ZooidShared.badge('gray', t.tr('BadgeNoChanges'));
                         }
-                        var size = item.SourceSizeFormatted || '';
+                        // A row with a converted copy here waits for a new file, whose size is not known before it is converted.
+                        var size = item.ConvertedSize ? '' : item.SourceSizeFormatted || '';
                         return size ? ZooidShared.badge('purple', size) : '';
                     }
                 },

@@ -25,7 +25,7 @@ namespace Jellyfin.Plugin.Zooid.Tests.Api;
 /// <summary>
 /// The content routes serve a file only to a connection that signed the request, only from a library offered to it, and only while its Plays as user may download.
 /// </summary>
-public sealed class ZooidContentControllerTests : IDisposable
+public sealed partial class ZooidContentControllerTests : IDisposable
 {
     private static readonly Guid ItemId = Guid.Parse("11111111111111111111111111111111");
     private static readonly Guid LibraryId = Guid.Parse("22222222222222222222222222222222");

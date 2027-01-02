@@ -29,7 +29,7 @@ namespace Jellyfin.Plugin.Zooid.Api;
 [ZooidSigned]
 [Route("Zooid/Peer")]
 [Produces(MediaTypeNames.Application.Json)]
-public class ZooidContentController : ControllerBase
+public partial class ZooidContentController : ControllerBase
 {
     private readonly ILibraryManager _library;
     private readonly CatalogService _catalog;

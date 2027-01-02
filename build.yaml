@@ -2,7 +2,7 @@
 name: "Zooid"
 guid: "d25d4326-c40f-450a-95d1-377254a318ac"
 imageUrl: "https://raw.githubusercontent.com/siphonophore-org/siphonophore/main/brand/zooid/catalog.svg"
-version: "12.4.6.1"
+version: "12.4.7.0"
 targetAbi: "12.4.0.0"
 framework: "net10.0"
 overview: "Keeps your whole collection of Jellyfin servers in sync with one another."
@@ -22,10 +22,14 @@ artifacts:
 - "Microsoft.IO.RecyclableMemoryStream.dll"
 - "Std.UriTemplate.dll"
 changelog:
+  added:
+  - "Converted downloads. A source can convert films, episodes, and music before it sends them, and each server that copies from it picks its own format under Settings > Synchronization > Content. Choose Compatible for AVC, Modern for HEVC, Advanced for AV1, or Custom. It is off on the source until turned on"
   changed:
   - "History sync goes both ways only, and needs Direction set to Sync on both servers. History that went one way on a Pull or Push connection stops until both are set to Sync. Nothing already synced is lost, and the chosen users are kept"
   - "History always shows on a connection, grayed out with the reason until it can be used"
   - "12.4.6.0 is the last version that updates from 12.4.5.1 or older. A server on one of those installs 12.4.6.0 first and runs Sync content once, or it starts with a fresh database and its links stop playing"
   developer:
+  - "Database schema 4 adds ConvertedSize and ConvertedFrom to SyncItems, and brings a 12.4.6.0 database forward with its rows"
+  - "New signed routes under /zooid/peer/items/{itemid}/converted, and Converted and OriginalPath on /zooid/peer/copies. The protocol stays at 2"
   - "Upgrade steps for database schema 2 and for links at /Zooid/Link are gone"
   - "The history items route answers no files while the Direction is not Sync. TakesChanges says whether it is"

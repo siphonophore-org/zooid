@@ -514,7 +514,7 @@ public partial class PeerController
     }
 
     /// <summary>
-    /// Lists the copies this server downloaded from other servers, each with its origin, so a peer can tell them from this server's own files.
+    /// Lists the copies this server downloaded from other servers, each with its origin and whether it was converted, so a peer can tell them from this server's own files.
     /// </summary>
     /// <param name="table">Reads the Content sync table.</param>
     /// <param name="userManager">Finds the connection's Plays as user.</param>
@@ -539,7 +539,13 @@ public partial class PeerController
 
         var copies = rows
             .Where(row => (Guid.TryParse(row.LocalItemId, out var localId) ? libraryManager.GetItemById(localId) : libraryManager.FindByPath(row.LocalPath!, false)) is { } local && mayRead(local))
-            .Select(row => new PeerCopy { Path = row.LocalPath!, OriginServerId = row.OriginServerId! })
+            .Select(row => new PeerCopy
+            {
+                Path = row.LocalPath!,
+                OriginServerId = row.OriginServerId!,
+                Converted = row.IsConverted,
+                OriginalPath = row.ConvertedForHere ? LinkPaths.CopiedPathOf(row) : null
+            })
             .ToList();
 
         // Jellyfin lists a removed copy until its next library scan, and a caller that still sees it there must hear whose file it was.

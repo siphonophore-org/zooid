@@ -15,14 +15,13 @@ using Xunit;
 namespace Jellyfin.Plugin.Zooid.Tests.Services.Database;
 
 /// <summary>
-/// The schema is created in one step and never upgraded in place, so these tests pin what it holds and
-/// what happens to a database from a release this one cannot read.
+/// These tests pin what the schema holds, and what happens to a database from another release.
 /// </summary>
 public sealed class SyncSchemaTests : IDisposable
 {
-    // The fingerprint of every table, column, and index at schema v3. A change to the schema changes
+    // The fingerprint of every table, column, and index at schema v4. A change to the schema changes
     // it, which is the moment to raise SyncSchema.CurrentSchemaVersion and decide what older files do.
-    private const string SchemaFingerprint = "5B679C81686070441B9BA5CD05008C179323F95AF619FD93D894BCEF15C97196";
+    private const string SchemaFingerprint = "DEC670E01A05A65F02CBC2EB050E5F1455C8C0882114164D5AD8D2247839B42B";
 
     private readonly string _dataPath;
 
@@ -98,7 +97,7 @@ public sealed class SyncSchemaTests : IDisposable
             File.WriteAllText(dump, described);
         }
 
-        Assert.Equal(3, SyncSchema.CurrentSchemaVersion);
+        Assert.Equal(4, SyncSchema.CurrentSchemaVersion);
         Assert.Equal(SchemaFingerprint, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(described))));
     }
 

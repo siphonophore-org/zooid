@@ -84,6 +84,8 @@ public sealed class ContentSyncTableManager : SyncTableManagerBase<SyncItem, str
         item.StorageMode = (StorageMode)(SqlValues.ReadInt32(reader, "StorageMode") ?? 0);
         item.Kept = (KeptReason)(SqlValues.ReadInt32(reader, "Kept") ?? 0);
         item.OriginServerId = SqlValues.ReadText(reader, "OriginServerId");
+        item.ConvertedSize = reader.GetInt64(reader.GetOrdinal("ConvertedSize"));
+        item.ConvertedFrom = reader.GetInt64(reader.GetOrdinal("ConvertedFrom"));
         return item;
     }
 
@@ -126,6 +128,8 @@ public sealed class ContentSyncTableManager : SyncTableManagerBase<SyncItem, str
             .Set("StorageMode", (int)record.StorageMode)
             .Set("Kept", (int)record.Kept)
             .Set("OriginServerId", record.OriginServerId)
+            .Set("ConvertedSize", record.ConvertedSize)
+            .Set("ConvertedFrom", record.ConvertedFrom)
             .SyncColumns(record);
         ExecuteWrite(upsert.Execute);
     }
@@ -150,6 +154,44 @@ public sealed class ContentSyncTableManager : SyncTableManagerBase<SyncItem, str
             cmd.Parameters.AddWithValue("@path", localPath);
             using var reader = cmd.ExecuteReader();
             return reader.Read() ? MapFromReader(reader) : null;
+        },
+        fallback: null);
+
+    /// <summary>
+    /// Gets the row that holds the title at a source's path here, which is the row at the path or else the converted copy that stands in for it.
+    /// A copy converted for this server stands in for its original's exact path, and one taken from a server that holds it for any container of its name.
+    /// </summary>
+    /// <param name="localPath">Where the original file would sit here.</param>
+    /// <returns>The row, or null when none holds the title.</returns>
+    public SyncItem? GetHoldingPath(string localPath)
+    {
+        ArgumentNullException.ThrowIfNull(localPath);
+        if (GetByLocalPath(localPath) is { } exact)
+        {
+            return exact;
+        }
+
+        var stem = localPath[..^System.IO.Path.GetExtension(localPath).Length] + ".";
+        return ExecuteRead(
+            conn =>
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = "SELECT * FROM SyncItems WHERE LocalPath >= @stem AND LocalPath < @end AND ConvertedSize > 0 AND StorageMode = 0";
+                cmd.Parameters.AddWithValue("@stem", stem);
+                cmd.Parameters.AddWithValue("@end", stem + char.MaxValue);
+                return ReadAll(cmd).FirstOrDefault(row => Links.LinkPaths.StandsInFor(row, localPath));
+            },
+            fallback: null);
+    }
+
+    /// <summary>Gets every converted copy, or null when the table cannot be read.</summary>
+    /// <returns>The rows, or null.</returns>
+    public IList<SyncItem>? TryGetConverted() => ExecuteRead<IList<SyncItem>?>(
+        conn =>
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT * FROM SyncItems WHERE ConvertedSize > 0 AND StorageMode = 0 AND LocalPath IS NOT NULL";
+            return ReadAll(cmd);
         },
         fallback: null);
 
@@ -469,7 +511,7 @@ public sealed class ContentSyncTableManager : SyncTableManagerBase<SyncItem, str
             {
                 var byLibrary = new Dictionary<(string, string), LibraryStorage>();
                 using var cmd = conn.CreateCommand();
-                cmd.CommandText = "SELECT SourceLibraryId, LocalLibraryId, Status, StorageMode IN (1, 2), SourceItemId, SourceSize FROM SyncItems WHERE ServerKey = @server";
+                cmd.CommandText = "SELECT SourceLibraryId, LocalLibraryId, Status, StorageMode IN (1, 2), SourceItemId, CASE WHEN ConvertedSize > 0 THEN ConvertedSize ELSE SourceSize END FROM SyncItems WHERE ServerKey = @server";
                 cmd.Parameters.AddWithValue("@server", serverKey ?? string.Empty);
                 using var reader = cmd.ExecuteReader();
                 while (reader.Read())

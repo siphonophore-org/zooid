@@ -70,6 +70,11 @@ The agreed name for every concept in this plugin. The UI, the docs, messages, an
 | File ID | A file's size and a hash of its piece list, the same on every server for the same bytes | `PieceList.FileId` | Fingerprint, hash |
 | Came from | The connection a file arrived through, and the server it was first added on | `SyncItem.ServerKey`, `SyncItem.OriginServerId` | Origin chain |
 | Deleted here by hand | A file or title a user removed, which no connection brings back until it is queued again | `HandDeletionStore` | Tombstone |
+| Original | The file a source holds, before any conversion | | Master, raw file |
+| Converted copy | A file another server made from its original in the format this one asked for | `SyncItem.ConvertedSize` | Transcode, optimized version |
+| Converted downloads | The settings a server asks its sources for a format with | `ConversionWish` | Transcoded downloads |
+| Converting for other servers | The source's switch that converts files for the servers that ask | `ConvertDownloads` | Transcoding |
+| Profile | A named format for converted copies: **Original**, **Compatible**, **Modern**, **Advanced**, or **Custom** | `ConversionProfile` | Preset, quality |
 | No room | A title that fits no path of its split, which waits until one has room | | Full, blocked |
 
 ## Syncing

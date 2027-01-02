@@ -269,6 +269,7 @@ def seed_media():
     for server, libraries in LIBRARIES.items():
         for library, (_, files) in libraries.items():
             os.makedirs(os.path.join(media_root, server, library), exist_ok=True)
+            os.makedirs(os.path.join(media_root, "source-b-copies"), exist_ok=True)
             for relative, seconds in files:
                 target = os.path.join(media_root, server, library, relative)
                 if os.path.exists(target):
@@ -544,6 +545,7 @@ def configure_server(creds, api, local, order, modes=None, **flags):
     config["Servers"] = [by_name[n] for n in order] + [s for s in entries if name_of(creds, s) not in order]
     config.update({
         "EnableContentSync": False, "EnableMetadataSync": False, "EnablePeopleSync": False, "EnableHistorySync": False, "HistorySyncFavorites": False,
+        "ConvertDownloads": False, "ConversionProfile": "Original", "ConversionMusicFormat": "Original",
         # Changes are sent once an object has gone untouched this long. The pool keeps it short.
         "HintDebounceSeconds": 5,
         "PlaysAsUserId": creds["servers"][local]["userId"],
@@ -4357,6 +4359,430 @@ def scenario_history(creds, apis):
         configure_local(creds, local, ["source-a", "source-b"])
 
 
+class ConvertedFilm:
+    """A film on source-a, in an MKV unless told otherwise, that local copies converted, for one scenario. Local is the server in the middle, and source-b a third one."""
+
+    ROOTS = ("source-a", "local", "source-b")
+
+    def __init__(self, creds, apis, profile="Compatible", codec="libx264", seconds=2, needle=None, encode=(), extension="mkv"):
+        """Initializes the film's title and the profile local asks for."""
+        self.creds, self.apis = creds, apis
+        self.a, self.local, self.b = (apis[n] for n in self.ROOTS)
+        self.needle = needle or f"Convert {uuid.uuid4().hex[:6]}"
+        self.title = f"{self.needle} (2024)"
+        self.profile, self.codec, self.seconds, self.encode, self.extension = profile, codec, seconds, encode, extension
+
+    def folder(self, server):
+        """Returns the film's folder on a server. Source-b copies into a folder of its own, since its media is read only."""
+        return os.path.join(STATE, "media", "source-b-copies", self.title) if server == "source-b" else os.path.join(STATE, "media", server, "Movies", self.title)
+
+    def files(self, server):
+        """Returns the film's video files on a server, each with its size, file number, and time, so a file written again shows."""
+        folder = self.folder(server)
+        if not os.path.isdir(folder):
+            return {}
+        found = {}
+        for name in os.listdir(folder):
+            if name.endswith((".mkv", ".mp4")):
+                info = os.stat(os.path.join(folder, name))
+                found[name] = (info.st_size, info.st_ino, info.st_mtime_ns)
+        return found
+
+    def make(self, seconds=None, size="64x64"):
+        """Writes the film on source-a."""
+        os.makedirs(self.folder("source-a"), exist_ok=True)
+        ffmpeg(self.folder("source-a"), "-f", "lavfi", "-i", f"testsrc=duration={seconds or self.seconds}:size={size}:rate=10", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
+               "-t", str(seconds or self.seconds), "-c:v", self.codec, *(self.encode or ("-pix_fmt", "yuv420p")), "-c:a", "aac", f"/out/{self.title}.{self.extension}")
+
+    def serve(self, convert=True, **flags):
+        """Sets source-a to serve its library, converted for those that ask."""
+        configure_server(self.creds, self.a, "source-a", [], ConvertDownloads=convert, **flags)
+
+    def take(self, server, order, profile="Original", modes=None, **flags):
+        """Sets a server to copy from others in rank order, in a profile."""
+        configure_server(self.creds, self.apis[server], server, order, modes or {n: "Pull" for n in order},
+                         **{"EnableContentSync": True, "DownloadNewContentMode": "Enabled", "ReplaceExistingContentMode": "Enabled", "MinimumFreeDiskSpaceGb": 0,
+                            "FullScanIntervalHours": 0, "ConversionProfile": profile, **flags})
+        if server == "source-b":
+            config = plugin_config(self.b)
+            for entry in config["Servers"]:
+                for mapping in entry.get("LibraryMappings") or []:
+                    if mapping["SourceLibraryName"] == "Movies":
+                        mapping["LocalRootPath"] = "/copies"
+            save_plugin_config(self.b, config)
+
+    def setup(self):
+        """Puts the film on source-a and sets local to copy it converted."""
+        for server in self.ROOTS:
+            wait_scans_idle(self.apis[server])
+        add_library_path(self.b, "Movies", "/copies")
+        self.make()
+        self.serve()
+        rescan_until(self.a, "Movie", self.needle, True, "source-a lists the film")
+        self.take("local", ["source-a"], self.profile)
+        return self
+
+    def row(self, server):
+        """Returns the one row a server keeps for the film, or None, and fails on a second."""
+        rows = [r for r in all_rows(self.apis[server]) if self.needle in r["SourcePath"]]
+        assert len(rows) < 2, f"{server} keeps {len(rows)} rows for one film: {[(r['SourcePath'], r['Status']) for r in rows]}"
+        return rows[0] if rows else None
+
+    def sync(self, server):
+        """Scans and syncs content on a server, and waits for a file its source is still converting."""
+        api = self.apis[server]
+        run_task(api, "ZooidUpdateTables")
+        run_task(api, "ZooidDownloadContent")
+        deadline = time.monotonic() + 180
+        while time.monotonic() < deadline and (self.row(server) or {}).get("Status") == "Queued":
+            time.sleep(1)
+
+    def holds(self, server, extension, message):
+        """Checks that a server holds the film once, in one container, with its row settled."""
+        files, row = self.files(server), self.row(server) or {}
+        expect(list(files) == [f"{self.title}.{extension}"] and row.get("Status") == "Synced", f"{message} ({list(files)}, {row.get('Status')}: {row.get('ErrorMessage')})")
+
+    def settled(self, servers, message, rounds=2):
+        """Syncs every server again and again and checks that no file is written, replaced, or added."""
+        before = {s: self.files(s) for s in self.ROOTS}
+        for _ in range(rounds):
+            for server in servers:
+                self.sync(server)
+        after = {s: self.files(s) for s in self.ROOTS}
+        expect(before == after, f"{message}{'' if before == after else f' (before {before}, after {after})'}")
+
+    def probe(self, server, extension="mp4"):
+        """Returns what ffprobe says about the film's streams on a server."""
+        found = run(["docker", "exec", f"zooid-it-{server}", "/usr/lib/jellyfin-ffmpeg/ffprobe", "-v", "error", "-show_streams", "-of", "json",
+                     f"/media/Movies/{self.title}/{self.title}.{extension}"], capture=True)
+        return json.loads(found.stdout)["streams"]
+
+    def hdr_details(self, server, extension="mp4"):
+        """Returns the kinds of side data on the film's first picture, which is where a copied stream keeps its HDR10 details."""
+        found = run(["docker", "exec", f"zooid-it-{server}", "/usr/lib/jellyfin-ffmpeg/ffprobe", "-v", "error", "-select_streams", "v:0", "-read_intervals", "%+#1", "-show_frames", "-of", "json",
+                     f"/media/Movies/{self.title}/{self.title}.{extension}"], capture=True)
+        return [str(d.get("side_data_type")) for f in json.loads(found.stdout)["frames"] for d in f.get("side_data_list", [])]
+
+    def cleanup(self):
+        """Removes the film everywhere and puts every server back."""
+        for server in self.ROOTS:
+            configure_server(self.creds, self.apis[server], server, [], MissingContentAction="Keep")
+        for server in self.ROOTS:
+            shutil.rmtree(self.folder(server), ignore_errors=True)
+        # Anything else source-b copied for the scenario goes with the folder.
+        copies = os.path.dirname(self.folder("source-b"))
+        for name in os.listdir(copies):
+            shutil.rmtree(os.path.join(copies, name), ignore_errors=True)
+        self.b.call("DELETE", "/Library/VirtualFolders/Paths?name=Movies&path=%2Fcopies&refreshLibrary=false")
+        for server in self.ROOTS:
+            rescan_until(self.apis[server], "Movie", self.needle, False, f"{server} no longer lists the film")
+        configure_local(self.creds, self.local, ["source-a", "source-b"], FullScanIntervalHours=24)
+        run_task(self.local, "ZooidUpdateTables")
+
+
+def scenario_convert_pool(creds, apis, extension="mkv"):
+    """A has the original, B takes it converted, and C has connections to both: C takes A's original, and nothing is ever written again, also while A is away."""
+    film = ConvertedFilm(creds, apis, codec="libx265", extension=extension).setup()
+    original = None
+    try:
+        original = film.files("source-a")
+        film.sync("local")
+        film.holds("local", "mp4", "B holds the film converted, once")
+        row = film.row("local")
+        here = film.files("local")[f"{film.title}.mp4"][0]
+        expect(row["ConvertedSize"] == here and row["SourceSize"] == original[f"{film.title}.{extension}"][0] != here, "B's row keeps the original's size beside its own")
+        rescan_until(film.local, "Movie", film.needle, True, "B lists its copy")
+
+        # B is offered to C first, so its smaller file is the first answer C reads.
+        film.serve()
+        for order in (["local", "source-a"], ["source-a", "local"]):
+            film.take("source-b", order)
+            film.sync("source-b")
+            film.holds("source-b", extension, f"C takes A's original with {order[0]} ranked first")
+            expect(film.files("source-b")[f"{film.title}.{extension}"][0] == original[f"{film.title}.{extension}"][0], "and it is A's file, byte count for byte count")
+        rescan_until(film.b, "Movie", film.needle, True, "C lists its copy")
+        film.settled(["local", "source-b"], "scans on B and C write nothing", rounds=3)
+
+        run(["docker", "stop", "zooid-it-source-a"])
+        film.settled(["source-b"], "with A away, B's converted copy does not reach C")
+        run(["docker", "start", "zooid-it-source-a"])
+        film.a.wait_ready(180)
+        time.sleep(6)
+        film.settled(["local", "source-b"], "and with A back nothing is written either")
+        expect(film.files("source-a") == original, "A's own file was never touched")
+    finally:
+        if not healthy_or_false(film.a):
+            run(["docker", "start", "zooid-it-source-a"], check=False)
+            film.a.wait_ready(180)
+        film.cleanup()
+
+
+def healthy_or_false(api):
+    """Returns whether a server answers, and False for one that is stopped."""
+    try:
+        return healthy(api)
+    except Exception:  # noqa: BLE001 a stopped server refuses the connection
+        return False
+
+
+def scenario_convert_passed_on(creds, apis, extension="mkv"):
+    """C is connected to B alone and takes its converted copy. Once C connects to A, the original replaces it and no second file is left."""
+    film = ConvertedFilm(creds, apis, codec="libx265", extension=extension).setup()
+    try:
+        film.sync("local")
+        rescan_until(film.local, "Movie", film.needle, True, "B lists its converted copy")
+        film.take("source-b", ["local"])
+        film.sync("source-b")
+        film.holds("source-b", "mp4", "C takes B's converted copy")
+        expect(film.files("source-b")[f"{film.title}.mp4"][0] == film.files("local")[f"{film.title}.mp4"][0], "as B holds it, and not converted a second time")
+        film.settled(["local", "source-b"], "scans on B and C write nothing")
+        rescan_until(film.b, "Movie", film.needle, True, "C lists the converted copy")
+
+        film.take("source-b", ["local", "source-a"])
+        film.sync("source-b")
+        film.holds("source-b", extension, "once C connects to A, the original takes the copy's place")
+        expect(film.files("source-b")[f"{film.title}.{extension}"][0] == film.files("source-a")[f"{film.title}.{extension}"][0], "at the original's size")
+        film.settled(["local", "source-b"], "and then nothing is written again")
+    finally:
+        film.cleanup()
+
+
+def scenario_convert_links(creds, apis):
+    """C links a film B holds converted under the very same name: the link streams A's bytes, and B's copy never stands in, also while A is away."""
+    film = ConvertedFilm(creds, apis, codec="libx265", seconds=6, extension="mp4").setup()
+    a, b, local = film.a, film.b, film.local
+    user = creds["servers"]["source-b"]["userId"]
+
+    def links():
+        """Returns the film's files on C, without the details written beside a link."""
+        return [f for f in os.listdir(film.folder("source-b")) if not f.endswith(".nfo")]
+
+    try:
+        film.sync("local")
+        film.holds("local", "mp4", "B holds the film converted under its own name")
+        with open(os.path.join(film.folder("source-a"), f"{film.title}.mp4"), "rb") as f:
+            original = f.read()
+        with open(os.path.join(film.folder("local"), f"{film.title}.mp4"), "rb") as f:
+            converted = f.read()
+        expect(original != converted and film.probe("local")[0]["codec_name"] == "h264", "and it is another file than A's")
+        rescan_until(local, "Movie", film.needle, True, "B lists its copy")
+        film.settled(["local"], "one name for both files never looks like a changed file")
+
+        set_linking(a, "source-b", True)
+        set_linking(local, "source-b", True)
+        film.take("source-b", ["local", "source-a"])
+        for server in ("local", "source-a"):
+            set_storage(b, server, "Movies", "Link")
+        film.sync("source-b")
+        row = film.row("source-b")
+        expect(row and row["ServerName"] == "source-a" and links() == [f"{film.title}.strm"], f"C holds one link, to A ({row and row['ServerName']}, {links()})")
+        rescan_until(b, "Movie", film.needle, True, "C lists the link")
+        item = find_item(b, "Movie", film.needle)
+
+        def play():
+            """Plays the link on C and returns the status and what arrived."""
+            status, body = b.call("POST", f"/Items/{item['Id']}/PlaybackInfo?userId={user}", {}, raw=True)
+            sources = json.loads(body).get("MediaSources") if status == 200 else None
+            source = sources[0]["Id"] if sources else item["Id"]
+            status, _, got = http(b, "GET", f"/Videos/{item['Id']}/stream?static=true&mediaSourceId={source}", timeout=120)
+            return status, got
+
+        status, got = play()
+        expect(status == 200 and got == original, f"the link streams A's file byte for byte ({status}, {len(got)} of {len(original)})")
+        run(["docker", "stop", "zooid-it-source-a"])
+        status, got = play()
+        expect(converted not in got and not (status == 200 and got and not original.startswith(got)), f"with A away, B's converted copy does not stand in ({status}, {len(got)} bytes)")
+        film.sync("source-b")
+        row = film.row("source-b")
+        expect(links() == [f"{film.title}.strm"] and row["ServerName"] == "source-a" and row["SourceSize"] == len(original), f"and the link stays A's ({links()}, {row['ServerName']}, {row['Status']}, {row['SourceSize']})")
+        run(["docker", "start", "zooid-it-source-a"])
+        a.wait_ready(180)
+        time.sleep(6)
+        status, got = play()
+        expect(status == 200 and got == original, f"with A back the link plays again ({status}, {len(got)} of {len(original)}, {'B\'s copy' if got == converted else got[:80]})")
+    finally:
+        if not healthy_or_false(a):
+            run(["docker", "start", "zooid-it-source-a"], check=False)
+            a.wait_ready(180)
+        film.cleanup()
+
+
+def scenario_convert_two_way(creds, apis):
+    """A and B sync both ways and live: B's converted copy never goes back to A, and a replaced, renamed, and removed original reaches it."""
+    film = ConvertedFilm(creds, apis).setup()
+    a, local = film.a, film.local
+    flags = {"EnableContentSync": True, "DownloadNewContentMode": "Enabled", "ReplaceExistingContentMode": "Enabled", "MissingContentAction": "Delete", "MinimumFreeDiskSpaceGb": 0, "FullScanIntervalHours": 0}
+    try:
+        configure_server(creds, a, "source-a", ["local"], {"local": "Sync"}, ConvertDownloads=True, **flags)
+        configure_server(creds, local, "local", ["source-a"], {"source-a": "Sync"}, ConversionProfile="Compatible", **flags)
+        original = film.files("source-a")
+        film.sync("local")
+        film.holds("local", "mp4", "B holds the film converted")
+        rescan_until(local, "Movie", film.needle, True, "B lists its copy, which it announces to nobody as its own")
+        time.sleep(12)
+        film.settled(["source-a", "local"], "scans on both sides write nothing")
+        expect(film.files("source-a") == original and film.row("source-a") is None, "A has no row for B's converted copy and no second file")
+
+        # The original is replaced in place, which B hears of live.
+        before = film.files("local")
+        film.make(seconds=5)
+        a.post("/Library/Refresh", None, expect=204)
+        wait_until(lambda: film.files("local") != before and (film.row("local") or {}).get("Status") == "Synced", 150, "a replaced original is converted again on a live change")
+        film.holds("local", "mp4", "and the new copy takes the old one's place")
+        expect(film.row("local")["SourceSize"] == film.files("source-a")[f"{film.title}.mkv"][0], "with the new original's size on its row")
+
+        # A rename moves the converted copy with its own extension and downloads nothing.
+        wait_scans_idle(a)
+        kept = film.files("local")[f"{film.title}.mp4"][:2]
+        renamed = f"{film.title} - Renamed"
+        os.rename(os.path.join(film.folder("source-a"), f"{film.title}.mkv"), os.path.join(film.folder("source-a"), f"{renamed}.mkv"))
+        a.post("/Library/Refresh", None, expect=204)
+        wait_until(lambda: list(film.files("local")) == [f"{renamed}.mp4"], 200, "a renamed original renames the copy")
+        film.sync("local")
+        expect(list(film.files("local")) == [f"{renamed}.mp4"] and film.files("local")[f"{renamed}.mp4"][0] == kept[0], f"and the copy is the same one ({film.files('local')})")
+
+        shutil.rmtree(film.folder("source-a"))
+        rescan_until(a, "Movie", film.needle, False, "A no longer lists the film")
+        film.sync("local")
+        expect(not film.files("local"), f"a removed original takes its converted copy ({film.files('local')})")
+    finally:
+        film.cleanup()
+
+
+def scenario_convert_settings(creds, apis):
+    """The source decides: off, it is not offered and the original arrives. A copy here stays as it is when a profile or the source's switch differs later, and a converted copy deleted by hand stays away."""
+    film = ConvertedFilm(creds, apis).setup()
+    a, local = film.a, film.local
+    try:
+        film.serve(convert=False)
+        answer = local.get("/Zooid/Sync/Content/Converters")
+        expect({s["Name"]: s["Converts"] for s in answer}.get("source-a") is False, f"a source with the switch off is not offered ({answer})")
+        film.sync("local")
+        film.holds("local", "mkv", "and its original arrives")
+
+        film.serve()
+        answer = local.get("/Zooid/Sync/Content/Converters")
+        expect({s["Name"]: s["Converts"] for s in answer}.get("source-a") is True, f"with the switch on it is offered ({answer})")
+        film.settled(["local"], "a copy already here stays as it is")
+
+        # The table is reset, so the copy on disk is all that is left to go by.
+        shutil.rmtree(film.folder("local"))
+        local.post("/Zooid/Config/Tables/All/Reset", None, expect=None)
+        rescan_until(local, "Movie", film.needle, False, "local no longer lists the film")
+        film.sync("local")
+        if not film.files("local"):
+            row = film.row("local")
+            local.post("/Zooid/Sync/Content/Items/Queue", {"SourceItemIds": [row["SourceItemId"]]}, expect=200)
+            film.sync("local")
+        film.holds("local", "mp4", "a new copy arrives converted")
+        rescan_until(local, "Movie", film.needle, True, "local lists the converted copy")
+        before = film.files("local")
+        local.post("/Zooid/Config/Tables/All/Reset", None, expect=None)
+        film.sync("local")
+        expect(film.files("local") == before, f"after a table reset the converted copy is taken as it is ({before} then {film.files('local')})")
+        film.holds("local", "mp4", "and its row is settled")
+        film.take("local", ["source-a"], "Original")
+        film.settled(["local"], "choosing Original later leaves the converted copy")
+
+        shutil.rmtree(film.folder("local"))
+        rescan_until(local, "Movie", film.needle, False, "local no longer lists the copy deleted by hand")
+        film.sync("local")
+        film.sync("local")
+        expect(not film.files("local") and (film.row("local") or {}).get("Status") == "Ignored", f"and the title stays away ({film.files('local')}, {film.row('local')})")
+    finally:
+        film.cleanup()
+
+
+def scenario_convert_matches(creds, apis):
+    """Metadata, live metadata changes, and history reach a converted copy and come back from it."""
+    film = ConvertedFilm(creds, apis).setup()
+    a, local = film.a, film.local
+    made = []
+    try:
+        film.sync("local")
+        rescan_until(local, "Movie", film.needle, True, "local lists the converted copy")
+        both = {**INFO_FLAGS, "EnableContentSync": True, "EnableHistorySync": True, "MinimumFreeDiskSpaceGb": 0}
+        for api, name in ((a, "ann"), (local, "ben")):
+            made.append((api, api.post("/Users/New", {"Name": f"{name}-{uuid.uuid4().hex[:6]}", "Password": uuid.uuid4().hex}, expect=200)[1]["Id"]))
+        ann, ben = made[0][1], made[1][1]
+        set_overview(a, "Movie", film.needle, "Written on A.")
+        configure_server(creds, a, "source-a", ["local"], {"local": "Sync"}, ConvertDownloads=True, **both)
+        configure_server(creds, local, "local", ["source-a"], {"source-a": "Sync"}, ConversionProfile="Compatible", **both)
+        set_entry(a, "local", HistoryUserIds=[ann])
+        set_entry(local, "source-a", HistoryMatches=[{"SourceUserId": ann, "SourceUserName": "ann", "LocalUserId": ben}])
+        run_task(local, "ZooidRefreshMetadataTable")
+        run_task(local, "ZooidMissingMetadata")
+        wait_until(lambda: overview(local, "Movie", film.needle) == "Written on A.", 60, "a metadata scan reaches the converted copy")
+        set_overview(a, "Movie", film.needle, "Edited on A.")
+        wait_until(lambda: overview(local, "Movie", film.needle) == "Edited on A.", 90, "a live change reaches it")
+        time.sleep(6)
+        set_overview(local, "Movie", film.needle, "Edited on B.")
+        wait_until(lambda: overview(a, "Movie", film.needle) == "Edited on B.", 90, "and one made on it goes back to the original")
+
+        theirs, mine = find_item(a, "Movie", film.needle)["Id"], find_item(local, "Movie", film.needle)["Id"]
+        a.post(f"/UserItems/{theirs}/UserData?userId={ann}", {"Played": True, "PlayCount": 2}, expect=200)
+        run_task(local, "ZooidHistory")
+        wait_until(lambda: user_data(local, ben, mine)["Played"], 60, "history reaches the converted copy")
+        local.post(f"/UserItems/{mine}/UserData?userId={ben}", {"Played": False, "PlayCount": 0}, expect=200)
+        run_task(local, "ZooidHistory")
+        wait_until(lambda: not user_data(a, ann, theirs)["Played"], 60, "and comes back from it")
+        film.settled(["source-a", "local"], "and no file is written for any of it")
+    finally:
+        for api, user_id in made:
+            api.call("DELETE", f"/Users/{user_id}")
+        film.cleanup()
+
+
+def scenario_convert_profiles(creds, apis):
+    """Each profile's files play as it says, from an HDR10 film, a failed file says why, and a restart of the source mid-way loses nothing."""
+    hdr = ("-vf", "format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc", "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc",
+           "-x265-params", "log-level=error:hdr10=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400")
+    film = ConvertedFilm(creds, apis, codec="libx265", encode=hdr).setup()
+    local = film.local
+    try:
+        for profile, video, audio, transfer in (("Compatible", "h264", "aac", "bt709"), ("Advanced", "av1", "eac3", "smpte2084"), ("Modern", "hevc", "ac3", "smpte2084")):
+            shutil.rmtree(film.folder("local"), ignore_errors=True)
+            film.take("local", ["source-a"], profile, DetectUpdatedFiles=True)
+            film.sync("local")
+            if not film.files("local") and film.row("local"):
+                local.post("/Zooid/Sync/Content/Items/Queue", {"SourceItemIds": [film.row("local")["SourceItemId"]]}, expect=200)
+                film.sync("local")
+            film.holds("local", "mp4", f"{profile} arrives")
+            streams = film.probe("local") if film.files("local") else []
+            picture = next((s for s in streams if s["codec_type"] == "video"), {})
+            sound = next((s for s in streams if s["codec_type"] == "audio"), {})
+            expect((picture.get("codec_name"), sound.get("codec_name"), picture.get("color_transfer")) == (video, audio, transfer),
+                   f"{profile} is {video}, {audio}, and {transfer} ({picture.get('codec_name')}, {sound.get('codec_name')}, {picture.get('color_transfer')})")
+            left = film.hdr_details("local") if streams else []
+            expect(any("Mastering" in s or "light" in s for s in left) == (transfer != "bt709"), f"{profile} {'keeps' if transfer != 'bt709' else 'leaves out'} the HDR10 details ({left})")
+
+        # A longer film is still converting when the source restarts.
+        shutil.rmtree(film.folder("local"), ignore_errors=True)
+        film.make(seconds=40, size="1280x720")
+        rescan_until(film.a, "Movie", film.needle, True, "source-a lists the longer film")
+        run_task(local, "ZooidUpdateTables")
+        run_task(local, "ZooidDownloadContent")
+        row = film.row("local")
+        expect(row["Status"] == "Queued" and "source-a" in str(row.get("ErrorMessage") or row.get("Reason")), f"the row waits and says on whom ({row['Status']}: {row.get('ErrorMessage')})")
+        restart_container("source-a", film.a)
+        wait_until(lambda: (film.row("local") or {}).get("Status") == "Synced", 240, "the file is converted again after the restart, and arrives with no new run")
+        film.holds("local", "mp4", "once")
+        left = run(["docker", "exec", "zooid-it-source-a", "sh", "-c", "find / -path /proc -prune -o -type d -name converted -print 2>/dev/null | xargs -I{} find {} -type f"], capture=True, check=False).stdout.split()
+        expect(not left, f"the source keeps no converted file once it was downloaded ({left})")
+
+        # A file ffmpeg cannot read fails with a reason, and nothing here is lost.
+        kept = film.files("local")
+        with open(os.path.join(film.folder("source-a"), f"{film.title}.mkv"), "r+b") as broken:
+            broken.seek(2048)
+            broken.write(os.urandom(200000))
+        film.a.post("/Library/Refresh", None, expect=204)
+        wait_scans_idle(film.a)
+        film.sync("local")
+        expect(len(film.files("local")) == 1, f"a damaged original never costs the copy here ({film.row('local')['Status']}, {film.row('local').get('ErrorMessage')}, same file: {kept == film.files('local')})")
+    finally:
+        film.cleanup()
+
+
 SCENARIOS = [
     ("history: an offered and matched user syncs, and nobody else", scenario_history),
     ("history: waits while the other server is not set to Sync", lambda c, a: scenario_history_needs_sync(c, a, "Sync", "Pull")),
@@ -4369,6 +4795,15 @@ SCENARIOS = [
     ("content: a mapping takes every folder of their library but those left out", scenario_content_source_folders),
     ("content: a title deleted here by hand stays away", scenario_content_hand_deletion),
     ("content: the version rule takes the higher resolution", scenario_content_version_rule),
+    ("converted: a third server takes the original, never the smaller copy", scenario_convert_pool),
+    ("converted: a third server takes the original when both files share one name and id", lambda c, a: scenario_convert_pool(c, a, "mp4")),
+    ("converted: a copy is passed on and gives way to the original", scenario_convert_passed_on),
+    ("converted: a copy of the same name and id gives way to the original", lambda c, a: scenario_convert_passed_on(c, a, "mp4")),
+    ("converted: a link streams the original, never a converted copy", scenario_convert_links),
+    ("converted: two servers that sync both ways", scenario_convert_two_way),
+    ("converted: the source's switch, a table reset, and a hand deletion", scenario_convert_settings),
+    ("converted: metadata and history match a converted copy", scenario_convert_matches),
+    ("converted: every profile, a restart, and a damaged file", scenario_convert_profiles),
     ("metadata, images, and people carry over by type", scenario_metadata_by_type),
     ("people sync carries bios and images", scenario_people_sync),
     ("metadata and people hints, newest edit wins, scan keeps newer local", scenario_item_hints),

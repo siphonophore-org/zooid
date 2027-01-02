@@ -50,11 +50,11 @@ A server's `Role` is `Server` or `Depot`. A depot is a server with no users that
 * `AddPluginSecretProtector` builds Stolon's `SecretProtector` from `Plugin.SecretsName`. `IdentityStore` and `ConnectStore` encrypt their files with it.
 * `TimeProvider.System` is the clock, and `AddActivityLogger` writes to the **Activity** page.
 * `LinkPlaybackFilter` is added as an MVC filter on Jellyfin's own routes.
-* Thirteen services run in the background as hosted services. They are `LinkProbe`, `LinkPlaybackReporter`, `LinkSessionSweeper`, `LinkCacheFiller`, `OutboundHintWorker`, `InboundHintWorker`, `LocalChangeObserver`, `QueueMaintenanceService`, `PieceHasher`, `HandDeletionObserver`, `MovedUserDataObserver`, `OutgoingJoinRetrier`, and `ManagerNotifier`.
+* Fifteen services run in the background as hosted services. They are `LinkProbe`, `LinkPlaybackReporter`, `LinkSessionSweeper`, `LinkCacheFiller`, `OutboundHintWorker`, `InboundHintWorker`, `LocalChangeObserver`, `QueueMaintenanceService`, `PieceHasher`, `ConversionWorker`, `ConversionWaiter`, `HandDeletionObserver`, `MovedUserDataObserver`, `OutgoingJoinRetrier`, and `ManagerNotifier`.
 * Two named `HttpClient`s reach other servers. `ZooidSource` may reach private addresses through `ConfigurationUtilities.ConnectPrivateAllowedAsync`, and `ZooidSourcePublic` may not, through `ConfigurationUtilities.ConnectPublicOnlyAsync`.
 * Both clients refuse automatic redirects, wait at most `HintProtocol.ConnectTimeout` to connect and `SourceServerClient.AnswerLimit` for an answer, and carry Stolon's `StolonRetryHandler`, `RedirectRefusingHandler`, and `ZooidSigningHandler`, in that order.
 
-`Services/Clients/SourceServerClientFactory` builds every `SourceServerClient`. It refuses an entry with no accepted identity and checks the Server URL with `ConfigurationUtilities.ValidateServerUrlForSsrf`. It puts `UrlFailoverHandler` over both named clients and `ConnectionOptionHandler` in front, so every request the client sends names its connection and is signed. `SourceServerClient` is split by area into `.Catalog`, `.Depots`, `.Images`, `.Library`, `.Links`, `.Peer`, `.People`, and `.Pieces`.
+`Services/Clients/SourceServerClientFactory` builds every `SourceServerClient`. It refuses an entry with no accepted identity and checks the Server URL with `ConfigurationUtilities.ValidateServerUrlForSsrf`. It puts `UrlFailoverHandler` over both named clients and `ConnectionOptionHandler` in front, so every request the client sends names its connection and is signed. `SourceServerClient` is split by area into `.Catalog`, `.Conversion`, `.Depots`, `.Images`, `.Library`, `.Links`, `.Peer`, `.People`, and `.Pieces`.
 
 ## Configuration
 
@@ -292,6 +292,31 @@ A `LibraryMapping` joins an offered library of a connection to a library and roo
 * A copy's **Came from** is its Content row: `ServerKey` names the connection it came through, and `OriginServerId` the server it was first added on. `SyncMissingContentTask` keeps its piece list, with its File ID, once the copy is in place.
 * `FileDeletionService` notes each copy it deletes in `RemovedItems` with its origin.
 
+### Converted Downloads
+
+On the source, `ConversionWorker` keeps the queue of files its connections asked for, one job per file, format, and file time, and runs one at a time.
+
+* `ConversionPlanner` and `AudioPlanner` turn the file's streams and the `ConversionWish` into ffmpeg arguments, or say the file fits as it is. They are pure, so every rule has a test.
+* `FfmpegRunner` is the only class that starts ffmpeg, behind `IConversionRunner`.
+* A finished file must have its source's running time, and the source must not have changed meanwhile. Its piece list is made before it is offered.
+* The queue lives in memory. After a restart the folder is emptied, and the connections that still wait ask again.
+
+On the server that copies, `ConversionProfiles.WishOf` turns the settings into the `ConversionWish`. The download step in `SyncMissingContentTask.Conversion` asks for the file. While it is not ready, `ApplyWaitingException` leaves the row Queued with the reason `RowConverting`, and `ConversionWaiter` asks again and applies the row once it is ready.
+
+Identity rests on two columns of `SyncItems`. `SourceSize` and `SourcePath` always describe the source's own file.
+
+| Copy here | `ConvertedSize` | `ConvertedFrom` |
+| :--- | :--- | :--- |
+| The source's file as it is | 0 | 0 |
+| Converted by the source for this server | The size here | The size of the original |
+| Already converted on the source, and passed on | The size here | 0 |
+
+* `FileValidationService.IsRowsFile` is the one rule that says whether a file here is the row's. A converted copy counts only at its own size, and only while the source's file is the size in `ConvertedFrom`.
+* `LinkPaths.StandsInFor` and `ContentSyncTableManager.GetHoldingPath` find the converted copy that holds a title at its original's path.
+* `UpdateSyncTablesTask.Conversion` keeps one row per title. An original offered in the same scan wins over every converted copy of it. A converted copy is left out while a server that holds the original is connected, and while this server holds the title in another form. When an original shows up for a passed on copy, the row moves to it and is queued under **Changed files**.
+* A passed on copy never records its original's size, so an original always replaces it.
+* The pool cache deals with links only and fetches originals, so no converted copy enters it.
+
 ### Deleted Here by Hand
 
 * `HandDeletionObserver` records a copied file a user deleted here by hand in `HandDeletionStore`. A whole title folder that is gone is recorded as the title, so a re-encode of it stays away too.
@@ -389,11 +414,11 @@ The media segment provider answers only while `EnableMetadataSync` and `Metadata
 
 ## Database
 
-`sync.db` lives in `<Jellyfin data>/zooid/`. `Services/Database/SyncDatabase` opens it in WAL mode with one write connection and up to `SyncDatabase.MaxReadConnections` readers, which is four. It opens the schema through Stolon's `DatabaseSchema.Open`. A database a later build wrote is used as it is when that build allows this reader. A corrupt file, or a later one this build cannot read, is set aside with Stolon's `DatabaseSchema.SetAside` as a `.corrupt-*` or `.newer-*` backup, and a fresh database is started. No older schema is brought forward, so a database from one is kept as an `.older-*` backup, and a fresh one is started. The three newest backups of each kind stay.
+`sync.db` lives in `<Jellyfin data>/zooid/`. `Services/Database/SyncDatabase` opens it in WAL mode with one write connection and up to `SyncDatabase.MaxReadConnections` readers, which is four. It opens the schema through Stolon's `DatabaseSchema.Open`. A database a later build wrote is used as it is when that build allows this reader. A corrupt file, or a later one this build cannot read, is set aside with Stolon's `DatabaseSchema.SetAside` as a `.corrupt-*` or `.newer-*` backup, and a fresh database is started. `SyncSchema.Migrate` brings a schema 3 database forward in one transaction. One from an older schema is kept as an `.older-*` backup, and a fresh one is started. The three newest backups of each kind stay.
 
 `Services/Database/SyncSchema` creates every table and holds the version.
 
-* `CurrentSchemaVersion` is the schema this build writes, which is `3`.
+* `CurrentSchemaVersion` is the schema this build writes, which is `4`.
 * `MinReaderVersion` is the oldest schema version whose code can still use the database, which is `2`. It rises only when a step alters or deletes something older code relies on.
 * A schema step raises `CurrentSchemaVersion` and adds the step that brings the version before it forward.
 

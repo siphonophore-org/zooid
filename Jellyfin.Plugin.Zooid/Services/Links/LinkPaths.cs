@@ -131,6 +131,36 @@ public static class LinkPaths
     }
 
     /// <summary>
+    /// Says whether a converted copy stands in for the original at a path. A copy converted for this server stands in for the exact file it was made from.
+    /// One taken from a server that holds it has an original in another container, so it stands in for any file of the same name and kind.
+    /// </summary>
+    /// <param name="row">The row of a converted copy.</param>
+    /// <param name="originalPath">Where the original would sit here.</param>
+    /// <returns><c>true</c> when it does.</returns>
+    public static bool StandsInFor(Models.ContentSync.SyncItem row, string originalPath)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        ArgumentNullException.ThrowIfNull(originalPath);
+        if (!row.IsConverted || string.IsNullOrEmpty(row.LocalPath) || originalPath.EndsWith(Extension, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return row.ConvertedForHere
+            ? string.Equals(CopiedPathOf(row), originalPath, StringComparison.Ordinal)
+            : IsSong(row.LocalPath) == IsSong(originalPath) && string.Equals(StemOf(row.LocalPath), StemOf(originalPath), StringComparison.Ordinal);
+    }
+
+    /// <summary>Gets a path without its extension.</summary>
+    /// <param name="path">The path.</param>
+    /// <returns>The path up to the last dot of its file name.</returns>
+    public static string StemOf(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        return path[..^Path.GetExtension(path).Length];
+    }
+
+    /// <summary>
     /// The path a table row records for a local item. A link records the path its copy would have, the
     /// same path a refresh translates from the source, so rows from either agree on which file they cover.
     /// </summary>

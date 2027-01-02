@@ -854,7 +854,10 @@ export default function (view) {
                     image: function (item) { return ZooidShared.proxyImage(item.SourceItemId, false, item.ServerKey || selectedKey); },
                     render: function (item) {
                         var path = item.LocalPath || item.SourcePath || '';
-                        var line = [item.LocalLibraryName, item.SourceSizeFormatted].filter(Boolean).join(' · ');
+                        var size = item.ConvertedSize
+                            ? (item.ConvertedSize === item.SourceSize ? item.ConvertedSizeFormatted : ZooidShared.t.format('StorageConvertedSize', item.ConvertedSizeFormatted, item.SourceSizeFormatted))
+                            : item.SourceSizeFormatted;
+                        var line = [item.LocalLibraryName, size].filter(Boolean).join(' · ');
                         return '<div class="zooid-item-info">' +
                                 '<div class="zooid-item-name" title="' + escapeHtml(path) + '">' + escapeHtml(ZooidShared.getFileName(path)) + '</div>' +
                                 '<div class="zooid-item-path">' + escapeHtml(line) + '</div>' +

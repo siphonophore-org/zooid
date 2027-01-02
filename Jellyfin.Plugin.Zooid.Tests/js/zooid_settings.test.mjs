@@ -298,3 +298,86 @@ test('the pool fields load from the config, show their options only with a share
     assert.equal(saved.PoolFillSpeedMbps, 50);
     assert.equal(saved.MonthlyDataGb, 200);
 });
+
+var CONVERSION_IDS = ['conversionStatus', 'conversionFields', 'conversionLimits', 'conversionCustom', 'conversionMusicBitrateRow', 'conversionProfileHelp', 'convertDownloadsOptions'];
+var CONVERSION_INPUTS = ['selConversionProfile', 'selConversionVideoCodec', 'selConversionContainer', 'selConversionHdr', 'selConversionAudioCodec', 'selConversionMaxChannels', 'selConversionMaxHeight',
+    'txtConversionMaxBitrateMbps', 'selConversionMusicFormat', 'txtConversionMusicBitrateKbps', 'txtConvertedStorageGb'];
+
+// openConversion
+// Opens the page with the fields of converted downloads, over sources that answer as given.
+function openConversion(config, sources) {
+    return openPage({
+        config: Object.assign({ Servers: [] }, config),
+        ids: CONVERSION_IDS,
+        inputs: CONVERSION_INPUTS,
+        checkboxes: ['chkConvertDownloads'],
+        answer: function (options) {
+            if (options.url.indexOf('Sync/Content/Converters') < 0) return Promise.resolve({});
+            return sources ? Promise.resolve(sources) : Promise.reject(new Error('refused'));
+        }
+    });
+}
+
+test('converterState is usable only with a source that converts, and tells an away source from one that does not', async function () {
+    var mod = await loadScript('zooid_settings.js');
+    var on = { Name: 'Den', Reachable: true, Converts: true };
+    var off = { Name: 'Attic', Reachable: true, Converts: false };
+    var away = { Name: 'Cabin', Reachable: false, Converts: false };
+    assert.deepEqual(mod.converterState([off, on, away]), { usable: true, key: 'ConvertersNamed', names: 'Den' });
+    assert.deepEqual(mod.converterState([]), { usable: false, key: 'ConvertersNoSources', names: '' });
+    assert.deepEqual(mod.converterState([off]), { usable: false, key: 'ConvertersNone', names: '' });
+    assert.deepEqual(mod.converterState([off, away]), { usable: false, key: 'ConvertersNoAnswer', names: 'Cabin' });
+});
+
+test('the format fields cannot be used until a source converts, and the reason shows', async function () {
+    var off = await openConversion({}, [{ Name: 'Attic', Reachable: true, Converts: false }]);
+    await settle(20);
+    assert.ok(off.view.querySelector('#conversionFields').hasAttribute('inert'));
+    assert.ok(off.view.querySelector('#conversionStatus').textContent.length > 0);
+
+    var refused = await openConversion({}, null);
+    await settle(20);
+    assert.ok(refused.view.querySelector('#conversionFields').hasAttribute('inert'));
+
+    var on = await openConversion({}, [{ Name: 'Den', Reachable: true, Converts: true }]);
+    await settle(20);
+    assert.ok(!on.view.querySelector('#conversionFields').hasAttribute('inert'));
+    assert.ok(on.view.querySelector('#conversionStatus').textContent.indexOf('Den') >= 0);
+});
+
+test('each profile shows only the fields it uses, and music shows its bitrate only for a lossy format', async function () {
+    var opened = await openConversion({}, [{ Name: 'Den', Reachable: true, Converts: true }]);
+    var hidden = function (id) { return opened.view.querySelector('#' + id).classList.contains('stolon-hidden'); };
+    var pick = function (id, value) {
+        var field = opened.view.querySelector('#' + id);
+        field.value = value;
+        field.dispatch('change');
+    };
+    assert.deepEqual([hidden('conversionLimits'), hidden('conversionCustom'), hidden('conversionMusicBitrateRow')], [true, true, true]);
+    pick('selConversionProfile', 'Modern');
+    assert.deepEqual([hidden('conversionLimits'), hidden('conversionCustom')], [false, true]);
+    pick('selConversionProfile', 'Custom');
+    assert.equal(hidden('conversionCustom'), false);
+    pick('selConversionMusicFormat', 'Mp3');
+    assert.equal(hidden('conversionMusicBitrateRow'), false);
+    pick('selConversionMusicFormat', 'Flac');
+    assert.equal(hidden('conversionMusicBitrateRow'), true);
+});
+
+test('both sides of converted downloads save with Content, held to their ranges', async function () {
+    var opened = await openConversion({ ConversionProfile: 'Custom', ConversionVideoCodec: 'Av1', ConversionMaxHeight: 1080, ConvertDownloads: true, ConvertedStorageGb: 50 }, [{ Name: 'Den', Reachable: true, Converts: true }]);
+    await settle(20);
+    opened.view.querySelector('#txtConversionMaxBitrateMbps').value = '5000';
+    opened.view.querySelector('#txtConversionMusicBitrateKbps').value = '1';
+    var saved = null;
+    globalThis.ApiClient.updatePluginConfiguration = function (id, config) { saved = config; return Promise.resolve(); };
+    saveButton(opened.view, 'contentSyncSettingsContent').click();
+    await settle(30);
+    assert.equal(saved.ConversionProfile, 'Custom');
+    assert.equal(saved.ConversionVideoCodec, 'Av1');
+    assert.equal(saved.ConversionMaxHeight, 1080);
+    assert.equal(saved.ConversionMaxBitrateMbps, 1000);
+    assert.equal(saved.ConversionMusicBitrateKbps, 64);
+    assert.equal(saved.ConvertDownloads, true);
+    assert.equal(saved.ConvertedStorageGb, 50);
+});
