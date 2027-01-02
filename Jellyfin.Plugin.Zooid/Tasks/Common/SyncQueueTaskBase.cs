@@ -72,6 +72,9 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : PluginScheduledTask
     /// </summary>
     protected IReadOnlyList<ScanSource> Sources { get; set; } = Array.Empty<ScanSource>();
 
+    /// <summary>Gets a value indicating whether one row is applied by itself, so only its own server is connected.</summary>
+    protected bool AppliesOneRow { get; private set; }
+
     /// <summary>
     /// Finds the connected source a row belongs to. A row with no key belongs to the first
     /// configured source, not to whichever connected first.
@@ -291,6 +294,7 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : PluginScheduledTask
         try
         {
             Sources = new[] { source };
+            AppliesOneRow = true;
             if (!await BeforeRowAsync(record, cancellationToken).ConfigureAwait(false))
             {
                 record.Status = SyncStatus.Errored;
@@ -307,6 +311,7 @@ public abstract class SyncQueueTaskBase<TRecord, TKey> : PluginScheduledTask
         }
         finally
         {
+            AppliesOneRow = false;
             Sources = Array.Empty<ScanSource>();
             moduleMutex.Release();
         }

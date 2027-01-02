@@ -11,7 +11,7 @@ namespace Jellyfin.Plugin.Zooid.Tests.Services.Conversion;
 /// <summary>
 /// What a video is turned into for each format, and when it is left as it is.
 /// </summary>
-public sealed class ConversionPlannerTests
+public sealed partial class ConversionPlannerTests
 {
     private static readonly ConversionWish Compatible = new() { VideoCodec = ConversionVideoCodec.Avc, AudioCodec = ConversionAudioCodec.Aac, Hdr = ConversionHdr.ToneMap, MaxChannels = 6 };
     private static readonly ConversionWish Modern = new() { VideoCodec = ConversionVideoCodec.Hevc, AudioCodec = ConversionAudioCodec.Ac3, Hdr = ConversionHdr.KeepSimple };
@@ -91,6 +91,21 @@ public sealed class ConversionPlannerTests
         Assert.Contains("-c:a:0 ac3", Line(Plan(Modern, ".mkv", streams)), StringComparison.Ordinal);
         Assert.Contains("libsvtav1", Line(Plan(Advanced, ".mkv", streams)), StringComparison.Ordinal);
         Assert.Contains("-c:a:0 eac3", Line(Plan(Advanced, ".mkv", streams)), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A file is encoded in each profile, and another one only gets a new container.
+    /// True: what is encoded has a keyframe where Jellyfin cuts it, and a copied picture is left alone.
+    /// False: a jump in a converted file would land many seconds from where the viewer asked.
+    /// </summary>
+    [Fact]
+    public void EncodedFile_HasAKeyframeAtEveryCut()
+    {
+        const string Keyframes = "-force_key_frames expr:gte(t,n_forced*6)";
+
+        Assert.All(new[] { Compatible, Modern, Advanced }, wish => Assert.Contains(Keyframes, Line(Plan(wish, ".mkv", Video("vc1"), Sound("aac"))), StringComparison.Ordinal));
+        Assert.Contains("open-gop=0", Line(Plan(Modern, ".mkv", Video("vc1"), Sound("aac"))), StringComparison.Ordinal);
+        Assert.DoesNotContain("-force_key_frames", Line(Plan(Compatible, ".mkv", Video("h264"), Sound("aac"))), StringComparison.Ordinal);
     }
 
     /// <summary>

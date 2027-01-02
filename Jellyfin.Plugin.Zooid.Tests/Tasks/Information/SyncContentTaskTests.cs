@@ -14,6 +14,7 @@ namespace Jellyfin.Plugin.Zooid.Tests.Tasks.Information;
 /// <summary>
 /// Sync content runs its steps under one progress bar, never downloads after a failed scan, still runs the later steps, and ends as failed when any step failed.
 /// </summary>
+[Collection(DownloadsCollection.Name)]
 public sealed class SyncContentTaskTests
 {
     private readonly FakeConfigManager _config = new();

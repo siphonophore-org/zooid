@@ -34,6 +34,7 @@ namespace Jellyfin.Plugin.Zooid.Tests.Tasks.ContentSync;
 /// that can never succeed, so getting it wrong either retries forever or gives up on a row that was
 /// never tried.
 /// </summary>
+[Collection(DownloadsCollection.Name)]
 public sealed class SyncMissingContentTaskTests : IDisposable
 {
     private readonly string _tempDir;

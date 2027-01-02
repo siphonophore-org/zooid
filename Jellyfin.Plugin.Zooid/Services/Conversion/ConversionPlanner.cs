@@ -12,7 +12,7 @@ namespace Jellyfin.Plugin.Zooid.Services.Conversion;
 /// Decides whether a file has to be converted to fit what a server asked for, and how.
 /// Everything that already fits is copied as it is, so only the parts that do not fit lose quality.
 /// </summary>
-public static class ConversionPlanner
+public static partial class ConversionPlanner
 {
     /// <summary>How far over a limit a file may be and still be taken as it is, in percent.</summary>
     private const int Slack = 5;
@@ -44,12 +44,9 @@ public static class ConversionPlanner
         var rightContainer = Is(System.IO.Path.GetExtension(source.Path), mp4 ? Mp4Extensions : MkvExtensions);
         var audioBits = tracks.Sum(t => t.Plan.Bitrate);
         var range = video.VideoRangeType;
-        var toneMap = ToneMaps(range, video, wish);
+        var need = NeedOf(source, video, streams, audioBits, wish);
+        var (encodes, toneMap) = (need.Encodes, need.ToneMap);
         var dropsDolbyVision = HasDolbyVision(range) && (toneMap || wish.VideoCodec == ConversionVideoCodec.Avc || wish.Hdr != ConversionHdr.KeepAll);
-        var limit = wish.MaxBitrateMbps <= 0 ? 0 : Math.Max(500_000, (wish.MaxBitrateMbps * 1_000_000L) - audioBits);
-        var sourceBits = VideoBits(source, video, streams);
-        var encodes = toneMap || !CodecFits(video, wish.VideoCodec) || !PictureFits(video, wish.MaxHeight)
-            || (limit > 0 && sourceBits > limit * (100 + Slack) / 100);
         if (!encodes && !dropsDolbyVision && rightContainer && tracks.All(t => t.Plan.Encoder is null))
         {
             return null;
@@ -83,7 +80,7 @@ public static class ConversionPlanner
 
             a.Put("-dn", "-map_metadata", "0", "-map_chapters", "0");
             a.AddRange(encodes
-                ? Encode(video, wish, toneMap, dolbyVision && KeepsDolbyVision(range, toneMap, dropsDolbyVision), limit, sourceBits)
+                ? Encode(video, wish, need, dolbyVision && KeepsDolbyVision(range, toneMap, dropsDolbyVision), live: false)
                 : CopyVideo(video, range, dropsDolbyVision));
             if (mp4 && wish.VideoCodec == ConversionVideoCodec.Hevc)
             {
@@ -113,6 +110,20 @@ public static class ConversionPlanner
 
             return a;
         }
+    }
+
+    /// <summary>What has to change in a picture, with the bits a second it may have and the ones it has now.</summary>
+    private sealed record Need(bool Encodes, bool ToneMap, long Limit, long SourceBits);
+
+    /// <summary>Works out whether the picture has to be encoded again.</summary>
+    private static Need NeedOf(ConversionSource source, MediaStream video, List<MediaStream> streams, long audioBits, ConversionWish wish)
+    {
+        var toneMap = ToneMaps(video.VideoRangeType, video, wish);
+        var limit = wish.MaxBitrateMbps <= 0 ? 0 : Math.Max(500_000, (wish.MaxBitrateMbps * 1_000_000L) - audioBits);
+        var sourceBits = VideoBits(source, video, streams);
+        var encodes = toneMap || !CodecFits(video, wish.VideoCodec) || !PictureFits(video, wish.MaxHeight)
+            || (limit > 0 && sourceBits > limit * (100 + Slack) / 100);
+        return new Need(encodes, toneMap, limit, sourceBits);
     }
 
     /// <summary>Adds the arguments of one audio track.</summary>
@@ -149,9 +160,13 @@ public static class ConversionPlanner
         return a;
     }
 
-    /// <summary>Encodes the video, scaled, deinterlaced, and tone mapped as needed.</summary>
-    private static List<string> Encode(MediaStream video, ConversionWish wish, bool toneMap, bool dolbyVision, long limit, long sourceBits)
+    /// <summary>
+    /// Encodes the video, scaled, deinterlaced, and tone mapped as needed. A live one is encoded fast enough to play
+    /// while it is made. Every keyframe is a place a player can start from.
+    /// </summary>
+    private static List<string> Encode(MediaStream video, ConversionWish wish, Need need, bool dolbyVision, bool live)
     {
+        var toneMap = need.ToneMap;
         var filters = new List<string>();
         if (video.IsInterlaced)
         {
@@ -167,8 +182,7 @@ public static class ConversionPlanner
             filters.Add("scale=w='trunc(iw/2)*2':h='trunc(ih/2)*2'");
         }
 
-        var tenBit = !toneMap && wish.VideoCodec != ConversionVideoCodec.Avc && (video.BitDepth > 8 || video.VideoRange == VideoRange.HDR);
-        var format = tenBit ? "yuv420p10le" : "yuv420p";
+        var format = TenBit(video, wish, toneMap) ? "yuv420p10le" : "yuv420p";
         if (toneMap)
         {
             var transfer = IsHlg(video) ? "arib-std-b67" : "smpte2084";
@@ -179,19 +193,15 @@ public static class ConversionPlanner
         filters.Add("format=" + format);
         var (encoder, preset, quality) = wish.VideoCodec switch
         {
-            ConversionVideoCodec.Hevc => ("libx265", "medium", 22),
-            ConversionVideoCodec.Av1 => ("libsvtav1", "8", 28),
-            _ => ("libx264", "medium", 20)
+            ConversionVideoCodec.Hevc => ("libx265", live ? "superfast" : "medium", 22),
+            ConversionVideoCodec.Av1 => ("libsvtav1", live ? "11" : "8", 28),
+            _ => ("libx264", live ? "veryfast" : "medium", 20)
         };
         var a = new List<string> { "-c:v", encoder, "-preset", preset, "-crf", Text(quality), "-vf", string.Join(',', filters) };
-
-        // An older codec needs more room for the same picture, and no codec needs more than a little above its source.
-        var efficient = Is(video.Codec ?? string.Empty, "hevc", "h265", "av1", "vp9");
-        var ceiling = sourceBits <= 0 ? 0 : wish.VideoCodec == ConversionVideoCodec.Avc && efficient ? sourceBits * 3 / 2 : sourceBits;
-        var most = limit > 0 && ceiling > 0 ? Math.Min(limit, ceiling) : Math.Max(limit, ceiling);
+        var most = MostBits(video, wish, need.Limit, need.SourceBits);
         if (most > 0)
         {
-            a.Put("-maxrate", Text(Math.Max(most, 300_000)), "-bufsize", Text(Math.Max(most, 300_000) * 2));
+            a.Put("-maxrate", Text(most), "-bufsize", Text(most * 2));
         }
 
         if (encoder is "libx265" or "libsvtav1")
@@ -201,11 +211,30 @@ public static class ConversionPlanner
 
         if (encoder == "libx265")
         {
-            a.Put("-x265-params", "log-level=error");
+            a.Put("-x265-params", "log-level=error:open-gop=0");
+        }
+
+        // Jellyfin cuts a video it hands on as it is every 6 seconds, and a jump lands right only when a keyframe is there.
+        if (!live)
+        {
+            a.Put("-force_key_frames", "expr:gte(t,n_forced*6)");
         }
 
         return a;
     }
+
+    /// <summary>Gets the most bits a second the picture gets, or 0 when nothing says.</summary>
+    private static long MostBits(MediaStream video, ConversionWish wish, long limit, long sourceBits)
+    {
+        // An older codec needs more room for the same picture, and no codec needs more than a little above its source.
+        var efficient = Is(video.Codec ?? string.Empty, "hevc", "h265", "av1", "vp9");
+        var ceiling = sourceBits <= 0 ? 0 : wish.VideoCodec == ConversionVideoCodec.Avc && efficient ? sourceBits * 3 / 2 : sourceBits;
+        var most = limit > 0 && ceiling > 0 ? Math.Min(limit, ceiling) : Math.Max(limit, ceiling);
+        return most > 0 ? Math.Max(most, 300_000) : 0;
+    }
+
+    private static bool TenBit(MediaStream video, ConversionWish wish, bool toneMap)
+        => !toneMap && wish.VideoCodec != ConversionVideoCodec.Avc && (video.BitDepth > 8 || video.VideoRange == VideoRange.HDR);
 
     /// <summary>Says whether the picture has to become SDR.</summary>
     private static bool ToneMaps(VideoRangeType range, MediaStream video, ConversionWish wish)

@@ -8,6 +8,7 @@ using Jellyfin.Plugin.Zooid.Api;
 using Jellyfin.Plugin.Zooid.Models.Common;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.ContentSync;
+using Jellyfin.Plugin.Zooid.Models.Conversion;
 using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Services.Catalog;
 using Jellyfin.Plugin.Zooid.Services.Links;
@@ -32,6 +33,7 @@ namespace Jellyfin.Plugin.Zooid.Tests.Api;
 /// <summary>
 /// The routes behind links hand this server's files and their facts only to a proven server that may link here, and only for what the caller may see.
 /// </summary>
+[Collection(MediaSourcesCollection.Name)]
 public sealed class PeerControllerLinksTests : IDisposable
 {
     private const string PeerId = ControllerTestHarness.PeerId;
@@ -564,6 +566,81 @@ public sealed class PeerControllerLinksTests : IDisposable
         Assert.Equal(
             new[] { ("/m/Copy.mkv", "origin-1"), ("/m/Removed.mkv", "origin-2") },
             copies.Select(c => (c.Path, c.OriginServerId)).OrderBy(c => c.Path, StringComparer.Ordinal).ToArray());
+    }
+
+    /// <summary>
+    /// A converted copy is listed while its file is as it was made, and after the file changed on disk.
+    /// True: the record of its making goes along only in the first case.
+    /// False: a server would take a changed file for a copy of the original.
+    /// </summary>
+    [Theory]
+    [InlineData(1234, true)]
+    [InlineData(1233, false)]
+    public void Copies_ConvertedCopy_CarriesItsRecordWhileUnchanged(long size, bool told)
+    {
+        var made = new ConversionRecord(9000, "HEVC");
+        _harness.AddContent("copy", change: r => (r.LocalPath, r.OriginServerId, r.SourcePath, r.SourceSize, r.ConvertedSize, r.ConvertedFrom, r.Conversion) = (_file, "origin-1", "/src/Film.avi", 9000, size, 9000, made));
+        _harness.LibraryStub.Answer(nameof(ILibraryManager.GetVirtualFolders), _ => new List<VirtualFolderInfo> { new() { ItemId = Library.ToString("N"), Locations = new[] { _harness.TempDir } } });
+        _harness.LibraryStub.Answer(nameof(ILibraryManager.FindByPath), _ => new Movie { Id = ItemId, Path = _file });
+
+        var result = _harness.PeerRoutes().Copies(_harness.Content, _harness.UserManager, _harness.Library);
+
+        var answer = Assert.IsType<PeerCopiesResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
+        var copy = Assert.Single(answer.Copies);
+        Assert.Equal((true, size, told ? made : null), (copy.Converted, copy.Size, copy.Conversion));
+        Assert.NotNull(answer.Load);
+    }
+
+    /// <summary>
+    /// A play asks by path for an original this server holds only as a converted copy.
+    /// True: the original is refused, and the copy is named beside the refusal with its record and its own size, unless its file changed or its tracks are out of place.
+    /// False: a caller would take the copy for the original.
+    /// </summary>
+    [Theory]
+    [InlineData("whole", true)]
+    [InlineData("changed", false)]
+    [InlineData("tracks", false)]
+    [InlineData("download", false)]
+    public void CheckStream_ConvertedCopy_IsOfferedBesideARefusal(string state, bool offered)
+    {
+        var made = new ConversionRecord(9000, "HEVC");
+        _harness.AddContent("copy", change: r => (r.LocalPath, r.OriginServerId, r.SourcePath, r.SourceSize, r.ConvertedSize, r.ConvertedFrom, r.Conversion) = (_file, "origin-1", "/src/Film.avi", 9000, state == "changed" ? 1 : 1234, 9000, made));
+        var (sources, stub) = InterfaceStub.Create<IMediaSourceManager>();
+        stub.Answer(nameof(IMediaSourceManager.GetMediaStreams), _ => new List<MediaStream> { new() { Type = MediaStreamType.Video, Index = state == "tracks" ? 1 : 0 }, new() { Type = MediaStreamType.Audio, Index = state == "tracks" ? 0 : 1 } });
+        BaseItem.MediaSourceManager = sources;
+        _harness.LibraryStub.Answer(nameof(ILibraryManager.FindByPath), args => args[0] as string == _file ? new Movie { Id = ItemId, Path = _file, RunTimeTicks = 99 } : null);
+
+        var result = _harness.PeerRoutes().CheckStream(new LinkStreamCheckRequest { Path = Path.ChangeExtension(_file, ".avi"), Probe = true, Download = state == "download" }, Policy(), _harness.Library);
+
+        var body = Assert.IsType<LinkStreamCheckResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.False(body.Allowed);
+        Assert.Null(body.ItemId);
+        Assert.Equal(offered, body.Copy is not null);
+        if (body.Copy is { } copy)
+        {
+            Assert.Equal((ItemId.ToString("N"), 1234L, ".mkv", made), (copy.ItemId, copy.Size, copy.Extension, copy.Conversion));
+        }
+    }
+
+    /// <summary>
+    /// A play asks by path, and the file with that very name is a converted copy, or the original beside a converted copy.
+    /// True: the copy is refused as the original, and a real original is served as always.
+    /// False: a converted copy would stream as the original, or a server would hide the original it has.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CheckStream_SameNamedFile_IsToldFromItsCopy(bool isCopy)
+    {
+        var copyPath = isCopy ? _file : Path.ChangeExtension(_file, ".mp4");
+        _harness.AddContent("copy", change: r => (r.LocalPath, r.OriginServerId, r.SourcePath, r.SourceSize, r.ConvertedSize) = (copyPath, "origin-1", "/src/Film" + Path.GetExtension(copyPath), 1234, 1234));
+        _harness.LibraryStub.Answer(nameof(ILibraryManager.FindByPath), args => args[0] as string == _file ? new Movie { Id = ItemId, Path = _file, RunTimeTicks = 99 } : null);
+
+        var result = _harness.PeerRoutes().CheckStream(new LinkStreamCheckRequest { Path = _file, Probe = true }, Policy(), _harness.Library);
+
+        var body = Assert.IsType<LinkStreamCheckResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal(!isCopy, body.Allowed);
+        Assert.Null(body.Copy);
     }
 
     /// <summary>

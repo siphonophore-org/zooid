@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Tables;
 using Jellyfin.Plugin.Zooid.Services.Database;
@@ -187,9 +188,22 @@ public partial class PeerController
         if (byPath)
         {
             var found = libraryManager.FindByPath(request.Path!, false);
-            if (found is null)
+            var held = (HttpContext.RequestServices?.GetService(typeof(ContentSyncTableManager)) as ContentSyncTableManager)?.GetHoldingPath(request.Path!);
+            if (found is null || (held is { IsConverted: true } && string.Equals(held.LocalPath, found.Path, StringComparison.Ordinal)))
             {
-                return Ok(new LinkStreamCheckResponse { Allowed = false, Reason = ReasonText.Of(TranslationKeys.LinkFileNotHere), ReaderRating = peer.ReaderRating });
+                // A converted copy may have the very name of its original, and is still not the original.
+                var copy = request.Download || held is null ? null : ConvertedCopyOf(held, peer, request, policy, libraryManager);
+                return Ok(new LinkStreamCheckResponse
+                {
+                    Allowed = false,
+                    Reason = ReasonText.Of(TranslationKeys.LinkFileNotHere),
+                    ReaderRating = peer.ReaderRating,
+                    StreamsInUse = sessions?.CountForPeer(peer.Key) ?? 0,
+                    StreamLimit = Math.Max(0, peer.LinkMaxStreams),
+                    Load = LoadFor(peer),
+                    FileMbps = MbpsOf(copy?.Size ?? 0, copy?.RunTimeTicks ?? 0),
+                    Copy = copy
+                });
             }
 
             itemId = found.Id;
@@ -228,8 +242,72 @@ public partial class PeerController
             StreamLimit = Math.Max(0, peer.LinkMaxStreams),
             DownloadAllowed = request.Download,
             Compatibility = peer.LinkCompatibility,
-            ReaderRating = peer.ReaderRating
+            ReaderRating = peer.ReaderRating,
+            Load = LoadFor(peer, inUse),
+            FileMbps = MbpsOf(size, verdict.Item.RunTimeTicks ?? 0),
+            ConvertsStreams = Services.Conversion.ConversionFeature.StreamsOffered(_configManager.Configuration)
         });
+    }
+
+    /// <summary>Says how busy this server is. A caller's own count replaces this server's, so a song that ends is not counted beside the next.</summary>
+    private PeerLoad LoadFor(SourceServer peer, int? forCaller = null)
+    {
+        var services = HttpContext.RequestServices;
+        var sessions = services?.GetService(typeof(LinkSessions)) as LinkSessions;
+        var converting = (services?.GetService(typeof(Services.Conversion.ConversionWorker)) as Services.Conversion.ConversionWorker)?.Busy() ?? 0;
+        var streamed = (services?.GetService(typeof(Services.Conversion.ConvertedStreams)) as Services.Conversion.ConvertedStreams)?.Busy() ?? 0;
+        return new PeerLoad
+        {
+            Streams = forCaller is { } own && sessions is not null ? Math.Max(0, sessions.Count() - sessions.CountForPeer(peer.Key) + own) : sessions?.Count() ?? 0,
+            Conversions = converting + streamed,
+            StreamMbps = (int)Math.Min(int.MaxValue, peer.GetLinkStreamSpeedBytes(_configManager.Configuration.IsInBandwidthSchedule()) * 8 / 1_000_000)
+        };
+    }
+
+    /// <summary>Gets the Mbps a file plays at, rounded up, or 0 when its size or length is not known.</summary>
+    private static int MbpsOf(long size, long ticks)
+        => size > 0 && ticks > 0 ? (int)Math.Ceiling(size * 8 / TimeSpan.FromTicks(ticks).TotalSeconds / 1_000_000) : 0;
+
+    /// <summary>Describes one copy this server holds. The record of a conversion goes along only while the file is as it was made.</summary>
+    private static PeerCopy CopyOf(Models.ContentSync.SyncItem row, Guid itemId) => new()
+    {
+        Path = row.LocalPath!,
+        OriginServerId = row.OriginServerId!,
+        Converted = row.IsConverted,
+        OriginalPath = row.ConvertedForHere ? LinkPaths.CopiedPathOf(row) : null,
+        ItemId = itemId.ToString("N", System.Globalization.CultureInfo.InvariantCulture),
+        Size = row.SizeHere,
+        Conversion = row.IsConverted && new FileInfo(row.LocalPath!) is { Exists: true } file && file.Length == row.ConvertedSize ? row.Conversion : null
+    };
+
+    /// <summary>
+    /// Describes a converted copy this server holds, when the caller's viewer may stream it.
+    /// A copy whose file changed, or whose making is not known, is never offered.
+    /// </summary>
+    private static LinkCopyOffer? ConvertedCopyOf(Models.ContentSync.SyncItem row, SourceServer peer, LinkStreamCheckRequest request, LinkPolicy policy, ILibraryManager libraryManager)
+    {
+        if (row is not { IsConverted: true, Conversion: { } made, LocalPath: { } here }
+            || libraryManager.FindByPath(here, false) is not MediaBrowser.Controller.Entities.Video { RunTimeTicks: > 0 } item
+            || new FileInfo(here) is not { Exists: true } file || file.Length != row.ConvertedSize
+            || !policy.Check(peer, item.Id, request.ViewerId, request.Probe).Allowed)
+        {
+            return null;
+        }
+
+        var tracks = item.GetMediaStreams().Where(s => !s.IsExternal && s.Type is MediaBrowser.Model.Entities.MediaStreamType.Video or MediaBrowser.Model.Entities.MediaStreamType.Audio).OrderBy(s => s.Index).ToList();
+
+        // The caller names a track by its place, so the video and sound must be the file's first tracks.
+        return tracks.Count > 1 && tracks[0].Type == MediaBrowser.Model.Entities.MediaStreamType.Video && tracks.Select((s, i) => s.Index == i && (i == 0) == (s.Type == MediaBrowser.Model.Entities.MediaStreamType.Video)).All(ok => ok)
+            ? new LinkCopyOffer
+            {
+                ItemId = item.Id.ToString("N", System.Globalization.CultureInfo.InvariantCulture),
+                Size = row.ConvertedSize,
+                Conversion = made,
+                Extension = Path.GetExtension(here),
+                RunTimeTicks = item.RunTimeTicks ?? 0,
+                Streams = tracks
+            }
+            : null;
     }
 
     /// <summary>
@@ -538,14 +616,9 @@ public partial class PeerController
         }
 
         var copies = rows
-            .Where(row => (Guid.TryParse(row.LocalItemId, out var localId) ? libraryManager.GetItemById(localId) : libraryManager.FindByPath(row.LocalPath!, false)) is { } local && mayRead(local))
-            .Select(row => new PeerCopy
-            {
-                Path = row.LocalPath!,
-                OriginServerId = row.OriginServerId!,
-                Converted = row.IsConverted,
-                OriginalPath = row.ConvertedForHere ? LinkPaths.CopiedPathOf(row) : null
-            })
+            .Select(row => (Row: row, Item: Guid.TryParse(row.LocalItemId, out var localId) ? libraryManager.GetItemById(localId) : libraryManager.FindByPath(row.LocalPath!, false)))
+            .Where(held => held.Item is not null && mayRead(held.Item))
+            .Select(held => CopyOf(held.Row, held.Item!.Id))
             .ToList();
 
         // Jellyfin lists a removed copy until its next library scan, and a caller that still sees it there must hear whose file it was.
@@ -562,7 +635,8 @@ public partial class PeerController
                 .Select(removed => new PeerCopy { Path = removed.Key, OriginServerId = removed.Value }));
         }
 
-        return Ok(new PeerCopiesResponse { Copies = copies });
+        var caller = ZooidCaller.Entry(HttpContext)!;
+        return Ok(new PeerCopiesResponse { Copies = copies, Load = LoadFor(caller), ReaderRating = caller.ReaderRating });
     }
 
     // The folders of the libraries offered to the caller, each ending in a separator, so a path is inside one only when it starts with it.

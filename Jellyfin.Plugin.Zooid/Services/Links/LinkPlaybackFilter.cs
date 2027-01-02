@@ -64,6 +64,7 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
     private readonly LinkStreamer? _streamer;
     private readonly IServiceProvider? _services;
     private readonly LinkCache? _cache;
+    private readonly LinkConversions? _conversions;
     private readonly IPluginConfigurationManager? _configManager;
 
     /// <summary>
@@ -78,7 +79,8 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
     /// <param name="configManager">Reads whether links stream directly, or null to stream them directly.</param>
     /// <param name="services">Resolves the user and trickplay managers on demand, or null.</param>
     /// <param name="cache">The link cache a held file plays from, or null.</param>
-    public LinkPlaybackFilter(ILibraryManager libraryManager, ILinkRegistry links, LinkGrants grants, ILinkAccess access, ILogger<LinkPlaybackFilter> logger, LinkStreamer? streamer = null, IPluginConfigurationManager? configManager = null, IServiceProvider? services = null, LinkCache? cache = null)
+    /// <param name="conversions">Opens converted streams, or null to play originals only.</param>
+    public LinkPlaybackFilter(ILibraryManager libraryManager, ILinkRegistry links, LinkGrants grants, ILinkAccess access, ILogger<LinkPlaybackFilter> logger, LinkStreamer? streamer = null, IPluginConfigurationManager? configManager = null, IServiceProvider? services = null, LinkCache? cache = null, LinkConversions? conversions = null)
     {
         ArgumentNullException.ThrowIfNull(libraryManager);
         ArgumentNullException.ThrowIfNull(links);
@@ -86,6 +88,7 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
         ArgumentNullException.ThrowIfNull(access);
         ArgumentNullException.ThrowIfNull(logger);
         _cache = cache;
+        _conversions = conversions;
         _services = services;
         _streamer = streamer;
         _configManager = configManager;
@@ -121,6 +124,7 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
             return;
         }
 
+        ReadSubtitlesFromOriginal(context);
         var links = FindLinks(context, out var controller, out var versions);
         if (links.Count == 0 && StreamsAnUnknownLink(context))
         {
@@ -198,6 +202,11 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
                     context.ActionArguments["enableRedirection"] = false;
                 }
 
+                if (string.Equals(controller, "MediaInfo", StringComparison.Ordinal))
+                {
+                    await OpenConversionsAsync(context, links, choices, userId.Value, named: versions == 1).ConfigureAwait(false);
+                }
+
                 if (unasked && StreamsHere(context, controller))
                 {
                     context.Result = new LinkStreamResult(_streamer!, links[0].Link, new LinkGrant(userId.Value, false, choices[0].Route));
@@ -215,6 +224,7 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
                 }
 
                 _grants.Refresh(links[0].Link.LinkId, sessionUser);
+                ReadConverted(context, controller, links[0].VersionId, sessionUser);
                 if (StreamsHere(context, controller))
                 {
                     context.Result = new LinkStreamResult(_streamer!, links[0].Link, new LinkGrant(sessionUser, false, _grants.RouteFor(links[0].Link.LinkId, sessionUser)));
@@ -236,7 +246,11 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
                 context.Result = Refused(ReasonText.Of(TranslationKeys.LinkPressPlayAgain));
                 return;
             }
-            else if (StreamsHere(context, controller))
+            else if (!StreamsHere(context, controller))
+            {
+                ReadConverted(context, controller, links[0].VersionId, streaming);
+            }
+            else
             {
                 // Streaming here names the user, which the link's own address cannot.
                 context.Result = new LinkStreamResult(_streamer!, links[0].Link, new LinkGrant(streaming, false, _grants.RouteFor(links[0].Link.LinkId, streaming)));
@@ -319,6 +333,11 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
                     source.Path = null;
                 }
 
+                if (value is PlaybackInfoResponse { MediaSources: not null } played)
+                {
+                    OfferConverted(played, Guid.TryParse(context.HttpContext.User.FindFirst(UserIdClaim)?.Value, out var viewer) ? viewer : Guid.Empty);
+                }
+
                 foreach (var item in linked)
                 {
                     await ListTrickplayAsync(item).ConfigureAwait(false);
@@ -331,6 +350,109 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
         }
 
         await next().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Opens a converted stream for each link a user is about to play, and has Jellyfin answer with it. A link that is cached
+    /// here, a player that takes files only as they are, and a user who may not have videos repackaged get the original.
+    /// </summary>
+    private async Task OpenConversionsAsync(ActionExecutingContext context, List<(Guid VersionId, LinkEntry Link)> links, LinkChoice[] choices, Guid userId, bool named)
+    {
+        // A request with no device profile only reads about the file, and must not end what is playing.
+        if (_conversions is null || RouteItemId(context) is not { } itemId || Posted(context, "DeviceProfile") is null)
+        {
+            return;
+        }
+
+        var allowed = _conversions.Wanted && Posted(context, "EnableTranscoding") is not false
+            && !(context.ActionArguments.TryGetValue("enableTranscoding", out var transcodes) && transcodes is false)
+            && _services?.GetService<IUserManager>()?.GetUserById(userId)?.HasPermission(PermissionKind.EnablePlaybackRemuxing) != false;
+
+        for (var i = 0; i < links.Count; i++)
+        {
+            if (!allowed || choices[i].Route is null || _cache?.Holds(links[i].Link.LinkId) == true)
+            {
+                _conversions.Close(links[i].VersionId, userId);
+                continue;
+            }
+
+            var opened = await _conversions.OpenAsync(links[i].Link, itemId, links[i].VersionId, userId, context.HttpContext.RequestAborted).ConfigureAwait(false);
+            if (opened is null)
+            {
+                continue;
+            }
+
+            // The copy is read as a stream of its own. The link's own stays open beside it, for its subtitles and the checks of each read.
+            _grants.Grant(links[i].Link.LinkId, userId, opened.Copy is null ? opened.Route : choices[i].Route);
+            if (opened.Copy is { } copy)
+            {
+                _grants.Grant(copy.LinkId, userId, opened.Route);
+            }
+
+            // The only version asked about is answered with the converted stream alone.
+            if (named)
+            {
+                context.ActionArguments["mediaSourceId"] = opened.Id;
+            }
+        }
+    }
+
+    /// <summary>Reads one value of the playback request a player posted, whose type belongs to Jellyfin's own API.</summary>
+    private static object? Posted(ActionExecutingContext context, string name)
+        => context.ActionArguments.Values.Where(a => a is not null and not string).Select(a => a!.GetType().GetProperty(name)?.GetValue(a)).FirstOrDefault(v => v is not null);
+
+    /// <summary>Has a request for a link's stream read the converted stream its user has open.</summary>
+    private void ReadConverted(ActionExecutingContext context, string? controller, Guid versionId, Guid userId)
+    {
+        if (controller is "DynamicHls" or "Videos" && !IsDirectPlay(context, controller)
+            && _conversions?.Find(LinkConversions.IdFor(versionId, userId)) is { } open)
+        {
+            context.ActionArguments["mediaSourceId"] = open.Id;
+        }
+    }
+
+    /// <summary>
+    /// Has a subtitle request that names a converted stream read the original, since a converted stream holds no subtitles.
+    /// Jellyfin names it in the subtitle lists it writes beside a stream.
+    /// </summary>
+    private void ReadSubtitlesFromOriginal(ActionExecutingContext context)
+    {
+        if (context.ActionDescriptor is ControllerActionDescriptor { ControllerName: "Subtitle" or "VideoAttachments" })
+        {
+            foreach (var (name, value) in context.ActionArguments.ToList())
+            {
+                if (value is string id && _conversions?.Find(id) is { } open)
+                {
+                    context.ActionArguments[name] = open.VersionId.ToString("N", System.Globalization.CultureInfo.InvariantCulture);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Puts each converted stream of a playback answer in the place and under the ID of the version it stands in for.
+    /// Jellyfin lists the streams of every user who plays the item, so those of anyone else are left out first.
+    /// </summary>
+    private void OfferConverted(PlaybackInfoResponse played, Guid userId)
+    {
+        played.MediaSources = played.MediaSources.Where(s => _conversions?.Find(s?.Id) is not { } open || open.UserId == userId).ToArray();
+        foreach (var source in played.MediaSources.Where(s => _conversions?.Find(s?.Id) is not null).ToList())
+        {
+            var (from, to) = (source.Id, _conversions!.Find(source.Id)!.VersionId.ToString("N", System.Globalization.CultureInfo.InvariantCulture));
+            played.MediaSources = played.MediaSources.Where(s => !string.Equals(s?.Id, to, StringComparison.OrdinalIgnoreCase)).ToArray();
+            source.Id = to;
+            source.Size = null;
+            source.TranscodingUrl = source.TranscodingUrl?.Replace(from, to, StringComparison.OrdinalIgnoreCase);
+            foreach (var stream in source.MediaStreams ?? new List<MediaBrowser.Model.Entities.MediaStream>())
+            {
+                stream.DeliveryUrl = stream.DeliveryUrl?.Replace(from, to, StringComparison.OrdinalIgnoreCase);
+            }
+
+            foreach (var attachment in source.MediaAttachments ?? new List<MediaBrowser.Model.Entities.MediaAttachment>())
+            {
+                attachment.DeliveryUrl = attachment.DeliveryUrl?.Replace(from, to, StringComparison.OrdinalIgnoreCase);
+            }
+        }
     }
 
     /// <summary>The items a response carries.</summary>
@@ -739,7 +861,7 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
             }
 
             controller = descriptor.ControllerName;
-            var named = NamedVersion(context);
+            var named = NamedVersion(context) is { } asked ? _conversions?.Find(asked.ToString("N", System.Globalization.CultureInfo.InvariantCulture))?.VersionId ?? asked : (Guid?)null;
             var all = new List<BaseItem> { item };
 
             // A stream reads one version, so only a play request looks them all up.

@@ -112,7 +112,7 @@ The answer names the request's nonce, so it fits one request only. The caller re
 
 A refusal from the checks answers unsigned, except the clock answer. A route that fails with an error answers `500` unsigned, since the error is written after the signing step.
 
-Routes that stream files answer unsigned, with ranges. These are `GET /zooid/peer/items/{itemid}/stream`, `GET /zooid/peer/links/{itemid}/images/{kind}/{index}`, `GET /zooid/peer/items/{itemid}/file`, `GET /zooid/peer/items/{itemid}/converted/{conversionid}/file`, `GET /zooid/peer/items/{itemid}/companions/{streamindex}`, and `GET /zooid/peer/items/{itemid}/images/{imagetype}/{imageindex}`. A copy checks its file against the piece list from `GET /zooid/peer/items/{itemid}/pieces` instead.
+Routes that stream files answer unsigned, with ranges. These are `GET /zooid/peer/items/{itemid}/stream`, `GET /zooid/peer/links/{itemid}/images/{kind}/{index}`, `GET /zooid/peer/items/{itemid}/file`, `GET /zooid/peer/items/{itemid}/converted/{conversionid}/file`, `GET /zooid/peer/items/{itemid}/convertedstream/{streamid}/{track}/{segment}`, `GET /zooid/peer/items/{itemid}/companions/{streamindex}`, and `GET /zooid/peer/items/{itemid}/images/{imagetype}/{imageindex}`. A copy checks its file against the piece list from `GET /zooid/peer/items/{itemid}/pieces` instead.
 
 ### Protocol
 
@@ -309,7 +309,7 @@ Says which server this is and what it applies, so a caller can tell a missing pl
 }
 ```
 
-`Accepts` lists the kinds this server applies, which are the sync types that are on. `Features` holds `Link` when this server allows linking for at least one connection, and `Convert` when it converts downloads for its connections. See [Links](Links.md) and [Converted Downloads](Content.md#converted-downloads).
+`Accepts` lists the kinds this server applies, which are the sync types that are on. `Features` holds `Link` when this server allows linking for at least one connection, and `Convert` when it converts files for its connections. See [Links](Links.md) and [Converted Downloads](Content.md#converted-downloads).
 
 | Status | Meaning |
 | :--- | :--- |
@@ -614,7 +614,11 @@ Answers whether a viewer on the linking server may stream one of this server's f
   "StreamLimit": 4,
   "DownloadAllowed": false,
   "Compatibility": false,
-  "ReaderRating": "Medium"
+  "ReaderRating": "Medium",
+  "Load": { "Streams": 1, "Conversions": 0, "StreamMbps": 40 },
+  "FileMbps": 12,
+  "ConvertsStreams": true,
+  "Copy": null
 }
 ```
 
@@ -622,6 +626,9 @@ Answers whether a viewer on the linking server may stream one of this server's f
 * `DownloadAllowed` is `true` only when a download was asked for and passed the check.
 * `Compatibility` is `true` when the stream is allowed and the connection's **Compatibility mode** is **Enabled**, so the caller may stream for its clients that send no token.
 * `ReaderRating` is how this server rates the caller, `None`, `Low`, `Medium`, or `High`.
+* `Load` is how busy this server is, as in `GET /zooid/peer/copies`. `FileMbps` is what the file needs to play, or 0 when that is not known.
+* `ConvertsStreams` is `true` when this server converts videos while they play.
+* `Copy` describes a converted copy this server holds of the file named by `Path`: its `ItemId`, `Size`, `Extension`, `RunTimeTicks`, `Streams`, and the `Conversion` record. It always comes with `Allowed` as `false`, so a caller never takes it for the file itself.
 
 | Status | Meaning |
 | :--- | :--- |
@@ -743,13 +750,17 @@ Lists the copies this server downloaded from other servers, each with the server
 ```json
 {
   "Copies": [
-    { "Path": "/media/Movies/Only C (2020)/Only C (2020).mkv", "OriginServerId": "c2d3e4f5g6h7j2k3m4n5p6q7r2s3t4u5", "Converted": false },
-    { "Path": "/media/Movies/Film (2021)/Film (2021).mp4", "OriginServerId": "c2d3e4f5g6h7j2k3m4n5p6q7r2s3t4u5", "Converted": true, "OriginalPath": "/media/Movies/Film (2021)/Film (2021).mkv" }
-  ]
+    { "Path": "/media/Movies/Only C (2020)/Only C (2020).mkv", "OriginServerId": "c2d3e4f5g6h7j2k3m4n5p6q7r2s3t4u5", "Converted": false, "ItemId": "0f1e2d3c4b5a69788796a5b4c3d2e1f0", "Size": 8123456789 },
+    { "Path": "/media/Movies/Film (2021)/Film (2021).mp4", "OriginServerId": "c2d3e4f5g6h7j2k3m4n5p6q7r2s3t4u5", "Converted": true, "OriginalPath": "/media/Movies/Film (2021)/Film (2021).mkv", "ItemId": "1a2b3c4d5e6f708192a3b4c5d6e7f809", "Size": 2123456789, "Conversion": { "OriginalSize": 9123456789, "Format": "Hevc Ac3 Mp4 KeepSimple 0p 0 Mbps 0 ch" } }
+  ],
+  "Load": { "Streams": 1, "Conversions": 0, "StreamMbps": 40 },
+  "ReaderRating": "Medium"
 }
 ```
 
 `Converted` marks a converted copy, which a peer never takes for the original. `OriginalPath` is where its original would sit here, and is left out for any other file and for a copy this server took already converted.
+
+`Conversion` says how a converted copy was made: the size of its original and the settings. It travels on with the file, and is left out when it is not known or the file changed since. `Load` is how busy this server is: the link streams it sends, the files it converts, and the Mbps it allows each viewer of the caller, where 0 is no limit. `ReaderRating` is how this server rates the caller. All of these are optional.
 
 | Status | Meaning |
 | :--- | :--- |
@@ -940,6 +951,36 @@ Says the caller is done with a converted file. It is deleted once every connecti
 | :--- | :--- |
 | `204` | The caller has no more use for the file |
 | `403` | The request was not signed by a connection |
+
+### POST /zooid/peer/items/{itemid}/convertedstream
+
+Opens a video for one viewer in a format, to be converted while it plays. The caller asks when its user presses play on a link. `Wish` is the format, in the form [a converted download](#post-zooidpeeritemsitemidconverted) is asked for in. `ViewerId` is the opaque ID the caller streams the link with. The answer is signed.
+
+```json
+{ "Wish": { "VideoCodec": "Avc", "Hdr": "ToneMap", "AudioCodec": "Aac", "MaxBitrateMbps": 8, "MaxHeight": 1080, "MaxChannels": 6 }, "ViewerId": "0123456789abcdef0123456789abcdef" }
+```
+
+```json
+{ "StreamId": "0123456789abcdef0123456789abcdef", "RunTimeTicks": 54000000000, "Streams": [{ "Type": "Video", "Index": 0, "Codec": "h264" }, { "Type": "Audio", "Index": 1, "Codec": "aac" }] }
+```
+
+`StreamId` is `null` when the caller plays the original, because it fits, cannot be converted, or this server converts as many streams as it may. `Streams` holds Jellyfin's description of each track, the video first.
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | The stream, or that the original plays |
+| `400` | The format is not one this version knows |
+| `403` | The link may not play, with the reason |
+
+### GET /zooid/peer/items/{itemid}/convertedstream/{streamid}/{track}/{segment}?viewerid={id}
+
+Sends one part of a converted stream and waits while it is made. `track` counts from the video at 0. `segment` counts parts of 3 seconds from 0, and -1 is the track's header. Every read is checked and counted like a read of the link's original, under the same stream and speed limits. The answer is not signed.
+
+| Status | Meaning |
+| :--- | :--- |
+| `200` | The part, as fragmented MP4 |
+| `403` | The link may not play, or the connection's stream limit is reached |
+| `404` | There is no such stream for this viewer, or no such part |
 
 ### GET /zooid/peer/items/{itemid}/companions/{streamindex}
 
@@ -1277,6 +1318,18 @@ A cached link plays from the link cache and asks nothing of the source. Otherwis
 | `502` | The source could not be reached |
 | `503` | The server the link points to is not set up or is turned off |
 | Other | The status the source answered with |
+
+### GET /zooid/videos/{linkid}/converted/{id}/main.mpd?k={secret}
+
+Lists the parts of a converted stream for Jellyfin's ffmpeg, as a DASH manifest. `id` is the converted stream's media source. The checks are those of `GET /zooid/videos/{linkid}`, and `404` answers a stream that is not open. `HEAD` answers the same way without the body.
+
+### GET /zooid/videos/{linkid}/converted/{id}/file?k={secret}
+
+Streams a converted copy another server holds, with ranges, when the converted stream is such a copy. The checks are the same, and `404` answers a stream that is converted while it plays. `HEAD` answers the same way without the body.
+
+### GET /zooid/videos/{linkid}/converted/{id}/{track}/{segment}?k={secret}
+
+Streams one part of a converted stream from the link's source, with the same checks. It passes on the source's status, answers `502` when the source cannot be reached, and `503` when its connection is off.
 
 ### GET /zooid/audio/{linkid}?k={secret}
 
@@ -2057,7 +2110,7 @@ Sums the bytes waiting to sync, which is downloads plus replacements plus queued
 
 #### GET /zooid/sync/content/converters
 
-Asks every **Pull** and **Sync** connection whether it converts downloads. The **Settings** page calls it. A connection that does not answer within 10 seconds has `Reachable` at `false`.
+Asks every **Pull** and **Sync** connection whether it converts files. The **Settings** page calls it. A connection that does not answer within 10 seconds has `Reachable` at `false`.
 
 ```json
 [{ "Name": "Basement", "Reachable": true, "Converts": true }]

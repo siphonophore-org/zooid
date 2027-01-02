@@ -24,7 +24,7 @@ namespace Jellyfin.Plugin.Zooid.Tests.Api;
 /// <summary>
 /// The link route streams a file only to this server itself, only with the link's own secret, and only while someone here asked to play it.
 /// </summary>
-public sealed class LinkControllerTests : IDisposable
+public sealed partial class LinkControllerTests : IDisposable
 {
     private const string LinkId = "abc123";
 
@@ -260,8 +260,8 @@ public sealed class LinkControllerTests : IDisposable
             .ToDictionary(m => Assert.Single(m.GetCustomAttributes<HttpMethodAttribute>().Select(a => a.Template).Distinct())!);
 
         Assert.NotNull(controller.GetCustomAttribute<AllowAnonymousAttribute>());
-        Assert.Equal(new[] { "Zooid/Audio/{linkId}", "Zooid/Videos/{linkId}" }, actions.Keys.OrderBy(t => t, StringComparer.Ordinal).ToArray());
-        Assert.All(actions, a => Assert.Equal(new[] { "GET", "HEAD" }, a.Value.GetCustomAttributes<HttpMethodAttribute>().SelectMany(m => m.HttpMethods).OrderBy(v => v, StringComparer.Ordinal).ToArray()));
+        Assert.Equal(new[] { "Zooid/Audio/{linkId}", "Zooid/Videos/{linkId}", "Zooid/Videos/{linkId}/Converted/{id}/file", "Zooid/Videos/{linkId}/Converted/{id}/main.mpd", "Zooid/Videos/{linkId}/Converted/{id}/{track:int}/{segment:int}" }, actions.Keys.OrderBy(t => t, StringComparer.Ordinal).ToArray());
+        Assert.All(actions, a => Assert.Subset(new System.Collections.Generic.HashSet<string> { "GET", "HEAD" }, a.Value.GetCustomAttributes<HttpMethodAttribute>().SelectMany(m => m.HttpMethods).ToHashSet()));
     }
 
     private static DefaultHttpContext Request(string? remote, string? local)

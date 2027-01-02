@@ -99,6 +99,7 @@ public class DownloadService
     /// <param name="config">Supplies the retry count, speed, free space, and Recycling bin settings.</param>
     /// <param name="progress">Receives the fraction of the main file downloaded, from 0 to 1, or null.</param>
     /// <param name="conversionId">The converted file to download in place of the original, or null for the original. Its size is the row's <see cref="SyncItem.ConvertedSize"/>.</param>
+    /// <param name="from">The server that keeps a converted copy to download in place of the original, and the copy's item there, or null. Such a copy must have exactly the size the row expects.</param>
     /// <param name="cancellationToken">Cancels the download and removes its temp file.</param>
     /// <returns>Whether the download succeeded, with the reason when it did not and the companions written when it did.</returns>
     public async Task<DownloadResult> DownloadItemAsync(
@@ -110,6 +111,7 @@ public class DownloadService
         PluginConfiguration config,
         IProgress<double>? progress = null,
         string? conversionId = null,
+        (SourceServerClient Client, Guid ItemId)? from = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(client);
@@ -125,6 +127,7 @@ public class DownloadService
         var tempFileName = FileNameSanitizer.SanitizeTempFileName(item.SourceItemId, item.LocalPath);
         var tempFilePath = Path.Combine(tempPath, tempFileName);
         var itemId = Guid.Parse(item.SourceItemId);
+        var (giver, fileId) = from ?? (client, itemId);
         var fileName = Path.GetFileName(item.LocalPath);
         var networkRetries = config.MaxRetryCount > 0 ? config.MaxRetryCount : DefaultNetworkRetries;
 
@@ -136,7 +139,7 @@ public class DownloadService
                 async ct =>
                 {
                     var kept = validator is null ? 0 : ExistingLength(tempFilePath);
-                    var download = await client.DownloadFileFromAsync(itemId, kept, validator, conversionId, ct).ConfigureAwait(false);
+                    var download = await giver.DownloadFileFromAsync(fileId, kept, validator, conversionId, ct).ConfigureAwait(false);
                     validator = download.Validator;
                     using (download.Stream)
                     {
@@ -176,6 +179,14 @@ public class DownloadService
                         throw new ReasonIOException(TranslationKeys.RowDownloadCutShort, null, expected, downloadedInfo.Length);
                     }
 
+                    // A copy of another size is not the one the giver described, so what it is made from is not known.
+                    if (from is not null && downloadedInfo.Length != item.SizeHere)
+                    {
+                        validator = null;
+                        CleanupTempFile(tempFilePath);
+                        throw new ReasonIOException(TranslationKeys.RowDownloadWrongSize, null, downloadedInfo.Length, item.SizeHere);
+                    }
+
                     // With no stated length, a size mismatch must never replace a file already here.
                     if (!download.TotalLength.HasValue && item.SizeHere > 0 && downloadedInfo.Length != item.SizeHere
                         && !string.IsNullOrEmpty(item.LocalPath) && File.Exists(item.LocalPath))
@@ -200,7 +211,7 @@ public class DownloadService
                 cancellationToken).ConfigureAwait(false);
 
             // The copy is checked against the source's piece list before it replaces anything.
-            var pieces = await CheckPiecesAsync(client, itemId, tempFilePath, conversionId, cancellationToken).ConfigureAwait(false);
+            var pieces = await CheckPiecesAsync(giver, fileId, tempFilePath, conversionId, cancellationToken).ConfigureAwait(false);
             if (pieces.Mismatch)
             {
                 CleanupTempFile(tempFilePath);

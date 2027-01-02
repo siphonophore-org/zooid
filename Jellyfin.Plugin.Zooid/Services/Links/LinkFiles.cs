@@ -28,6 +28,15 @@ public sealed class LinkFiles
     /// <summary>The route the URL in every song link points at, whose Audio segment matters as the one in <see cref="VideoRoute"/> does.</summary>
     public const string AudioRoute = "Zooid/Audio";
 
+    /// <summary>The part of a video link's route its converted streams are under.</summary>
+    public const string ConvertedSegment = "Converted";
+
+    /// <summary>The name a converted stream's list of segments is read at.</summary>
+    public const string ConvertedManifest = "main.mpd";
+
+    /// <summary>The name a converted copy is read at.</summary>
+    public const string ConvertedFile = "file";
+
     /// <summary>The routes a .strm this plugin wrote may name.</summary>
     private static readonly string[] Routes = { VideoRoute, AudioRoute };
 
@@ -57,6 +66,14 @@ public sealed class LinkFiles
     /// <returns>The loopback URL, with the link's secret.</returns>
     public string UrlFor(string linkId, bool song = false)
         => $"{_host.GetLocalApiUrl("127.0.0.1", "http", _host.HttpPort)}/{(song ? AudioRoute : VideoRoute)}/{linkId}?k={Secret(linkId)}";
+
+    /// <summary>The URL Jellyfin reads a converted stream of a link at.</summary>
+    /// <param name="linkId">The link's id.</param>
+    /// <param name="id">The ID of the stream's media source.</param>
+    /// <param name="file">Whether it is a converted copy read as a file, and not one made while it plays.</param>
+    /// <returns>The loopback URL, with the link's secret.</returns>
+    public string ConvertedUrlFor(string linkId, string id, bool file)
+        => $"{_host.GetLocalApiUrl("127.0.0.1", "http", _host.HttpPort)}/{VideoRoute}/{linkId}/{ConvertedSegment}/{id}/{(file ? ConvertedFile : ConvertedManifest)}?k={Secret(linkId)}";
 
     /// <summary>Whether <paramref name="presented"/> is the secret for <paramref name="linkId"/>.</summary>
     /// <param name="linkId">The link's id.</param>

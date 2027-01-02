@@ -86,6 +86,7 @@ public sealed class ContentSyncTableManager : SyncTableManagerBase<SyncItem, str
         item.OriginServerId = SqlValues.ReadText(reader, "OriginServerId");
         item.ConvertedSize = reader.GetInt64(reader.GetOrdinal("ConvertedSize"));
         item.ConvertedFrom = reader.GetInt64(reader.GetOrdinal("ConvertedFrom"));
+        item.Conversion = Models.Conversion.ConversionRecord.Parse(SqlValues.ReadText(reader, "Conversion"));
         return item;
     }
 
@@ -130,6 +131,7 @@ public sealed class ContentSyncTableManager : SyncTableManagerBase<SyncItem, str
             .Set("OriginServerId", record.OriginServerId)
             .Set("ConvertedSize", record.ConvertedSize)
             .Set("ConvertedFrom", record.ConvertedFrom)
+            .Set("Conversion", record.Conversion?.ToString())
             .SyncColumns(record);
         ExecuteWrite(upsert.Execute);
     }

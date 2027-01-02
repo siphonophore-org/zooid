@@ -24,4 +24,10 @@ public interface IConversionRunner
     /// <param name="cancellationToken">Stops the conversion.</param>
     /// <returns>A task that ends when the file is written, and throws when it could not be.</returns>
     Task ConvertAsync(string input, string output, IReadOnlyList<string> arguments, IProgress<TimeSpan>? progress, CancellationToken cancellationToken);
+
+    /// <summary>Runs ffmpeg for a stream someone is watching, at the priority playback has.</summary>
+    /// <param name="arguments">Every argument, in order.</param>
+    /// <param name="cancellationToken">Stops it.</param>
+    /// <returns>A task that ends when ffmpeg does, and throws when it failed.</returns>
+    Task RunAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken);
 }

@@ -124,6 +124,16 @@ public sealed class ConversionWorker : StolonWorker
         }
     }
 
+    /// <summary>Counts the files being converted or waiting for it.</summary>
+    /// <returns>The number of files.</returns>
+    public int Busy()
+    {
+        lock (_lock)
+        {
+            return _jobs.Values.Count(j => j.State is ConversionState.Queued or ConversionState.Working);
+        }
+    }
+
     /// <summary>Finds a converted file a server asked for, and keeps it while the server reads it.</summary>
     /// <param name="peerId">The server that reads it.</param>
     /// <param name="itemId">The item the file was converted from.</param>

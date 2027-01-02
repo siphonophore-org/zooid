@@ -179,6 +179,15 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Gets or sets the most gigabytes of converted files kept until they are downloaded, clamped 1 to 100,000.</summary>
     public int ConvertedStorageGb { get; set; } = 100;
 
+    /// <summary>Gets or sets the most videos converted at once while other servers stream them, or 0 to stream only originals.</summary>
+    public int ConvertMaxStreams { get; set; } = 2;
+
+    /// <summary>Gets or sets what this server asks its sources to convert.</summary>
+    public ConversionUse ConversionUse { get; set; } = ConversionUse.Downloads;
+
+    /// <summary>Gets or sets which file is taken when no server has or makes the wanted format.</summary>
+    public Models.Sources.SizePreference SourceSizePreference { get; set; } = Models.Sources.SizePreference.Any;
+
     /// <summary>Gets or sets the format videos are asked for in. A source that converts nothing sends its own files.</summary>
     public ConversionProfile ConversionProfile { get; set; } = ConversionProfile.Original;
 
@@ -550,6 +559,7 @@ public class PluginConfiguration : BasePluginConfiguration
 
         MaxConcurrentDownloads = Math.Clamp(MaxConcurrentDownloads, 1, 10);
         MaxDownloadSpeed = Math.Max(0, MaxDownloadSpeed);
+        ConvertMaxStreams = Math.Clamp(ConvertMaxStreams, 0, 20);
         ConvertedStorageGb = Math.Clamp(ConvertedStorageGb, 1, 100_000);
         ConversionMaxChannels = Math.Clamp(ConversionMaxChannels, 0, 8);
         ConversionMaxBitrateMbps = Math.Clamp(ConversionMaxBitrateMbps, 0, 1000);

@@ -41,7 +41,7 @@ With **Allow linking** on, these appear:
 
 * **Link streams at once** sets the most streams that server may run at once. 0 is no limit.
 * **Compatibility mode** is **Disabled** or **Enabled**. **Enabled** lets that server stream links from here for its clients that send no token. See [Compatibility Mode](#compatibility-mode). The default is **Disabled**.
-* **Honor remote bitrate limits** refuses a version above the **Plays as** user's **Maximum remote streaming bitrate**, since links are never transcoded on the source. A film held in several versions still plays in a smaller version. See [Versions](#versions).
+* **Honor remote bitrate limits** refuses a version above the **Plays as** user's **Maximum remote streaming bitrate**, since the limit is checked against the original, also when the source converts it. A film held in several versions still plays in a smaller version. See [Versions](#versions).
 * **Link speed (Mbps)** caps each link stream and each link cache download to that server. 0 is no limit.
 * **Scheduled link speed (Mbps)** applies during the scheduled hours set under **Settings > Bandwidth**, while **Scheduled speed** is on there. 0 is no limit.
 
@@ -138,8 +138,8 @@ Every answer from a source carries the **Reader rating** that source gives this 
 
 1. The link's own server is asked first. If it allows the play and is idle, it streams.
 2. If it takes more than two seconds to answer, the others are asked alongside it, and the first to allow the play wins.
-3. If it allows the play but is busy, the first idle server down the **Connections** list that holds the same file takes the play. With none idle, the server with strictly more streams free takes it. Streams free is the lesser of what that server still allows this one and what this one still takes from it.
-4. If it refuses, cannot be reached, or is full, the first idle server down the list that allows the play takes it, else the one with the most streams free.
+3. If it allows the play but is busy, the first idle server down the **Connections** list that holds the same file takes the play. With none idle, the best score below takes it. A server counts as idle when it streams nothing, converts nothing, and is fast enough for the file.
+4. If it refuses, cannot be reached, or is full, the first idle server down the list that allows the play takes it, else the best score below.
 
 ### When Any Source Rates It Otherwise
 
@@ -149,9 +149,20 @@ Every server that holds the file is asked at once, and each that allows the play
 
 1. **Rating.** **High** scores 9, **Medium** 6, and **Low** 3. A server that rates this one **None** is used only when no other server allows the play.
 2. **Rank.** The top connection in this server's **Connections** list scores 3, the second 2, and the rest 1.
-3. **Room.** A server streaming nothing for this one scores 2, a busy one 1. A server with no streams free is left out.
+3. **Work.** An idle server scores 6, less 2 for every stream it sends and every file it converts, for anyone. A server with no streams free is left out.
 
-The highest score streams. A tie goes to the link's own server, then to the server with fewer streams running for this one, then by server ID. Since rating points outweigh rank, a source that lowers its rating of this server hands its plays to the others.
+The highest score streams. A server whose **Link speed per viewer** is below what the file needs comes after every server that is fast enough. A tie goes to the less busy server, then the link's own, then the one with more streams free, then by server ID. Since rating points outweigh rank, a source that lowers its rating of this server hands its plays to the others.
+
+### When Converted Files Are Wanted
+
+With a **Profile** set, servers that hold a converted copy of the same original, or that convert, take part too. Downloads and streams share these steps:
+
+1. **The same settings.** A copy converted with the settings wanted here comes first, so no server converts the file again.
+2. **Converting.** Next comes a server that has the original and converts.
+3. **Preferred size.** When no server has or makes the format, **Biggest** or **Smallest** picks between the files there are, the original among them. **Don't care** skips this step.
+4. **Score.** The rating and rank above decide between equals. Work counts toward the score of a stream. A download can wait, so work only breaks its ties.
+
+A converted copy takes part only when it was made from the very original this server follows, which its record proves with the original's size. With the **Original** profile, no converted copy ever takes part. See [Converted Downloads](Content.md#converted-downloads).
 
 ### When It Happens
 
@@ -399,6 +410,6 @@ The link cache logs why a file was not cached:
 * **A source must be up.** A link cannot play while its source is unreachable, unless another server it pulls from holds the same file or the file is in the link cache.
 * **Clients must ask before they stream video.** Clients that open a video stream without first asking Jellyfin for playback are refused on links. Jellyfin's own apps ask first. Some DLNA renderers and external players do not. A client that asks first but streams with no token plays only with [Compatibility Mode](#compatibility-mode).
 * **Two viewers transcoding one link at once** are both checked by the source, but their reads count under the viewer seen most recently, since Jellyfin's ffmpeg reads a link without saying who for. Direct play is streamed, counted, and limited for each viewer. Turn off **Stream direct play of links per user** for a player that cannot direct play links with it on.
-* **No transcoding on the source.** A link streams the file as it is. A version over the bitrate limit is refused rather than transcoded on the source. The linking server can still transcode.
+* **Converting on the source is optional.** A link streams the file as it is unless both servers use [converted streams](Content.md#converted-streams). A version over the bitrate limit is refused either way. The linking server can still transcode.
 * **Trickplay and chapter images** are only what the source made, and need **Take link images from the source** on.
 * **Only video and songs are linked.** Audiobooks and books in a Link mapping are copied, and so are songs outside a **Music** library.

@@ -37,4 +37,18 @@ public class LinkStreamCheckResponse
 
     /// <summary>Gets or sets how this server rates the caller as a reader.</summary>
     public ReaderRating ReaderRating { get; set; } = ReaderRating.Medium;
+
+    /// <summary>Gets or sets how busy this server is.</summary>
+    public PeerLoad? Load { get; set; }
+
+    /// <summary>Gets or sets the Mbps the file plays at, or 0 when that is not known.</summary>
+    public int FileMbps { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether this server converts videos while they play.</summary>
+    public bool ConvertsStreams { get; set; }
+
+    /// <summary>
+    /// Gets or sets a converted copy this server holds of the file named by path, or null. It stands beside a refusal, so a caller never takes the copy for the file itself.
+    /// </summary>
+    public LinkCopyOffer? Copy { get; set; }
 }

@@ -201,6 +201,8 @@ export default function (view) {
     // config [object]: The config to show.
     function loadConversionSettings(config) {
         setValue('selConversionProfile', config.ConversionProfile || 'Original');
+        setValue('selConversionUse', config.ConversionUse || 'Downloads');
+        setValue('selSourceSizePreference', config.SourceSizePreference || 'Any');
         setValue('selConversionVideoCodec', config.ConversionVideoCodec || 'Hevc');
         setValue('selConversionContainer', config.ConversionContainer || 'Mp4');
         setValue('selConversionHdr', config.ConversionHdr || 'KeepSimple');
@@ -211,6 +213,7 @@ export default function (view) {
         setValue('selConversionMusicFormat', config.ConversionMusicFormat || 'Original');
         setValue('txtConversionMusicBitrateKbps', config.ConversionMusicBitrateKbps || 256);
         setChecked('chkConvertDownloads', config.ConvertDownloads === true);
+        setValue('txtConvertMaxStreams', config.ConvertMaxStreams === undefined ? 2 : config.ConvertMaxStreams);
         setValue('txtConvertedStorageGb', config.ConvertedStorageGb || 100);
 
         var reflect = function () {
@@ -259,6 +262,8 @@ export default function (view) {
     // config [object]: The config to change.
     function readConversionSettings(config) {
         config.ConversionProfile = getValue('selConversionProfile', 'Original');
+        config.ConversionUse = getValue('selConversionUse', 'Downloads');
+        config.SourceSizePreference = getValue('selSourceSizePreference', 'Any');
         config.ConversionVideoCodec = getValue('selConversionVideoCodec', 'Hevc');
         config.ConversionContainer = getValue('selConversionContainer', 'Mp4');
         config.ConversionHdr = getValue('selConversionHdr', 'KeepSimple');
@@ -269,6 +274,7 @@ export default function (view) {
         config.ConversionMusicFormat = getValue('selConversionMusicFormat', 'Original');
         config.ConversionMusicBitrateKbps = wholeIn(getValue('txtConversionMusicBitrateKbps'), 64, 512, 256);
         config.ConvertDownloads = getChecked('chkConvertDownloads');
+        config.ConvertMaxStreams = wholeIn(getValue('txtConvertMaxStreams'), 0, 20, 2);
         config.ConvertedStorageGb = wholeIn(getValue('txtConvertedStorageGb'), 1, 100000, 100);
     }
 

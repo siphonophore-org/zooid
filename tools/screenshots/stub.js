@@ -103,7 +103,7 @@ var config = {
     EnablePeopleSync: true, PeopleSyncPrecedence: 'Rank', PeopleSyncImages: true, PeopleSyncProvider: true, LastPeopleSyncTime: ago(46),
     EnableHistorySync: true, HistorySyncFavorites: true, LastHistorySyncTime: ago(46),
     RefreshParallelism: 8, FullScanIntervalHours: 24, HintDebounceSeconds: 60, HintRetrySeconds: 30, HintRetryMaxMinutes: 60, HintMaxRetries: 0, HintRefusedRetryMinutes: 15, HintRefusedMaxRetries: 0,
-    ConversionProfile: 'Modern', ConversionMaxHeight: 1080, ConversionMaxBitrateMbps: 20, ConversionMusicFormat: 'Aac', ConversionMusicBitrateKbps: 256, ConvertDownloads: true, ConvertedStorageGb: 100,
+    ConversionProfile: 'Modern', ConversionUse: 'Both', SourceSizePreference: 'Any', ConvertMaxStreams: 2, ConversionMaxHeight: 1080, ConversionMaxBitrateMbps: 20, ConversionMusicFormat: 'Aac', ConversionMusicBitrateKbps: 256, ConvertDownloads: true, ConvertedStorageGb: 100,
     DeepImageVerification: false, MirrorSyncedCollections: true, LastRunFailures: []
 };
 

@@ -11,6 +11,7 @@ namespace Jellyfin.Plugin.Zooid.Tests.Tasks.ContentSync;
 /// The download circuit breaker of Sync content. Connecting to a server at the start of a run is not
 /// a download, so only a finished download may clear the breaker's failure count.
 /// </summary>
+[Collection(DownloadsCollection.Name)]
 public class DownloadCircuitBreakerTests
 {
     /// <summary>Reaches the task's admission step, which is protected.</summary>

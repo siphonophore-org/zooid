@@ -33,6 +33,19 @@ public sealed class FakeConversionRunner : IConversionRunner
     public Task<ConversionSource> ProbeAsync(Guid itemId, string path, bool isAudio, CancellationToken cancellationToken)
         => Task.FromResult(new ConversionSource(itemId, path, isAudio, [new MediaStream { Type = MediaStreamType.Video, Index = 0, Codec = Codec, Width = 1920, Height = 1080 }], new FileInfo(path).Length, path.Contains("converted", StringComparison.Ordinal) ? MadeLength : TimeSpan.FromMinutes(90)));
 
+    /// <summary>Gets the command lines run for streams, in order.</summary>
+    public List<IReadOnlyList<string>> Runs { get; } = new();
+
+    /// <summary>Gets or sets what a stream's ffmpeg does, or null to run until it is stopped.</summary>
+    public Func<IReadOnlyList<string>, CancellationToken, Task>? Run { get; set; }
+
+    /// <inheritdoc/>
+    public Task RunAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken)
+    {
+        Runs.Add(arguments);
+        return Run?.Invoke(arguments, cancellationToken) ?? Task.Delay(Timeout.Infinite, cancellationToken);
+    }
+
     /// <inheritdoc/>
     public async Task ConvertAsync(string input, string output, IReadOnlyList<string> arguments, IProgress<TimeSpan>? progress, CancellationToken cancellationToken)
     {

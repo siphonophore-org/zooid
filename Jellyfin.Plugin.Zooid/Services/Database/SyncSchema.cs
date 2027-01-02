@@ -53,7 +53,8 @@ public static class SyncSchema
         using var cmd = connection.CreateCommand();
         cmd.CommandText = @"
             ALTER TABLE SyncItems ADD COLUMN ConvertedSize INTEGER NOT NULL DEFAULT 0;
-            ALTER TABLE SyncItems ADD COLUMN ConvertedFrom INTEGER NOT NULL DEFAULT 0;";
+            ALTER TABLE SyncItems ADD COLUMN ConvertedFrom INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE SyncItems ADD COLUMN Conversion TEXT;";
         cmd.ExecuteNonQuery();
         return true;
     }
@@ -61,7 +62,7 @@ public static class SyncSchema
     /// <summary>
     /// Creates the Content sync table, one row for each file to download, replace, or delete, where a change shows as a new size.
     /// PendingType names the operation apart from Status, StorageMode says copy or link, and OriginServerId names a copy's origin.
-    /// ConvertedSize and ConvertedFrom are the sizes of a converted copy and of its original, and 0 for any other file.
+    /// ConvertedSize and ConvertedFrom are the sizes of a converted copy and of its original, and 0 for any other file. Conversion says how the copy was made.
     /// </summary>
     private static void CreateContentTable(SqliteConnection connection)
     {
@@ -90,6 +91,7 @@ public static class SyncSchema
                 OriginServerId TEXT,
                 ConvertedSize INTEGER NOT NULL DEFAULT 0,
                 ConvertedFrom INTEGER NOT NULL DEFAULT 0,
+                Conversion TEXT,
                 UNIQUE(SourceItemId)
             );
             CREATE INDEX IF NOT EXISTS idx_source_item ON SyncItems(SourceItemId);

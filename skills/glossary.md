@@ -72,9 +72,13 @@ The agreed name for every concept in this plugin. The UI, the docs, messages, an
 | Deleted here by hand | A file or title a user removed, which no connection brings back until it is queued again | `HandDeletionStore` | Tombstone |
 | Original | The file a source holds, before any conversion | | Master, raw file |
 | Converted copy | A file another server made from its original in the format this one asked for | `SyncItem.ConvertedSize` | Transcode, optimized version |
-| Converted downloads | The settings a server asks its sources for a format with | `ConversionWish` | Transcoded downloads |
+| Converted files | The settings a server asks its sources for a format with, for downloads, streams, or both | `ConversionWish` | Transcoded downloads |
+| Converted stream | A linked video its source converts while it plays, which is never saved as a file | `LinkConversion` | Transcode, remote transcoding |
 | Converting for other servers | The source's switch that converts files for the servers that ask | `ConvertDownloads` | Transcoding |
 | Profile | A named format for converted copies: **Original**, **Compatible**, **Modern**, **Advanced**, or **Custom** | `ConversionProfile` | Preset, quality |
+| Conversion record | How a converted copy was made: its original's size and the settings | `ConversionRecord` | History, metadata |
+| Work | The streams a server sends and the files it converts | `PeerLoad` | Load, workload in docs |
+| Preferred size | Which file is taken when no server has or makes the format | `SourceSizePreference` | Quality |
 | No room | A title that fits no path of its split, which waits until one has room | | Full, blocked |
 
 ## Syncing

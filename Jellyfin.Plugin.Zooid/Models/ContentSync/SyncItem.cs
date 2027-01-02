@@ -1,4 +1,5 @@
 using System;
+using Jellyfin.Plugin.Zooid.Models.Conversion;
 using Jellyfin.Plugin.Zooid.Models.Common;
 
 namespace Jellyfin.Plugin.Zooid.Models.ContentSync;
@@ -86,6 +87,9 @@ public class SyncItem : SyncRecord
     /// </summary>
     public long ConvertedFrom { get; set; }
 
+    /// <summary>Gets or sets how the converted copy here was made, which travels on to every server that takes it, or null when it is not known.</summary>
+    public ConversionRecord? Conversion { get; set; }
+
     /// <summary>Gets a value indicating whether the file here is a converted copy.</summary>
     public bool IsConverted => ConvertedSize > 0;
 
@@ -100,6 +104,7 @@ public class SyncItem : SyncRecord
     {
         ConvertedSize = 0;
         ConvertedFrom = 0;
+        Conversion = null;
     }
 
     /// <summary>

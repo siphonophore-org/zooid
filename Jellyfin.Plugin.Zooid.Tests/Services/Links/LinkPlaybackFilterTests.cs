@@ -29,7 +29,7 @@ namespace Jellyfin.Plugin.Zooid.Tests.Services.Links;
 /// <summary>
 /// The link playback filter must let a link be read only by a user the source allowed, and keep every link address out of Jellyfin's responses.
 /// </summary>
-public sealed class LinkPlaybackFilterTests
+public sealed partial class LinkPlaybackFilterTests
 {
     private const string LinkPath = "/media/Film.strm";
     private const string LinkUrl = "http://127.0.0.1:8096/Zooid/Videos/aaaa?k=secret";

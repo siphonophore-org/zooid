@@ -42,7 +42,7 @@ public partial class ZooidContentController
             return BadRequest(ReasonText.Of(TranslationKeys.ConversionFormatUnknown));
         }
 
-        return SourceOf(item) is { } source
+        return ConversionSource.Of(item) is { } source
             ? converter.Ask(ZooidCaller.Entry(HttpContext)!.PeerId, source, safe)
             : new ConversionAnswer { State = ConversionState.Original };
     }
@@ -104,19 +104,6 @@ public partial class ZooidContentController
 
         converter.Release(server.PeerId, itemId, conversionId);
         return NoContent();
-    }
-
-    /// <summary>Describes an item's file to the converter, or gives null for an item with no plain media file.</summary>
-    private static ConversionSource? SourceOf(BaseItem item)
-    {
-        if (string.IsNullOrEmpty(item.Path) || !System.IO.File.Exists(item.Path) || item.IsShortcut
-            || item is not (Video { VideoType: VideoType.VideoFile } or Audio))
-        {
-            return null;
-        }
-
-        var streams = item.GetMediaStreams().Where(s => !s.IsExternal).ToList();
-        return new ConversionSource(item.Id, item.Path, item is Audio, streams, new FileInfo(item.Path).Length, TimeSpan.FromTicks(item.RunTimeTicks ?? 0));
     }
 
     /// <summary>Finds a converted file the caller asked for, when the caller may still download the original.</summary>

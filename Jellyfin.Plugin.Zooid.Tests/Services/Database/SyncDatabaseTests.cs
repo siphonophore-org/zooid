@@ -99,7 +99,7 @@ public sealed class SyncDatabaseTests : IDisposable
             old.Open();
             SyncSchema.Create(old);
             using var cmd = old.CreateCommand();
-            cmd.CommandText = @"ALTER TABLE SyncItems DROP COLUMN ConvertedSize; ALTER TABLE SyncItems DROP COLUMN ConvertedFrom;
+            cmd.CommandText = @"ALTER TABLE SyncItems DROP COLUMN ConvertedSize; ALTER TABLE SyncItems DROP COLUMN ConvertedFrom; ALTER TABLE SyncItems DROP COLUMN Conversion;
                 INSERT INTO SyncItems (SourceLibraryId, LocalLibraryId, SourceItemId, SourcePath, SourceSize, SourceCreateDate, LocalPath, Status, StatusDate, RetryCount)
                 VALUES ('lib', 'here', 'a', '/src/a.mkv', 7, '2026-01-01T00:00:00Z', '/here/a.mkv', 2, '2026-01-01T00:00:00Z', 0);";
             cmd.ExecuteNonQuery();
@@ -113,6 +113,7 @@ public sealed class SyncDatabaseTests : IDisposable
             Assert.Equal(7, row!.SourceSize);
             Assert.False(row.IsConverted);
             Assert.Equal(0, row.ConvertedFrom);
+            Assert.Null(row.Conversion);
         }
 
         Assert.Empty(Directory.GetFiles(_folder.DatabaseFolder, "sync.db.older-*"));

@@ -33,24 +33,28 @@ public sealed class ConversionWaiter : StolonWorker
     private readonly IServiceProvider _services;
     private readonly IPluginConfigurationManager _configManager;
     private readonly ISourceServerClientFactory _clients;
+    private readonly ConversionAsks _asks;
     private readonly ILogger<ConversionWaiter> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="ConversionWaiter"/> class.</summary>
     /// <param name="services">Builds the download step and gives the sync table.</param>
     /// <param name="configManager">Reads the plugin settings.</param>
     /// <param name="clients">Builds the client for each source.</param>
+    /// <param name="asks">Remembers which server converts each file.</param>
     /// <param name="logger">Writes log entries.</param>
     /// <param name="time">The clock.</param>
-    public ConversionWaiter(IServiceProvider services, IPluginConfigurationManager configManager, ISourceServerClientFactory clients, ILogger<ConversionWaiter> logger, TimeProvider time)
+    public ConversionWaiter(IServiceProvider services, IPluginConfigurationManager configManager, ISourceServerClientFactory clients, ConversionAsks asks, ILogger<ConversionWaiter> logger, TimeProvider time)
         : base(logger, time)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configManager);
         ArgumentNullException.ThrowIfNull(clients);
+        ArgumentNullException.ThrowIfNull(asks);
         ArgumentNullException.ThrowIfNull(logger);
         _services = services;
         _configManager = configManager;
         _clients = clients;
+        _asks = asks;
         _logger = logger;
     }
 
@@ -105,9 +109,11 @@ public sealed class ConversionWaiter : StolonWorker
             foreach (var row in rows)
             {
                 // Asked first, so a server that is away costs no row its turn.
-                if (wish is not null && Guid.TryParse(row.SourceItemId, out var itemId)
-                    && await client.ConvertsAsync(cancellationToken).ConfigureAwait(false)
-                    && (await client.AskConvertedAsync(itemId, wish, cancellationToken).ConfigureAwait(false)).State is ConversionState.Queued or ConversionState.Working)
+                var converts = wish is not null && await client.ConvertsAsync(cancellationToken).ConfigureAwait(false);
+
+                // The download step asks any other server that converts the file, and picks one again when a restart forgot which.
+                if (converts && Guid.TryParse(row.SourceItemId, out var itemId) && string.Equals(_asks.ServerFor(row.SourceItemId), server.Key, StringComparison.OrdinalIgnoreCase)
+                    && (await client.AskConvertedAsync(itemId, wish!, cancellationToken).ConfigureAwait(false)).State is ConversionState.Queued or ConversionState.Working)
                 {
                     continue;
                 }

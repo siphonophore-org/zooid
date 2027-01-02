@@ -38,6 +38,7 @@ public sealed class ConversionWaiterTests : IDisposable
     private readonly TaskClientFactory _clients = new();
     private readonly ServiceProvider _services;
     private readonly ConversionWaiter _waiter;
+    private readonly ConversionAsks _asks = new();
     private ConversionState _state = ConversionState.Working;
     private int _asked;
 
@@ -62,12 +63,13 @@ public sealed class ConversionWaiterTests : IDisposable
             .AddSingleton(typeof(ILogger<>), typeof(NullLogger<>))
             .AddSingleton<IPluginConfigurationManager>(_config)
             .AddSingleton(_table)
+            .AddSingleton(_asks)
             .AddSingleton<ISourceServerClientFactory>(_clients)
             .AddSingleton(new DownloadService(NullLogger<DownloadService>.Instance))
             .AddSingleton(InterfaceStub.Create<ILibraryManager>().Proxy)
             .AddSingleton(InterfaceStub.Create<ILibraryMonitor>().Proxy)
             .BuildServiceProvider();
-        _waiter = new ConversionWaiter(_services, _config, _clients, NullLogger<ConversionWaiter>.Instance, TimeProvider.System);
+        _waiter = new ConversionWaiter(_services, _config, _clients, _asks, NullLogger<ConversionWaiter>.Instance, TimeProvider.System);
     }
 
     public void Dispose()
@@ -194,5 +196,23 @@ public sealed class ConversionWaiterTests : IDisposable
         Assert.Equal(1, await _waiter.CollectAsync(CancellationToken.None));
         Assert.True(File.Exists(_folder.PathOf("library", "Film 1", "Film.mkv")));
         Assert.False(_table.GetByKey(row.SourceItemId)!.IsConverted);
+    }
+
+    /// <summary>
+    /// The server that was asked is no longer connected.
+    /// True: another one is picked through the download step, and then keeps the job.
+    /// False: the row would wait for a server that is gone, or be asked of a new one each time.
+    /// </summary>
+    [Fact]
+    public async Task Collect_ServerAskedIsGone_PicksAnotherAndKeepsIt()
+    {
+        var row = Row(1);
+        _asks.Keep(row.SourceItemId, "b");
+
+        await _waiter.CollectAsync(CancellationToken.None);
+        Assert.Equal((1, "a"), (_asked, _asks.ServerFor(row.SourceItemId)));
+
+        await _waiter.CollectAsync(CancellationToken.None);
+        Assert.Equal((2, "a"), (_asked, _asks.ServerFor(row.SourceItemId)));
     }
 }

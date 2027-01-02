@@ -301,7 +301,7 @@ test('the pool fields load from the config, show their options only with a share
 
 var CONVERSION_IDS = ['conversionStatus', 'conversionFields', 'conversionLimits', 'conversionCustom', 'conversionMusicBitrateRow', 'conversionProfileHelp', 'convertDownloadsOptions'];
 var CONVERSION_INPUTS = ['selConversionProfile', 'selConversionVideoCodec', 'selConversionContainer', 'selConversionHdr', 'selConversionAudioCodec', 'selConversionMaxChannels', 'selConversionMaxHeight',
-    'txtConversionMaxBitrateMbps', 'selConversionMusicFormat', 'txtConversionMusicBitrateKbps', 'txtConvertedStorageGb'];
+    'txtConversionMaxBitrateMbps', 'selConversionMusicFormat', 'txtConversionMusicBitrateKbps', 'txtConvertedStorageGb', 'selConversionUse', 'selSourceSizePreference', 'txtConvertMaxStreams'];
 
 // openConversion
 // Opens the page with the fields of converted downloads, over sources that answer as given.
@@ -365,7 +365,7 @@ test('each profile shows only the fields it uses, and music shows its bitrate on
 });
 
 test('both sides of converted downloads save with Content, held to their ranges', async function () {
-    var opened = await openConversion({ ConversionProfile: 'Custom', ConversionVideoCodec: 'Av1', ConversionMaxHeight: 1080, ConvertDownloads: true, ConvertedStorageGb: 50 }, [{ Name: 'Den', Reachable: true, Converts: true }]);
+    var opened = await openConversion({ ConversionProfile: 'Custom', ConversionVideoCodec: 'Av1', ConversionMaxHeight: 1080, ConvertDownloads: true, ConvertedStorageGb: 50, ConversionUse: 'Both', SourceSizePreference: 'Smallest', ConvertMaxStreams: 0 }, [{ Name: 'Den', Reachable: true, Converts: true }]);
     await settle(20);
     opened.view.querySelector('#txtConversionMaxBitrateMbps').value = '5000';
     opened.view.querySelector('#txtConversionMusicBitrateKbps').value = '1';
@@ -375,6 +375,9 @@ test('both sides of converted downloads save with Content, held to their ranges'
     await settle(30);
     assert.equal(saved.ConversionProfile, 'Custom');
     assert.equal(saved.ConversionVideoCodec, 'Av1');
+    assert.equal(saved.ConversionUse, 'Both');
+    assert.equal(saved.SourceSizePreference, 'Smallest');
+    assert.equal(saved.ConvertMaxStreams, 0);
     assert.equal(saved.ConversionMaxHeight, 1080);
     assert.equal(saved.ConversionMaxBitrateMbps, 1000);
     assert.equal(saved.ConversionMusicBitrateKbps, 64);

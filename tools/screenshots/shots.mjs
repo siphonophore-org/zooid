@@ -105,9 +105,9 @@ const shots = {
     } },
   'Statistics': { page: 'statistics', vp: { width: 800, height: 3000 }, act: (p) => content(p, 'Statistics.png') },
   'settings/Settings': { page: 'settings', act: (p) => content(p, 'settings/Settings.png') },
-  'settings/Converted Downloads': { page: 'settings', act: async (p) => {
+  'settings/Converted Files': { page: 'settings', act: async (p) => {
     await section(p, 'contentSyncSettingsContent');
-    await between(p, 'HeaderConvertedDownloads', 'conversionFields', 'settings/Converted Downloads.png');
+    await between(p, 'HeaderConvertedFiles', 'conversionFields', 'settings/Converted Files.png');
   } },
   'settings/Converting': { page: 'settings', act: async (p) => {
     await section(p, 'contentSyncSettingsContent');

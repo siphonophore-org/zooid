@@ -70,4 +70,36 @@ public partial class SourceServerClient
             _logger.LogDebug(ex, "Could not release a converted file");
         }
     }
+
+    /// <summary>Asks the server to stream one of its videos in a format.</summary>
+    /// <param name="itemId">The item on the connected server.</param>
+    /// <param name="wish">The format.</param>
+    /// <param name="viewerId">The opaque ID the viewer has on that connection.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <returns>The stream, or null when the server does not answer with one.</returns>
+    public async Task<ConvertedStreamAnswer?> OpenConvertedStreamAsync(Guid itemId, ConversionWish wish, string? viewerId, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(wish);
+        var (status, parsed, _) = await PeerRequestAsync<ConvertedStreamAnswer>(HttpMethod.Post, StreamPath(itemId.ToString("N", System.Globalization.CultureInfo.InvariantCulture)), new ConvertedStreamRequest { Wish = wish, ViewerId = viewerId }, cancellationToken).ConfigureAwait(false);
+        return status is >= 200 and < 300 ? parsed : null;
+    }
+
+    /// <summary>Opens one segment of a converted stream, which the caller disposes.</summary>
+    /// <param name="itemId">The item on the connected server.</param>
+    /// <param name="streamId">The converted stream's ID.</param>
+    /// <param name="track">The track.</param>
+    /// <param name="segment">The segment, or -1 for the track's header.</param>
+    /// <param name="viewerId">The opaque ID the viewer has on that connection.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <returns>The server's answer.</returns>
+    public Task<HttpResponseMessage> OpenConvertedSegmentAsync(string itemId, string streamId, int track, int segment, string? viewerId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(itemId);
+        ArgumentNullException.ThrowIfNull(streamId);
+        var path = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{StreamPath(itemId)}/{Uri.EscapeDataString(streamId)}/{track}/{segment}?viewerId={Uri.EscapeDataString(viewerId ?? string.Empty)}");
+        return SendPeerStreamAsync(path, null, false, cancellationToken);
+    }
+
+    private static string StreamPath(string itemId) => "/Zooid/Peer/Items/" + Uri.EscapeDataString(itemId) + "/ConvertedStream";
 }

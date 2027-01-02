@@ -80,6 +80,7 @@ public partial class SyncMissingContentTask
     /// <param name="mover">Moves a title folder that no longer fits, or null when splits never move.</param>
     /// <param name="removedItems">Records each removed copy with its origin, or null.</param>
     /// <param name="conversions">Names the original each converted copy stands in for, or null when nothing reads it.</param>
+    /// <param name="asks">Remembers which server converts each file, or null to choose again each time.</param>
     public SyncMissingContentTask(
         ILogger<SyncMissingContentTask> logger,
         ILibraryManager libraryManager,
@@ -97,12 +98,15 @@ public partial class SyncMissingContentTask
         TitlePlacementStore? placements = null,
         FolderMover? mover = null,
         RemovedItemsStore? removedItems = null,
-        ILinkRegistry? conversions = null)
+        ILinkRegistry? conversions = null,
+        Services.Conversion.ConversionAsks? asks = null)
         : base(logger, manager, clientFactory, configManager)
     {
         _linkCache = linkCache;
         _removedItems = removedItems;
         _conversions = conversions;
+        _asks = asks;
+        _clients = clientFactory;
         _pieces = pieces;
         _paths = paths;
         _placements = placements;
@@ -125,6 +129,8 @@ public partial class SyncMissingContentTask
     private readonly FolderMover? _mover;
     private readonly RemovedItemsStore? _removedItems;
     private readonly ILinkRegistry? _conversions;
+    private readonly Services.Conversion.ConversionAsks? _asks;
+    private readonly ISourceServerClientFactory? _clients;
     private readonly ConcurrentDictionary<string, byte> _movedToToday = new(StringComparer.Ordinal);
 
     /// <inheritdoc />
@@ -680,29 +686,52 @@ public partial class SyncMissingContentTask
         ReplacementRecovery.Restore(record.LocalPath, Logger);
 
         var earlier = record.LocalPath;
-        var converted = await AskConvertedAsync(record, source, cancellationToken).ConfigureAwait(false);
-        var skips = FileValidationService.ShouldSkipDownload(record, 0, out var skipReason);
-        var putBack = skips ? null : PointAt(record, converted);
+        var opened = new List<ScanSource>();
         try
         {
-            await DownloadFileAsync(record, source, breaker, converted, skips ? skipReason : null, itemProgress, cancellationToken).ConfigureAwait(false);
-        }
-        catch
-        {
-            putBack?.Invoke();
-            throw;
-        }
+            var others = OthersThan(source, opened);
+            while (true)
+            {
+                var converted = await ChooseConvertedAsync(record, source, others, cancellationToken).ConfigureAwait(false);
+                var skips = FileValidationService.ShouldSkipDownload(record, 0, out var skipReason);
+                var putBack = skips ? null : PointAt(record, converted);
+                try
+                {
+                    await DownloadFileAsync(record, source, breaker, converted, skips ? skipReason : null, itemProgress, cancellationToken).ConfigureAwait(false);
+                }
+                // Another server's copy that does not arrive is no fault of the one the row follows, so the next best is tried.
+                catch (Exception ex) when (converted is not null && !ReferenceEquals(converted.Source, source) && !cancellationToken.IsCancellationRequested)
+                {
+                    putBack?.Invoke();
+                    _asks?.Forget(record.SourceItemId);
+                    others.Remove(converted.Source);
+                    Logger.LogDebug(ex, "Could not take the converted copy of {Path} from '{Server}', so another is tried", FormatUtilities.SanitizeForLog(record.SourcePath), converted.Source.Name);
+                    continue;
+                }
+                catch
+                {
+                    putBack?.Invoke();
+                    throw;
+                }
 
-        if (!skips)
+                if (!skips)
+                {
+                    await SettleArrivedAsync(record, converted, earlier, cancellationToken).ConfigureAwait(false);
+                }
+
+                return;
+            }
+        }
+        finally
         {
-            await SettleArrivedAsync(record, source, converted, earlier, cancellationToken).ConfigureAwait(false);
+            opened.ForEach(o => o.Dispose());
         }
     }
 
     /// <summary>
     /// Downloads the file a row points at, after the disk space and path checks.
     /// </summary>
-    private async Task DownloadFileAsync(SyncItem record, ScanSource source, CircuitBreaker breaker, ConversionAnswer? converted, string? skipReason, IProgress<double>? itemProgress, CancellationToken cancellationToken)
+    private async Task DownloadFileAsync(SyncItem record, ScanSource source, CircuitBreaker breaker, ChosenFile? converted, string? skipReason, IProgress<double>? itemProgress, CancellationToken cancellationToken)
     {
         var config = ConfigManager.Configuration;
         var fileName = Path.GetFileName(record.LocalPath!);
@@ -744,7 +773,8 @@ public partial class SyncMissingContentTask
         {
             var result = await _downloadService.DownloadItemAsync(
                 source.Client, record, _tempPath!, _speedLimit,
-                config.IncludeCompanionFiles, config, itemProgress, converted?.Id, cancellationToken).ConfigureAwait(false);
+                config.IncludeCompanionFiles, config, itemProgress, converted?.ConversionId,
+                converted is not null && !ReferenceEquals(converted.Source, source) ? (converted.Source.Client, converted.ItemId) : null, cancellationToken).ConfigureAwait(false);
 
             if (result.Success)
             {
@@ -765,7 +795,11 @@ public partial class SyncMissingContentTask
             }
             else
             {
-                breaker.RecordFailure(ReasonText.English(result.ErrorMessage));
+                if (converted is null || ReferenceEquals(converted.Source, source))
+                {
+                    breaker.RecordFailure(ReasonText.English(result.ErrorMessage));
+                }
+
                 throw new ReasonException(TranslationKeys.RowDownloadFailed, fileName, result.ErrorMessage ?? ReasonText.Of(TranslationKeys.ReasonNoDetail));
             }
         }
@@ -900,6 +934,7 @@ public partial class SyncMissingContentTask
             if (copy?.Converted == true && !record.IsConverted)
             {
                 record.ConvertedSize = record.SourceSize;
+                record.Conversion = copy.Conversion is { IsValid: true } made ? made : null;
             }
 
             var named = copy?.OriginServerId;

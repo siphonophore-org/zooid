@@ -65,6 +65,10 @@ Zooid's database notes its schema and the oldest schema that can read it. A buil
 
 [Converted downloads](Content.md#converted-downloads) need a source that advertises `Convert` among its features. Every other source sends its own files. Going back to 12.4.6.0 after converted copies have arrived makes that version download the originals over them, since it knows nothing of converted copies.
 
+The conversion record, the workload, and the copies a link check offers are optional fields of protocol 2. A server that does not send them counts as idle, and its converted copies are never used in place of a conversion.
+
+[Converted streams](Content.md#converted-streams) fall back to the original on any source that does not offer them.
+
 ## Links and Other Servers
 
 [Links](Links.md) need a source that advertises `Link` among its features in `GET /zooid/peer/capabilities`. A server with a **Link** mapping waits for a source that does.

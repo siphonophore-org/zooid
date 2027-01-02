@@ -22,7 +22,7 @@ Under **Settings > Synchronization > Content**:
 * **Downloads at once** limits how many files download at the same time, from 1 to 10.
 * **Temporary folder** is where files download before they move into place. Leave it blank to use a `zooid` folder in Jellyfin's cache folder.
 * **Minimum free space (GB)** keeps this much space free on a library's disk. Downloads running at the same time hold space for each other, so several large files cannot together fill a disk that each would fit on alone. A file that fits only once another download finishes waits for it.
-* **Converted downloads** and **Converting for other servers** are covered in [Converted Downloads](#converted-downloads).
+* **Converted files** and **Converting for other servers** are covered in [Converted Downloads](#converted-downloads) and [Converted Streams](#converted-streams).
 * The **Links** and **Link cache** settings are covered in [Links](Links.md#the-link-cache).
 
 Elsewhere:
@@ -107,18 +107,19 @@ A source can convert a file before it sends it, so a 4K HEVC film can arrive as 
 
 ### On the Source
 
-**Convert downloads for other servers**, under **Converting for other servers**, lets this server's connections ask for converted files. It is off by default, and needs no content sync on this server.
+**Convert files for other servers**, under **Converting for other servers**, lets this server's connections ask for converted files. It is off by default, and needs no content sync on this server.
 
-* Files convert one at a time with Jellyfin's ffmpeg, in software. A long film in HEVC or AV1 can take hours and use the whole processor.
+* Downloads convert one at a time with Jellyfin's ffmpeg, in software. A long film in HEVC or AV1 can take hours and use the whole processor.
 * Converted files wait in Zooid's temporary folder until the server that asked has downloaded them. Two servers that ask for the same file in the same format share one. **Space for converted files (GB)** is the most they may take, and conversion pauses while it is full.
 * A file nobody asks about for a while is deleted, and its conversion stops.
+* **Converted streams at once** limits how many videos convert while they play. At 0, this server converts downloads only.
 * The source's own files are never changed.
 
 ![Converting for other servers](screenshots/settings/Converting.png)
 
 ### On the Server That Copies
 
-The settings under **Converted downloads** can be used while at least one **Pull** or **Sync** connection converts downloads. The line above them names the ones that do. **Profile** picks the format of videos:
+The settings under **Converted files** can be used while at least one **Pull** or **Sync** connection converts files. The line above them names the ones that do. **Profile** picks the format of videos:
 
 | Profile | Video | Audio | Container | HDR |
 | :--- | :--- | :--- | :--- | :--- |
@@ -128,6 +129,8 @@ The settings under **Converted downloads** can be used while at least one **Pull
 | **Advanced** | AV1 | EAC3, up to 5.1 | MP4 | All of it stays, with Dolby Vision as profile 10.1 |
 | **Custom** | AVC, HEVC, or AV1 | AAC, AC3, EAC3, Opus, or FLAC | MP4 or MKV | Your choice |
 
+* **Convert** picks what is asked for in that format: **Downloads**, **Streams**, or **Downloads and streams**. Streams are videos played through links.
+* **Preferred size** picks between files when no server has or makes the format: **Don't care**, **Biggest**, or **Smallest**. See [When Converted Files Are Wanted](Links.md#when-converted-files-are-wanted).
 * **Maximum resolution** and **Maximum bitrate (Mbps)** limit every profile but **Original**. A video under them is not made larger.
 * **Music format** and **Music bitrate (kbps)** do the same for music and audiobooks, and work with every profile. A song in a lossy format that is already small enough stays as it is. An audiobook in M4B stays an M4B, so it keeps its chapters. An Opus file carries no cover.
 * Only what does not fit is converted. A file that fits already arrives as it is, and a file in the wrong container with the right video keeps its video untouched.
@@ -136,9 +139,9 @@ The settings under **Converted downloads** can be used while at least one **Pull
 
 A file the source is still converting shows in the **Content** table as Queued, with the reason "Being converted on" and the source's name. Zooid asks again every 20 seconds and downloads it once it is ready. Waiting uses up no retries.
 
-![Converted downloads](screenshots/settings/Converted%20Downloads.png)
+![Converted files](screenshots/settings/Converted%20Files.png)
 
-Libraries kept as links always stream the source's own file. So does everything in the pool cache.
+A link always stands for the source's own file, and so does everything in the pool cache.
 
 ### How Converted Copies Match
 
@@ -149,12 +152,31 @@ A converted copy has another size than the file it was made from, and often anot
 * A file that would take the name of another file here is not converted. The original arrives in its place.
 * Metadata, people, history, live changes, and media segments match a converted copy to its original by name.
 
+Each converted copy also carries a record of how it was made: the size of its original and the settings. The record travels along with the file, so every server that gets it knows what it is, however many servers it passed through.
+
+With several sources, one that already holds a copy in the wanted format gives it, so no server converts the same file twice. A server asked to convert a file keeps the job until it is done or fails. Such a copy is used only when its record names the very original this server follows, and the row keeps following that original.
+
 A converted copy is never taken for the original by another server. Say A has the original, B copies it from A converted, and C copies from B:
 
-* When C also has a connection to A, C takes the title from A, in the format C asked for. It never takes B's copy, also while A does not answer.
+* When C also has a connection to A, C follows A's file. B may hand over its converted copy when it was made from that very file, and it still counts as converted. While A does not answer, C waits for it.
 * When C has no connection to A, it takes B's converted copy as it is.
+* A copy made from an older file on A is passed over until B has converted the new one.
 * When C connects to A later, its next scan replaces that copy with A's file under **Changed files**.
 * A never takes a converted copy of its own file back.
+
+## Converted Streams
+
+With **Convert** set to **Streams** or **Downloads and streams**, a video played through a [link](Links.md) is converted by its source while it plays. A slow connection then carries the smaller video, and the linking server has nothing heavy to do. It uses the same profile and limits as converted downloads.
+
+* The source converts a video only when its picture does not fit the profile, such as its codec, resolution, or HDR. Every other video streams as it is, and the linking server repackages its container or sound for the player as usual.
+* The source sends each part as it is made and starts again where a viewer jumps to. It stops a minute after the last read, and keeps nothing once the viewer has been gone for half an hour.
+* When another source holds a converted copy in the wanted format, that copy streams and nothing is converted. Every press of play picks the source again, by its work, ratings, and rank.
+* The original plays when the source does not convert streams, is at its limit, or fails to convert the video. It also plays when the link is cached here, for a player that only takes files as they are, and for a user without Jellyfin's permission to remux videos.
+* Dolby Vision is never kept in a stream. The HDR10 or HLG under it stays where the profile keeps HDR.
+* Text subtitles are read from the original. Image subtitles are left out while a converted stream plays.
+* Music links always play the original.
+
+Nothing about a converted stream is saved as a file. The link keeps the size and details of the original, and no scan, cache, or other server sees a difference.
 
 ## Deleted Here by Hand
 

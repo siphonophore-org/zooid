@@ -12,6 +12,7 @@ using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.ContentSync;
 using Jellyfin.Plugin.Zooid.Models.ContentSync.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Conversion;
+using Jellyfin.Plugin.Zooid.Services.Conversion;
 using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
@@ -422,6 +423,37 @@ public sealed class UpdateSyncTablesTaskConversionTests : IDisposable
         Hold(_b, Passed, ownConversion: false);
         await _task.Scan(_table, ["b"], offer);
         Assert.Equal(SyncStatus.Synced, Only().Status);
+    }
+
+    /// <summary>
+    /// B and C both pass on a converted copy, and only C's is in the settings wanted here. Later B's would be the better one.
+    /// True: C's is taken whatever order they are offered in, and a copy that is here is never traded for another.
+    /// False: this server would take the wrong one, or swap between the two at every scan.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TwoPassedOnCopies_TheWantedOneStays(bool bFirst)
+    {
+        var c = Server("c", new string('3', 32));
+        Connect(_b, c);
+        _config.Configuration.ConversionProfile = ConversionProfile.Modern;
+        var wanted = ConversionProfiles.FormatText(ConversionProfiles.WishOf(_config.Configuration), false)!;
+        var ofB = PassedOn();
+        _copies["c"].Add(new PeerCopy { Path = "/c/Film/Film.mp4", OriginServerId = _a.PeerId, Converted = true, Conversion = new ConversionRecord(OriginalSize, wanted) });
+        var ofC = Offer(c, new string('c', 32), ConvertedSize, "Film.mp4");
+        var offers = bFirst ? new[] { ofB, ofC } : new[] { ofC, ofB };
+
+        await _task.Scan(_table, ["b", "c"], offers);
+        Assert.Equal("c", Only().ServerKey);
+
+        Hold(c, new string('c', 32), ownConversion: false);
+        _config.Configuration.ConversionProfile = ConversionProfile.Compatible;
+        foreach (var _ in Enumerable.Range(0, 3))
+        {
+            await _task.Scan(_table, ["b", "c"], offers);
+            Assert.Equal(("c", SyncStatus.Synced), (Only().ServerKey, Only().Status));
+        }
     }
 
     /// <summary>

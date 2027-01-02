@@ -12,6 +12,8 @@ using Jellyfin.Plugin.Zooid.Models.Common;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.ContentSync;
 using Jellyfin.Plugin.Zooid.Models.Conversion;
+using Jellyfin.Plugin.Zooid.Models.Peer;
+using Jellyfin.Plugin.Zooid.Models.Sources;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Downloads;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Tables;
@@ -31,6 +33,7 @@ namespace Jellyfin.Plugin.Zooid.Tests.Tasks.ContentSync;
 /// <summary>
 /// The download of a converted copy, against a source that answers over HTTP: waiting, arriving, replacing what was here, and giving up.
 /// </summary>
+[Collection(DownloadsCollection.Name)]
 public sealed class SyncMissingContentTaskConversionTests : IDisposable
 {
     private const string Item = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -38,6 +41,8 @@ public sealed class SyncMissingContentTaskConversionTests : IDisposable
     private const string Asked = "/Zooid/Peer/Items/" + Item + "/Converted";
     private const string OriginalBytes = "the original file";
     private const string ConvertedBytes = "converted";
+    private const string CopyBytes = "converted elsewhere";
+    private const string Copied = "cccccccccccccccccccccccccccccccc";
 
     private readonly SyncTempFolder _folder = new("convert-download");
     private readonly SyncDatabase _database;
@@ -46,6 +51,8 @@ public sealed class SyncMissingContentTaskConversionTests : IDisposable
     private readonly SourceServer _server;
     private readonly TaskSourceHandler _source = new();
     private readonly SyncMissingContentTask _task;
+    private readonly TaskClientFactory _others = new();
+    private readonly ConversionAsks _asks = new();
     private ConversionAnswer _answer = new() { State = ConversionState.Ready, Id = Job, Size = ConvertedBytes.Length, SourceSize = OriginalBytes.Length, Extension = ".mp4" };
     private string _pieces = ConvertedBytes;
 
@@ -76,7 +83,7 @@ public sealed class SyncMissingContentTaskConversionTests : IDisposable
         _source.OnJson("/Zooid/Peer/Copies", "{\"Copies\":[]}");
         var (library, _) = InterfaceStub.Create<ILibraryManager>();
         var (monitor, _) = InterfaceStub.Create<ILibraryMonitor>();
-        _task = new SyncMissingContentTask(NullLogger<SyncMissingContentTask>.Instance, library, monitor, _config, _table, new FakeClientFactory(), new DownloadService(NullLogger<DownloadService>.Instance));
+        _task = new SyncMissingContentTask(NullLogger<SyncMissingContentTask>.Instance, library, monitor, _config, _table, _others, new DownloadService(NullLogger<DownloadService>.Instance), asks: _asks);
     }
 
     public void Dispose()
@@ -98,6 +105,38 @@ public sealed class SyncMissingContentTaskConversionTests : IDisposable
 
     private void Offers(bool converts)
         => _source.OnJson("/Zooid/Peer/Capabilities", "{\"ServerId\":\"" + new string('1', 32) + "\",\"Features\":[" + (converts ? "\"" + ConversionFeature.Name + "\"" : string.Empty) + "]}");
+
+    private string WantedFormat => ConversionProfiles.FormatText(ConversionProfiles.WishOf(_config.Configuration), false)!;
+
+    /// <summary>Adds another server this one copies from, and says what it holds of the film.</summary>
+    private TaskSourceHandler Other(string key, PeerCopy? copy, bool converts = false, PeerLoad? load = null)
+    {
+        _config.Configuration.Servers.Add(new SourceServer
+        {
+            Key = key,
+            Url = "http://convert-" + key + "-" + Guid.NewGuid().ToString("N") + ":8096",
+            Identity = new ConnectionIdentity { Accepted = true, ServerId = new string(key[0], 32) },
+            Mode = ServerMode.Pull,
+            LibraryMappings = { new LibraryMapping { SourceLibraryId = "lib" + key, LocalLibraryId = "here", SourceRootPath = "/" + key, LocalRootPath = _folder.PathOf("library") } }
+        });
+        return _others.HandlerFor(key)
+            .OnJson("/Zooid/Peer/Copies", JsonSerializer.Serialize(new PeerCopiesResponse { Copies = copy is null ? [] : [copy], Load = load }))
+            .OnJson("/Zooid/Peer/Capabilities", "{\"Features\":[" + (converts ? "\"Convert\"" : string.Empty) + "]}")
+            .On("/Zooid/Peer/Items/" + Copied + "/File", _ => Bytes(CopyBytes))
+            .On("/Zooid/Peer/Items/" + Copied + "/Pieces", _ => Pieces(CopyBytes));
+    }
+
+    /// <summary>A converted copy of the film as another server lists it.</summary>
+    private PeerCopy Held(string key, string? format = null, long? madeFrom = null, string? origin = null) => new()
+    {
+        Path = "/" + key + "/Film/Film.mp4",
+        OriginalPath = "/" + key + "/Film/Film.mkv",
+        OriginServerId = origin ?? new string('1', 32),
+        Converted = true,
+        ItemId = Copied,
+        Size = CopyBytes.Length,
+        Conversion = new ConversionRecord(madeFrom ?? OriginalBytes.Length, format ?? WantedFormat)
+    };
 
     private string Here(string name) => _folder.PathOf("library", "Film", name);
 
@@ -150,6 +189,7 @@ public sealed class SyncMissingContentTaskConversionTests : IDisposable
         Assert.Equal(ConvertedBytes.Length, row.ConvertedSize);
         Assert.Equal(OriginalBytes.Length, row.ConvertedFrom);
         Assert.Equal(new string('1', 32), row.OriginServerId);
+        Assert.Equal(new ConversionRecord(OriginalBytes.Length, WantedFormat), row.Conversion);
         Assert.Contains("DELETE " + Asked + "/" + Job, _source.Requests);
         Assert.Equal(0, _source.CountOf("/Zooid/Peer/Items/" + Item + "/File"));
     }
@@ -369,5 +409,157 @@ public sealed class SyncMissingContentTaskConversionTests : IDisposable
         Assert.True(ok);
         Assert.True(row.ConvertedForHere);
         Assert.Equal(0, _source.CountOf(Asked));
+    }
+
+    /// <summary>
+    /// A has the original and converts, and C holds a copy already in the wanted format.
+    /// True: C's copy arrives, the row still follows A's original, and A converts nothing.
+    /// False: A would convert what the pool has, or the row would follow a converted copy as if it were the original.
+    /// </summary>
+    [Fact]
+    public async Task CopyElsewhere_InTheWantedFormat_IsTaken()
+    {
+        var other = Other("c", Held("c"));
+
+        var (ok, row) = await Apply(Queue());
+
+        Assert.True(ok);
+        Assert.Equal(CopyBytes, File.ReadAllText(Here("Film.mp4")));
+        Assert.Equal((Item, "/src/Film/Film.mkv", (long)OriginalBytes.Length, "a", new string('1', 32)), (row.SourceItemId, row.SourcePath, row.SourceSize, row.ServerKey, row.OriginServerId));
+        Assert.Equal((CopyBytes.Length, OriginalBytes.Length), ((int)row.ConvertedSize, (int)row.ConvertedFrom));
+        Assert.Equal(new ConversionRecord(OriginalBytes.Length, WantedFormat), row.Conversion);
+        Assert.Equal(0, _source.CountOf(Asked));
+        Assert.DoesNotContain(other.Requests, r => r.StartsWith("DELETE", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// C took its converted copy from B, so C does not know what container A's original has.
+    /// True: the record that came along says it was made from A's original, and the copy is taken.
+    /// False: a file that passed through two servers would lose how it was made, and be converted again.
+    /// </summary>
+    [Fact]
+    public async Task CopyPassedOnTwice_IsStillKnown()
+    {
+        var copy = Held("c");
+        copy.OriginalPath = null;
+        Other("c", copy);
+
+        var (ok, row) = await Apply(Queue());
+
+        Assert.True(ok);
+        Assert.Equal(CopyBytes, File.ReadAllText(Here("Film.mp4")));
+        Assert.Equal(new ConversionRecord(OriginalBytes.Length, WantedFormat), row.Conversion);
+        Assert.Equal(0, _source.CountOf(Asked));
+    }
+
+    /// <summary>
+    /// C's copy was made from an older original, comes from another server's film, has no record of how it was made, or has another size than C says.
+    /// True: it is never kept, and A converts its own original.
+    /// False: an outdated or unrelated film would replace the right one, here and on every server after this one.
+    /// </summary>
+    [Theory]
+    [InlineData("older original")]
+    [InlineData("other origin")]
+    [InlineData("no record")]
+    [InlineData("other size")]
+    [InlineData("bad extension")]
+    public async Task CopyElsewhere_NotOfThisOriginal_IsNeverKept(string why)
+    {
+        var copy = Held("c", madeFrom: why == "older original" ? OriginalBytes.Length - 1 : null, origin: why == "other origin" ? new string('9', 32) : null);
+        copy.Conversion = why == "no record" ? null : copy.Conversion;
+        copy.Size += why == "other size" ? 1 : 0;
+        copy.Path = why == "bad extension" ? "/c/Film/Film.exe" : copy.Path;
+        Other("c", copy);
+
+        var (ok, row) = await Apply(Queue());
+
+        Assert.True(ok);
+        Assert.Equal(["Film.mp4"], FilesHere());
+        Assert.Equal(ConvertedBytes, File.ReadAllText(Here("Film.mp4")));
+        Assert.Equal(ConvertedBytes.Length, row.ConvertedSize);
+    }
+
+    /// <summary>
+    /// A does not convert. C and D hold copies in other formats, and each size preference is set.
+    /// True: the size decides, and with no preference the original comes from A, which ranks first.
+    /// False: the setting would do nothing, or a server that cannot convert would be waited for.
+    /// </summary>
+    [Theory]
+    [InlineData(SizePreference.Any, OriginalBytes, false)]
+    [InlineData(SizePreference.Biggest, CopyBytes, true)]
+    [InlineData(SizePreference.Smallest, OriginalBytes, false)]
+    public async Task OnlyOtherFormats_SizeDecides(SizePreference size, string expected, bool converted)
+    {
+        Offers(false);
+        _config.Configuration.SourceSizePreference = size;
+        Other("c", Held("c", "other format"));
+
+        var (ok, row) = await Apply(Queue());
+
+        Assert.True(ok);
+        Assert.Equal(expected, File.ReadAllText(row.LocalPath!));
+        Assert.Equal(converted ? "other format" : null, row.Conversion?.Format);
+    }
+
+    /// <summary>
+    /// The profile keeps originals, and C holds a converted copy.
+    /// True: the original arrives from A, and C is not even asked.
+    /// False: a server that wants originals would be given a converted copy.
+    /// </summary>
+    [Fact]
+    public async Task OriginalProfile_NeverTakesACopy()
+    {
+        Other("c", Held("c"));
+        _config.Configuration.ConversionProfile = ConversionProfile.Original;
+        _config.Configuration.SourceSizePreference = SizePreference.Biggest;
+
+        var (ok, row) = await Apply(Queue());
+
+        Assert.True(ok);
+        Assert.Equal(OriginalBytes, File.ReadAllText(Here("Film.mkv")));
+        Assert.False(row.IsConverted);
+        Assert.Empty(_others.Created);
+    }
+
+    /// <summary>
+    /// A is busy, and C has the original and converts too. C is asked, and by the next try C is the busier one.
+    /// True: C is asked again, and A never converts the same film.
+    /// False: each try would go to the other server, and both would convert it.
+    /// </summary>
+    [Fact]
+    public async Task AskedServer_KeepsTheJob()
+    {
+        _source.OnJson("/Zooid/Peer/Copies", JsonSerializer.Serialize(new PeerCopiesResponse { Load = new PeerLoad { Conversions = 2 } }));
+        var original = new PeerCopy { Path = "/c/Film/Film.mkv", OriginServerId = new string('1', 32), ItemId = Copied, Size = OriginalBytes.Length };
+        var load = new PeerLoad();
+        var other = Other("c", null, converts: true);
+        other.On("/Zooid/Peer/Copies", _ => TaskSourceHandler.Json(JsonSerializer.Serialize(new PeerCopiesResponse { Copies = [original], Load = load, ReaderRating = ReaderRating.High })));
+        other.OnJson("/Zooid/Peer/Items/" + Copied + "/Converted", JsonSerializer.Serialize(new ConversionAnswer { State = ConversionState.Working, Id = Job }));
+
+        await Apply(Queue());
+        Assert.Equal("c", _asks.ServerFor(Item));
+
+        load = new PeerLoad { Conversions = 9 };
+        _source.OnJson("/Zooid/Peer/Copies", "{\"Copies\":[],\"ReaderRating\":\"High\"}");
+        await Apply(_table.GetByKey(Item)!);
+
+        Assert.Equal(0, _source.CountOf(Asked));
+        Assert.Equal(2, other.CountOf("/Zooid/Peer/Items/" + Copied + "/Converted"));
+    }
+
+    /// <summary>
+    /// C does not answer at all.
+    /// True: A converts the file as if C were not there.
+    /// False: one server that is off would stop every download.
+    /// </summary>
+    [Fact]
+    public async Task OtherServerDown_ChangesNothing()
+    {
+        Other("c", null).On("/Zooid/Peer/Copies", _ => throw new HttpRequestException("down"));
+
+        var (ok, row) = await Apply(Queue());
+
+        Assert.True(ok);
+        Assert.Equal(ConvertedBytes.Length, row.ConvertedSize);
     }
 }

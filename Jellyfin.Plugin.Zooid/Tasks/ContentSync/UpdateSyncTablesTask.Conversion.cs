@@ -10,9 +10,11 @@ using Jellyfin.Plugin.Zooid.Models.Common;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.ContentSync;
 using Jellyfin.Plugin.Zooid.Models.Peer;
+using Jellyfin.Plugin.Zooid.Models.Sources;
 using Jellyfin.Plugin.Zooid.Services.ContentSync.Tables;
 using Jellyfin.Plugin.Zooid.Services.Conversion;
 using Jellyfin.Plugin.Zooid.Services.Links;
+using Jellyfin.Plugin.Zooid.Services.Sources;
 using Jellyfin.Plugin.Zooid.Utilities;
 using Microsoft.Extensions.Logging;
 using Siphonophore.Stolon;
@@ -62,7 +64,7 @@ public partial class UpdateSyncTablesTask
         if (converted.Count > 0)
         {
             var originals = new HashSet<string>(StringComparer.Ordinal);
-            var chosen = new Dictionary<string, (ContentRefreshWork Offer, bool HasRow)>(StringComparer.Ordinal);
+            var copies = new Dictionary<string, List<ContentRefreshWork>>(StringComparer.Ordinal);
             foreach (var offer in offers)
             {
                 if (string.IsNullOrEmpty(offer.SourceItem.Path) || LocalPathOf(offer, offer.SourceItem.Path) is not { } here)
@@ -77,19 +79,21 @@ public partial class UpdateSyncTablesTask
                     continue;
                 }
 
-                // The copy already here stays over an equal one from another server.
-                var hasRow = AlreadyTook(offer);
-                if (!chosen.TryGetValue(title, out var first) || (hasRow && !first.HasRow))
+                if (!copies.TryGetValue(title, out var same))
                 {
-                    chosen[title] = (offer, hasRow);
+                    copies[title] = same = new List<ContentRefreshWork>();
                 }
+
+                same.Add(offer);
             }
+
+            var chosen = copies.ToDictionary(c => c.Key, c => BestCopy(c.Value, converted), StringComparer.Ordinal);
 
             kept = new List<ContentRefreshWork>(offers.Count);
             foreach (var offer in offers)
             {
                 if (converted.TryGetValue(offer, out var copy) && LocalPathOf(offer, offer.SourceItem.Path!) is { } here
-                    && (originals.Contains(TitleKey(here)) || !ReferenceEquals(chosen[TitleKey(here)].Offer, offer) || HoldsConvertedTitle(offer, copy)))
+                    && (originals.Contains(TitleKey(here)) || !ReferenceEquals(chosen[TitleKey(here)], offer) || HoldsConvertedTitle(offer, copy)))
                 {
                     _notTheirs.Add(IdOf(offer));
                     Logger.LogDebug("Left out {Path} offered by '{Server}': it is a converted copy of a title this server has or is offered otherwise", FormatUtilities.SanitizeForLog(offer.SourceItem.Path), offer.Source.Name);
@@ -111,6 +115,32 @@ public partial class UpdateSyncTablesTask
         }
 
         return kept;
+    }
+
+    /// <summary>
+    /// Picks one of several converted copies of a title that no server offers as the original. The one already here stays, so scans never move between equals.
+    /// </summary>
+    private ContentRefreshWork BestCopy(List<ContentRefreshWork> offers, Dictionary<ContentRefreshWork, PeerCopy> converted)
+    {
+        if (offers.Count == 1 || offers.Find(AlreadyTook) is not null)
+        {
+            return offers.Find(AlreadyTook) ?? offers[0];
+        }
+
+        var config = ConfigManager.Configuration;
+        var format = ConversionProfiles.FormatText(ConversionProfiles.WishOf(config), LinkPaths.IsSong(offers[0].SourceItem.Path));
+        var options = offers.ToDictionary(
+            offer => new SourceOption(
+                offer.Source.Server.PeerId,
+                offer.Source.Client.PeerRating,
+                config.Servers.IndexOf(offer.Source.Server),
+                false,
+                Load: offer.Source.Client.PeerLoad?.Total ?? 0,
+                File: format is not null && converted[offer].Conversion?.Format == format ? SourceFile.MatchingCopy : SourceFile.OtherCopy,
+                Size: converted[offer].Size),
+            offer => offer,
+            ReferenceEqualityComparer.Instance as IEqualityComparer<SourceOption>);
+        return options[SourceDecisionEngine.Order(options.Keys, new SourceNeed(false, true, config.SourceSizePreference))[0]];
     }
 
     /// <summary>
@@ -204,6 +234,7 @@ public partial class UpdateSyncTablesTask
         if (!held.ConvertedForHere || !string.Equals(LinkPaths.CopiedPathOf(held), localPath, StringComparison.Ordinal))
         {
             held.ConvertedFrom = 0;
+            held.Conversion = null;
         }
 
         _takeovers[sourceItemId] = held.SourceItemId;
@@ -248,6 +279,9 @@ public partial class UpdateSyncTablesTask
             fresh.LocalPath = found.FullName;
             fresh.ConvertedSize = found.Length;
             fresh.ConvertedFrom = copy?.Converted == true ? 0 : fresh.SourceSize;
+
+            // How a file found here was made is not known, unless the server it follows holds the very same copy.
+            fresh.Conversion = copy is { Converted: true, Conversion.IsValid: true } && copy.Size == found.Length ? copy.Conversion : null;
             fresh.OriginServerId = !string.IsNullOrEmpty(copy?.OriginServerId) ? copy.OriginServerId : source.Source.Server.PeerId;
             fresh.Status = SyncStatus.Synced;
             fresh.PendingType = null;

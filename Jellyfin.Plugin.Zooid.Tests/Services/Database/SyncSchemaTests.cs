@@ -21,7 +21,7 @@ public sealed class SyncSchemaTests : IDisposable
 {
     // The fingerprint of every table, column, and index at schema v4. A change to the schema changes
     // it, which is the moment to raise SyncSchema.CurrentSchemaVersion and decide what older files do.
-    private const string SchemaFingerprint = "DEC670E01A05A65F02CBC2EB050E5F1455C8C0882114164D5AD8D2247839B42B";
+    private const string SchemaFingerprint = "7EB03474AD53CE62F4DF0F2B24964B512D51C38F29BF0F2362B5778FB7C1831D";
 
     private readonly string _dataPath;
 

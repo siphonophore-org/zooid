@@ -12,4 +12,9 @@ public static class ConversionFeature
     /// <param name="config">The configuration to read.</param>
     /// <returns><c>true</c> when it does.</returns>
     public static bool Offered(PluginConfiguration config) => config?.ConvertDownloads == true;
+
+    /// <summary>Says whether this server converts videos while others stream them.</summary>
+    /// <param name="config">The configuration to read.</param>
+    /// <returns><c>true</c> when it does.</returns>
+    public static bool StreamsOffered(PluginConfiguration config) => Offered(config) && config.ConvertMaxStreams > 0;
 }

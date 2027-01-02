@@ -18,7 +18,7 @@ namespace Jellyfin.Plugin.Zooid.Api;
 /// </summary>
 [ApiController]
 [AllowAnonymous]
-public class LinkController : ControllerBase
+public partial class LinkController : ControllerBase
 {
     /// <summary>
     /// The headers that mark a request as passed through a proxy, which Jellyfin's own callers never send.

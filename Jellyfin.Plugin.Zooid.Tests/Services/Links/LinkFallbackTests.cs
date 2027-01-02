@@ -9,11 +9,13 @@ using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
+using Jellyfin.Plugin.Zooid.Models.Conversion;
 using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Links;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
+using MediaBrowser.Model.Entities;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 using Jellyfin.Plugin.Zooid.Utilities;
@@ -455,12 +457,12 @@ public class LinkFallbackTests
     /// <summary>
     /// The link's own server keeps a play while it is doing nothing for this server. Once it is
     /// streaming, the first server down the list that is idle takes the next play, and with none idle
-    /// the one with the most streams free does.
+    /// the best of rank and work does.
     /// True: plays spread over the servers that hold a film, highest in the list first.
     /// False: every play lands on one server until it refuses, while another sits idle.
     /// </summary>
     [Fact]
-    public async Task Choose_SpreadsPlays_IdleFirstThenMostRoom()
+    public async Task Choose_SpreadsPlays_IdleFirstThenBestOfRankAndWork()
     {
         var a = Server("a", "/src/a");
         var b = Server("b", "/src/b");
@@ -473,7 +475,7 @@ public class LinkFallbackTests
         Assert.Equal("b", (await Access(firstBusy, a, b, c).ChooseAsync(Link, Guid.NewGuid(), null, CancellationToken.None)).Route!.ServerKey);
 
         var allBusy = new Peers { ["a"] = _ => Busy("aaaa", 2, 3), ["b"] = _ => Busy("bbbb", 1, 2), ["c"] = _ => Busy("cccc", 1, 4) };
-        Assert.Equal("c", (await Access(allBusy, a, b, c).ChooseAsync(Link, Guid.NewGuid(), null, CancellationToken.None)).Route!.ServerKey);
+        Assert.Equal("b", (await Access(allBusy, a, b, c).ChooseAsync(Link, Guid.NewGuid(), null, CancellationToken.None)).Route!.ServerKey);
 
         var tied = new Peers { ["a"] = _ => Busy("aaaa", 1, 3), ["b"] = _ => Busy("bbbb", 1, 3), ["c"] = _ => Busy("cccc", 2, 4) };
         Assert.Equal("a", (await Access(tied, a, b, c).ChooseAsync(Link, Guid.NewGuid(), null, CancellationToken.None)).Route!.ServerKey);
@@ -521,6 +523,87 @@ public class LinkFallbackTests
         var refused = await capped.ChooseAsync(Link, Guid.NewGuid(), null, CancellationToken.None);
         Assert.Null(refused.Route);
         Assert.Contains("the most it streams at once", ReasonText.English(refused.Refusal), StringComparison.Ordinal);
+    }
+
+    private static HttpResponseMessage Holds(string format, long madeFrom = 1000, int load = 0, long size = 300) => Json(new LinkStreamCheckResponse
+    {
+        Allowed = false,
+        Load = new PeerLoad { Streams = load },
+        Copy = new LinkCopyOffer
+        {
+            ItemId = new string('c', 32),
+            Size = size,
+            Extension = ".mp4",
+            RunTimeTicks = 9,
+            Conversion = new ConversionRecord(madeFrom, format),
+            Streams = [new() { Type = MediaStreamType.Video }, new() { Type = MediaStreamType.Audio, Index = 1 }]
+        }
+    });
+
+    private static HttpResponseMessage Converts(string itemId, int load = 0)
+        => Json(new LinkStreamCheckResponse { Allowed = true, ItemId = itemId, Size = 1000, ConvertsStreams = true, Load = new PeerLoad { Conversions = load } });
+
+    private static async Task<string> Compare(Peers peers)
+    {
+        var access = Access(peers, peers.Keys.Select(k => Server(k, "/src/" + k)).ToArray());
+        return string.Join(' ', (await access.CompareAsync(Link, Guid.NewGuid(), "HEVC", CancellationToken.None)).Select(o => o.Route.ServerKey + (o.Copy is null ? string.Empty : "*")));
+    }
+
+    /// <summary>
+    /// A has the original and converts, C holds it as HEVC, which is wanted, and D as AV1.
+    /// True: C's copy comes first, then the server that converts, then the rest, and the busier of two converting servers comes last.
+    /// False: a film would be converted again though the pool has it, or on the busiest server.
+    /// </summary>
+    [Fact]
+    public async Task Compare_WantedCopyThenConvertingThenRest()
+    {
+        Assert.Equal("c* a d*", await Compare(new Peers { ["a"] = _ => Converts("aaaa"), ["d"] = _ => Holds("AV1"), ["c"] = _ => Holds("HEVC") }));
+        Assert.Equal("b a d*", await Compare(new Peers { ["a"] = _ => Converts("aaaa", 3), ["b"] = _ => Converts("bbbb"), ["d"] = _ => Holds("AV1") }));
+    }
+
+    /// <summary>
+    /// C's copy was made from another original, or C offers a different file as the original, or C is down.
+    /// True: only A is left.
+    /// False: a viewer would see an older cut, or another film.
+    /// </summary>
+    [Fact]
+    public async Task Compare_OnlyTheVeryOriginalCounts()
+    {
+        Assert.Equal("a", await Compare(new Peers { ["a"] = _ => Converts("aaaa"), ["c"] = _ => Holds("HEVC", madeFrom: 999) }));
+        Assert.Equal("a", await Compare(new Peers { ["a"] = _ => Converts("aaaa"), ["c"] = _ => Allowed("cccc", 999) }));
+        Assert.Equal("a", await Compare(new Peers { ["a"] = _ => Converts("aaaa"), ["c"] = _ => throw new HttpRequestException("down") }));
+    }
+
+    /// <summary>
+    /// A link plays without conversion, and a server answers with a converted copy.
+    /// True: it is refused, so the original streams from A however busy A is.
+    /// False: a converted copy would pass for the original in every normal play.
+    /// </summary>
+    [Fact]
+    public async Task Choose_NeverTakesAConvertedCopy()
+    {
+        var peers = new Peers { ["a"] = _ => Busy("aaaa", 2, 3), ["c"] = _ => Holds("HEVC") };
+
+        Assert.Equal("a", (await Access(peers, Server("a", "/src/a"), Server("c", "/src/c")).ChooseAsync(Link, Guid.NewGuid(), null, CancellationToken.None)).Route!.ServerKey);
+    }
+
+    /// <summary>
+    /// A is idle for this server but works for others, or sends less than the film needs. B is idle and fast.
+    /// True: the play goes to B.
+    /// False: a film would stutter from a loaded server while a free one stands by.
+    /// </summary>
+    [Theory]
+    [InlineData(2, 0, 0)]
+    [InlineData(0, 5, 20)]
+    public async Task Choose_PassesOverABusyOrSlowServer(int work, int allowedMbps, int neededMbps)
+    {
+        var peers = new Peers
+        {
+            ["a"] = _ => Json(new LinkStreamCheckResponse { Allowed = true, ItemId = "aaaa", Size = 1000, FileMbps = neededMbps, Load = new PeerLoad { Conversions = work, StreamMbps = allowedMbps } }),
+            ["b"] = _ => Allowed("bbbb")
+        };
+
+        Assert.Equal("b", (await Access(peers, Server("a", "/src/a"), Server("b", "/src/b")).ChooseAsync(Link, Guid.NewGuid(), null, CancellationToken.None)).Route!.ServerKey);
     }
 
     private static HttpResponseMessage Refused(string reason)

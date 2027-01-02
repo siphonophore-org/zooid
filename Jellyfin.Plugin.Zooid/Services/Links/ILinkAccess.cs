@@ -31,6 +31,17 @@ public interface ILinkAccess
     Task<LinkChoice> ChooseForDownloadAsync(LinkEntry link, Guid userId, IReadOnlyCollection<string>? skip, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Asks every server that could stream a link what it would stream for a user who wants it converted: a converted copy it holds, the original converted while it plays, or the original.
+    /// </summary>
+    /// <param name="link">The link.</param>
+    /// <param name="userId">The user here.</param>
+    /// <param name="format">The wanted format, as <see cref="Conversion.ConversionProfiles.FormatText"/> writes it.</param>
+    /// <param name="cancellationToken">Cancels the asking.</param>
+    /// <returns>What the servers that answered would stream, best first.</returns>
+    Task<IReadOnlyList<Models.Links.LinkOffer>> CompareAsync(LinkEntry link, Guid userId, string format, CancellationToken cancellationToken)
+        => Task.FromResult<IReadOnlyList<Models.Links.LinkOffer>>(Array.Empty<Models.Links.LinkOffer>());
+
+    /// <summary>
     /// Whether a server's last answer allowed compatibility mode for this server, so its links stream for clients
     /// that send no token. A server that has not allowed a play yet does not allow it.
     /// </summary>

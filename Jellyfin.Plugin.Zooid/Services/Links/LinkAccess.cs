@@ -7,11 +7,13 @@ using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Links;
+using Jellyfin.Plugin.Zooid.Models.Sources;
 using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Connections;
 using Jellyfin.Plugin.Zooid.Services.Depots;
+using Jellyfin.Plugin.Zooid.Services.Sources;
 using Jellyfin.Plugin.Zooid.Models.Depots;
 using Siphonophore.Stolon;
 using Microsoft.Extensions.DependencyInjection;
@@ -25,7 +27,7 @@ namespace Jellyfin.Plugin.Zooid.Services.Links;
 /// it, so a refusal shows when they press play. When the link's own server is down, full, slow, or
 /// refuses, the other pull servers that map the same folder are asked, and the highest ranked that allows it is used.
 /// Once any of those servers has rated this one other than Medium, or a holder keeps the file in its pool cache, all of them
-/// are asked and <see cref="StandInScore"/> picks, holders included.
+/// are asked and <see cref="SourceDecisionEngine"/> picks, holders included.
 /// </summary>
 [PluginService(ServiceLifetime.Singleton, ServiceType = typeof(ILinkAccess))]
 public sealed class LinkAccess : ILinkAccess
@@ -195,33 +197,24 @@ public sealed class LinkAccess : ILinkAccess
         // The first idle server takes the play, else one with strictly more room.
         if (busyPrimary is not null)
         {
-            var bestRoom = Room(primary!, busyPrimary);
-            (SourceServer Server, LinkRoute Route)? roomier = null;
+            var options = new Dictionary<SourceOption, LinkRoute>(ReferenceEqualityComparer.Instance)
+            {
+                [OptionOf(primary!, busyPrimary, true, Math.Max(1, Room(primary!, busyPrimary)))] = LinkFallback.PrimaryOf(link)
+            };
             for (var i = 0; i < alternates.Count; i++)
             {
                 var answer = await asks[i].ConfigureAwait(false);
-                if (!answer.Allowed)
+                if (answer.Allowed)
                 {
-                    continue;
-                }
-
-                if (Idle(alternates[i].Server, answer))
-                {
-                    roomier = (alternates[i].Server, new LinkRoute(alternates[i].Server.Key, answer.ItemId!));
-                    break;
-                }
-
-                if (Room(alternates[i].Server, answer) > bestRoom)
-                {
-                    bestRoom = Room(alternates[i].Server, answer);
-                    roomier = (alternates[i].Server, new LinkRoute(alternates[i].Server.Key, answer.ItemId!));
+                    options[OptionOf(alternates[i].Server, answer, false, Room(alternates[i].Server, answer))] = new LinkRoute(alternates[i].Server.Key, answer.ItemId!);
                 }
             }
 
-            if (roomier is { } chosen)
+            var best = SourceDecisionEngine.Order(options.Keys, new SourceNeed(!download))[0];
+            if (!best.IsOwnServer)
             {
-                _logger.LogDebug("Playing the link {Path} from '{Server}', which has more room than '{Primary}'", FormatUtilities.SanitizeForLog(link.LinkPath), chosen.Server.DisplayName, primary!.DisplayName);
-                return new LinkChoice(chosen.Route, null);
+                _logger.LogDebug("Playing the link {Path} from a server with more time for it than '{Primary}'", FormatUtilities.SanitizeForLog(link.LinkPath), primary!.DisplayName);
+                return new LinkChoice(options[best], null);
             }
 
             return new LinkChoice(LinkFallback.PrimaryOf(link), null);
@@ -287,7 +280,7 @@ public sealed class LinkAccess : ILinkAccess
 
         bool Full(SourceServer server) => server.LinkTakeMaxStreams > 0 && Taking(server) >= server.LinkTakeMaxStreams;
 
-        bool Idle(SourceServer server, LinkStreamCheckResponse answer) => answer.StreamsInUse <= 0 && Taking(server) == 0;
+        bool Idle(SourceServer server, LinkStreamCheckResponse answer) => answer.StreamsInUse <= 0 && (answer.Load?.Total ?? 0) == 0 && !TooSlow(answer) && Taking(server) == 0;
 
         // Returns the streams free between the two servers, with no limit as the most.
         long Room(SourceServer server, LinkStreamCheckResponse answer)
@@ -297,11 +290,10 @@ public sealed class LinkAccess : ILinkAccess
             return Math.Min(theirs, mine);
         }
 
-        // Returns the first idle server that allows the play, else the roomiest.
+        // Returns the first idle server that allows the play, else the best of the busy ones.
         async Task<(SourceServer Server, LinkRoute Route)?> FirstAllowedAsync()
         {
-            (SourceServer Server, LinkRoute Route)? busiest = null;
-            var most = long.MinValue;
+            var busy = new Dictionary<SourceOption, (SourceServer Server, LinkRoute Route)>(ReferenceEqualityComparer.Instance);
             for (var i = 0; i < alternates.Count; i++)
             {
                 var answer = await asks[i].ConfigureAwait(false);
@@ -316,14 +308,10 @@ public sealed class LinkAccess : ILinkAccess
                     return found;
                 }
 
-                if (Room(alternates[i].Server, answer) > most)
-                {
-                    most = Room(alternates[i].Server, answer);
-                    busiest = found;
-                }
+                busy[OptionOf(alternates[i].Server, answer, false, Math.Max(1, Room(alternates[i].Server, answer)))] = found;
             }
 
-            return busiest;
+            return busy.Count == 0 ? null : busy[SourceDecisionEngine.Order(busy.Keys, new SourceNeed(!download))[0]];
         }
     }
 
@@ -343,11 +331,56 @@ public sealed class LinkAccess : ILinkAccess
             .ToList();
     }
 
+    /// <summary>Says whether a server sends this one's viewers less than the file needs to play.</summary>
+    private static bool TooSlow(LinkStreamCheckResponse answer) => answer.Load is { StreamMbps: > 0 } load && answer.FileMbps > load.StreamMbps;
+
+    /// <summary>Describes a server's answer as the engine reads it.</summary>
+    private SourceOption OptionOf(SourceServer server, LinkStreamCheckResponse answer, bool own, long room)
+        => new(server.PeerId, RatingOf(server), _configManager.Configuration.Servers.IndexOf(server), own, room, answer.Load?.Total ?? Math.Max(0, answer.StreamsInUse), SourceFile.Original, answer.Size, TooSlow(answer));
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<LinkOffer>> CompareAsync(LinkEntry link, Guid userId, string format, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(link);
+        ArgumentNullException.ThrowIfNull(format);
+        var config = _configManager.Configuration;
+        var tries = LinkFallback.Alternates(config, link).Select(a => (a.Server, Path: (string?)a.SourcePath)).ToList();
+        if (ServerFor(link) is { } primary)
+        {
+            tries.Insert(0, (primary, null));
+        }
+
+        tries.RemoveAll(t => _health.IsDown(t.Server.Key) || (t.Server.LinkTakeMaxStreams > 0 && (Grants?.Streaming(t.Server.Key, link.LinkId, userId, link.IsSong) ?? 0) >= t.Server.LinkTakeMaxStreams));
+        var answers = await Task.WhenAll(tries.Select(t => AskAsync(t.Server, t.Path is null ? link.LinkId : string.Empty, t.Path, userId, false, cancellationToken))).ConfigureAwait(false);
+        var offers = new Dictionary<SourceOption, LinkOffer>(ReferenceEqualityComparer.Instance);
+        for (var i = 0; i < tries.Count; i++)
+        {
+            var (server, path) = tries[i];
+            var answer = answers[i];
+            var room = answer.StreamLimit > 0 ? answer.StreamLimit - (long)Math.Max(0, answer.StreamsInUse) : long.MaxValue;
+            if (answer.Allowed && (path is null || (link.Size > 0 && answer.Size == link.Size && !string.IsNullOrEmpty(answer.ItemId))))
+            {
+                // Converting makes the file fit the line, so only an original can be too slow. The source lets a viewer it already serves go on.
+                var option = OptionOf(server, answer, path is null, Math.Max(1, room));
+                option = answer.ConvertsStreams ? option with { File = SourceFile.Convertible, TooSlow = false } : option;
+                offers[option] = new LinkOffer(option, path is null ? LinkFallback.PrimaryOf(link) : new LinkRoute(server.Key, answer.ItemId!), null);
+            }
+            else if (answer.Copy is { Conversion: { IsValid: true } made, Size: > 0, RunTimeTicks: > 0 } copy && link.Size > 0 && made.OriginalSize == link.Size
+                && Guid.TryParse(copy.ItemId, out _) && copy.Streams.Count is > 1 and <= LinkConversions.MaxTracks)
+            {
+                var option = OptionOf(server, answer, false, room) with { File = string.Equals(made.Format, format, StringComparison.Ordinal) ? SourceFile.MatchingCopy : SourceFile.OtherCopy, Size = copy.Size };
+                offers[option] = new LinkOffer(option, new LinkRoute(server.Key, copy.ItemId), copy);
+            }
+        }
+
+        return SourceDecisionEngine.Order(offers.Keys, new SourceNeed(true, true, config.SourceSizePreference)).Select(o => offers[o]).ToList();
+    }
+
     /// <summary>How a server rated this one in its last answer, Medium until it answers.</summary>
     private ReaderRating RatingOf(SourceServer server) => _ratings.TryGetValue(server.Key, out var rating) ? rating : ReaderRating.Medium;
 
     /// <summary>
-    /// Asks the link's own server and every other that holds the file at once, and picks among those that allow it with <see cref="StandInScore"/>.
+    /// Asks the link's own server and every other that holds the file at once, and picks among those that allow it with <see cref="SourceDecisionEngine"/>.
     /// A server that rates this one None is used only when nothing else allows the play.
     /// </summary>
     private async Task<LinkChoice> ChooseRatedAsync(LinkEntry link, SourceServer? primary, IReadOnlyList<PoolHolder> holders, Guid? userId, bool download, IReadOnlyCollection<string>? skip, CancellationToken cancellationToken)
@@ -370,7 +403,7 @@ public sealed class LinkAccess : ILinkAccess
                     ? AskAsync(t.Server, link.LinkId, null, userId, download, cancellationToken)
                     : AskAlternateAsync(new LinkAlternate(t.Server, t.Path), link, userId, download, cancellationToken))).ConfigureAwait(false);
 
-        var routes = new Dictionary<StandInCandidate, LinkRoute>(ReferenceEqualityComparer.Instance);
+        var routes = new Dictionary<SourceOption, LinkRoute>(ReferenceEqualityComparer.Instance);
         for (var i = 0; i < tries.Count; i++)
         {
             var (server, path) = tries[i];
@@ -379,7 +412,7 @@ public sealed class LinkAccess : ILinkAccess
                 continue;
             }
 
-            var candidate = new StandInCandidate(server.PeerId, RatingOf(server), config.Servers.IndexOf(server), path is null, Room(server, answers[i]), Math.Max(0, answers[i].StreamsInUse), 0);
+            var candidate = OptionOf(server, answers[i], path is null, Room(server, answers[i]));
             routes[candidate] = path is null ? LinkFallback.PrimaryOf(link) : new LinkRoute(server.Key, answers[i].ItemId!);
         }
 
@@ -390,10 +423,10 @@ public sealed class LinkAccess : ILinkAccess
         {
             var taking = Taking(holder.Server);
             var room = holder.Server.LinkTakeMaxStreams > 0 ? holder.Server.LinkTakeMaxStreams - (long)taking : long.MaxValue;
-            routes[new StandInCandidate(holder.Server.PeerId, holder.Rating, config.Servers.IndexOf(holder.Server), false, room, taking, 0)] = new HolderRoute(holder.Server.Key, link.LinkId, holder.FileId);
+            routes[new SourceOption(holder.Server.PeerId, holder.Rating, config.Servers.IndexOf(holder.Server), false, room, taking)] = new HolderRoute(holder.Server.Key, link.LinkId, holder.FileId);
         }
 
-        if (StandInScore.Order(routes.Keys) is { Count: > 0 } order && order[0] is var best)
+        if (SourceDecisionEngine.Order(routes.Keys, new SourceNeed(!download)) is { Count: > 0 } order && order[0] is var best)
         {
             _logger.LogDebug("Playing the link {Path} from the server ranked best for it, rated {Rating}{Holder}", FormatUtilities.SanitizeForLog(link.LinkPath), best.Rating, routes[best] is HolderRoute ? ", from its pool cache" : string.Empty);
             return new LinkChoice(routes[best], null);

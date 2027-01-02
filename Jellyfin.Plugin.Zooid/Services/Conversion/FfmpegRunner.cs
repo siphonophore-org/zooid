@@ -77,10 +77,21 @@ public sealed class FfmpegRunner : IConversionRunner
                 : null;
 
     /// <inheritdoc />
-    public async Task ConvertAsync(string input, string output, IReadOnlyList<string> arguments, IProgress<TimeSpan>? progress, CancellationToken cancellationToken)
+    public Task ConvertAsync(string input, string output, IReadOnlyList<string> arguments, IProgress<TimeSpan>? progress, CancellationToken cancellationToken)
+        => RunAsync(CommandLine(input, output, arguments), true, progress, cancellationToken);
+
+    /// <inheritdoc />
+    public Task RunAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(arguments);
+        return RunAsync(arguments, false, null, cancellationToken);
+    }
+
+    /// <summary>Runs ffmpeg until it ends, and stops it when the token is cancelled.</summary>
+    private async Task RunAsync(IReadOnlyList<string> arguments, bool lowPriority, IProgress<TimeSpan>? progress, CancellationToken cancellationToken)
     {
         var start = new ProcessStartInfo(_encoder.EncoderPath) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
-        foreach (var argument in CommandLine(input, output, arguments))
+        foreach (var argument in arguments)
         {
             start.ArgumentList.Add(argument);
         }
@@ -90,7 +101,10 @@ public sealed class FfmpegRunner : IConversionRunner
         process.Start();
         try
         {
-            process.PriorityClass = ProcessPriorityClass.BelowNormal;
+            if (lowPriority)
+            {
+                process.PriorityClass = ProcessPriorityClass.BelowNormal;
+            }
         }
         // A system that does not let the priority change converts at the normal one.
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or NotSupportedException)
@@ -124,10 +138,13 @@ public sealed class FfmpegRunner : IConversionRunner
 
         if (process.ExitCode != 0)
         {
-            _logger.LogWarning("ffmpeg could not convert {Path}: {Errors}", FormatUtilities.SanitizeForLog(input), FormatUtilities.SanitizeForLog(string.Join(" | ", errors)));
+            _logger.LogWarning("ffmpeg could not convert {Path}: {Errors}", FormatUtilities.SanitizeForLog(InputOf(arguments)), FormatUtilities.SanitizeForLog(string.Join(" | ", errors)));
             throw new ReasonIOException(TranslationKeys.ConversionFfmpegFailed);
         }
     }
+
+    /// <summary>Gets the file a command line reads, for the log.</summary>
+    private static string InputOf(IReadOnlyList<string> arguments) => arguments.SkipWhile(a => a != "-i").Skip(1).FirstOrDefault() ?? string.Empty;
 
     /// <summary>Keeps the last lines ffmpeg writes about what went wrong.</summary>
     private static async Task ReadErrorsAsync(StreamReader reader, Queue<string> errors, CancellationToken cancellationToken)

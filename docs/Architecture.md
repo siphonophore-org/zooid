@@ -305,6 +305,8 @@ On the server that copies, `ConversionProfiles.WishOf` turns the settings into t
 
 Identity rests on two columns of `SyncItems`. `SourceSize` and `SourcePath` always describe the source's own file.
 
+A third column, `Conversion`, keeps the copy's `ConversionRecord`: the size of the original it was made from and the settings. It decides nothing about the row itself. `GET /zooid/peer/copies` and the link check send it along, and the server that takes the copy stores it again.
+
 | Copy here | `ConvertedSize` | `ConvertedFrom` |
 | :--- | :--- | :--- |
 | The source's file as it is | 0 | 0 |
@@ -314,8 +316,42 @@ Identity rests on two columns of `SyncItems`. `SourceSize` and `SourcePath` alwa
 * `FileValidationService.IsRowsFile` is the one rule that says whether a file here is the row's. A converted copy counts only at its own size, and only while the source's file is the size in `ConvertedFrom`.
 * `LinkPaths.StandsInFor` and `ContentSyncTableManager.GetHoldingPath` find the converted copy that holds a title at its original's path.
 * `UpdateSyncTablesTask.Conversion` keeps one row per title. An original offered in the same scan wins over every converted copy of it. A converted copy is left out while a server that holds the original is connected, and while this server holds the title in another form. When an original shows up for a passed on copy, the row moves to it and is queued under **Changed files**.
-* A passed on copy never records its original's size, so an original always replaces it.
+* A passed on copy keeps `ConvertedFrom` at 0, so an original always replaces it. Its original's size is only in the record.
 * The pool cache deals with links only and fetches originals, so no converted copy enters it.
+
+### Choosing a Source
+
+`SourceDecisionEngine` is the one place that picks which server gives a file, for downloads and for streams. It is pure. Callers describe each server as a `SourceOption` and what they want as a `SourceNeed`, and get the servers back best first.
+
+| Caller | What it compares |
+| :--- | :--- |
+| `SyncMissingContentTask.Conversion` | The row's server and the other servers that hold the same original or a copy of it |
+| `UpdateSyncTablesTask.Conversion` | Converted copies of a title that no server offers as the original |
+| `LinkAccess.ChooseAsync` | Servers that stream the original of a link |
+| `LinkAccess.CompareAsync` | The same servers, with converted copies and conversion |
+
+These rules keep an original safe:
+
+* The engine picks where bytes come from, never which file a row follows. `SourceItemId`, `SourcePath`, `SourceSize`, and `ServerKey` always describe the original.
+* A need without `Converted` leaves out every converted copy.
+* A copy takes part only when its origin is the row's and its record's `OriginalSize` is the size of the original now. A download of another size than promised is thrown away.
+* `ConversionAsks` keeps a file with the server that was asked to convert it. Asking adds work there, which would otherwise send the next question to another server.
+
+### Converted Streams
+
+When another server holds a fitting copy, `LinkConversions` opens it as a file with its own size and grant, read at the `file` route. Otherwise the source converts it. A converted file has a keyframe at least every 6 seconds, where Jellyfin cuts a video it hands on as it is, so a jump lands where the viewer asked.
+
+On the source, `ConvertedStreams` runs one ffmpeg for each viewer who watches a converted video.
+
+* `ConversionPlanner.PlanStream` says whether the picture needs encoding, and describes each track that comes out.
+* Each track is cut into segments of 3 seconds in a folder of its own, with a keyframe at each start. A segment file exists only once it is complete.
+* A request for a segment that is not coming soon stops ffmpeg and starts it at that segment. The header and first segment are kept, since every reader opens with them.
+
+On the linking server, a converted stream is a second media source of the item for one user, and nothing about the link or its row changes.
+
+* `LinkPlaybackFilter` asks the source when a player asks for playback, through `LinkConversions`, and names the converted source in that request and in the stream's own. The answer a player gets carries the version's own ID, and leaves out the streams of other users, which Jellyfin lists beside it.
+* `LinkConvertedSource` hands Jellyfin that source. It allows only transcoding, which copies the video for a player that takes its codec.
+* `LinkController` serves a DASH list and the segments to this server alone, with the link's secret and the user's permission checked at each read. It is DASH because ffmpeg starts a DASH stream at the segment it jumps to, where it skips to the next keyframe in an HLS one.
 
 ### Deleted Here by Hand
 
@@ -353,7 +389,7 @@ A link is a `.strm` holding an address on the linking server itself, `/zooid/vid
 | Write the `.strm`, `.nfo`, and subtitles | `LinkWriter`, `LinkFiles`, `LinkNfo` |
 | Give the link the source's media info, chapter images, and trickplay | `LinkMediaInfo`, `LinkProbe` |
 | Ask the source whether a user may play | `LinkPlaybackFilter`, `LinkAccess`, `POST /zooid/peer/links/check` |
-| Fall back to another server that holds the file | `LinkFallback`, `LinkHealth`, `StandInScore` with each server's `ReaderRating` |
+| Fall back to another server that holds the file | `LinkFallback`, `LinkHealth`, `SourceDecisionEngine` with each server's `ReaderRating` and `PeerLoad` |
 | Stand in from a holder's pool cache | `HoldingsBook`, `LinkAccess`, `HolderRoute`, then `LinkStreamer.OpenHolderAsync` through `GET /zooid/peer/depot/items/{fileid}/file`, with every piece checked by `PieceCheckedStream` |
 | Allow the stream for a short time | `LinkGrants` |
 | Serve the address in the `.strm` | `LinkController`, which accepts only this server's own requests |
