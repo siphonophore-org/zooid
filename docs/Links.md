@@ -155,14 +155,18 @@ The highest score streams. A server whose **Link speed per viewer** is below wha
 
 ### When Converted Files Are Wanted
 
-With a **Profile** set, servers that hold a converted copy of the same original, or that convert, take part too. Downloads and streams share these steps:
+With anything picked in the [**Video profile**](Content.md#on-the-server-that-copies), servers that hold a converted copy of the same original, or that convert, take part too. Downloads and streams share these steps:
 
 1. **The same settings.** A copy converted with the settings wanted here comes first, so no server converts the file again.
 2. **Converting.** Next comes a server that has the original and converts.
-3. **Preferred size.** When no server has or makes the format, **Biggest** or **Smallest** picks between the files there are, the original among them. **Don't care** skips this step.
+3. **Fallback.** When no server has or makes the format, this setting picks between the files there are, the original among them:
+    * **Closest** takes the file with the fewest parts outside the profile. The container, video codec, HDR, resolution, bitrate, audio codec, and channels each count once. A file with the right video and container but other sound is closer than one where nothing fits.
+    * **Highest quality** takes the file with the highest bitrate.
+    * **Smallest file** takes the smallest file.
+    * **First available** takes whatever the server highest in the **Connections** list has.
 4. **Score.** The rating and rank above decide between equals. Work counts toward the score of a stream. A download can wait, so work only breaks its ties.
 
-A converted copy takes part only when it was made from the very original this server follows, which its record proves with the original's size. With the **Original** profile, no converted copy ever takes part. See [Converted Downloads](Content.md#converted-downloads).
+A converted copy takes part only when it was made from the very original this server follows, which its record proves with the original's size. With nothing picked and no limit set, no converted copy ever takes part. See [Converted Downloads](Content.md#converted-downloads).
 
 ### When It Happens
 

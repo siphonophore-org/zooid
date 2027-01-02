@@ -13,18 +13,18 @@ public sealed class SourceDecisionEngineTests
     private static readonly SourceNeed Download = new(false);
     private static readonly SourceNeed Converted = new(false, true);
 
-    private static SourceOption O(string id, ReaderRating rating = ReaderRating.Medium, int rank = 0, bool own = false, long room = 10, int load = 0, SourceFile file = SourceFile.Original, long size = 0, bool slow = false)
-        => new(id, rating, rank, own, room, load, file, size, slow);
+    private static SourceOption O(string id, ReaderRating rating = ReaderRating.Medium, int rank = 0, bool own = false, long room = 10, int load = 0, SourceFile file = SourceFile.Original, long size = 0, bool slow = false, int misses = 0)
+        => new(id, rating, rank, own, room, load, file, size, slow, misses);
 
     private static string Order(SourceNeed need, params SourceOption[] options) => string.Concat(SourceDecisionEngine.Order(options, need).Select(o => o.ServerId));
 
     /// <summary>
     /// A has the original, and C and D hold it converted with other settings. One of them, or A, then gives the wanted format.
-    /// True: a copy in the wanted format comes first, then a server that converts, and only then the size preference.
+    /// True: a copy in the wanted format comes first, then a server that converts, and only then the fallback.
     /// False: files would be converted again for nothing, or arrive in a format nobody asked for.
     /// </summary>
     [Fact]
-    public void Converted_FormatThenConvertingThenSize()
+    public void Converted_FormatThenConvertingThenFallback()
     {
         var a = O("A", own: true, size: 20);
         var c = O("C", rank: 1, file: SourceFile.OtherCopy, size: 5);
@@ -32,11 +32,29 @@ public sealed class SourceDecisionEngineTests
 
         Assert.Equal("D", Order(Converted, a, c, d with { File = SourceFile.MatchingCopy })[..1]);
         Assert.Equal("DA", Order(Converted, a with { File = SourceFile.Convertible }, c, d with { File = SourceFile.MatchingCopy })[..2]);
-        Assert.Equal("A", Order(Converted with { Size = SizePreference.Smallest }, a with { File = SourceFile.Convertible }, c, d)[..1]);
-        Assert.Equal("ACD", Order(Converted with { Size = SizePreference.Biggest }, a, c, d));
-        Assert.Equal("DCA", Order(Converted with { Size = SizePreference.Smallest }, a, c, d));
+        Assert.Equal("A", Order(Converted with { Fallback = SourceFallback.SmallestFile }, a with { File = SourceFile.Convertible }, c, d)[..1]);
+        Assert.Equal("ACD", Order(Converted with { Fallback = SourceFallback.HighestQuality }, a, c, d));
+        Assert.Equal("DCA", Order(Converted with { Fallback = SourceFallback.SmallestFile }, a, c, d));
         Assert.Equal("ACD", Order(Converted, a, c, d));
         Assert.Equal("CAD", Order(Converted, a, c with { Rating = ReaderRating.High }, d));
+    }
+
+    /// <summary>
+    /// A, B, and C hold files with more and fewer differences from the wanted format, and C ranks highest but is the busiest and rated lowest.
+    /// True: Closest takes the one with the fewest, ties go by score, and First available takes the highest ranked whatever it has.
+    /// False: the fallback would be the same whatever is chosen.
+    /// </summary>
+    [Fact]
+    public void Fallback_ClosestAndFirstAvailable()
+    {
+        var a = O("A", rank: 2, file: SourceFile.OtherCopy, misses: 1);
+        var b = O("B", rank: 1, own: true, misses: 2);
+        var c = O("C", ReaderRating.Low, 0, load: 5, file: SourceFile.OtherCopy, misses: int.MaxValue);
+
+        Assert.Equal("ABC", Order(Converted, c, b, a));
+        Assert.Equal("BAC", Order(Converted, c, b with { Misses = 1 }, a));
+        Assert.Equal("CBA", Order(Converted with { Fallback = SourceFallback.FirstAvailable }, a, b, c));
+        Assert.Equal("BAC", Order(Download, a with { File = SourceFile.Original }, b, c with { File = SourceFile.Original }));
     }
 
     /// <summary>
@@ -49,7 +67,7 @@ public sealed class SourceDecisionEngineTests
     {
         var copies = new[] { O("C", ReaderRating.High, file: SourceFile.MatchingCopy, size: 1), O("D", ReaderRating.High, file: SourceFile.OtherCopy, size: 1) };
 
-        foreach (var need in new[] { Stream, Download, Stream with { Size = SizePreference.Smallest }, Download with { Size = SizePreference.Smallest } })
+        foreach (var need in new[] { Stream, Download, Stream with { Fallback = SourceFallback.SmallestFile }, Download with { Fallback = SourceFallback.SmallestFile } })
         {
             Assert.Empty(SourceDecisionEngine.Order(copies, need));
             Assert.Equal("A", Order(need, copies.Append(O("A", ReaderRating.Low, 9, load: 50, size: 99)).ToArray()));
@@ -114,7 +132,7 @@ public sealed class SourceDecisionEngineTests
 
         Assert.Equal("oabc", Order(Stream, options));
         Assert.Equal("oabc", Order(Stream, options.Reverse().ToArray()));
-        Assert.Equal("oabc", Order(Converted with { Size = SizePreference.Biggest }, options));
+        Assert.Equal("oabc", Order(Converted with { Fallback = SourceFallback.HighestQuality }, options));
     }
 
     /// <summary>
@@ -141,7 +159,7 @@ public sealed class SourceDecisionEngineTests
     {
         var options = new[] { O("u", ReaderRating.High), O("k", size: 5) };
 
-        Assert.Equal("ku", Order(Converted with { Size = SizePreference.Smallest }, options));
-        Assert.Equal("ku", Order(Converted with { Size = SizePreference.Biggest }, options));
+        Assert.Equal("ku", Order(Converted with { Fallback = SourceFallback.SmallestFile }, options));
+        Assert.Equal("ku", Order(Converted with { Fallback = SourceFallback.HighestQuality }, options));
     }
 }

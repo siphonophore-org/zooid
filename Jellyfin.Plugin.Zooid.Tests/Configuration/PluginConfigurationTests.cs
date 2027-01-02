@@ -337,6 +337,6 @@ public class PluginConfigurationTests
 
         Assert.Equal((1, 8, 0, 240, 64), (config.ConvertedStorageGb, config.ConversionMaxChannels, config.ConversionMaxBitrateMbps, config.ConversionMaxHeight, config.ConversionMusicBitrateKbps));
         Assert.False(config.ConvertDownloads);
-        Assert.Equal(Jellyfin.Plugin.Zooid.Models.Conversion.ConversionProfile.Original, config.ConversionProfile);
+        Assert.Null(Jellyfin.Plugin.Zooid.Services.Conversion.ConversionProfiles.WishOf(new PluginConfiguration()));
     }
 }

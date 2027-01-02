@@ -354,7 +354,8 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
 
     /// <summary>
     /// Opens a converted stream for each link a user is about to play, and has Jellyfin answer with it. A link that is cached
-    /// here, a player that takes files only as they are, and a user who may not have videos repackaged get the original.
+    /// here, a player that takes files only as they are, a user who may not have videos repackaged, and a play with an image
+    /// subtitle get the original.
     /// </summary>
     private async Task OpenConversionsAsync(ActionExecutingContext context, List<(Guid VersionId, LinkEntry Link)> links, LinkChoice[] choices, Guid userId, bool named)
     {
@@ -370,7 +371,7 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
 
         for (var i = 0; i < links.Count; i++)
         {
-            if (!allowed || choices[i].Route is null || _cache?.Holds(links[i].Link.LinkId) == true)
+            if (!allowed || choices[i].Route is null || _cache?.Holds(links[i].Link.LinkId) == true || PicksImageSubtitle(context, links[i].VersionId))
             {
                 _conversions.Close(links[i].VersionId, userId);
                 continue;
@@ -396,6 +397,15 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
             }
         }
     }
+
+    /// <summary>Lists a version's image subtitles, which are inside the original only and cannot be read apart from its picture.</summary>
+    private IEnumerable<MediaBrowser.Model.Entities.MediaStream> ImageSubtitles(Guid versionId)
+        => _services?.GetService<IMediaSourceManager>()?.GetMediaStreams(versionId)
+            .Where(s => s.Type == MediaBrowser.Model.Entities.MediaStreamType.Subtitle && !s.IsExternal && !s.IsTextSubtitleStream) ?? [];
+
+    private bool PicksImageSubtitle(ActionExecutingContext context, Guid versionId)
+        => (Posted(context, "SubtitleStreamIndex") ?? (context.ActionArguments.TryGetValue("subtitleStreamIndex", out var named) ? named : null)) is int picked
+            && ImageSubtitles(versionId).Any(s => s.Index == picked);
 
     /// <summary>Reads one value of the playback request a player posted, whose type belongs to Jellyfin's own API.</summary>
     private static object? Posted(ActionExecutingContext context, string name)
@@ -432,13 +442,15 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
     /// <summary>
     /// Puts each converted stream of a playback answer in the place and under the ID of the version it stands in for.
     /// Jellyfin lists the streams of every user who plays the item, so those of anyone else are left out first.
+    /// The original's image subtitles are listed as ones that need a new stream, so a player asks again when one is picked.
     /// </summary>
     private void OfferConverted(PlaybackInfoResponse played, Guid userId)
     {
         played.MediaSources = played.MediaSources.Where(s => _conversions?.Find(s?.Id) is not { } open || open.UserId == userId).ToArray();
         foreach (var source in played.MediaSources.Where(s => _conversions?.Find(s?.Id) is not null).ToList())
         {
-            var (from, to) = (source.Id, _conversions!.Find(source.Id)!.VersionId.ToString("N", System.Globalization.CultureInfo.InvariantCulture));
+            var version = _conversions!.Find(source.Id)!.VersionId;
+            var (from, to) = (source.Id, version.ToString("N", System.Globalization.CultureInfo.InvariantCulture));
             played.MediaSources = played.MediaSources.Where(s => !string.Equals(s?.Id, to, StringComparison.OrdinalIgnoreCase)).ToArray();
             source.Id = to;
             source.Size = null;
@@ -447,6 +459,10 @@ public sealed class LinkPlaybackFilter : IAsyncActionFilter, IAsyncResultFilter
             {
                 stream.DeliveryUrl = stream.DeliveryUrl?.Replace(from, to, StringComparison.OrdinalIgnoreCase);
             }
+
+            var images = ImageSubtitles(version).ToList();
+            images.ForEach(s => s.DeliveryMethod = MediaBrowser.Model.Dlna.SubtitleDeliveryMethod.Encode);
+            source.MediaStreams = (source.MediaStreams ?? []).Concat(images).ToList();
 
             foreach (var attachment in source.MediaAttachments ?? new List<MediaBrowser.Model.Entities.MediaAttachment>())
             {

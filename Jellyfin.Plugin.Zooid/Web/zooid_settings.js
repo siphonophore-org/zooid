@@ -50,13 +50,42 @@ export function poolSettingsOf(fields) {
     };
 }
 
-// What each profile of converted downloads is, shown under the choice.
-var PROFILE_HELP = {
-    Original: 'HelpProfileOriginal',
-    Compatible: 'HelpProfileCompatible',
-    Modern: 'HelpProfileModern',
-    Advanced: 'HelpProfileAdvanced',
-    Custom: 'HelpProfileCustom'
+// Each fallback's name and what it takes.
+var FALLBACKS = [
+    { value: 'Closest', name: 'OptionFallbackClosest', text: 'HelpFallbackClosest' },
+    { value: 'HighestQuality', name: 'VersionRuleHighestQuality', text: 'HelpFallbackQuality' },
+    { value: 'SmallestFile', name: 'OptionFallbackSmallest', text: 'HelpFallbackSmallest' },
+    { value: 'FirstAvailable', name: 'OptionFallbackFirst', text: 'HelpFallbackFirst' }
+];
+
+// The lists of the two profiles: the label's key, the select that says what anything outside the list becomes, and the choices.
+// HDR has no select, since SDR is what other HDR becomes.
+var PROFILE_LISTS = {
+    Containers: {
+        label: 'LabelContainers',
+        target: 'selConversionContainer',
+        options: [{ value: 'Mp4', label: 'MP4' }, { value: 'Mkv', label: 'MKV' }, { value: 'Webm', label: 'WebM' }, { value: 'Mov', label: 'MOV' }, { value: 'Ts', label: 'TS' }, { value: 'Avi', label: 'AVI' }]
+    },
+    VideoCodecs: {
+        label: 'LabelVideoCodecs',
+        target: 'selConversionVideoCodec',
+        options: [{ value: 'Avc', label: 'AVC' }, { value: 'Hevc', label: 'HEVC' }, { value: 'Av1', label: 'AV1' }, { value: 'Vp9', label: 'VP9' }, { value: 'Mpeg2', label: 'MPEG-2' }, { value: 'Vc1', label: 'VC-1' }]
+    },
+    Hdr: {
+        label: null,
+        target: null,
+        options: [{ value: 'Sdr', label: 'SDR' }, { value: 'Hdr10', label: 'HDR10' }, { value: 'Hlg', label: 'HLG' }, { value: 'Dv', label: 'Dolby Vision' }]
+    },
+    AudioCodecs: {
+        label: 'LabelAudioCodecs',
+        target: 'selConversionAudioCodec',
+        options: [{ value: 'Aac', label: 'AAC' }, { value: 'Ac3', label: 'AC3' }, { value: 'Eac3', label: 'EAC3' }, { value: 'Opus', label: 'Opus' }, { value: 'Flac', label: 'FLAC' }, { value: 'Mp3', label: 'MP3' }, { value: 'Dts', label: 'DTS' }, { value: 'Truehd', label: 'TrueHD' }]
+    },
+    MusicFormats: {
+        label: 'LabelMusicFormats',
+        target: 'selConversionMusicFormat',
+        options: [{ value: 'Aac', label: 'AAC' }, { value: 'Mp3', label: 'MP3' }, { value: 'Opus', label: 'Opus' }, { value: 'Flac', label: 'FLAC' }, { value: 'Alac', label: 'ALAC' }, { value: 'Vorbis', label: 'Vorbis' }]
+    }
 };
 
 // converterState
@@ -119,6 +148,112 @@ export default function (view) {
         });
     }
 
+    // The page's Stolon fields that hold their own value, by the id of their place on the page.
+    var kitFields = {};
+
+    // kitField
+    // Builds a Stolon field in its place the first time it is asked for. Its control marks the section unsaved by itself.
+    //
+    // Inputs
+    // id [string]: The id of the field's place.
+    // build [function]: Returns the field's handle.
+    //
+    // Output
+    // [object]: The handle, or null when the page has no place for it.
+    function kitField(id, build) {
+        var host = getEl(id);
+        if (!host || kitFields[id]) return kitFields[id] || null;
+        kitFields[id] = build();
+        host.appendChild(kitFields[id].element);
+        return kitFields[id];
+    }
+
+    // changed
+    // Marks a section unsaved, for a field that reports its changes in code only.
+    //
+    // Inputs
+    // id [string]: The id of the section's content.
+    function changed(id) {
+        if (barsBySection[id]) saveBars.markDirty(barsBySection[id]);
+    }
+
+    // folderField
+    // Builds a folder's field, with Browse for the server's own folders. An empty one uses the default.
+    //
+    // Inputs
+    // id [string]: The id of the field's place.
+    // label [string]: The label's key.
+    // help [string]: The help text's key.
+    // placeholder [string]: Shown while the field is empty.
+    //
+    // Output
+    // [object]: The field's handle, or null when the page has no place for it.
+    function folderField(id, label, help, placeholder) {
+        return kitField(id, function () {
+            return zooidModule.createFolderPicker({
+                label: ZooidShared.t.tr(label),
+                description: ZooidShared.t.tr(help),
+                placeholder: placeholder,
+                onChange: function () { changed('contentSyncSettingsContent'); }
+            });
+        });
+    }
+
+    // contentFolders
+    // Builds the three folders Content uses.
+    //
+    // Output
+    // [object]: The fields, by the config's name for each.
+    function contentFolders() {
+        var standard = ZooidShared.t.tr('Default');
+        return {
+            RecyclingBinPath: folderField('pathRecyclingBinPath', 'LabelRecyclingBinPath', 'HelpSetsFolderBin', ''),
+            TempDownloadPath: folderField('pathTempDownloadPath', 'LabelTemporaryFolder', 'HelpSetsWhereDownloadsWait', standard),
+            LinkCachePath: folderField('pathLinkCachePath', 'LabelCacheLocation', 'HelpKeepsFilesZooidLinks', standard)
+        };
+    }
+
+    // approvalGrid
+    // Builds the table that says what happens to new, changed, and removed files.
+    //
+    // Output
+    // [object]: The table's handle, or null when the page has no place for it.
+    function approvalGrid() {
+        var tr = function (key) { return ZooidShared.t.tr(key); };
+        var choices = function (pairs) { return pairs.map(function (pair) { return { value: pair[0], label: tr(pair[1]) }; }); };
+        return kitField('approvalTable', function () {
+            return zooidModule.createMatrixGrid({
+                label: tr('HeaderApprovals'),
+                rowHeader: tr('ColumnChange'),
+                columns: [{ key: 'mode', label: tr('ColumnAction'), type: 'select', options: choices([['Enabled', 'OptionEnabled'], ['RequireApproval', 'OptionRequireApproval'], ['Disabled', 'Disabled']]) }],
+                rows: [
+                    { key: 'DownloadNewContentMode', label: tr('LabelNewFiles'), hint: tr('HintMissingHere') },
+                    { key: 'ReplaceExistingContentMode', label: tr('LabelChangedFiles'), hint: tr('HintDifferSource') },
+                    { key: 'MissingContentAction', label: tr('LabelRemovedFiles'), hint: tr('HintGoneSource'), cells: { mode: { options: choices([['Keep', 'OptionKeep'], ['Delete', 'Delete'], ['DeleteAfterApproval', 'OptionDeleteAfterApproval'], ['Ignore', 'ButtonIgnore']]) } } }
+                ],
+                note: tr('HelpIgnoreKeepsFilesHides')
+            });
+        });
+    }
+
+    // linkStreamGrid
+    // Builds the table of how many links this server streams at once, in all and from each server.
+    //
+    // Output
+    // [object]: The table's handle, or null when the page has no place for it.
+    function linkStreamGrid() {
+        var tr = function (key) { return ZooidShared.t.tr(key); };
+        return kitField('linkStreamTable', function () {
+            return zooidModule.createMatrixGrid({
+                label: tr('HeaderLinkStreams'),
+                rowHeader: tr('HeaderLinkStreams'),
+                columns: [{ key: 'most', label: tr('ColumnAtOnce'), type: 'number', min: 0, max: 1000, step: 1 }],
+                rows: [],
+                note: tr('HelpStreamsFilmHighestRanked')
+            });
+        });
+    }
+
     function loadContentSettings(config) {
         setChecked('chkEnableContentSync', config.EnableContentSync || false);
         setChecked('chkDetectUpdatedFiles', config.DetectUpdatedFiles !== false);
@@ -127,25 +262,24 @@ export default function (view) {
         setChecked('chkTakeLinkImagesFromSource', config.TakeLinkImagesFromSource !== false);
         setChecked('chkStreamLinksDirectly', config.StreamLinksDirectly !== false);
         setValue('selLinkCompatibility', config.LinkCompatibility || 'Disabled');
-        setValue('txtLinkMaxStreamsTotal', config.LinkMaxStreamsTotal || 0);
 
         // One row per server this one links to: a server it pulls from with a library kept as links.
-        var takeRows = getEl('linkTakeRows');
-        if (takeRows) {
-            takeRows.innerHTML = ((config && config.Servers) || []).filter(function (server) {
+        var streams = linkStreamGrid();
+        if (streams) {
+            var linked = ((config && config.Servers) || []).filter(function (server) {
                 return server.IsEnabled !== false && zooidModule.pulls(server) && (server.LibraryMappings || []).some(function (m) { return m.IsEnabled !== false && zooidModule.isLink(m); });
-            }).map(function (server) {
-                return '<div class="zooid-form-row" data-server-key="' + escapeHtml(server.Key) + '">' +
-                    '<span class="zooid-form-label"><span>' + escapeHtml(ZooidShared.t.format('LabelLinksFromServer', ZooidShared.serverDisplayName(server))) + '</span><span class="zooid-form-hint">' + escapeHtml(ZooidShared.t.tr('HintLinksTakenAtOnce')) + '</span></span>' +
-                    '<span class="zooid-form-cell"><input is="emby-input" type="number" min="0" max="1000" class="zooid-form-input zooid-link-take" value="' + escapeHtml(String(server.LinkTakeMaxStreams || 0)) + '" /></span>' +
-                '</div>';
-            }).join('');
+            });
+            var most = { all: { most: config.LinkMaxStreamsTotal || 0 } };
+            linked.forEach(function (server) { most['server:' + server.Key] = { most: server.LinkTakeMaxStreams || 0 }; });
+            streams.setValue(most);
+            streams.setRows([{ key: 'all', label: ZooidShared.t.tr('LabelAllServers'), hint: ZooidShared.t.tr('HintLinksServerStreams') }].concat(linked.map(function (server) {
+                return { key: 'server:' + server.Key, label: ZooidShared.t.format('LabelLinksFromServer', ZooidShared.serverDisplayName(server)), hint: ZooidShared.t.tr('HintLinksTakenAtOnce') };
+            })));
         }
 
         setValue('selLinkCacheSizing', config.LinkCacheSizing || 'Off');
         setValue('txtLinkCacheSizeGb', config.LinkCacheSizeGb || 0);
         setValue('txtLinkCachePercent', config.LinkCachePercent || 50);
-        setValue('txtLinkCachePath', config.LinkCachePath || '');
         setValue('txtLinkCacheRetentionDays', config.LinkCacheRetentionDays == null ? 30 : config.LinkCacheRetentionDays);
         setValue('txtLinkCachePreCacheEpisodes', config.LinkCachePreCacheEpisodes == null ? 2 : config.LinkCachePreCacheEpisodes);
         setValue('selLinkCacheRemovalOrder', config.LinkCacheRemovalOrder || 'LastPlayed');
@@ -156,17 +290,21 @@ export default function (view) {
         setValue('txtPoolFillSpeedMbps', config.PoolFillSpeedMbps || 0);
         setValue('txtMonthlyDataGb', config.MonthlyDataGb || 0);
         loadLinkCacheStatus();
-        setValue('selDownloadNewContentMode', config.DownloadNewContentMode || 'Enabled');
-        setValue('selReplaceExistingContentMode', config.ReplaceExistingContentMode || 'Enabled');
-        setValue('selMissingContent', config.MissingContentAction || 'Keep');
+        var approvals = approvalGrid();
+        if (approvals) {
+            approvals.setValue({
+                DownloadNewContentMode: { mode: config.DownloadNewContentMode || 'Enabled' },
+                ReplaceExistingContentMode: { mode: config.ReplaceExistingContentMode || 'Enabled' },
+                MissingContentAction: { mode: config.MissingContentAction || 'Keep' }
+            });
+        }
         setChecked('chkEnableRecyclingBin', config.EnableRecyclingBin || false);
-        setValue('txtRecyclingBinPath', config.RecyclingBinPath || '');
         setValue('txtRecyclingBinRetentionDays', config.RecyclingBinRetentionDays || 7);
         setChecked('chkRemoveEmptyFolders', config.RemoveEmptyFoldersOnDelete || false);
         setValue('txtMaxConcurrentDownloads', config.MaxConcurrentDownloads || 2);
-        setValue('txtTempDownloadPath', config.TempDownloadPath || '');
+        var folders = contentFolders();
+        Object.keys(folders).forEach(function (name) { if (folders[name]) folders[name].setValue(config[name] || ''); });
         setValue('txtMinFreeDiskSpace', config.MinimumFreeDiskSpaceGb == null ? 10 : config.MinimumFreeDiskSpaceGb);
-        loadConversionSettings(config);
 
         // The cache's other settings only matter while it is on, and each size choice shows its own field.
         var cacheSizing = getEl('selLinkCacheSizing');
@@ -200,39 +338,110 @@ export default function (view) {
     // Inputs
     // config [object]: The config to show.
     function loadConversionSettings(config) {
-        setValue('selConversionProfile', config.ConversionProfile || 'Original');
-        setValue('selConversionUse', config.ConversionUse || 'Downloads');
-        setValue('selSourceSizePreference', config.SourceSizePreference || 'Any');
-        setValue('selConversionVideoCodec', config.ConversionVideoCodec || 'Hevc');
+        var choices = conversionChoices();
+        if (choices.use) choices.use.set(config.ConversionUse || 'Downloads');
+        if (choices.fallback) choices.fallback.set(config.ConversionFallback || 'Closest');
+        Object.keys(PROFILE_LISTS).forEach(function (list) {
+            var picked = config['Conversion' + list] || [];
+            var field = profileList(list);
+            if (field) field.setValue(PROFILE_LISTS[list].options.filter(function (option) { return picked.indexOf(option.value) >= 0; }));
+        });
         setValue('selConversionContainer', config.ConversionContainer || 'Mp4');
-        setValue('selConversionHdr', config.ConversionHdr || 'KeepSimple');
+        setValue('selConversionVideoCodec', config.ConversionVideoCodec || 'Hevc');
         setValue('selConversionAudioCodec', config.ConversionAudioCodec || 'Aac');
+        setValue('selConversionMusicFormat', config.ConversionMusicFormat || 'Aac');
         setValue('selConversionMaxChannels', config.ConversionMaxChannels || 0);
         setValue('selConversionMaxHeight', config.ConversionMaxHeight || 0);
         setValue('txtConversionMaxBitrateMbps', config.ConversionMaxBitrateMbps || 0);
-        setValue('selConversionMusicFormat', config.ConversionMusicFormat || 'Original');
-        setValue('txtConversionMusicBitrateKbps', config.ConversionMusicBitrateKbps || 256);
+        setValue('txtConversionMusicBitrateKbps', config.ConversionMusicBitrateKbps || 0);
         setChecked('chkConvertDownloads', config.ConvertDownloads === true);
         setValue('txtConvertMaxStreams', config.ConvertMaxStreams === undefined ? 2 : config.ConvertMaxStreams);
         setValue('txtConvertedStorageGb', config.ConvertedStorageGb || 100);
 
-        var reflect = function () {
-            var profile = getValue('selConversionProfile', 'Original');
-            var music = getValue('selConversionMusicFormat', 'Original');
-            setVisible('conversionLimits', profile !== 'Original');
-            setVisible('conversionCustom', profile === 'Custom');
-            setVisible('conversionMusicBitrateRow', music !== 'Original' && music !== 'Flac');
-            var help = getEl('conversionProfileHelp');
-            if (help) help.textContent = ZooidShared.t.tr(PROFILE_HELP[profile]);
-        };
-        ['selConversionProfile', 'selConversionMusicFormat'].forEach(function (id) {
-            var field = getEl(id);
-            if (!field || field.dataset.bound) return;
-            field.dataset.bound = '1';
-            field.addEventListener('change', reflect);
-        });
-        reflect();
+        Object.keys(PROFILE_LISTS).forEach(reflectTarget);
         loadConverters();
+    }
+
+    // The pills of Convert, wired once.
+    var conversionUse = null;
+
+    // conversionChoices
+    // Builds Convert and Fallback. A change marks the section unsaved.
+    //
+    // Output
+    // [object]: use and fallback, each a handle with get and set, or null when the page has no place for it.
+    function conversionChoices() {
+        var tr = function (key) { return ZooidShared.t.tr(key); };
+        var mark = function () { changed('conversionSettingsContent'); };
+        var pills = getEl('conversionUse');
+        if (pills && !conversionUse) conversionUse = zooidModule.createPillGroup(pills, { onChange: mark });
+        return {
+            use: conversionUse,
+            fallback: kitField('conversionFallback', function () {
+                return zooidModule.createChoiceGroup(null, {
+                    label: tr('LabelConversionFallback'),
+                    choices: FALLBACKS.map(function (choice) { return { value: choice.value, name: tr(choice.name), text: tr(choice.text) }; }),
+                    onChange: mark
+                });
+            })
+        };
+    }
+
+    // profileList
+    // Builds the picker of one list of a profile the first time it is asked for. A change marks the section unsaved.
+    //
+    // Inputs
+    // list [string]: The list's name.
+    //
+    // Output
+    // [object]: The picker's handle, or null when the page has no place for it.
+    function profileList(list) {
+        return kitField('list' + list, function () {
+            var label = PROFILE_LISTS[list].label;
+            return zooidModule.createChipSelect({
+                options: PROFILE_LISTS[list].options,
+                placeholder: label ? ZooidShared.t.tr(label) : 'HDR',
+                onChange: function () {
+                    reflectTarget(list);
+                    changed('conversionSettingsContent');
+                }
+            });
+        });
+    }
+
+    // pickedOf
+    // Lists what is picked in one list of a profile, in the order the choices are offered.
+    //
+    // Inputs
+    // list [string]: The list's name.
+    //
+    // Output
+    // [string[]]: The picked values.
+    function pickedOf(list) {
+        var field = profileList(list);
+        var picked = field ? field.getValue() : [];
+        return PROFILE_LISTS[list].options.map(function (option) { return option.value; }).filter(function (value) { return picked.indexOf(value) >= 0; });
+    }
+
+    // reflectTarget
+    // Offers only picked choices as what anything else becomes, or every one while none that can be made is picked.
+    // The select hides when one is left, since there is nothing to choose.
+    //
+    // Inputs
+    // list [string]: The list's name.
+    function reflectTarget(list) {
+        var select = PROFILE_LISTS[list].target && getEl(PROFILE_LISTS[list].target);
+        if (!select) return;
+        var picked = pickedOf(list);
+        var options = Array.from(select.options);
+        var made = options.filter(function (option) { return picked.indexOf(option.value) >= 0; });
+        var offered = made.length ? made : options;
+        options.forEach(function (option) {
+            option.hidden = offered.indexOf(option) < 0;
+            option.disabled = option.hidden;
+        });
+        if (!offered.some(function (option) { return option.value === select.value; })) select.value = offered[0].value;
+        setVisible('row' + list, offered.length > 1);
     }
 
     // loadConverters
@@ -255,74 +464,86 @@ export default function (view) {
         });
     }
 
+    // saveConversionSettings
+    // Saves both sides of conversion.
+    //
+    // Output
+    // [Promise]: Resolves once the save landed.
+    function saveConversionSettings() {
+        return saveSection(readConversionSettings);
+    }
+
     // readConversionSettings
-    // Writes both sides of converted downloads into the config being saved.
+    // Writes both sides of conversion into the config being saved.
     //
     // Inputs
     // config [object]: The config to change.
     function readConversionSettings(config) {
-        config.ConversionProfile = getValue('selConversionProfile', 'Original');
-        config.ConversionUse = getValue('selConversionUse', 'Downloads');
-        config.SourceSizePreference = getValue('selSourceSizePreference', 'Any');
-        config.ConversionVideoCodec = getValue('selConversionVideoCodec', 'Hevc');
+        var choices = conversionChoices();
+        config.ConversionUse = (choices.use && choices.use.get()) || 'Downloads';
+        config.ConversionFallback = (choices.fallback && choices.fallback.get()) || 'Closest';
+        Object.keys(PROFILE_LISTS).forEach(function (list) {
+            config['Conversion' + list] = pickedOf(list);
+        });
         config.ConversionContainer = getValue('selConversionContainer', 'Mp4');
-        config.ConversionHdr = getValue('selConversionHdr', 'KeepSimple');
+        config.ConversionVideoCodec = getValue('selConversionVideoCodec', 'Hevc');
         config.ConversionAudioCodec = getValue('selConversionAudioCodec', 'Aac');
+        config.ConversionMusicFormat = getValue('selConversionMusicFormat', 'Aac');
         config.ConversionMaxChannels = wholeIn(getValue('selConversionMaxChannels'), 0, 8, 0);
         config.ConversionMaxHeight = wholeIn(getValue('selConversionMaxHeight'), 0, 4320, 0);
         config.ConversionMaxBitrateMbps = wholeIn(getValue('txtConversionMaxBitrateMbps'), 0, 1000, 0);
-        config.ConversionMusicFormat = getValue('selConversionMusicFormat', 'Original');
-        config.ConversionMusicBitrateKbps = wholeIn(getValue('txtConversionMusicBitrateKbps'), 64, 512, 256);
+        config.ConversionMusicBitrateKbps = Number(getValue('txtConversionMusicBitrateKbps')) > 0 ? wholeIn(getValue('txtConversionMusicBitrateKbps'), 64, 512, 256) : 0;
         config.ConvertDownloads = getChecked('chkConvertDownloads');
         config.ConvertMaxStreams = wholeIn(getValue('txtConvertMaxStreams'), 0, 20, 2);
         config.ConvertedStorageGb = wholeIn(getValue('txtConvertedStorageGb'), 1, 100000, 100);
     }
 
-    // scheduleHours
-    // Builds the scheduled hours, once, as Stolon's Time Range Field in whole hours. A window may run past
-    // midnight, and equal times run all day. Each time box goes in its own column, under the speed it applies
-    // to, and the field's message goes under the row's hint.
+    // bandwidthGrid
+    // Builds the table of download speeds. The Hours row holds when the scheduled speed starts and ends, in whole hours.
+    // A window may run past midnight, and equal times run all day.
     //
     // Output
-    // [object]: The field's handle, or null when the page has no place for it.
-    var hoursField = null;
-    function scheduleHours() {
-        if (hoursField) return hoursField;
-        var host = getEl('scheduleHours');
-        if (!host) return null;
-        hoursField = zooidModule.createTimeRangeField({
-            step: 60,
-            allowOvernight: true,
-            onChange: function () { host.dispatchEvent(new Event('change', { bubbles: true })); }
+    // [object]: The table's handle, or null when the page has no place for it.
+    function bandwidthGrid() {
+        var tr = function (key) { return ZooidShared.t.tr(key); };
+        return kitField('bandwidthTable', function () {
+            return zooidModule.createMatrixGrid({
+                label: tr('HeaderBandwidth'),
+                columns: [
+                    { key: 'normal', label: tr('Normal'), type: 'number', min: 0, step: 1, unit: tr('UnitMbps') },
+                    { key: 'scheduled', label: tr('ColumnScheduled'), type: 'number', min: 0, step: 1, unit: tr('UnitMbps') }
+                ],
+                rows: []
+            });
         });
-        var slots = host.querySelectorAll('.zooid-hours-slot');
-        var boxes = hoursField.element.querySelectorAll('.stolon-adorned');
-        if (slots.length === 2 && boxes.length === 2) {
-            slots[0].appendChild(boxes[0]);
-            slots[1].appendChild(boxes[1]);
-            var message = hoursField.element.querySelector('.stolon-field-message');
-            var label = host.querySelector('.zooid-form-label');
-            if (message && label) label.appendChild(message);
-        } else {
-            host.appendChild(hoursField.element);
-        }
-        return hoursField;
+    }
+
+    // reflectSchedule
+    // Shows the scheduled speed and its hours only while the schedule is on.
+    function reflectSchedule() {
+        var grid = bandwidthGrid();
+        if (!grid) return;
+        var tr = function (key) { return ZooidShared.t.tr(key); };
+        var on = getChecked('chkEnableBandwidthScheduling');
+        var time = { type: 'time', unit: '', step: 3600 };
+        var rows = [{ key: 'downloads', label: tr('DownloadManager'), hint: tr('HintSharedDownloadHere') }];
+        if (on) rows.push({ key: 'hours', label: tr('LabelHours'), cells: { normal: time, scheduled: time } });
+        grid.setRows(rows);
+        grid.setColumnHidden('scheduled', !on);
+        setVisible('scheduleHoursHelp', on);
     }
 
     function loadBandwidthSettings(config) {
-        setValue('txtMaxDownloadSpeed', config.MaxDownloadSpeed || 0);
         setChecked('chkEnableBandwidthScheduling', config.EnableBandwidthScheduling || false);
-        var hours = scheduleHours();
-        if (hours) hours.setValue({ start: zooidModule.fromHours(config.ScheduledStartHour || 0), end: zooidModule.fromHours(config.ScheduledEndHour == null ? 6 : config.ScheduledEndHour) });
-        setValue('txtScheduledDownloadSpeed', config.ScheduledDownloadSpeed || 0);
+        var grid = bandwidthGrid();
+        if (grid) {
+            grid.setValue({
+                downloads: { normal: config.MaxDownloadSpeed || 0, scheduled: config.ScheduledDownloadSpeed || 0 },
+                hours: { normal: zooidModule.fromHours(config.ScheduledStartHour || 0), scheduled: zooidModule.fromHours(config.ScheduledEndHour == null ? 6 : config.ScheduledEndHour) }
+            });
+        }
 
         var scheduleToggle = getEl('chkEnableBandwidthScheduling');
-        var reflectSchedule = function () {
-            var on = getChecked('chkEnableBandwidthScheduling');
-            view.querySelectorAll('.zooid-schedule-row').forEach(function (row) { row.classList.toggle('stolon-hidden', !on); });
-            var table = getEl('bandwidthTable');
-            if (table) table.classList.toggle('zooid-no-schedule', !on);
-        };
         if (scheduleToggle && !scheduleToggle.dataset.bound) {
             scheduleToggle.dataset.bound = '1';
             scheduleToggle.addEventListener('change', reflectSchedule);
@@ -332,13 +553,14 @@ export default function (view) {
 
     function saveBandwidthSettings() {
         return saveSection(function (config) {
-            config.MaxDownloadSpeed = getIntValue('txtMaxDownloadSpeed', 0);
             config.EnableBandwidthScheduling = getChecked('chkEnableBandwidthScheduling');
-            var hours = scheduleHours();
-            var span = hours ? hours.getValue() : { start: '00:00', end: '06:00' };
-            config.ScheduledStartHour = Math.floor(zooidModule.toHours(span.start) || 0);
-            config.ScheduledEndHour = Math.floor(zooidModule.toHours(span.end) || 0);
-            config.ScheduledDownloadSpeed = getIntValue('txtScheduledDownloadSpeed', 0);
+            var grid = bandwidthGrid();
+            if (!grid) return;
+            var values = grid.getValue();
+            config.MaxDownloadSpeed = wholeIn(values.downloads.normal, 0, Infinity, 0);
+            config.ScheduledDownloadSpeed = wholeIn(values.downloads.scheduled, 0, Infinity, 0);
+            config.ScheduledStartHour = Math.floor(zooidModule.toHours(values.hours.normal) || 0);
+            config.ScheduledEndHour = Math.floor(zooidModule.toHours(values.hours.scheduled) || 0);
         });
     }
 
@@ -389,13 +611,12 @@ export default function (view) {
             config.LinkCompatibility = getValue('selLinkCompatibility', 'Disabled');
             // An empty or unreadable field keeps the saved number, and a fraction of a gigabyte rounds
             // up to one. A fixed amount of 0 uses all available space.
-            config.LinkMaxStreamsTotal = Math.max(0, getIntValue('txtLinkMaxStreamsTotal', 0));
-            var takes = {};
-            view.querySelectorAll('#linkTakeRows [data-server-key]').forEach(function (row) {
-                takes[row.getAttribute('data-server-key')] = Math.max(0, parseInt(row.querySelector('.zooid-link-take').value, 10) || 0);
-            });
+            var streams = linkStreamGrid();
+            var most = streams ? streams.getValue() : {};
+            if (most.all) config.LinkMaxStreamsTotal = wholeIn(most.all.most, 0, 1000, 0);
             (config.Servers || []).forEach(function (server) {
-                if (Object.prototype.hasOwnProperty.call(takes, server.Key)) server.LinkTakeMaxStreams = takes[server.Key];
+                var row = most['server:' + server.Key];
+                if (row) server.LinkTakeMaxStreams = wholeIn(row.most, 0, 1000, 0);
             });
             config.LinkCacheSizing = getValue('selLinkCacheSizing', 'Off');
             var cacheSize = parseFloat(getValue('txtLinkCacheSizeGb'));
@@ -403,7 +624,6 @@ export default function (view) {
                 config.LinkCacheSizeGb = cacheSize > 0 ? Math.max(1, Math.floor(cacheSize)) : 0;
             }
             config.LinkCachePercent = Math.min(100, Math.max(1, getIntValue('txtLinkCachePercent', 50)));
-            config.LinkCachePath = getValue('txtLinkCachePath') || '';
             config.LinkCacheRetentionDays = Math.max(0, getIntValue('txtLinkCacheRetentionDays', 30));
             config.LinkCachePreCacheEpisodes = Math.max(0, getIntValue('txtLinkCachePreCacheEpisodes', 2));
             config.LinkCacheRemovalOrder = getValue('selLinkCacheRemovalOrder', 'LastPlayed');
@@ -415,18 +635,18 @@ export default function (view) {
                 speed: getValue('txtPoolFillSpeedMbps'),
                 data: getValue('txtMonthlyDataGb')
             }));
-            config.DownloadNewContentMode = getValue('selDownloadNewContentMode', 'Enabled');
-            config.ReplaceExistingContentMode = getValue('selReplaceExistingContentMode', 'Enabled');
-            var missing = getValue('selMissingContent', 'Keep');
-            config.MissingContentAction = missing;
+            var approvals = approvalGrid();
+            var modes = approvals ? approvals.getValue() : {};
+            Object.keys(modes).forEach(function (name) { config[name] = modes[name].mode; });
             config.EnableRecyclingBin = getChecked('chkEnableRecyclingBin');
-            config.RecyclingBinPath = getValue('txtRecyclingBinPath');
             config.RecyclingBinRetentionDays = getIntValue('txtRecyclingBinRetentionDays', 7);
             config.RemoveEmptyFoldersOnDelete = getChecked('chkRemoveEmptyFolders');
             config.MaxConcurrentDownloads = getIntValue('txtMaxConcurrentDownloads', 2);
-            config.TempDownloadPath = getValue('txtTempDownloadPath') || null;
+            var folders = contentFolders();
+            if (folders.RecyclingBinPath) config.RecyclingBinPath = folders.RecyclingBinPath.getValue() || '';
+            if (folders.LinkCachePath) config.LinkCachePath = folders.LinkCachePath.getValue() || '';
+            if (folders.TempDownloadPath) config.TempDownloadPath = folders.TempDownloadPath.getValue() || null;
             config.MinimumFreeDiskSpaceGb = getIntValue('txtMinFreeDiskSpace', 10);
-            readConversionSettings(config);
         }).then(loadLinkCacheStatus);
     }
 
@@ -498,13 +718,40 @@ export default function (view) {
         });
     }
 
+    // retryGrid
+    // Builds the table of when changes are sent again, after no answer and after a refusal.
+    //
+    // Output
+    // [object]: The table's handle, or null when the page has no place for it.
+    function retryGrid() {
+        var tr = function (key) { return ZooidShared.t.tr(key); };
+        return kitField('retryTable', function () {
+            return zooidModule.createMatrixGrid({
+                label: tr('HeaderChangeRetries'),
+                rowHeader: tr('ColumnSetting'),
+                columns: [
+                    { key: 'silent', label: tr('ColumnNoAnswer'), type: 'number', step: 1 },
+                    { key: 'refused', label: tr('ColumnRefused'), type: 'number', step: 1 }
+                ],
+                rows: [
+                    { key: 'first', label: tr('LabelFirstWait'), hint: tr('HintNoAnswerDoubles'), cells: { silent: { min: 5, max: 3600, unit: tr('UnitSec') }, refused: { min: 1, max: 1440, unit: tr('UnitMin') } } },
+                    { key: 'longest', label: tr('LabelLongestWait'), cells: { silent: { min: 1, max: 1440, unit: tr('UnitMin') }, refused: { type: 'static' } } },
+                    { key: 'tries', label: tr('LabelMaxTries'), hint: tr('Hint0RetriesForever'), cells: { silent: { min: 0, max: 1000 }, refused: { min: 0, max: 1000 } } }
+                ]
+            });
+        });
+    }
+
     function loadProcessingSettings(config) {
         setValue('txtHintDebounceSeconds', config.HintDebounceSeconds || 60);
-        setValue('txtHintRetrySeconds', config.HintRetrySeconds || 30);
-        setValue('txtHintRetryMaxMinutes', config.HintRetryMaxMinutes || 60);
-        setValue('txtHintMaxRetries', config.HintMaxRetries || 0);
-        setValue('txtHintRefusedRetryMinutes', config.HintRefusedRetryMinutes || 15);
-        setValue('txtHintRefusedMaxRetries', config.HintRefusedMaxRetries || 0);
+        var retries = retryGrid();
+        if (retries) {
+            retries.setValue({
+                first: { silent: config.HintRetrySeconds || 30, refused: config.HintRefusedRetryMinutes || 15 },
+                longest: { silent: config.HintRetryMaxMinutes || 60, refused: ZooidShared.t.tr('StorageType.Fixed') },
+                tries: { silent: config.HintMaxRetries || 0, refused: config.HintRefusedMaxRetries || 0 }
+            });
+        }
         setValue('txtRefreshParallelism', config.RefreshParallelism || 8);
         setValue('txtFullScanIntervalHours', config.FullScanIntervalHours == null ? 24 : config.FullScanIntervalHours);
         setChecked('chkDeepImageVerification', config.DeepImageVerification === true);
@@ -520,11 +767,15 @@ export default function (view) {
     function saveProcessingSettings() {
         return saveSection(function (config) {
             config.HintDebounceSeconds = Math.min(3600, Math.max(1, getIntValue('txtHintDebounceSeconds', 60)));
-            config.HintRetrySeconds = Math.min(3600, Math.max(5, getIntValue('txtHintRetrySeconds', 30)));
-            config.HintRetryMaxMinutes = Math.min(1440, Math.max(1, getIntValue('txtHintRetryMaxMinutes', 60)));
-            config.HintMaxRetries = Math.min(1000, Math.max(0, getIntValue('txtHintMaxRetries', 0)));
-            config.HintRefusedRetryMinutes = Math.min(1440, Math.max(1, getIntValue('txtHintRefusedRetryMinutes', 15)));
-            config.HintRefusedMaxRetries = Math.min(1000, Math.max(0, getIntValue('txtHintRefusedMaxRetries', 0)));
+            var retries = retryGrid();
+            if (retries) {
+                var waits = retries.getValue();
+                config.HintRetrySeconds = wholeIn(waits.first.silent, 5, 3600, 30);
+                config.HintRetryMaxMinutes = wholeIn(waits.longest.silent, 1, 1440, 60);
+                config.HintMaxRetries = wholeIn(waits.tries.silent, 0, 1000, 0);
+                config.HintRefusedRetryMinutes = wholeIn(waits.first.refused, 1, 1440, 15);
+                config.HintRefusedMaxRetries = wholeIn(waits.tries.refused, 0, 1000, 0);
+            }
             config.RefreshParallelism = Math.min(16, Math.max(1, getIntValue('txtRefreshParallelism', 8)));
             config.FullScanIntervalHours = Math.min(720, Math.max(0, getIntValue('txtFullScanIntervalHours', 24)));
             config.DeepImageVerification = getChecked('chkDeepImageVerification');
@@ -620,6 +871,7 @@ export default function (view) {
 
             loadThisServer(config);
             loadContentSettings(config);
+            loadConversionSettings(config);
             loadBandwidthSettings(config);
             loadMetadataSettings(config);
             loadPeopleSettings(config);
@@ -697,6 +949,7 @@ export default function (view) {
             ['bandwidthConfigContent', saveBandwidthSettings, 'ToastBandwidthSaved', 'ErrorSaveBandwidth'],
             ['processingConfigContent', saveProcessingSettings, 'ToastProcessingSettingsSaved', 'ErrorSaveProcessingSettings'],
             ['contentSyncSettingsContent', saveContentSettings, 'ToastContentSettingsSaved', 'ErrorSaveContentSettings'],
+            ['conversionSettingsContent', saveConversionSettings, 'ToastConversionSettingsSaved', 'ErrorSaveConversionSettings'],
             ['metadataSyncSettingsContent', saveMetadataSettings, 'ToastMetadataSettingsSaved', 'ErrorSaveMetadataSettings'],
             ['peopleSyncSettingsContent', savePeopleSettings, 'ToastPeopleSettingsSaved', 'ErrorSavePeopleSettings'],
             ['historySyncSettingsContent', saveHistorySettings, 'ToastHistorySettingsSaved', 'ErrorSaveHistorySettings']

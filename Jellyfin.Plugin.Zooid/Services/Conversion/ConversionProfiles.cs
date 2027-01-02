@@ -1,12 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Jellyfin.Plugin.Zooid.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Conversion;
 
 namespace Jellyfin.Plugin.Zooid.Services.Conversion;
 
-/// <summary>Turns the chosen profile into the format this server asks its sources for.</summary>
+/// <summary>Turns the video and audio profiles into the format this server asks its sources for.</summary>
 public static class ConversionProfiles
 {
     /// <summary>Gets the containers a converted video can have.</summary>
@@ -21,7 +22,7 @@ public static class ConversionProfiles
     public static ConversionWish? WishOf(PluginConfiguration config)
     {
         ArgumentNullException.ThrowIfNull(config);
-        return config.ConversionUse == ConversionUse.Streams ? null : FormatOf(config);
+        return config.ConversionUse == ConversionUse.Streams ? null : FormatOf(config) is { } wish && (wish.WantsVideo() || wish.WantsMusic()) ? wish : null;
     }
 
     /// <summary>Gets the format to ask for a stream in.</summary>
@@ -30,7 +31,7 @@ public static class ConversionProfiles
     public static ConversionWish? StreamWishOf(PluginConfiguration config)
     {
         ArgumentNullException.ThrowIfNull(config);
-        return config.ConversionUse == ConversionUse.Downloads || config.ConversionProfile == ConversionProfile.Original ? null : FormatOf(config);
+        return config.ConversionUse == ConversionUse.Downloads ? null : FormatOf(config) is { } wish && wish.WantsVideo() ? wish : null;
     }
 
     /// <summary>
@@ -41,42 +42,60 @@ public static class ConversionProfiles
     /// <returns>The text, or null when such a file is not converted.</returns>
     public static string? FormatText(ConversionWish? wish, bool song)
     {
-        if (wish?.Checked() is not { } format || (song ? format.MusicFormat == ConversionMusicFormat.Original : format.KeepVideo))
+        if (wish?.Checked() is not { } format || !(song ? format.WantsMusic() : format.WantsVideo()))
         {
             return null;
         }
 
-        return song
-            ? format.MusicFormat == ConversionMusicFormat.Flac ? "Flac" : string.Create(CultureInfo.InvariantCulture, $"{format.MusicFormat} {format.MusicBitrateKbps} kbps")
-            : string.Create(CultureInfo.InvariantCulture, $"{format.VideoCodec} {format.AudioCodec} {format.Container} {format.Hdr} {format.MaxHeight}p {format.MaxBitrateMbps} Mbps {format.MaxChannels} ch");
+        return string.Join(", ", song ? MusicParts(format) : VideoParts(format));
     }
 
-    private static ConversionWish? FormatOf(PluginConfiguration config)
+    /// <summary>Lists what a video's format says. A limit that is not set is left out.</summary>
+    private static IEnumerable<string> VideoParts(ConversionWish format)
     {
-        var wish = config.ConversionProfile switch
+        yield return Taken(format.VideoCodecs, format.VideoCodec);
+        yield return Taken(format.AudioCodecs, format.AudioCodec);
+        yield return Taken(format.Containers, format.Container);
+        yield return format.Hdr.Count == 0 ? "ANY HDR" : string.Join('/', format.Hdr.Select(Upper));
+        foreach (var (limit, unit) in new[] { (format.MaxHeight, "p"), (format.MaxBitrateMbps, " Mbps"), (format.MaxChannels, " ch") })
         {
-            ConversionProfile.Compatible => new ConversionWish { VideoCodec = ConversionVideoCodec.Avc, AudioCodec = ConversionAudioCodec.Aac, Hdr = ConversionHdr.ToneMap, MaxChannels = 6 },
-            ConversionProfile.Modern => new ConversionWish { VideoCodec = ConversionVideoCodec.Hevc, AudioCodec = ConversionAudioCodec.Ac3, Hdr = ConversionHdr.KeepSimple },
-            ConversionProfile.Advanced => new ConversionWish { VideoCodec = ConversionVideoCodec.Av1, AudioCodec = ConversionAudioCodec.Eac3, Hdr = ConversionHdr.KeepAll },
-            ConversionProfile.Custom => new ConversionWish
+            if (limit > 0)
             {
-                VideoCodec = config.ConversionVideoCodec,
-                Container = config.ConversionContainer,
-                Hdr = config.ConversionHdr,
-                AudioCodec = config.ConversionAudioCodec,
-                MaxChannels = config.ConversionMaxChannels
-            },
-            _ => new ConversionWish { KeepVideo = true }
-        };
-        if (wish.KeepVideo && config.ConversionMusicFormat == ConversionMusicFormat.Original)
-        {
-            return null;
+                yield return limit.ToString(CultureInfo.InvariantCulture) + unit;
+            }
         }
-
-        wish.MaxBitrateMbps = config.ConversionMaxBitrateMbps;
-        wish.MaxHeight = config.ConversionMaxHeight;
-        wish.MusicFormat = config.ConversionMusicFormat;
-        wish.MusicBitrateKbps = config.ConversionMusicBitrateKbps;
-        return wish.Checked();
     }
+
+    private static IEnumerable<string> MusicParts(ConversionWish format)
+    {
+        yield return Taken(format.MusicFormats, format.MusicFormat);
+        if (format.MusicBitrateKbps > 0)
+        {
+            yield return format.MusicBitrateKbps.ToString(CultureInfo.InvariantCulture) + " kbps";
+        }
+    }
+
+    /// <summary>Lists what is taken, with what the rest becomes first.</summary>
+    private static string Taken<T>(IReadOnlyList<T> taken, T made)
+        where T : struct, Enum => taken.Count == 0 ? Upper(made) + "/ANY" : string.Join('/', taken.Select(Upper));
+
+    private static string Upper<T>(T value)
+        where T : struct, Enum => value.ToString().ToUpperInvariant();
+
+    private static ConversionWish? FormatOf(PluginConfiguration config) => new ConversionWish
+    {
+        Containers = config.ConversionContainers,
+        Container = config.ConversionContainer,
+        VideoCodecs = config.ConversionVideoCodecs,
+        VideoCodec = config.ConversionVideoCodec,
+        Hdr = config.ConversionHdr,
+        AudioCodecs = config.ConversionAudioCodecs,
+        AudioCodec = config.ConversionAudioCodec,
+        MaxBitrateMbps = config.ConversionMaxBitrateMbps,
+        MaxHeight = config.ConversionMaxHeight,
+        MaxChannels = config.ConversionMaxChannels,
+        MusicFormats = config.ConversionMusicFormats,
+        MusicFormat = config.ConversionMusicFormat,
+        MusicBitrateKbps = config.ConversionMusicBitrateKbps
+    }.Checked();
 }

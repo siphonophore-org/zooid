@@ -63,7 +63,7 @@ public sealed class SyncMissingContentTaskConversionTests : IDisposable
         _config = new FakeConfigManager(_folder.PathOf("tmp"));
         _config.Configuration.MinimumFreeDiskSpaceGb = 0;
         _config.Configuration.MaxRetryCount = 1;
-        _config.Configuration.ConversionProfile = ConversionProfile.Compatible;
+        _config.Configuration.AsCompatible();
         _server = new SourceServer
         {
             Key = "a",
@@ -247,7 +247,7 @@ public sealed class SyncMissingContentTaskConversionTests : IDisposable
     public async Task NothingToConvert_TakesTheOriginal(string why)
     {
         Offers(why != "not offered");
-        _config.Configuration.ConversionProfile = why == "profile" ? ConversionProfile.Original : ConversionProfile.Modern;
+        _ = why == "profile" ? _config.Configuration.TakesEverything() : _config.Configuration.AsModern();
         _answer = new ConversionAnswer { State = ConversionState.Original };
 
         var (ok, row) = await Apply(Queue(r => r.Kept = why == "kept" ? KeptReason.Hand : KeptReason.None));
@@ -480,24 +480,48 @@ public sealed class SyncMissingContentTaskConversionTests : IDisposable
     }
 
     /// <summary>
-    /// A does not convert. C and D hold copies in other formats, and each size preference is set.
-    /// True: the size decides, and with no preference the original comes from A, which ranks first.
+    /// A does not convert. C and D hold copies in other formats, and each fallback is set.
+    /// True: the size decides, or the rank, by which the original comes from A, which ranks first.
     /// False: the setting would do nothing, or a server that cannot convert would be waited for.
     /// </summary>
     [Theory]
-    [InlineData(SizePreference.Any, OriginalBytes, false)]
-    [InlineData(SizePreference.Biggest, CopyBytes, true)]
-    [InlineData(SizePreference.Smallest, OriginalBytes, false)]
-    public async Task OnlyOtherFormats_SizeDecides(SizePreference size, string expected, bool converted)
+    [InlineData(SourceFallback.FirstAvailable, OriginalBytes, false)]
+    [InlineData(SourceFallback.HighestQuality, CopyBytes, true)]
+    [InlineData(SourceFallback.SmallestFile, OriginalBytes, false)]
+    public async Task OnlyOtherFormats_TheFallbackDecides(SourceFallback fallback, string expected, bool converted)
     {
         Offers(false);
-        _config.Configuration.SourceSizePreference = size;
+        _config.Configuration.ConversionFallback = fallback;
         Other("c", Held("c", "other format"));
 
         var (ok, row) = await Apply(Queue());
 
         Assert.True(ok);
         Assert.Equal(expected, File.ReadAllText(row.LocalPath!));
+        Assert.Equal(converted ? "other format" : null, row.Conversion?.Format);
+    }
+
+    /// <summary>
+    /// A does not convert, and C holds a copy in other settings. Each server says what is inside its file, or A does not.
+    /// True: Closest takes the file with fewer parts outside the profile, the better ranked one on a tie, and a described file before an unknown one.
+    /// False: a file the players here cannot read would arrive while a better one is there.
+    /// </summary>
+    [Theory]
+    [InlineData("hevc", "dts", "h264", "opus", true)]
+    [InlineData("h264", "aac", "hevc", "opus", false)]
+    [InlineData("h264", "aac", "hevc", "aac", false)]
+    [InlineData(null, null, "hevc", "opus", true)]
+    public async Task OnlyOtherFormats_ClosestTakesTheBestFit(string? video, string? audio, string copyVideo, string copyAudio, bool converted)
+    {
+        static string Inside(string id, string path, string codec, string sound)
+            => $$"""{"Items":[{"Id":"{{id}}","Type":"Movie","Path":"{{path}}","MediaSources":[{"Id":"{{id}}","Path":"{{path}}","Size":1000,"MediaStreams":[{"Type":"Video","Codec":"{{codec}}","Height":1080,"Width":1920,"VideoRange":"SDR"},{"Type":"Audio","Codec":"{{sound}}","Index":1}]}]}],"TotalRecordCount":1}""";
+        Offers(false);
+        _source.OnJson("/Zooid/Peer/Catalog/Items", video is null ? """{"Items":[],"TotalRecordCount":0}""" : Inside(Item, "/src/Film/Film.mkv", video, audio!));
+        Other("c", Held("c", "other format")).OnJson("/Zooid/Peer/Catalog/Items", Inside(Copied, "/c/Film/Film.mp4", copyVideo, copyAudio));
+
+        var (ok, row) = await Apply(Queue());
+
+        Assert.True(ok);
         Assert.Equal(converted ? "other format" : null, row.Conversion?.Format);
     }
 
@@ -510,8 +534,8 @@ public sealed class SyncMissingContentTaskConversionTests : IDisposable
     public async Task OriginalProfile_NeverTakesACopy()
     {
         Other("c", Held("c"));
-        _config.Configuration.ConversionProfile = ConversionProfile.Original;
-        _config.Configuration.SourceSizePreference = SizePreference.Biggest;
+        _config.Configuration.TakesEverything();
+        _config.Configuration.ConversionFallback = SourceFallback.HighestQuality;
 
         var (ok, row) = await Apply(Queue());
 

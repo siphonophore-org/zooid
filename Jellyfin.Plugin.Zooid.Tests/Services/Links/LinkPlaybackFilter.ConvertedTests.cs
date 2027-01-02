@@ -4,11 +4,14 @@ using System.Linq;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Services.Links;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
+using MediaBrowser.Controller.Library;
+using MediaBrowser.Model.Dlna;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.MediaInfo;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -22,10 +25,10 @@ public sealed partial class LinkPlaybackFilterTests
     private LinkPlaybackFilter Filter(ConvertedLink film)
         => new(_library, new LinkFakeRegistry().Add(film.Link), _grants, _chooser, NullLogger<LinkPlaybackFilter>.Instance, conversions: film.Conversions);
 
-    private ActionExecutingContext Play(bool? transcodes = null, bool profile = true)
+    private ActionExecutingContext Play(bool? transcodes = null, bool profile = true, int? subtitle = null)
     {
         var context = Executing("MediaInfo", "GetPostedPlaybackInfo", User);
-        context.ActionArguments["playbackInfoDto"] = new Posted(profile ? new object() : null, transcodes);
+        context.ActionArguments["playbackInfoDto"] = new Posted(profile ? new object() : null, transcodes, subtitle);
         return context;
     }
 
@@ -141,8 +144,44 @@ public sealed partial class LinkPlaybackFilterTests
         Assert.Equal("converted", Assert.Single(mine.MediaSources).Name);
     }
 
+    /// <summary>
+    /// A film has a text and an image subtitle. The user plays it, then picks each.
+    /// True: the answer also lists the image subtitle as one that needs a new stream, and picking it plays the original while the text one keeps the converted stream.
+    /// False: the subtitle could not be picked, or the stream would stop since it has no such track.
+    /// </summary>
+    [Fact]
+    public async Task Play_WithAnImageSubtitle_PlaysTheOriginal()
+    {
+        var film = new ConvertedLink();
+        var (sources, stub) = InterfaceStub.Create<IMediaSourceManager>();
+        stub.Answer(nameof(IMediaSourceManager.GetMediaStreams), _ => new List<MediaStream>
+        {
+            new() { Type = MediaStreamType.Subtitle, Index = 3, Codec = "subrip" },
+            new() { Type = MediaStreamType.Subtitle, Index = 4, Codec = "PGSSUB" }
+        });
+        using var services = new ServiceCollection().AddSingleton(sources).BuildServiceProvider();
+        var filter = new LinkPlaybackFilter(_library, new LinkFakeRegistry().Add(film.Link), _grants, _chooser, NullLogger<LinkPlaybackFilter>.Instance, services: services, conversions: film.Conversions);
+        var id = LinkConversions.IdFor(_movie.Id, User);
+        await Run(filter, Play());
+        var answer = new PlaybackInfoResponse { MediaSources = [new MediaSourceInfo { Id = id, MediaStreams = [new MediaStream { Type = MediaStreamType.Video, Index = 0 }] }] };
+        await RunResult(filter, new ObjectResult(answer));
+
+        var image = Assert.Single(answer.MediaSources[0].MediaStreams, s => s.Type == MediaStreamType.Subtitle);
+        Assert.Equal((4, SubtitleDeliveryMethod.Encode), (image.Index, image.DeliveryMethod));
+
+        var text = Play(subtitle: 3);
+        await Run(filter, text);
+        Assert.Equal(id, SourceOf(text));
+
+        var picture = Play(subtitle: 4);
+        await Run(filter, picture);
+        Assert.Null(SourceOf(picture));
+        Assert.Null(film.Conversions.Find(id));
+    }
+
     /// <summary>The body a player posts, whose real type belongs to Jellyfin's own API.</summary>
     /// <param name="DeviceProfile">What the player plays.</param>
     /// <param name="EnableTranscoding">Whether it takes a stream that was changed.</param>
-    private sealed record Posted(object? DeviceProfile, bool? EnableTranscoding);
+    /// <param name="SubtitleStreamIndex">The subtitle the user picked.</param>
+    private sealed record Posted(object? DeviceProfile, bool? EnableTranscoding, int? SubtitleStreamIndex);
 }

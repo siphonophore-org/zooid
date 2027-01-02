@@ -857,7 +857,7 @@ export default function (view) {
                         var size = item.ConvertedSize
                             ? (item.ConvertedSize === item.SourceSize ? item.ConvertedSizeFormatted : ZooidShared.t.format('StorageConvertedSize', item.ConvertedSizeFormatted, item.SourceSizeFormatted))
                             : item.SourceSizeFormatted;
-                        var line = [item.LocalLibraryName, size].filter(Boolean).join(' · ');
+                        var line = [item.LocalLibraryName, size, item.ConversionFormat].filter(Boolean).join(' · ');
                         return '<div class="zooid-item-info">' +
                                 '<div class="zooid-item-name" title="' + escapeHtml(path) + '">' + escapeHtml(ZooidShared.getFileName(path)) + '</div>' +
                                 '<div class="zooid-item-path">' + escapeHtml(line) + '</div>' +

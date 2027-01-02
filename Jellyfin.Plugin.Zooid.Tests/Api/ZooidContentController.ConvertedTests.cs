@@ -45,12 +45,12 @@ public sealed partial class ZooidContentControllerTests
     {
         using var converter = Converter();
         var controller = Controller();
-        var first = controller.AskConverted(ItemId, new ConversionWish(), converter).Value!;
+        var first = controller.AskConverted(ItemId, TestProfiles.Compatible, converter).Value!;
         Assert.Equal(ConversionState.Queued, first.State);
 
         converter.Advance(CancellationToken.None);
         await converter.Running;
-        var ready = controller.AskConverted(ItemId, new ConversionWish(), converter).Value!;
+        var ready = controller.AskConverted(ItemId, TestProfiles.Compatible, converter).Value!;
 
         Assert.Equal((ConversionState.Ready, 4L, 1234L, ".mp4"), (ready.State, ready.Size, ready.SourceSize, ready.Extension));
         var file = Assert.IsType<PhysicalFileResult>(controller.ConvertedFile(ItemId, ready.Id!, converter));
@@ -74,13 +74,13 @@ public sealed partial class ZooidContentControllerTests
         using var converter = Converter();
         var unsigned = Controller(null);
 
-        Assert.Equal(403, StatusOf(unsigned.AskConverted(ItemId, new ConversionWish(), converter).Result));
+        Assert.Equal(403, StatusOf(unsigned.AskConverted(ItemId, TestProfiles.Compatible, converter).Result));
         Assert.Equal(403, StatusOf(unsigned.ConvertedFile(ItemId, "x", converter)));
         Assert.Equal(403, StatusOf(unsigned.ConvertedPieces(ItemId, "x", converter)));
         Assert.Equal(403, StatusOf(unsigned.ReleaseConverted(ItemId, "x", converter)));
 
         _folderOfItem = OtherLibrary;
-        Assert.Equal(404, StatusOf(Controller().AskConverted(ItemId, new ConversionWish(), converter).Result));
+        Assert.Equal(404, StatusOf(Controller().AskConverted(ItemId, TestProfiles.Compatible, converter).Result));
         converter.Advance(CancellationToken.None);
         Assert.True(converter.Running.IsCompleted);
     }
@@ -109,6 +109,6 @@ public sealed partial class ZooidContentControllerTests
         using var converter = Converter();
         _harness.Config.Configuration.ConvertDownloads = false;
 
-        Assert.Equal(ConversionState.Original, Controller().AskConverted(ItemId, new ConversionWish(), converter).Value!.State);
+        Assert.Equal(ConversionState.Original, Controller().AskConverted(ItemId, TestProfiles.Compatible, converter).Value!.State);
     }
 }

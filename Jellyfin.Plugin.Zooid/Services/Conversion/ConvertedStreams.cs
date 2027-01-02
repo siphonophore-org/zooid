@@ -96,7 +96,7 @@ public sealed class ConvertedStreams : StolonWorker
             return new ConvertedStreamAnswer();
         }
 
-        if (ConversionPlanner.PlanStream(source, wish) is not { } plan)
+        if (ConversionPlanner.PlanStream(source, wish, _runner.Hardware) is not { } plan)
         {
             return new ConvertedStreamAnswer { Fits = true };
         }
@@ -171,7 +171,14 @@ public sealed class ConvertedStreams : StolonWorker
             var ended = run.Work.IsCompleted;
             if (segment == Header ? run.Latest(track) >= 0 || ended : File.Exists(run.PathOf(track, segment)) || ended)
             {
-                return segment <= 0 ? Keep(job, run, track, segment) : OpenFile(run.PathOf(track, segment));
+                var made = File.Exists(run.PathOf(track, segment));
+                if (track == 0 && made ? job.Sends(run) : made || run.OnHardware == job.OnHardware)
+                {
+                    return segment <= 0 ? Keep(job, run, track, segment) : OpenFile(run.PathOf(track, segment));
+                }
+
+                run = await RunForAsync(job, track, segment, cancellationToken).ConfigureAwait(false);
+                continue;
             }
 
             await Task.Delay(Poll, _time, cancellationToken).ConfigureAwait(false);
@@ -225,15 +232,18 @@ public sealed class ConvertedStreams : StolonWorker
     /// <param name="folder">The folder that gets one folder for each track.</param>
     /// <param name="plan">How each track is converted.</param>
     /// <param name="first">The first segment to make.</param>
+    /// <param name="onHardware">Whether the picture is converted on video hardware.</param>
     /// <returns>Every argument, in order.</returns>
-    public static IReadOnlyList<string> CommandLine(string input, string folder, StreamPlan plan, int first)
+    public static IReadOnlyList<string> CommandLine(string input, string folder, StreamPlan plan, int first, bool onHardware = false)
     {
         ArgumentNullException.ThrowIfNull(plan);
         var start = first * SegmentSeconds;
         var all = new List<string>();
+        var hardware = onHardware ? plan.Hardware : null;
 
         // A little faster than playback after the first minute, so a viewer who stops early wastes little work.
         all.Put("-nostdin", "-y", "-hide_banner", "-loglevel", "error", "-readrate", "1.5", "-readrate_initial_burst", "60");
+        all.AddRange(hardware?.Input ?? []);
         if (start > 0)
         {
             all.Put("-ss", Text(start));
@@ -243,7 +253,7 @@ public sealed class ConvertedStreams : StolonWorker
         for (var track = 0; track < plan.Tracks.Count; track++)
         {
             var to = Path.Combine(folder, Text(track));
-            all.AddRange(plan.Tracks[track]);
+            all.AddRange(track == 0 && hardware is not null ? hardware.Arguments : plan.Tracks[track]);
             if (track == 0)
             {
                 // ffmpeg counts this time from the first picture it reads, also after a jump.
@@ -289,7 +299,7 @@ public sealed class ConvertedStreams : StolonWorker
             }
 
             var run = job.Run;
-            if (run is not null)
+            if (run is not null && run.OnHardware == job.OnHardware)
             {
                 var latest = run.Latest(track);
                 if (segment == Header || File.Exists(run.PathOf(track, segment))
@@ -316,7 +326,7 @@ public sealed class ConvertedStreams : StolonWorker
     /// <summary>Starts ffmpeg at a segment.</summary>
     private async Task<Run> StartAsync(Job job, int first, CancellationToken cancellationToken)
     {
-        var run = new Run(Path.Combine(job.Folder, "run" + Text(++job.Runs)), first, job.Plan.Tracks.Count);
+        var run = new Run(Path.Combine(job.Folder, "run" + Text(++job.Runs)), first, job.Plan.Tracks.Count, job.OnHardware);
 
         // The pace keeps at most a third of a film waiting for its viewer.
         var room = await DiskSpaceService.ReserveForFileAsync(Path.Combine(run.Folder, "0"), job.Source.Size / 3, _configManager.Configuration.MinimumFreeDiskSpaceGb, cancellationToken).ConfigureAwait(false);
@@ -345,11 +355,16 @@ public sealed class ConvertedStreams : StolonWorker
         {
             try
             {
-                await _runner.RunAsync(CommandLine(job.Source.Path, run.Folder, job.Plan, run.First), run.Stop.Token).ConfigureAwait(false);
+                await _runner.RunAsync(CommandLine(job.Source.Path, run.Folder, job.Plan, run.First, run.OnHardware), run.Stop.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (run.Stop.IsCancellationRequested)
             {
                 _logger.LogDebug("Stopped converting {File} for a stream", FormatUtilities.SanitizeForLog(Path.GetFileName(job.Source.Path)));
+            }
+            // Hardware can lack the codec or be busy, and software makes the same picture.
+            catch (IOException ex) when (run.OnHardware && job.LeavesHardware())
+            {
+                _logger.LogDebug(ex, "Converting {File} for a stream again in software", FormatUtilities.SanitizeForLog(Path.GetFileName(job.Source.Path)));
             }
             // Every other failure is the file's own, and the next play gets the original.
             catch (Exception ex)
@@ -392,7 +407,7 @@ public sealed class ConvertedStreams : StolonWorker
     /// <summary>Copies a header or first segment to where it outlives the run that made it, and opens it.</summary>
     private FileStream? Keep(Job job, Run run, int track, int segment)
     {
-        var made = segment == Header ? Path.Combine(run.Folder, Text(track), "init.mp4") : run.PathOf(track, segment);
+        var made = run.PathOf(track, segment);
         try
         {
             var kept = job.KeptPath(track, segment);
@@ -439,6 +454,10 @@ public sealed class ConvertedStreams : StolonWorker
     /// <summary>One video converted for one viewer.</summary>
     private sealed class Job(string id, string peerId, string viewerId, ConversionSource source, StreamPlan plan, string folder)
     {
+        private readonly Lock _encoder = new();
+
+        private bool _settled;
+
         public string Id { get; } = id;
 
         public string PeerId { get; } = peerId;
@@ -466,21 +485,52 @@ public sealed class ConvertedStreams : StolonWorker
 
         public bool Failed { get; set; }
 
+        /// <summary>Gets a value indicating whether the picture is converted on video hardware.</summary>
+        public bool OnHardware { get; private set; } = plan.Hardware is not null;
+
+        /// <summary>
+        /// Says whether a run's picture may go to a viewer, and settles the encoder when it does. A player keeps the
+        /// header of the first picture it gets, which no other encoder's pictures fit.
+        /// </summary>
+        /// <param name="run">The run that made the picture.</param>
+        /// <returns>Whether it may be sent.</returns>
+        public bool Sends(Run run)
+        {
+            lock (_encoder)
+            {
+                _settled |= run.OnHardware == OnHardware;
+                return run.OnHardware == OnHardware;
+            }
+        }
+
+        /// <summary>Moves the picture to software, unless a viewer has part of it already.</summary>
+        /// <returns>Whether it moved.</returns>
+        public bool LeavesHardware()
+        {
+            lock (_encoder)
+            {
+                OnHardware = _settled && OnHardware;
+                return !_settled;
+            }
+        }
+
         public string KeptPath(int track, int segment) => Path.Combine(Folder, "start", Text(track), segment == Header ? "init.mp4" : "0.m4s");
     }
 
     /// <summary>One run of ffmpeg, from one segment on.</summary>
-    private sealed class Run(string folder, int first, int tracks)
+    private sealed class Run(string folder, int first, int tracks, bool onHardware)
     {
         public string Folder { get; } = folder;
 
         public int First { get; } = first;
 
+        public bool OnHardware { get; } = onHardware;
+
         public CancellationTokenSource Stop { get; } = new();
 
         public Task Work { get; set; } = Task.CompletedTask;
 
-        public string PathOf(int track, int segment) => Path.Combine(Folder, Text(track), Text(segment) + ".m4s");
+        public string PathOf(int track, int segment) => Path.Combine(Folder, Text(track), segment == Header ? "init.mp4" : Text(segment) + ".m4s");
 
         /// <summary>Gets the last segment of a track that is made, or -1 for none.</summary>
         public int Latest(int track) => Made(track).DefaultIfEmpty(-1).Max();

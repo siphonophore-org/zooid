@@ -7,6 +7,7 @@ using Jellyfin.Plugin.Zooid.Api;
 using Jellyfin.Plugin.Zooid.Models.Common;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.ContentSync;
+using Jellyfin.Plugin.Zooid.Models.Conversion;
 using Jellyfin.Plugin.Zooid.Services.Links;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
 using Siphonophore.Stolon;
@@ -65,6 +66,26 @@ public sealed class ConfigurationControllerContentSyncTests : IDisposable
         Assert.Equal(("Errored", "disk full", "Copy", null), (row.Status, row.ErrorMessage, row.StorageMode, row.Kept));
         Assert.Equal(FormatUtilities.FormatBytes(100), row.SourceSizeFormatted);
         Assert.False(row.Cached);
+    }
+
+    /// <summary>
+    /// A converted film, a converted song, and a film that is not converted are listed.
+    /// True: the film and the song have the profile they were made with, and the plain film has none.
+    /// False: nobody could tell later what a copy was converted with.
+    /// </summary>
+    [Fact]
+    public void GetSyncItems_ConvertedRow_SaysHowItWasMade()
+    {
+        void Made(SyncItem row, ConversionRecord record) => (row.ConvertedSize, row.ConvertedFrom, row.Conversion) = (50, 100, record);
+        _harness.AddContent("film", SyncStatus.Synced, change: r => Made(r, new ConversionRecord(100, "HEVC, MP4")));
+        _harness.AddContent("song", SyncStatus.Synced, change: r => Made(r, new ConversionRecord(100, "FLAC")));
+        _harness.AddContent("plain", SyncStatus.Synced);
+
+        var rows = Page(_harness.Configuration().GetSyncItems(_harness.Content)).Items.ToDictionary(r => r.SourceItemId, r => r.ConversionFormat);
+
+        Assert.Equal("HEVC, MP4", rows["film"]);
+        Assert.Equal("FLAC", rows["song"]);
+        Assert.Null(rows["plain"]);
     }
 
     /// <summary>

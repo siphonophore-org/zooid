@@ -128,7 +128,8 @@ public partial class UpdateSyncTablesTask
         }
 
         var config = ConfigManager.Configuration;
-        var format = ConversionProfiles.FormatText(ConversionProfiles.WishOf(config), LinkPaths.IsSong(offers[0].SourceItem.Path));
+        var wish = ConversionProfiles.WishOf(config);
+        var format = ConversionProfiles.FormatText(wish, LinkPaths.IsSong(offers[0].SourceItem.Path));
         var options = offers.ToDictionary(
             offer => new SourceOption(
                 offer.Source.Server.PeerId,
@@ -137,10 +138,11 @@ public partial class UpdateSyncTablesTask
                 false,
                 Load: offer.Source.Client.PeerLoad?.Total ?? 0,
                 File: format is not null && converted[offer].Conversion?.Format == format ? SourceFile.MatchingCopy : SourceFile.OtherCopy,
-                Size: converted[offer].Size),
+                Size: converted[offer].Size,
+                Misses: wish is null ? 0 : ConversionPlanner.Misses(ConversionSource.Of(offer.SourceItem), wish)),
             offer => offer,
             ReferenceEqualityComparer.Instance as IEqualityComparer<SourceOption>);
-        return options[SourceDecisionEngine.Order(options.Keys, new SourceNeed(false, true, config.SourceSizePreference))[0]];
+        return options[SourceDecisionEngine.Order(options.Keys, new SourceNeed(false, true, config.ConversionFallback))[0]];
     }
 
     /// <summary>

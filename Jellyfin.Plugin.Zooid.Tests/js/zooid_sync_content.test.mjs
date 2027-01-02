@@ -9,7 +9,8 @@ import { createSyncContext, loadScript, flush, statusText } from './support.mjs'
 globalThis.setTimeout = function () { return 1; };
 globalThis.clearTimeout = function () {};
 
-var IDS = ['statusGroupPending', 'pendingCount', 'deletingCount', 'statusGroupDeleting'];
+var DETAIL_IDS = ['modalTitle', 'modalErrorSection', 'modalError', 'modalFacts', 'modalPaths', 'modalCompanionFilesSection', 'modalCompanionFiles'];
+var IDS = ['healthFacts', 'statusGroupPending', 'pendingCount', 'deletingCount', 'statusGroupDeleting'];
 
 var env;
 var module;
@@ -211,4 +212,23 @@ test('Pending counts everything waiting to download, be replaced, or be deleted,
 
     assert.equal(env.view.querySelector('#pendingCount').textContent, '6');
     assert.match(env.view.querySelector('#statusGroupPending').getAttribute('title'), /download: 2, replacement: 1, deletion: 3/);
+});
+
+test('the details of a converted copy show its format and both sizes, and a waiting row says so', async function () {
+    var opened = 0;
+    DETAIL_IDS.forEach(function (id) { env.view.appendChild(env.page.dom.el('div', { id: id })); });
+    ['btnModalQueue', 'btnModalMarkSynced', 'btnModalDelete', 'btnModalKeep'].forEach(function (id) { env.view.appendChild(env.page.dom.el('button', { id: id }, [env.page.dom.el('span', {})])); });
+    module._sidecar = { open: function () { opened++; } };
+    var row = { SourceItemId: 'a', Status: 'Synced', SourcePath: '/a/film.mkv', LocalPath: '/b/film.mp4', SourceSize: 4294967296, ConvertedSize: 1073741824, ConversionFormat: 'HEVC, AAC, MP4', CompanionFiles: 'film.srt, film.ass' };
+    module.table.items = [row];
+    module.showItemDetail('a');
+    var text = function (id) { return env.view.querySelector('#' + id).textContent; };
+    assert.match(text('modalFacts'), /HEVC, AAC, MP4/);
+    assert.match(text('modalPaths'), /4 GB.*1 GB/);
+    module.table.items = [Object.assign({}, row, { Status: 'Queued', RetryCount: 2 })];
+    module.showItemDetail('a');
+    assert.doesNotMatch(text('modalFacts'), /HEVC/);
+    assert.match(text('modalFacts'), /2 attempts/);
+    assert.match(text('modalPaths'), /The file will be synced to this location/);
+    assert.equal(opened, 2);
 });

@@ -12,7 +12,7 @@ globalThis.setInterval = function () { return 1; };
 globalThis.clearInterval = function () {};
 
 var QUEUE_IDS = ['queuePendingCount', 'queueSentCount', 'queueFailedCount', 'queueFailedActions', 'queueInboundCount',
-    'queueGatheringCount', 'queuePeerRow', 'queuePeers', 'queueUnmatched', 'queueTable'];
+    'queueGatheringCount', 'queuePeers', 'queueUnmatched', 'queueTable'];
 
 var env;
 var mod;
@@ -220,7 +220,7 @@ test('render fills the counts and shows the unmatched warning', function () {
 test('render draws a card for each server with what it is sent', function () {
     queue._data = { Peers: [{ Key: 'k1', Name: 'Alpha', Sends: ['Metadata'] }, { Key: 'k2', Name: 'Beta', Sends: [] }] };
     queue.render();
-    var cards = env.view.querySelector('#queuePeerRow').innerHTML;
+    var cards = env.view.querySelector('#queuePeers').textContent;
     assert.match(cards, /Alpha/);
     assert.match(cards, /Sends metadata/);
     assert.match(cards, /Sends nothing: every module is off there/);
@@ -230,8 +230,8 @@ test('render draws a card for each server with what it is sent', function () {
 test('a server that is paused shows when it resumes, in the paused color', function () {
     queue._data = { Peers: [{ Key: 'k1', Name: 'Alpha', PausedUntil: new Date(Date.now() + 600000).toISOString(), Sends: null }] };
     queue.render();
-    var cards = env.view.querySelector('#queuePeerRow').innerHTML;
-    assert.match(cards, /zooid-health-value zooid-paused/);
+    var cards = env.view.querySelector('#queuePeers').textContent;
+    assert.ok(env.view.querySelector('#queuePeers .stolon-badge').classList.contains('stolon-red'));
     assert.match(cards, /Paused, resumes in 10 minutes/);
     assert.match(cards, /Sends everything until the server says what it applies/);
 });

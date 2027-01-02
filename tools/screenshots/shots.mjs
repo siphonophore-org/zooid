@@ -25,13 +25,13 @@ async function contentTo(p, selector, file) {
   }, selector);
   await p.screenshot({ path: OUT + file, fullPage: true, clip: { x: Math.max(0, r.x - PAD), y: Math.max(0, r.y - PAD), width: r.w + 2 * PAD, height: r.h + 3 * PAD } });
 }
-// Part of a section, from the heading with a string's key down to the bottom of one element.
-async function between(p, heading, end, file) {
-  const r = await p.evaluate(([key, id]) => {
-    const top = document.querySelector(`[data-str="${key}"]`).getBoundingClientRect();
+// Part of a section, from the first element that fits a selector down to the bottom of another.
+async function between(p, start, end, file) {
+  const r = await p.evaluate(([from, id]) => {
+    const top = document.querySelector(from).getBoundingClientRect();
     const last = document.getElementById(id).getBoundingClientRect();
     return { x: last.left, y: top.top + scrollY, w: last.width, h: last.bottom - top.top };
-  }, [heading, end]);
+  }, [start, end]);
   await p.screenshot({ path: OUT + file, fullPage: true, clip: { x: Math.max(0, r.x - PAD), y: Math.max(0, r.y - PAD), width: r.w + 2 * PAD, height: r.h + 2 * PAD } });
 }
 // Opens the collapsible section whose header targets an id, or whose title reads a text, and returns the section.
@@ -106,12 +106,12 @@ const shots = {
   'Statistics': { page: 'statistics', vp: { width: 800, height: 3000 }, act: (p) => content(p, 'Statistics.png') },
   'settings/Settings': { page: 'settings', act: (p) => content(p, 'settings/Settings.png') },
   'settings/Converted Files': { page: 'settings', act: async (p) => {
-    await section(p, 'contentSyncSettingsContent');
-    await between(p, 'HeaderConvertedFiles', 'conversionFields', 'settings/Converted Files.png');
+    await section(p, 'conversionSettingsContent');
+    await between(p, '[data-str="HeaderConvertedFiles"]', 'conversionFields', 'settings/Converted Files.png');
   } },
   'settings/Converting': { page: 'settings', act: async (p) => {
-    await section(p, 'contentSyncSettingsContent');
-    await between(p, 'HeaderConvertForOthers', 'convertDownloadsOptions', 'settings/Converting.png');
+    await section(p, 'conversionSettingsContent');
+    await between(p, '#conversionSettingsContent', 'convertDownloadsOptions', 'settings/Converting.png');
   } },
   'settings/Metadata': { page: 'settings', act: async (p) => element(p, await section(p, 'Metadata'), 'settings/Metadata.png') },
   'settings/People': { page: 'settings', act: async (p) => element(p, await section(p, 'People'), 'settings/People.png') },

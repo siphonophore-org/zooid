@@ -5,6 +5,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Configuration;
+using Jellyfin.Plugin.Zooid.Models.Conversion;
+using Jellyfin.Plugin.Zooid.Services.Conversion;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Links;
 using Jellyfin.Plugin.Zooid.Models.Sources;
@@ -339,10 +341,11 @@ public sealed class LinkAccess : ILinkAccess
         => new(server.PeerId, RatingOf(server), _configManager.Configuration.Servers.IndexOf(server), own, room, answer.Load?.Total ?? Math.Max(0, answer.StreamsInUse), SourceFile.Original, answer.Size, TooSlow(answer));
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<LinkOffer>> CompareAsync(LinkEntry link, Guid userId, string format, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<LinkOffer>> CompareAsync(LinkEntry link, Guid userId, ConversionWish wish, ConversionSource? original, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(link);
-        ArgumentNullException.ThrowIfNull(format);
+        ArgumentNullException.ThrowIfNull(wish);
+        var format = ConversionProfiles.FormatText(wish, false);
         var config = _configManager.Configuration;
         var tries = LinkFallback.Alternates(config, link).Select(a => (a.Server, Path: (string?)a.SourcePath)).ToList();
         if (ServerFor(link) is { } primary)
@@ -353,6 +356,9 @@ public sealed class LinkAccess : ILinkAccess
         tries.RemoveAll(t => _health.IsDown(t.Server.Key) || (t.Server.LinkTakeMaxStreams > 0 && (Grants?.Streaming(t.Server.Key, link.LinkId, userId, link.IsSong) ?? 0) >= t.Server.LinkTakeMaxStreams));
         var answers = await Task.WhenAll(tries.Select(t => AskAsync(t.Server, t.Path is null ? link.LinkId : string.Empty, t.Path, userId, false, cancellationToken))).ConfigureAwait(false);
         var offers = new Dictionary<SourceOption, LinkOffer>(ReferenceEqualityComparer.Instance);
+
+        // Every copy plays as long as its original, which says how many bits the original uses.
+        var originalMisses = ConversionPlanner.Misses(original is null ? null : original with { RunTime = TimeSpan.FromTicks(answers.Max(a => a.Copy?.RunTimeTicks) ?? original.RunTime.Ticks) }, wish);
         for (var i = 0; i < tries.Count; i++)
         {
             var (server, path) = tries[i];
@@ -361,19 +367,24 @@ public sealed class LinkAccess : ILinkAccess
             if (answer.Allowed && (path is null || (link.Size > 0 && answer.Size == link.Size && !string.IsNullOrEmpty(answer.ItemId))))
             {
                 // Converting makes the file fit the line, so only an original can be too slow. The source lets a viewer it already serves go on.
-                var option = OptionOf(server, answer, path is null, Math.Max(1, room));
+                var option = OptionOf(server, answer, path is null, Math.Max(1, room)) with { Misses = originalMisses };
                 option = answer.ConvertsStreams ? option with { File = SourceFile.Convertible, TooSlow = false } : option;
                 offers[option] = new LinkOffer(option, path is null ? LinkFallback.PrimaryOf(link) : new LinkRoute(server.Key, answer.ItemId!), null);
             }
             else if (answer.Copy is { Conversion: { IsValid: true } made, Size: > 0, RunTimeTicks: > 0 } copy && link.Size > 0 && made.OriginalSize == link.Size
                 && Guid.TryParse(copy.ItemId, out _) && copy.Streams.Count is > 1 and <= LinkConversions.MaxTracks)
             {
-                var option = OptionOf(server, answer, false, room) with { File = string.Equals(made.Format, format, StringComparison.Ordinal) ? SourceFile.MatchingCopy : SourceFile.OtherCopy, Size = copy.Size };
+                var option = OptionOf(server, answer, false, room) with
+                {
+                    File = string.Equals(made.Format, format, StringComparison.Ordinal) ? SourceFile.MatchingCopy : SourceFile.OtherCopy,
+                    Size = copy.Size,
+                    Misses = ConversionPlanner.Misses(new ConversionSource(Guid.Empty, "copy" + copy.Extension, false, copy.Streams, copy.Size, TimeSpan.FromTicks(copy.RunTimeTicks)), wish)
+                };
                 offers[option] = new LinkOffer(option, new LinkRoute(server.Key, copy.ItemId), copy);
             }
         }
 
-        return SourceDecisionEngine.Order(offers.Keys, new SourceNeed(true, true, config.SourceSizePreference)).Select(o => offers[o]).ToList();
+        return SourceDecisionEngine.Order(offers.Keys, new SourceNeed(true, true, config.ConversionFallback)).Select(o => offers[o]).ToList();
     }
 
     /// <summary>How a server rated this one in its last answer, Medium until it answers.</summary>

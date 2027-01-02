@@ -12,6 +12,7 @@ namespace Jellyfin.Plugin.Zooid.Models.Sources;
 /// <param name="File">What it can give.</param>
 /// <param name="Size">The size of what it gives, 0 when unknown.</param>
 /// <param name="TooSlow">Whether it sends less than the file needs to play.</param>
+/// <param name="Misses">How many parts of what it gives are outside the wanted format. It counts only for <see cref="SourceFallback.Closest"/>.</param>
 public sealed record SourceOption(
     string ServerId,
     ReaderRating Rating,
@@ -21,4 +22,5 @@ public sealed record SourceOption(
     int Load = 0,
     SourceFile File = SourceFile.Original,
     long Size = 0,
-    bool TooSlow = false);
+    bool TooSlow = false,
+    int Misses = 0);

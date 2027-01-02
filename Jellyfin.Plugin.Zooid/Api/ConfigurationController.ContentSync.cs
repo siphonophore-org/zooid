@@ -107,6 +107,7 @@ public partial class ConfigurationController
                     SourceSizeFormatted = FormatUtilities.FormatBytes(i.SourceSize),
                     ConvertedSize = i.IsConverted ? i.ConvertedSize : null,
                     ConvertedSizeFormatted = i.IsConverted ? FormatUtilities.FormatBytes(i.ConvertedSize) : null,
+                    ConversionFormat = i.IsConverted ? i.Conversion?.Format : null,
                     SourceCreateDate = i.SourceCreateDate,
                     LocalItemId = i.LocalItemId,
                     Status = i.Status.ToString(),

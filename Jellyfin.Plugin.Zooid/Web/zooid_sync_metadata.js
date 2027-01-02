@@ -2,6 +2,8 @@
 // The Metadata sync table and its detail modal. Built by zooid_sync_page.js from the page context
 // and the table kit in zooid_sync_table.js.
 
+import { showFacts, countFact } from './configurationpage?name=zooid_shared.js';
+
 // createMetadataSyncTableModule
 // Builds the Metadata tool: its table, status counts, health figures, and detail modal.
 //
@@ -37,11 +39,8 @@ export function createMetadataSyncTableModule(ctx, kit) {
     var createSyncTableModule = kit.createSyncTableModule;
     var renderRowInfo = kit.renderRowInfo;
     var renderChangeBadges = kit.renderChangeBadges;
-    var setHealthLastSync = kit.setHealthLastSync;
-    var setHealthCount = kit.setHealthCount;
     var parseJsonSafe = kit.parseJsonSafe;
     var formatImageDisplay = kit.formatImageDisplay;
-    var showObjectVersion = kit.showObjectVersion;
     var t = ZooidShared.t;
 
     var MetadataSyncTableModule = createSyncTableModule({
@@ -113,8 +112,7 @@ export function createMetadataSyncTableModule(ctx, kit) {
         },
         loadHealth: function() {
             return ZooidShared.getConfig().then(function(config) {
-                setHealthLastSync('metadataHealthLastSync', config.LastMetadataSyncTime);
-                setHealthCount('metadataHealthLibraryCount', ZooidShared.allLibraryMappings(config).length);
+                kit.showHealth('metadataHealthFacts', config.LastMetadataSyncTime, [{ label: t.tr('LabelLibrariesMapped'), value: countFact(ZooidShared.allLibraryMappings(config).length) }]);
             });
         },
         statusRequest: function(item, status) {
@@ -142,25 +140,14 @@ export function createMetadataSyncTableModule(ctx, kit) {
 
                     view.querySelector('#metadataSyncModalTitle').textContent = item.ItemName || t.tr('Unknown');
 
-                    var statusBadge = view.querySelector('#metadataSyncModalStatusBadge');
-                    statusBadge.textContent = item.Status ? kit.statusName(item.Status) : t.tr('Unknown');
-                    statusBadge.className = 'stolon-table-status-badge ' + item.Status;
-
                     var sourceServerName = ZooidShared.serverNameFor(self.currentConfig, item.ServerKey);
                     var localServerName = ZooidShared.localServerName || t.tr('ServerLocal');
-                    view.querySelector('#metadataSyncModalServerMapping').textContent = sourceServerName + ' \u2192 ' + localServerName;
-
-                    if (item.LastSyncTime) {
-                        view.querySelector('#metadataSyncModalLastSync').textContent =
-                            ZooidShared.formatRelativeTime(new Date(item.LastSyncTime));
-                    } else {
-                        view.querySelector('#metadataSyncModalLastSync').textContent = '-';
-                    }
-                    showObjectVersion('metadataSyncModalVersion', { kind: 'Metadata', localItemId: item.LocalItemId });
-
-                    var sourceLib = item.SourceLibraryName || t.tr('Unknown');
-                    var localLib = item.LocalLibraryName || t.tr('Unknown');
-                    view.querySelector('#metadataSyncModalLibrary').textContent = sourceLib + ' \u2192 ' + localLib;
+                    var missing = t.tr('Unknown');
+                    showFacts(view.querySelector('#metadataSyncModalFacts'), kit.rowFacts(item.Status ? kit.statusName(item.Status) : missing, item.Status || 'Unknown', sourceServerName, localServerName).concat([
+                        { label: t.tr('TasksLibraryCategory'), value: t.format('MappingArrow', item.SourceLibraryName || missing, item.LocalLibraryName || missing) },
+                        kit.lastSyncFact(item.LastSyncTime),
+                        { label: t.tr('ColumnLastEdited'), value: kit.objectVersion({ kind: 'Metadata', localItemId: item.LocalItemId }) }
+                    ]));
 
                     var errorSection = view.querySelector('#metadataSyncModalErrorSection');
                     if (item.Status === 'Errored' && item.ErrorMessage) {
@@ -172,8 +159,10 @@ export function createMetadataSyncTableModule(ctx, kit) {
 
                     self.buildChangesSummary(item);
 
-                    view.querySelector('#metadataSyncModalSourcePath').textContent = item.SourcePath || '-';
-                    view.querySelector('#metadataSyncModalLocalPath').textContent = item.LocalPath || '-';
+                    showFacts(view.querySelector('#metadataSyncModalPaths'), [
+                        { label: t.tr('LabelSourceFile'), value: item.SourcePath, mono: true },
+                        { label: t.tr('LabelLocalFile'), value: item.LocalPath, mono: true }
+                    ], true);
 
                     kit.drawCompare(view.querySelector('#metadataSyncModalCompare'), self.compareEntries(item), sourceServerName, localServerName);
 

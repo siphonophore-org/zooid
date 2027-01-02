@@ -30,6 +30,12 @@ public sealed class FakeConversionRunner : IConversionRunner
     public Action? During { get; set; }
 
     /// <inheritdoc/>
+    public HardwareVideo? Hardware { get; set; }
+
+    /// <summary>Gets the arguments before the input of each conversion, in order.</summary>
+    public List<IReadOnlyList<string>> Before { get; } = new();
+
+    /// <inheritdoc/>
     public Task<ConversionSource> ProbeAsync(Guid itemId, string path, bool isAudio, CancellationToken cancellationToken)
         => Task.FromResult(new ConversionSource(itemId, path, isAudio, [new MediaStream { Type = MediaStreamType.Video, Index = 0, Codec = Codec, Width = 1920, Height = 1080 }], new FileInfo(path).Length, path.Contains("converted", StringComparison.Ordinal) ? MadeLength : TimeSpan.FromMinutes(90)));
 
@@ -47,9 +53,10 @@ public sealed class FakeConversionRunner : IConversionRunner
     }
 
     /// <inheritdoc/>
-    public async Task ConvertAsync(string input, string output, IReadOnlyList<string> arguments, IProgress<TimeSpan>? progress, CancellationToken cancellationToken)
+    public async Task ConvertAsync(string input, string output, IReadOnlyList<string> before, IReadOnlyList<string> arguments, IProgress<TimeSpan>? progress, CancellationToken cancellationToken)
     {
         Converted.Add(Path.GetFileName(input));
+        Before.Add(before);
         await File.WriteAllTextAsync(output, "made", cancellationToken);
         if (Hold is not null)
         {

@@ -26,6 +26,11 @@ import {
     createDefinitionList,
     openEditorSidecar,
     createCheckboxList,
+    createChipSelect,
+    createFolderPicker,
+    createMappingTable,
+    createMatrixGrid,
+    createUserMultiSelector,
     createPieChart,
     relativeText,
     countdownText,
@@ -47,11 +52,9 @@ import {
     createStatusCardGrid,
     createCollapsibleSection,
     createTimeline,
-    setDotColor,
-    setCollapsibleTile,
+        setCollapsibleTile,
     bindTileToSwitch,
-    createTimeRangeField,
-    toHours,
+        toHours,
     fromHours,
     loadTranslations,
     createTranslations,
@@ -64,7 +67,7 @@ import {
 
 // Re-exports
 // The Stolon builders, so a page takes everything from this one module.
-export { createSaveBars, createPaginatedTable, createChoiceGroup, make, createCheckbox, createCheckboxField, createSelectField, createInputField, createPillGroup, createSubTabs, createMediaCard, createDefinitionList, openEditorSidecar, createCheckboxList, createPieChart, relativeText, countdownText, currentLanguage, createCompareTable, createBarChart, createLineChart, createUsageMeter, createRepeater, createDataTable, createCopyField, createStringList, createUserSelector, generateGuid, bindSidecar, confirmDialog, createDialogItem, openTool, createStatusCardGrid, createCollapsibleSection, createTimeline, setDotColor, setCollapsibleTile, bindTileToSwitch, createTimeRangeField, toHours, fromHours };
+export { createSaveBars, createPaginatedTable, createChoiceGroup, make, createCheckbox, createCheckboxField, createSelectField, createInputField, createPillGroup, createSubTabs, createMediaCard, createDefinitionList, openEditorSidecar, createCheckboxList, createChipSelect, createFolderPicker, createMappingTable, createMatrixGrid, createUserMultiSelector, createPieChart, relativeText, countdownText, currentLanguage, createCompareTable, createBarChart, createLineChart, createUsageMeter, createRepeater, createDataTable, createCopyField, createStringList, createUserSelector, generateGuid, bindSidecar, confirmDialog, createDialogItem, openTool, createStatusCardGrid, createCollapsibleSection, createTimeline, setCollapsibleTile, bindTileToSwitch, toHours, fromHours };
 
 var PLUGIN_ID = 'd25d4326-c40f-450a-95d1-377254a318ac';
 
@@ -168,6 +171,40 @@ export function isLink(mapping) {
 // [boolean]: True for Link and Promoting.
 export function isLinkedRow(row) {
     return !!row && (row.StorageMode === 'Link' || row.StorageMode === 'Promoting');
+}
+
+// The definition list each place on a page holds, so drawing it again fills the same list.
+var factLists = new WeakMap();
+
+// showFacts
+// Shows a few short facts side by side, each label over its value.
+//
+// Inputs
+// host [HTMLElement]: The place for them. A missing one is ignored.
+// items [object[]]: The facts, as Stolon's definition list takes them.
+// arrow [boolean]: True draws a route arrow between the facts.
+export function showFacts(host, items, arrow) {
+    if (!host) return;
+    var list = factLists.get(host);
+    if (list) {
+        list.setItems(items);
+        return;
+    }
+    list = createDefinitionList({ layout: 'columns', arrow: arrow === true, items: items });
+    factLists.set(host, list);
+    host.appendChild(list.element);
+}
+
+// countFact
+// A count for showFacts, where none at all stands out.
+//
+// Inputs
+// count [number]: The count.
+//
+// Output
+// [string|object]: The value to show.
+export function countFact(count) {
+    return count > 0 ? String(count) : { badge: { label: '0', color: 'orange' } };
 }
 
 // labeled

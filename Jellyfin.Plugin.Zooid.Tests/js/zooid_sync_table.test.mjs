@@ -48,7 +48,7 @@ async function flush() {
 }
 
 beforeEach(async function () {
-    await setup(['syncStatus', 'healthLastSync', 'healthCount', 'version']);
+    await setup(['syncStatus', 'healthFacts']);
 });
 
 test('parseJsonSafe parses JSON and gives null for text that is not JSON', function () {
@@ -100,67 +100,44 @@ test('renderRowInfo leaves out the second line when it is null and the tooltip w
     assert.match(html, /<div class="zooid-item-name">Person<\/div>/);
 });
 
-test('setHealthLastSync shows the relative time, and Never when there is none', function () {
-    kit.setHealthLastSync('healthLastSync', new Date().toISOString());
-    var el = view.querySelector('#healthLastSync');
-    assert.equal(el.textContent, 'Just now');
-    assert.equal(el.className, 'zooid-health-value');
-    kit.setHealthLastSync('healthLastSync', null);
-    assert.equal(el.textContent, 'Never');
+test('showHealth leads with the last sync, and a count of none stands out', async function () {
+    var mod = await loadScript('zooid_shared.js');
+    var host = view.querySelector('#healthFacts');
+    kit.showHealth('healthFacts', new Date().toISOString(), [{ label: 'Libraries mapped', value: mod.countFact(4) }]);
+    assert.match(host.textContent, /Just now/);
+    assert.match(host.textContent, /4/);
+    assert.equal(host.querySelector('.stolon-badge'), null);
+    kit.showHealth('healthFacts', null, [{ label: 'Libraries mapped', value: mod.countFact(0) }]);
+    assert.match(host.textContent, /Never/);
+    assert.equal(host.querySelector('.stolon-badge').textContent, '0');
+    assert.equal(host.querySelectorAll('.stolon-defs').length, 1, 'drawing again fills the same list');
 });
 
-test('setHealthCount colors a positive count as success and a zero count as a warning', function () {
-    kit.setHealthCount('healthCount', 4);
-    var el = view.querySelector('#healthCount');
-    assert.equal(el.textContent, '4');
-    assert.equal(el.className, 'zooid-health-value zooid-success');
-    kit.setHealthCount('healthCount', 0);
-    assert.equal(el.className, 'zooid-health-value zooid-warning');
+test('showHealth ignores a place that is not on the page', function () {
+    kit.showHealth('missing', null, []);
 });
 
-test('setHealthLastSync and setHealthCount ignore an element that is not on the page', function () {
-    kit.setHealthLastSync('missing', null);
-    kit.setHealthCount('missing', 1);
-});
-
-test('showObjectVersion says where and when an object was last edited', async function () {
+test('objectVersion says where and when an object was last edited', async function () {
     responses.push({ Timestamp: new Date().toISOString(), IsThisServer: true });
-    kit.showObjectVersion('version', { kind: 'Metadata', localItemId: 'i1', name: '' });
+    var version = kit.objectVersion({ kind: 'Metadata', localItemId: 'i1', name: '' });
     await flush();
-    assert.equal(view.querySelector('#version').textContent, 'Just now here');
+    assert.equal(version.textContent, 'Just now here');
     assert.equal(page.requests[page.requests.length - 1].url, 'Zooid/Hints/Version?kind=Metadata&localItemId=i1');
 });
 
-test('showObjectVersion names the other server, and says Not recorded when nobody edited the object', async function () {
+test('objectVersion names the other server, and says Not recorded when nobody edited the object', async function () {
     responses.push({ Timestamp: new Date().toISOString(), IsThisServer: false, ServerName: 'Alpha' });
-    kit.showObjectVersion('version', { kind: 'Metadata' });
+    var version = kit.objectVersion({ kind: 'Metadata' });
     await flush();
-    assert.equal(view.querySelector('#version').textContent, 'Just now on Alpha');
+    assert.equal(version.textContent, 'Just now on Alpha');
     responses.push({});
-    kit.showObjectVersion('version', { kind: 'Metadata' });
+    version = kit.objectVersion({ kind: 'Metadata' });
     await flush();
-    assert.equal(view.querySelector('#version').textContent, 'Not recorded');
+    assert.equal(version.textContent, 'Not recorded');
     responses.push(new Error('down'));
-    kit.showObjectVersion('version', { kind: 'Metadata' });
+    version = kit.objectVersion({ kind: 'Metadata' });
     await flush();
-    assert.equal(view.querySelector('#version').textContent, 'Not recorded');
-});
-
-test('showObjectVersion drops a reply that a newer request has replaced', async function () {
-    var release;
-    var first = new Promise(function (resolve) { release = resolve; });
-    var calls = 0;
-    globalThis.ApiClient.fetch = function () {
-        calls++;
-        if (calls === 1) return first;
-        return Promise.resolve({ Timestamp: new Date().toISOString(), IsThisServer: false, ServerName: 'Second' });
-    };
-    kit.showObjectVersion('version', { kind: 'Metadata' });
-    kit.showObjectVersion('version', { kind: 'Metadata' });
-    await flush();
-    release({ Timestamp: new Date().toISOString(), IsThisServer: false, ServerName: 'First' });
-    await flush();
-    assert.equal(view.querySelector('#version').textContent, 'Just now on Second');
+    assert.equal(version.textContent, 'Not recorded');
 });
 
 // metadataSpec

@@ -289,7 +289,7 @@ public sealed class ConversionWorker : StolonWorker
     {
         job.Started = _time.GetUtcNow();
         var source = await _runner.ProbeAsync(job.Source.ItemId, job.Source.Path, job.Source.IsAudio, cancellationToken).ConfigureAwait(false);
-        if (ConversionPlanner.Plan(source, job.Wish) is not { } plan)
+        if (ConversionPlanner.Plan(source, job.Wish, _runner.Hardware) is not { } plan)
         {
             lock (_lock)
             {
@@ -304,23 +304,7 @@ public sealed class ConversionWorker : StolonWorker
         using var held = await DiskSpaceService.ReserveForFileAsync(job.Output, plan.EstimatedBytes, _configManager.Configuration.MinimumFreeDiskSpaceGb, cancellationToken).ConfigureAwait(false)
             ?? throw new ReasonIOException(TranslationKeys.ConversionNoRoom);
         var progress = new SharePart(job, source.RunTime);
-        try
-        {
-            await _runner.ConvertAsync(source.Path, job.Output, plan.Arguments, progress, cancellationToken).ConfigureAwait(false);
-        }
-        catch (IOException ex) when (plan.Fallback is not null)
-        {
-            _logger.LogDebug(ex, "Converting {File} again without Dolby Vision", FormatUtilities.SanitizeForLog(Path.GetFileName(source.Path)));
-            await _runner.ConvertAsync(source.Path, job.Output, plan.Fallback, progress, cancellationToken).ConfigureAwait(false);
-        }
-
-        // A source that ends early can leave a short file behind with no error from ffmpeg.
-        var made = await _runner.ProbeAsync(source.ItemId, job.Output, source.IsAudio, cancellationToken).ConfigureAwait(false);
-        if (!SameLength(source.RunTime, made.RunTime))
-        {
-            throw new ReasonIOException(TranslationKeys.ConversionWrongLength);
-        }
-
+        await MakeAsync(job.Output, source, plan, progress, cancellationToken).ConfigureAwait(false);
         var now = new FileInfo(source.Path);
         if (!now.Exists || now.Length != job.Source.Size || now.LastWriteTimeUtc != job.Modified)
         {
@@ -341,6 +325,46 @@ public sealed class ConversionWorker : StolonWorker
             job.Size = pieces.Size;
             job.State = ConversionState.Ready;
             job.LastAsked = _time.GetUtcNow();
+        }
+    }
+
+    /// <summary>Makes the converted file: on video hardware when this server has any, then in software, then without Dolby Vision.</summary>
+    private async Task MakeAsync(string output, ConversionSource source, ConversionPlan plan, IProgress<TimeSpan> progress, CancellationToken cancellationToken)
+    {
+        var name = FormatUtilities.SanitizeForLog(Path.GetFileName(source.Path));
+        if (plan.Hardware is { } hardware)
+        {
+            try
+            {
+                await TryAsync(hardware.Input, hardware.Arguments).ConfigureAwait(false);
+                return;
+            }
+            catch (IOException ex)
+            {
+                _logger.LogDebug(ex, "Converting {File} again in software", name);
+            }
+        }
+
+        try
+        {
+            await TryAsync([], plan.Arguments).ConfigureAwait(false);
+        }
+        catch (IOException ex) when (plan.Fallback is not null)
+        {
+            _logger.LogDebug(ex, "Converting {File} again without Dolby Vision", name);
+            await TryAsync([], plan.Fallback).ConfigureAwait(false);
+        }
+
+        async Task TryAsync(IReadOnlyList<string> before, IReadOnlyList<string> arguments)
+        {
+            await _runner.ConvertAsync(source.Path, output, before, arguments, progress, cancellationToken).ConfigureAwait(false);
+
+            // A source that ends early can leave a short file behind with no error from ffmpeg.
+            var made = await _runner.ProbeAsync(source.ItemId, output, source.IsAudio, cancellationToken).ConfigureAwait(false);
+            if (!SameLength(source.RunTime, made.RunTime))
+            {
+                throw new ReasonIOException(TranslationKeys.ConversionWrongLength);
+            }
         }
     }
 

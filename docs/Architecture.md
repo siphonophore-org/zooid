@@ -297,6 +297,7 @@ A `LibraryMapping` joins an offered library of a connection to a library and roo
 On the source, `ConversionWorker` keeps the queue of files its connections asked for, one job per file, format, and file time, and runs one at a time.
 
 * `ConversionPlanner` and `AudioPlanner` turn the file's streams and the `ConversionWish` into ffmpeg arguments, or say the file fits as it is. They are pure, so every rule has a test.
+* A wish works like a device profile. Each list, such as `VideoCodecs`, is what is taken, an empty one takes everything, and `VideoCodec` is what anything else is converted to. `Checked` adds that target to a list that is not empty, so a converted file always fits its own wish.
 * `FfmpegRunner` is the only class that starts ffmpeg, behind `IConversionRunner`.
 * A finished file must have its source's running time, and the source must not have changed meanwhile. Its piece list is made before it is offered.
 * The queue lives in memory. After a restart the folder is emptied, and the connections that still wait ask again.
@@ -305,7 +306,7 @@ On the server that copies, `ConversionProfiles.WishOf` turns the settings into t
 
 Identity rests on two columns of `SyncItems`. `SourceSize` and `SourcePath` always describe the source's own file.
 
-A third column, `Conversion`, keeps the copy's `ConversionRecord`: the size of the original it was made from and the settings. It decides nothing about the row itself. `GET /zooid/peer/copies` and the link check send it along, and the server that takes the copy stores it again.
+A third column, `Conversion`, keeps the copy's `ConversionRecord`: the size of the original it was made from and the settings. Servers compare both. It decides nothing about the row itself. `GET /zooid/peer/copies` and the link check send it along, and the server that takes the copy stores it again.
 
 | Copy here | `ConvertedSize` | `ConvertedFrom` |
 | :--- | :--- | :--- |
@@ -343,6 +344,8 @@ When another server holds a fitting copy, `LinkConversions` opens it as a file w
 
 On the source, `ConvertedStreams` runs one ffmpeg for each viewer who watches a converted video.
 
+* `HardwareVideo` reads the encoder from Jellyfin's playback settings. `ConversionPlanner.Hardware.cs` plans the picture on it, with the software plan beside it. The filters are the software ones, so both make the same picture with keyframes at the same times.
+* A stream starts again in software when the hardware fails before any of the picture was sent. After that the stream ends, since a player's header fits only the encoder it came from. A download always tries software next.
 * `ConversionPlanner.PlanStream` says whether the picture needs encoding, and describes each track that comes out.
 * Each track is cut into segments of 3 seconds in a folder of its own, with a keyframe at each start. A segment file exists only once it is complete.
 * A request for a segment that is not coming soon stops ffmpeg and starts it at that segment. The header and first segment are kept, since every reader opens with them.
@@ -350,6 +353,7 @@ On the source, `ConvertedStreams` runs one ffmpeg for each viewer who watches a 
 On the linking server, a converted stream is a second media source of the item for one user, and nothing about the link or its row changes.
 
 * `LinkPlaybackFilter` asks the source when a player asks for playback, through `LinkConversions`, and names the converted source in that request and in the stream's own. The answer a player gets carries the version's own ID, and leaves out the streams of other users, which Jellyfin lists beside it.
+* The answer also lists the original's image subtitles as ones that need a new stream. A player that picks one asks again, and the filter leaves the original to play.
 * `LinkConvertedSource` hands Jellyfin that source. It allows only transcoding, which copies the video for a player that takes its codec.
 * `LinkController` serves a DASH list and the segments to this server alone, with the link's secret and the user's permission checked at each read. It is DASH because ffmpeg starts a DASH stream at the segment it jumps to, where it skips to the next keyframe in an HLS one.
 

@@ -66,7 +66,18 @@ public partial class SyncMissingContentTask
             }
         }
 
-        var order = SourceDecisionEngine.Order(found.Keys, new SourceNeed(false, true, ConfigManager.Configuration.SourceSizePreference)).ToList();
+        var fallback = ConfigManager.Configuration.ConversionFallback;
+        if (fallback == SourceFallback.Closest && found.Count > 1 && found.Keys.All(o => o.File is SourceFile.Original or SourceFile.OtherCopy))
+        {
+            // Nothing is in the wanted format, so what is inside each file decides.
+            foreach (var option in found.Keys.ToList())
+            {
+                found.Remove(option, out var file);
+                found[option with { Misses = await MissesOfAsync(file.Source, file.ItemId, wish, cancellationToken).ConfigureAwait(false) }] = file;
+            }
+        }
+
+        var order = SourceDecisionEngine.Order(found.Keys, new SourceNeed(false, true, fallback)).ToList();
 
         // A server already converting the file keeps the job, however busy it looks by now.
         if (_asks?.ServerFor(record.SourceItemId) is { } asked
@@ -121,6 +132,20 @@ public partial class SyncMissingContentTask
         }
 
         return failure is null ? null : throw failure;
+    }
+
+    /// <summary>Counts how many parts of a server's file are outside the wanted format. A file the server does not describe counts as the furthest.</summary>
+    private async Task<int> MissesOfAsync(ScanSource source, Guid itemId, ConversionWish wish, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return ConversionPlanner.Misses(ConversionSource.Of(await source.Client.FindItemDetailsAsync(itemId, cancellationToken).ConfigureAwait(false)), wish);
+        }
+        catch (System.Net.Http.HttpRequestException ex)
+        {
+            Logger.LogDebug(ex, "'{Server}' did not say what is inside item {ItemId}", source.Name, itemId);
+            return int.MaxValue;
+        }
     }
 
     /// <summary>Describes what a server can give as the engine reads it.</summary>

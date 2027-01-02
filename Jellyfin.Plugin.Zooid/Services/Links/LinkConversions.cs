@@ -14,6 +14,7 @@ using Jellyfin.Plugin.Zooid.Models.Conversion;
 using Jellyfin.Plugin.Zooid.Models.Sources;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
 using Jellyfin.Plugin.Zooid.Services.Conversion;
+using MediaBrowser.Controller.Library;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Siphonophore.Stolon;
@@ -38,6 +39,7 @@ public sealed class LinkConversions
     private readonly ISourceServerClientFactory _clientFactory;
     private readonly ILogger<LinkConversions> _logger;
     private readonly TimeProvider _time;
+    private readonly IMediaSourceManager? _media;
     private readonly ConcurrentDictionary<string, (LinkConversion Conversion, DateTimeOffset At)> _open = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Initializes a new instance of the <see cref="LinkConversions"/> class.</summary>
@@ -46,7 +48,8 @@ public sealed class LinkConversions
     /// <param name="clientFactory">Builds clients for other servers.</param>
     /// <param name="logger">Writes why an original is played in place of a converted stream.</param>
     /// <param name="time">Tells the time.</param>
-    public LinkConversions(IPluginConfigurationManager configManager, ILinkAccess access, ISourceServerClientFactory clientFactory, ILogger<LinkConversions> logger, TimeProvider time)
+    /// <param name="media">Reads what is inside a link's original.</param>
+    public LinkConversions(IPluginConfigurationManager configManager, ILinkAccess access, ISourceServerClientFactory clientFactory, ILogger<LinkConversions> logger, TimeProvider time, IMediaSourceManager? media = null)
     {
         ArgumentNullException.ThrowIfNull(configManager);
         ArgumentNullException.ThrowIfNull(access);
@@ -58,6 +61,7 @@ public sealed class LinkConversions
         _clientFactory = clientFactory;
         _logger = logger;
         _time = time;
+        _media = media;
     }
 
     /// <summary>Gets a value indicating whether this server asks for converted streams.</summary>
@@ -85,13 +89,13 @@ public sealed class LinkConversions
         ArgumentNullException.ThrowIfNull(link);
         var id = IdFor(versionId, userId);
         var wish = ConversionProfiles.StreamWishOf(_configManager.Configuration);
-        if (ConversionProfiles.FormatText(wish, false) is { } format && !link.IsSong)
+        if (wish is not null && !link.IsSong)
         {
             try
             {
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 limit.CancelAfter(AskTimeout);
-                var offers = (await _access.CompareAsync(link, userId, format, limit.Token).ConfigureAwait(false)).ToList();
+                var offers = (await _access.CompareAsync(link, userId, wish, OriginalOf(link, versionId), limit.Token).ConfigureAwait(false)).ToList();
 
                 // The server this user's stream already runs on counts that stream as work, and keeps it while nothing better than it turned up.
                 if (Find(id) is { } open && offers.Find(o => o.Option.File == offers[0].Option.File && string.Equals(o.Route.ServerKey, open.Route.ServerKey, StringComparison.OrdinalIgnoreCase)) is { } same)
@@ -107,7 +111,7 @@ public sealed class LinkConversions
                         break;
                     }
 
-                    var (stream, fits) = offer.Copy is { } copy ? (new ConvertedStreamAnswer { RunTimeTicks = copy.RunTimeTicks, Streams = copy.Streams }, false) : await AskAsync(link, offer.Route, wish!, userId, limit.Token).ConfigureAwait(false);
+                    var (stream, fits) = offer.Copy is { } copy ? (new ConvertedStreamAnswer { RunTimeTicks = copy.RunTimeTicks, Streams = copy.Streams }, false) : await AskAsync(link, offer.Route, wish, userId, limit.Token).ConfigureAwait(false);
                     if (fits)
                     {
                         break;
@@ -130,6 +134,10 @@ public sealed class LinkConversions
         _open.TryRemove(id, out _);
         return null;
     }
+
+    /// <summary>Describes a link's original by the streams Jellyfin keeps for it.</summary>
+    private ConversionSource? OriginalOf(LinkEntry link, Guid versionId)
+        => _media?.GetMediaStreams(versionId) is { Count: > 0 } streams ? new ConversionSource(versionId, link.CopiedPath, false, streams, link.Size, TimeSpan.Zero) : null;
 
     /// <summary>Asks one server to convert a link while it plays. It answers with the stream, or says that the original fits or that it cannot now.</summary>
     private async Task<(ConvertedStreamAnswer? Stream, bool Fits)> AskAsync(LinkEntry link, LinkRoute route, ConversionWish wish, Guid userId, CancellationToken cancellationToken)

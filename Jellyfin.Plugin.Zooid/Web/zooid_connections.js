@@ -1070,7 +1070,7 @@ export default function (view) {
     // ctx [object]: The editor's context.
     //
     // Output
-    // [object]: ready, which resolves once the lists are drawn, read(), which gives the fields to save, valid(), and
+    // [object]: ready, which resolves once the lists are drawn, read(), which gives the fields to save, and
     // reflect(mode), which grays the section out or not.
     function historySection(body, server, ctx) {
         var section = editorSection(body, tr('LabelHistory'), 'history', false);
@@ -1087,41 +1087,42 @@ export default function (view) {
         fields.appendChild(help(tr('HelpHistoryMatches')));
         var note = help(tr('StatusLoadingHistoryUsers'));
         fields.appendChild(note);
-        var matchHolder = make('div', 'stolon-stack');
+        var matchHolder = make('div');
         fields.appendChild(matchHolder);
         var offered = null;
-        var rows = null;
+        var matches = null;
+        var people = [];
         var saved = server.HistoryMatches || [];
 
         // drawMatches
-        // Draws one user picker for each user they offer, and for each user matched before that they offer no more.
+        // Draws one row for each user they offer, and for each user matched before that they offer no more. A user here
+        // can be picked in one row only.
         function drawMatches(theirs, users) {
             var gone = saved.filter(function (m) { return !theirs.some(function (u) { return idKey(u.Id) === idKey(m.SourceUserId); }); });
-            var options = [{ value: '', text: tr('OptionNotSynced') }].concat(users.map(function (u) { return { value: idKey(u.Id), text: u.Name }; }));
-            rows = theirs.concat(gone.map(function (m) { return { Id: m.SourceUserId, Name: m.SourceUserName, gone: true }; })).map(function (user) {
-                var match = saved.filter(function (m) { return idKey(m.SourceUserId) === idKey(user.Id); })[0];
-                var field = zooidModule.createSelectField({
-                    label: user.Name,
-                    help: user.gone ? tr('HistoryUserNotOffered') : '',
-                    options: options,
-                    value: match ? idKey(match.LocalUserId) : ''
+            people = theirs.concat(gone.map(function (m) { return { Id: m.SourceUserId, Name: m.SourceUserName, gone: true }; }));
+            var pairs = {};
+            saved.forEach(function (m) { pairs[idKey(m.SourceUserId)] = idKey(m.LocalUserId); });
+            if (people.length) {
+                matches = zooidModule.createMappingTable({
+                    rows: people.map(function (user) { return { value: idKey(user.Id), label: user.Name, description: user.gone ? tr('HistoryUserNotOffered') : '' }; }),
+                    targets: users.map(function (user) { return { value: idKey(user.Id), label: user.Name }; }),
+                    value: pairs,
+                    unique: true,
+                    sourceHeader: tr('ColumnTheirUser'),
+                    targetHeader: tr('ColumnUserHere'),
+                    noneLabel: tr('OptionNotSynced')
                 });
-                matchHolder.appendChild(field.element);
-                return { user: user, field: field };
-            });
+                matchHolder.appendChild(matches.element);
+            }
             note.textContent = theirs.length ? '' : tr('EmptyHistoryUsers');
             note.classList.toggle('stolon-hidden', theirs.length > 0);
         }
 
         var ready = ctx.fetchUsers().then(function (users) {
-            offered = zooidModule.createCheckboxList({
-                items: users,
-                idKey: 'Id',
-                matchKey: idKey,
+            offered = zooidModule.createUserMultiSelector({
+                fetchUsers: function () { return users; },
                 value: server.HistoryUserIds || [],
-                searchKeys: ['Name'],
-                emptyMessage: tr('EmptyUsers'),
-                renderRow: function (user) { return { label: user.Name }; }
+                emptyMessage: tr('EmptyUsers')
             });
             offeredHolder.appendChild(offered.element);
             // Nobody is asked while history sync is off here, and the matches stay as they are.
@@ -1140,16 +1141,13 @@ export default function (view) {
             read: function () {
                 var values = {};
                 if (offered) values.HistoryUserIds = offered.getValue();
-                if (rows) {
-                    values.HistoryMatches = rows.filter(function (row) { return row.field.getValue(); }).map(function (row) {
-                        return { SourceUserId: row.user.Id, SourceUserName: row.user.Name, LocalUserId: row.field.getValue() };
+                if (matches) {
+                    var pairs = matches.getValue();
+                    values.HistoryMatches = people.filter(function (user) { return pairs[idKey(user.Id)]; }).map(function (user) {
+                        return { SourceUserId: user.Id, SourceUserName: user.Name, LocalUserId: pairs[idKey(user.Id)] };
                     });
                 }
                 return values;
-            },
-            valid: function () {
-                var picked = (rows || []).map(function (row) { return row.field.getValue(); }).filter(Boolean);
-                return !active || picked.length === new Set(picked).size;
             },
             reflect: function (mode) {
                 active = ctx.history && mode === 'Sync';
@@ -1492,10 +1490,6 @@ export default function (view) {
             ready: Promise.all([ready, playsAs.ready, offered.ready, history && history.ready]),
             rank: function () { return parseInt(rank.getValue(), 10) || 1; },
             valid: function () {
-                if (history && !history.valid()) {
-                    shared.setStatus(line, tr('ErrorHistoryUserTwice'), true, { timeout: 0 });
-                    return false;
-                }
                 return alternatives.isValid() && (!mappings || mappings.isValid());
             },
             read: function () {

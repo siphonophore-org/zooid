@@ -46,6 +46,9 @@ public class SyncItemDto
     /// <summary>Gets or sets <see cref="ConvertedSize"/> as text, such as 800 MB.</summary>
     public string? ConvertedSizeFormatted { get; set; }
 
+    /// <summary>Gets or sets the profile the converted copy here was made with, or null when that is not known.</summary>
+    public string? ConversionFormat { get; set; }
+
     /// <summary>Gets or sets when the file was created on the source.</summary>
     public DateTime SourceCreateDate { get; set; }
 

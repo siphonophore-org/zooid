@@ -17,7 +17,7 @@ namespace Jellyfin.Plugin.Zooid.Tests.Services.Conversion;
 /// <summary>The source's converted streams, with a stand-in for ffmpeg that writes small segments.</summary>
 public sealed class ConvertedStreamsTests : IDisposable
 {
-    private static readonly ConversionWish Wish = new() { VideoCodec = ConversionVideoCodec.Avc };
+    private static readonly ConversionWish Wish = TestProfiles.Compatible;
 
     private readonly SyncTempFolder _folder = new("convert-streams");
     private readonly FakeConfigManager _config;
@@ -235,5 +235,47 @@ public sealed class ConvertedStreamsTests : IDisposable
         Assert.Null(await Read(film, id, 0, 1));
         Assert.Null(await Read(film, id, 0, 2));
         Assert.Single(_runner.Runs);
+    }
+
+    /// <summary>
+    /// The hardware encoder refuses a film before anyone has seen it.
+    /// True: the same request gets its segment from the software encoder.
+    /// False: a codec the hardware lacks would never stream converted.
+    /// </summary>
+    [Fact]
+    public async Task HardwareFailsAtTheStart_SoftwareTakesOver()
+    {
+        var film = OnHardware((arguments, token) => arguments.Contains("h264_nvenc") ? Task.FromException(new IOException("no such encoder")) : MakeAsync(arguments, 5, token));
+        var id = _streams.Open("b", "v", film, Wish).StreamId!;
+
+        Assert.Equal("header", await Read(film, id, 0, ConvertedStreams.Header));
+        Assert.Equal("segment 0", await Read(film, id, 0, 0));
+        Assert.Equal("segment 1200", await Read(film, id, 0, 1200));
+        Assert.Equal(new[] { true, false, false }, _runner.Runs.Select(r => r.Contains("h264_nvenc")));
+    }
+
+    /// <summary>
+    /// The hardware encoder fails after a viewer has part of the picture.
+    /// True: the stream ends, and the next play is the original.
+    /// False: the player would get pictures its header does not describe.
+    /// </summary>
+    [Fact]
+    public async Task HardwareFailsLater_TheStreamEnds()
+    {
+        var film = OnHardware((arguments, token) => FirstOf(arguments) == 0 ? MakeAsync(arguments, 5, token) : Task.FromException(new IOException("the device went away")));
+        var id = _streams.Open("b", "v", film, Wish).StreamId!;
+
+        Assert.Equal("header", await Read(film, id, 0, ConvertedStreams.Header));
+        Assert.Null(await Read(film, id, 0, 1200));
+        Assert.Null(_streams.Open("b", "v", film, Wish).StreamId);
+        Assert.All(_runner.Runs, r => Assert.Contains("h264_nvenc", r));
+    }
+
+    /// <summary>Gives this server an Nvidia encoder that does what a test says, and a film to stream.</summary>
+    private ConversionSource OnHardware(Func<IReadOnlyList<string>, CancellationToken, Task> run)
+    {
+        _runner.Hardware = new HardwareVideo(HardwareAccelerationType.nvenc, string.Empty, false, ["h264_nvenc"], ["hevc"], true, true);
+        _runner.Run = run;
+        return Film();
     }
 }

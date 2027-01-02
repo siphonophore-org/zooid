@@ -1,7 +1,7 @@
 // zooid_sync_table.js
 // The table kit every sync type tool is built from. Loaded by zooid_sync_page.js once the shared module is in.
 
-import { createCompareTable } from './configurationpage?name=zooid_shared.js';
+import { createCompareTable, make, showFacts } from './configurationpage?name=zooid_shared.js';
 
 // createSyncTableKit
 // Builds the factory every sync type tool is built from, plus the row, health, and value helpers the views share.
@@ -17,7 +17,7 @@ import { createCompareTable } from './configurationpage?name=zooid_shared.js';
 //
 // Output
 // [object]: A handle with createSyncTableModule, openSyncView, renderRowInfo, renderChangeBadges,
-// setHealthLastSync, setHealthCount, parseJsonSafe, formatImageDisplay, showObjectVersion, statusName,
+// parseJsonSafe, formatImageDisplay, showHealth, rowFacts, lastSyncFact, objectVersion, statusName,
 // compareRow, and drawCompare.
 export function createSyncTableKit(ctx) {
     'use strict';
@@ -81,23 +81,45 @@ export function createSyncTableKit(ctx) {
         };
     }
 
-    function setHealthLastSync(elementId, time) {
-        var el = view.querySelector('#' + elementId);
-        if (!el) return;
-        if (time) {
-            el.textContent = ZooidShared.formatRelativeTime(new Date(time));
-            el.className = 'zooid-health-value';
-        } else {
-            el.textContent = ZooidShared.t.tr('Never');
-            el.className = 'zooid-health-value';
-        }
+    // lastSyncFact
+    // The Last sync fact.
+    //
+    // Inputs
+    // time [string]: When it last ran, if it did.
+    //
+    // Output
+    // [object]: The fact, as showFacts takes it.
+    function lastSyncFact(time) {
+        return { label: tr('LabelLastSync'), value: time ? ZooidShared.formatRelativeTime(new Date(time)) : tr('Never') };
     }
 
-    function setHealthCount(elementId, count) {
-        var el = view.querySelector('#' + elementId);
-        if (!el) return;
-        el.textContent = count;
-        el.className = count > 0 ? 'zooid-health-value zooid-success' : 'zooid-health-value zooid-warning';
+    // showHealth
+    // Shows a tool's facts under its counts, led by its last sync.
+    //
+    // Inputs
+    // elementId [string]: The id of the place for them.
+    // time [string]: When the tool last synced, if it did.
+    // facts [object[]]: The facts after it.
+    function showHealth(elementId, time, facts) {
+        showFacts(view.querySelector('#' + elementId), [lastSyncFact(time)].concat(facts));
+    }
+
+    // rowFacts
+    // The facts every sidecar opens with: the row's status, and the server it comes from and goes to.
+    //
+    // Inputs
+    // status [string]: The status as the table names it.
+    // statusClass [string]: The status whose color it takes, such as Pending-Deletion.
+    // source [string]: The source server's name.
+    // local [string]: This server's name.
+    //
+    // Output
+    // [object[]]: The facts, as showFacts takes them.
+    function rowFacts(status, statusClass, source, local) {
+        return [
+            { label: tr('HeaderStatus'), value: make('span', 'stolon-table-status-badge stolon-' + statusClass, null, status) },
+            { label: tr('LabelServers'), value: ZooidShared.t.format('MappingArrow', source, local) }
+        ];
     }
 
     // The name, second line, and error preview every Item column shows. Stolon draws the thumbnail from the column's image.
@@ -432,25 +454,21 @@ export function createSyncTableKit(ctx) {
         });
     }
 
-    // Which server last edited an object and when, from Zooid/Hints/Version. An object no one
-    // has edited since versions began shows as not recorded.
-
-    // Requests per version element. Opening a second row before the first row's version arrives must
-    // not let the older reply land last and label the second row with the first row's editor.
-    var _versionSeq = {};
-
-    function showObjectVersion(elementId, params) {
-        var el = view.querySelector('#' + elementId);
-        if (!el) return;
-        var seq = (_versionSeq[elementId] || 0) + 1;
-        _versionSeq[elementId] = seq;
-        el.textContent = '\u2026';
-        el.title = '';
+    // objectVersion
+    // Which server last edited an object and when, from Zooid/Hints/Version. An object no one has edited since
+    // versions began shows as not recorded.
+    //
+    // Inputs
+    // params [object]: The query that names the object.
+    //
+    // Output
+    // [HTMLElement]: The text, which fills in once the answer arrives.
+    function objectVersion(params) {
+        var el = make('span', '', null, '\u2026');
         var query = Object.keys(params).filter(function (k) { return params[k]; }).map(function (k) {
             return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]);
         }).join('&');
         ZooidShared.apiRequest('Hints/Version?' + query, 'GET').then(function (version) {
-            if (_versionSeq[elementId] !== seq) return;
             if (!version || !version.Timestamp) {
                 el.textContent = ZooidShared.t.tr('VersionNotRecorded');
                 return;
@@ -461,9 +479,9 @@ export function createSyncTableKit(ctx) {
                 : ZooidShared.t.format('VersionOnServer', when, version.ServerName || version.ServerId);
             el.title = new Date(version.Timestamp).toLocaleString();
         }).catch(function () {
-            if (_versionSeq[elementId] !== seq) return;
             el.textContent = ZooidShared.t.tr('VersionNotRecorded');
         });
+        return el;
     }
 
     // compareRow
@@ -517,11 +535,12 @@ export function createSyncTableKit(ctx) {
         openSyncView: openSyncView,
         renderRowInfo: renderRowInfo,
         renderChangeBadges: renderChangeBadges,
-        setHealthLastSync: setHealthLastSync,
-        setHealthCount: setHealthCount,
+        showHealth: showHealth,
+        rowFacts: rowFacts,
+        lastSyncFact: lastSyncFact,
         parseJsonSafe: parseJsonSafe,
         formatImageDisplay: formatImageDisplay,
-        showObjectVersion: showObjectVersion,
+        objectVersion: objectVersion,
         statusName: statusName,
         compareRow: compareRow,
         drawCompare: drawCompare

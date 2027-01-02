@@ -49,7 +49,7 @@ public sealed class ConversionWaiterTests : IDisposable
         _config = new FakeConfigManager(_folder.PathOf("tmp"));
         _config.Configuration.EnableContentSync = true;
         _config.Configuration.MinimumFreeDiskSpaceGb = 0;
-        _config.Configuration.ConversionProfile = ConversionProfile.Compatible;
+        _config.Configuration.AsCompatible();
         _config.Configuration.Servers.Add(new SourceServer
         {
             Key = "a",

@@ -437,7 +437,7 @@ public sealed class UpdateSyncTablesTaskConversionTests : IDisposable
     {
         var c = Server("c", new string('3', 32));
         Connect(_b, c);
-        _config.Configuration.ConversionProfile = ConversionProfile.Modern;
+        _config.Configuration.AsModern();
         var wanted = ConversionProfiles.FormatText(ConversionProfiles.WishOf(_config.Configuration), false)!;
         var ofB = PassedOn();
         _copies["c"].Add(new PeerCopy { Path = "/c/Film/Film.mp4", OriginServerId = _a.PeerId, Converted = true, Conversion = new ConversionRecord(OriginalSize, wanted) });
@@ -448,7 +448,7 @@ public sealed class UpdateSyncTablesTaskConversionTests : IDisposable
         Assert.Equal("c", Only().ServerKey);
 
         Hold(c, new string('c', 32), ownConversion: false);
-        _config.Configuration.ConversionProfile = ConversionProfile.Compatible;
+        _config.Configuration.AsCompatible();
         foreach (var _ in Enumerable.Range(0, 3))
         {
             await _task.Scan(_table, ["b", "c"], offers);
@@ -634,12 +634,12 @@ public sealed class UpdateSyncTablesTaskConversionTests : IDisposable
     /// False: a reset would fetch every title again beside its copy, or claim a file that is something else.
     /// </summary>
     [Theory]
-    [InlineData(60, ConversionProfile.Compatible, true)]
-    [InlineData(600, ConversionProfile.Compatible, false)]
-    [InlineData(60, ConversionProfile.Original, false)]
-    public async Task AfterAReset_ACopyOfTheSameLengthIsTaken(int seconds, ConversionProfile profile, bool taken)
+    [InlineData(60, false, true)]
+    [InlineData(600, false, false)]
+    [InlineData(60, true, false)]
+    public async Task AfterAReset_ACopyOfTheSameLengthIsTaken(int seconds, bool everything, bool taken)
     {
-        _config.Configuration.ConversionProfile = profile;
+        _ = everything ? _config.Configuration.TakesEverything() : _config.Configuration.AsCompatible();
         Connect(_a);
         _folder.Write(Path.Combine("library", "Film", "Film.mp4"), new string('c', ConvertedSize));
         _library.Answer(nameof(ILibraryManager.FindByPath), _ => new MediaBrowser.Controller.Entities.Movies.Movie { RunTimeTicks = TimeSpan.FromSeconds(seconds).Ticks });

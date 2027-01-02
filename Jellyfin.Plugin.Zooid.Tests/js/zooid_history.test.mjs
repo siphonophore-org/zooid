@@ -9,7 +9,7 @@ globalThis.setTimeout = function () { return 1; };
 globalThis.clearTimeout = function () {};
 globalThis.setInterval = function () { return 1; };
 
-var DIVS = ['historyStatus', 'historyProblems', 'historyTable', 'historySyncedCount', 'historyWatchedCount', 'historyInProgressCount', 'historyErroredCount', 'historyMatchCount', 'historyLastSync'];
+var DIVS = ['historyStatus', 'historyProblems', 'historyTable', 'historySyncedCount', 'historyWatchedCount', 'historyInProgressCount', 'historyErroredCount', 'historyFacts'];
 var STATUS = { Synced: 9, Watched: 7, InProgress: 1, Errored: 1, LastSyncTime: null, Days: [], Matches: [
     { ServerId: 's', ServerName: 'Den', SourceUserName: 'Ana', UserName: 'ana', Problem: null },
     { ServerId: 's', ServerName: 'Den', SourceUserName: 'Ben', UserName: 'ben', Problem: 'That user is not offered.' }
@@ -42,8 +42,9 @@ async function openPage() {
 test('the cards show the counts, and only a match that failed gets a note', async function () {
     var opened = await openPage();
     var text = function (id) { return opened.view.querySelector('#' + id).textContent; };
-    assert.deepEqual(['historySyncedCount', 'historyWatchedCount', 'historyInProgressCount', 'historyErroredCount', 'historyMatchCount'].map(text), ['9', '7', '1', '1', '2']);
-    assert.equal(text('historyLastSync'), 'Never');
+    assert.deepEqual(['historySyncedCount', 'historyWatchedCount', 'historyInProgressCount', 'historyErroredCount'].map(text), ['9', '7', '1', '1']);
+    assert.match(text('historyFacts'), /Never/);
+    assert.match(text('historyFacts'), /Matched users2/);
     assert.equal(text('historyProblems'), 'Ben on Den: That user is not offered.');
 });
 

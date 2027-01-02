@@ -23,7 +23,9 @@ artifacts:
 - "Std.UriTemplate.dll"
 changelog:
   added:
-  - "Converted downloads. A source can convert films, episodes, and music before it sends them, and each server that copies from it picks its own format under Settings > Synchronization > Content. Choose Compatible for AVC, Modern for HEVC, Advanced for AV1, or Custom. It is off on the source until turned on"
+  - "Converted downloads. A source can convert films, episodes, and music before it sends them, and each server that copies from it sets a Video profile and an Audio profile under Settings > Synchronization > Conversion. Pick the containers, codecs, HDR, and limits the players here take, and only what does not fit is converted. It is off on the source until turned on"
+  - "Converted streams. A video played through a link can be converted by its source while it plays"
+  - "Conversion uses the hardware encoder set in the source's Jellyfin playback settings, and the processor when there is none"
   changed:
   - "History sync goes both ways only, and needs Direction set to Sync on both servers. History that went one way on a Pull or Push connection stops until both are set to Sync. Nothing already synced is lost, and the chosen users are kept"
   - "History always shows on a connection, grayed out with the reason until it can be used"

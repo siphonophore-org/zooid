@@ -1,20 +1,23 @@
 namespace Jellyfin.Plugin.Zooid.Models.Conversion;
 
-/// <summary>The format music and audiobooks are converted to.</summary>
+/// <summary>A format music and audiobooks can be in. Files are converted to the first four only.</summary>
 public enum ConversionMusicFormat
 {
-    /// <summary>Music arrives as the source holds it.</summary>
-    Original = 0,
-
     /// <summary>AAC in an M4A file.</summary>
-    Aac = 1,
+    Aac = 0,
 
     /// <summary>MP3.</summary>
-    Mp3 = 2,
+    Mp3 = 1,
 
     /// <summary>Opus.</summary>
-    Opus = 3,
+    Opus = 2,
 
-    /// <summary>FLAC, for lossless music only.</summary>
-    Flac = 4
+    /// <summary>FLAC. Only lossless music is converted to it, and lossy music stays as it is.</summary>
+    Flac = 3,
+
+    /// <summary>Apple Lossless.</summary>
+    Alac = 4,
+
+    /// <summary>Vorbis.</summary>
+    Vorbis = 5
 }

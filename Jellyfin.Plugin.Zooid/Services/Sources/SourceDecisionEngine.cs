@@ -14,7 +14,7 @@ public static class SourceDecisionEngine
 {
     /// <summary>
     /// Orders the servers, best first. Full ones are left out, and one that rates this server None is tried only when nothing else can serve.
-    /// Then come speed for a stream, the wanted format, the preferred size, and the score.
+    /// Then come speed for a stream, the wanted format, the fallback, and the score.
     /// </summary>
     /// <param name="options">What each server can give.</param>
     /// <param name="need">What the file is wanted for.</param>
@@ -28,7 +28,7 @@ public static class SourceDecisionEngine
             .OrderBy(o => o.Rating == ReaderRating.None)
             .ThenBy(o => need.Streaming && o.TooSlow)
             .ThenBy(o => FormatStep(o, need))
-            .ThenBy(o => SizeStep(o, need))
+            .ThenBy(o => FallbackStep(o, need))
             .ThenByDescending(o => Score(o, need))
             .ThenBy(o => o.Load)
             .ThenByDescending(o => o.IsOwnServer)
@@ -71,9 +71,13 @@ public static class SourceDecisionEngine
         _ => 2,
     };
 
-    /// <summary>Puts the preferred size first among files in no wanted format. A file of unknown size comes after every known one.</summary>
-    private static long SizeStep(SourceOption option, SourceNeed need)
-        => need.Size == SizePreference.Any || FormatStep(option, need) != 2 ? 0
-            : option.Size <= 0 ? long.MaxValue
-            : need.Size == SizePreference.Smallest ? option.Size : -option.Size;
+    /// <summary>Orders the files in no wanted format by the chosen fallback. One of unknown size comes after every known one.</summary>
+    private static long FallbackStep(SourceOption option, SourceNeed need) => FormatStep(option, need) != 2 ? 0 : need.Fallback switch
+    {
+        SourceFallback.Closest => option.Misses,
+        SourceFallback.FirstAvailable => option.RankIndex,
+        _ when option.Size <= 0 => long.MaxValue,
+        SourceFallback.SmallestFile => option.Size,
+        _ => -option.Size,
+    };
 }

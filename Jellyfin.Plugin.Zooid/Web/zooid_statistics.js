@@ -279,9 +279,9 @@ export default function (view) {
         note.textContent = t.tr('HelpUsagePick');
         content.appendChild(note);
         var holder = document.createElement('div');
-        holder.className = 'zooid-usage-chart';
+        holder.className = 'stolon-gap-below-wide';
         var callout = document.createElement('div');
-        callout.className = 'stolon-callout-neutral zooid-usage-callout stolon-hidden';
+        callout.className = 'stolon-callout-neutral stolon-stack stolon-hidden';
         callout.setAttribute('role', 'region');
         callout.setAttribute('aria-live', 'polite');
         content.appendChild(holder);
@@ -309,8 +309,8 @@ export default function (view) {
     }
 
     // fillUsageCallout
-    // Writes one kind's breakdown into the callout: a heading in the kind's color, then a row per server with its
-    // name, a bar of its share, its count, and its percent.
+    // Writes one kind's breakdown into the callout: a heading, then a row per server with its
+    // name, and its share as a meter.
     //
     // Inputs
     // callout [HTMLElement]: The callout under the Usage chart.
@@ -322,49 +322,21 @@ export default function (view) {
         var title = t.format('UsageByServerTitle', label);
         callout.setAttribute('aria-label', title);
         var head = document.createElement('div');
-        head.className = 'zooid-usage-callout-head';
-        var dot = document.createElement('span');
-        dot.setAttribute('aria-hidden', 'true');
-        zooidModule.setDotColor(dot, kind.color);
-        var text = document.createElement('span');
-        text.textContent = title;
-        head.appendChild(dot);
-        head.appendChild(text);
+        head.textContent = title;
         callout.appendChild(head);
         var rows = usageByServer(files, kind.key);
         if (!rows.length) {
             var empty = document.createElement('div');
-            empty.className = 'zooid-usage-empty';
+            empty.className = 'stolon-muted';
             empty.textContent = t.tr('ChartFilesEmpty');
             callout.appendChild(empty);
             return;
         }
         var sum = rows.reduce(function (all, row) { return all + row.value; }, 0);
         rows.forEach(function (row) {
-            var share = sum ? row.value / sum : 0;
-            var line = document.createElement('div');
-            line.className = 'zooid-usage-row';
-            var name = document.createElement('span');
-            name.className = 'zooid-usage-name';
-            name.textContent = row.label;
-            name.title = row.label;
-            var bar = document.createElement('span');
-            bar.className = 'stolon-progress zooid-usage-bar';
-            var fill = document.createElement('span');
-            fill.className = 'stolon-progress-bar zooid-usage-fill stolon-' + kind.color;
-            fill.style.setProperty('--zooid-usage-share', (share * 100).toFixed(3) + '%');
-            bar.appendChild(fill);
-            var count = document.createElement('span');
-            count.className = 'zooid-usage-count';
-            count.textContent = String(row.value);
-            var percent = document.createElement('span');
-            percent.className = 'zooid-usage-share';
-            percent.textContent = Math.round(share * 100) + '%';
-            line.appendChild(name);
-            line.appendChild(bar);
-            line.appendChild(count);
-            line.appendChild(percent);
-            callout.appendChild(line);
+            var meter = zooidModule.createUsageMeter({ label: row.label, warning: Infinity, danger: Infinity, usedText: '{used} ({percent})' });
+            meter.setValue({ total: sum, parts: [{ label: row.label, value: row.value, color: kind.color }] });
+            callout.appendChild(meter.element);
         });
     }
 

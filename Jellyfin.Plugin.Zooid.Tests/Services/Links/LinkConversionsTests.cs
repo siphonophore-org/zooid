@@ -90,7 +90,7 @@ public sealed class LinkConversionsTests
         Assert.Null(await Open(downloads));
         Assert.False(downloads.Conversions.Wanted);
 
-        var off = new ConvertedLink(ConversionUse.Both);
+        var off = new ConvertedLink(ConversionUse.All);
         off.Config.Configuration.Servers[0].IsEnabled = false;
         Assert.Null(await Open(off));
 

@@ -1,6 +1,6 @@
 namespace Jellyfin.Plugin.Zooid.Models.Conversion;
 
-/// <summary>An audio codec the sound of a video can be converted to.</summary>
+/// <summary>A codec the sound of a video can be in. Sound is converted to the first five only.</summary>
 public enum ConversionAudioCodec
 {
     /// <summary>AAC.</summary>
@@ -15,6 +15,15 @@ public enum ConversionAudioCodec
     /// <summary>Opus.</summary>
     Opus = 3,
 
-    /// <summary>FLAC, for lossless sound only. Lossy sound stays as it is.</summary>
-    Flac = 4
+    /// <summary>FLAC. Only lossless sound is converted to it, and lossy sound stays as it is.</summary>
+    Flac = 4,
+
+    /// <summary>MP3.</summary>
+    Mp3 = 5,
+
+    /// <summary>DTS and DTS-HD.</summary>
+    Dts = 6,
+
+    /// <summary>Dolby TrueHD.</summary>
+    Truehd = 7
 }

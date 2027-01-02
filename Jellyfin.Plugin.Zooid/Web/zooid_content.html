@@ -41,22 +41,7 @@
                 </div>
 
                 <!-- Health dashboard -->
-                <div class="zooid-health-dashboard">
-                    <div class="zooid-health-row">
-                        <div class="zooid-health-card">
-                            <span class="zooid-health-label" data-str="LabelLastSync">Last sync</span>
-                            <span class="zooid-health-value" id="healthLastSync" data-str="Never">Never</span>
-                        </div>
-                        <div class="zooid-health-card">
-                            <span class="zooid-health-label" data-str="LabelLibrariesMapped">Libraries mapped</span>
-                            <span class="zooid-health-value" id="healthLibraryCount">0</span>
-                        </div>
-                        <div class="zooid-health-card">
-                            <span class="zooid-health-label" data-str="StatusPending">Pending</span>
-                            <span class="zooid-health-value" id="healthPendingCount">0</span>
-                        </div>
-                    </div>
-                </div>
+                <div id="healthFacts"></div>
 
                 <!-- Action buttons -->
                 <div class="stolon-button-row">
@@ -86,52 +71,15 @@
                             <button type="button" class="stolon-row-btn stolon-dialog-close" title="Close" data-str-title="ButtonClose" aria-label="Close" data-str-label="ButtonClose"><span class="material-icons" aria-hidden="true">close</span></button>
                         </div>
                         <div class="stolon-sidecar-body">
-                            <div class="zooid-modal-top-row">
-                                <span id="modalStatusBadge" class="stolon-table-status-badge"></span>
-                                <span id="modalServerMapping" class="zooid-modal-server-mapping"></span>
-                            </div>
-                            <div class="zooid-modal-info-grid">
-                                <div class="zooid-modal-info-item">
-                                    <div class="zooid-modal-info-label" data-str="LabelLastSync">Last sync</div>
-                                    <div id="modalLastSync" class="zooid-modal-info-value">-</div>
-                                </div>
-                                <div class="zooid-modal-info-item">
-                                    <div class="zooid-modal-info-label" data-str="TasksLibraryCategory">Library</div>
-                                    <div id="modalLibraryMapping" class="zooid-modal-info-value">-</div>
-                                </div>
-                            </div>
+                            <div id="modalFacts"></div>
                             <div id="modalErrorSection" class="stolon-modal-field stolon-hidden">
                                 <div class="stolon-modal-field-label" data-str="HeaderError">Error</div>
                                 <div id="modalError" class="stolon-error-message"></div>
                             </div>
-                            <div id="modalRetrySection" class="stolon-modal-field stolon-hidden">
-                                <div class="stolon-modal-field-label" data-str="LabelRetryCount">Retry count</div>
-                                <div id="modalRetryCount"></div>
-                            </div>
-                            <div class="zooid-modal-paths-section">
-                                <div class="zooid-modal-path-row">
-                                    <div class="zooid-modal-path-block">
-                                        <div class="zooid-modal-path-label" data-str="LabelSourcePath">Source path</div>
-                                        <div id="modalSourcePath" class="zooid-modal-path-value"></div>
-                                        <div class="zooid-modal-path-meta">
-                                            <span class="zooid-modal-path-meta-label" data-str="LabelSize">Size</span>
-                                            <span id="modalSourceSize" class="zooid-modal-path-meta-value"></span>
-                                        </div>
-                                    </div>
-                                    <div class="zooid-modal-path-block">
-                                        <div class="zooid-modal-path-label" data-str="LabelLocalPath">Local path</div>
-                                        <div id="modalLocalPath" class="zooid-modal-path-value"></div>
-                                        <div id="modalLocalPathNote" class="zooid-modal-path-note"></div>
-                                        <div id="modalLocalSizeRow" class="zooid-modal-path-meta">
-                                            <span class="zooid-modal-path-meta-label" data-str="LabelSize">Size</span>
-                                            <span id="modalLocalSize" class="zooid-modal-path-meta-value"></span>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
+                            <div id="modalPaths"></div>
                             <div id="modalCompanionFilesSection" class="stolon-modal-field stolon-hidden">
                                 <div class="stolon-modal-field-label" data-str="HeaderCompanionFiles">Companion files</div>
-                                <div id="modalCompanionFiles"></div>
+                                <div id="modalCompanionFiles" class="stolon-tags"></div>
                             </div>
                         </div>
                         <div class="stolon-sidecar-shelf">

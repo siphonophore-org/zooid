@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Models.Conversion;
 using Jellyfin.Plugin.Zooid.Services.Conversion;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
+using MediaBrowser.Model.Entities;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -16,7 +17,7 @@ namespace Jellyfin.Plugin.Zooid.Tests.Services.Conversion;
 /// </summary>
 public sealed class ConversionWorkerTests : IDisposable
 {
-    private static readonly ConversionWish Wish = new() { VideoCodec = ConversionVideoCodec.Avc };
+    private static readonly ConversionWish Wish = TestProfiles.Compatible;
 
     private readonly SyncTempFolder _folder = new("convert-worker");
     private readonly FakeConfigManager _config;
@@ -278,4 +279,34 @@ public sealed class ConversionWorkerTests : IDisposable
     [InlineData(60, 0, false)]
     public void SameLength_AllowsASmallDifference(int wanted, int made, bool same)
         => Assert.Equal(same, ConversionWorker.SameLength(TimeSpan.FromSeconds(wanted), TimeSpan.FromSeconds(made)));
+
+    /// <summary>
+    /// The hardware encoder fails on a file, or stops early without an error.
+    /// True: the file is converted in software, and the server that asked never sees the failure.
+    /// False: a file the hardware cannot make would stay unconverted.
+    /// </summary>
+    /// <param name="stopsEarly">Whether it writes a short file instead of failing.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HardwareFails_SoftwareConverts(bool stopsEarly)
+    {
+        _runner.Hardware = new HardwareVideo(HardwareAccelerationType.nvenc, string.Empty, false, ["h264_nvenc"], ["vc1"], true, true);
+        if (stopsEarly)
+        {
+            _runner.MadeLength = TimeSpan.FromMinutes(10);
+            _runner.During = () => _runner.MadeLength = TimeSpan.FromMinutes(_runner.Converted.Count == 1 ? 10 : 90);
+        }
+        else
+        {
+            _runner.Outcomes.Enqueue(new IOException("no device"));
+        }
+
+        var film = File_();
+        _worker.Ask("b", film, Wish);
+        await Run();
+
+        Assert.Equal(ConversionState.Ready, _worker.Ask("b", film, Wish).State);
+        Assert.Equal(new[] { true, false }, _runner.Before.Select(b => b.Contains("-hwaccel")));
+    }
 }

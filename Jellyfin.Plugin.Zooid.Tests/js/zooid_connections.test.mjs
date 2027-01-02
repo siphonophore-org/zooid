@@ -676,15 +676,21 @@ function withHistory(stored) {
     stored.Servers[0].HistoryMatches = [{ SourceUserId: 't1', SourceUserName: 'Tess', LocalUserId: 'u1' }];
 }
 
+// match
+// Finds the picker beside one of their users.
+function match(side, name) {
+    return Array.from(side.querySelectorAll('.stolon-mapping-table select')).find(function (select) { return select.getAttribute('aria-label').indexOf(name) >= 0; }) || null;
+}
+
 test('History lists the users Den offers, and saves who is offered and matched', async function () {
     var routes = {};
     routes['GET Zooid/Sync/History/Users/' + DEN_ID] = [{ Id: 't1', Name: 'Tess' }, { Id: 't2', Name: 'Tom' }];
     var opened = await openPage({ edit: withHistory, routes: routes });
     var side = await openEditor(opened, 'Den');
-    assert.equal(field(side, 'Tess').value, 'u1');
-    assert.equal(field(side, 'Tom').value, '');
-    type(field(side, 'Tess'), '');
-    type(field(side, 'Tom'), 'u1');
+    assert.equal(match(side, 'Tess').value, 'u1');
+    assert.equal(match(side, 'Tom').value, '');
+    type(match(side, 'Tess'), '');
+    type(match(side, 'Tom'), 'u1');
     button(side, 'Save').click();
     await settle(30);
     assert.deepEqual(opened.stored().Servers[0].HistoryUserIds, ['u1']);
@@ -705,25 +711,25 @@ test('History keeps the matches when Den does not answer, and lets one no longer
     routes['GET Zooid/Sync/History/Users/' + DEN_ID] = [];
     opened = await openPage({ edit: withHistory, routes: routes });
     side = await openEditor(opened, 'Den');
-    type(field(side, 'Tess'), '');
+    type(match(side, 'Tess'), '');
     button(side, 'Save').click();
     await settle(30);
     assert.deepEqual(opened.stored().Servers[0].HistoryMatches, []);
 });
 
-test('History refuses one user here matched twice, and asks nobody while history sync is off', async function () {
+test('History offers a user here to one row only, and asks nobody while history sync is off', async function () {
     var routes = {};
     routes['GET Zooid/Sync/History/Users/' + DEN_ID] = [{ Id: 't1', Name: 'Tess' }, { Id: 't2', Name: 'Tom' }];
     var opened = await openPage({ edit: withHistory, routes: routes });
     var side = await openEditor(opened, 'Den');
-    type(field(side, 'Tom'), 'u1');
-    button(side, 'Save').click();
-    await settle(30);
-    assert.equal(opened.saves.length, 0);
+    var taken = function (name) { return Array.from(match(side, name).querySelectorAll('option')).find(function (o) { return o.value === 'u1'; }).disabled; };
+    assert.deepEqual([taken('Tess'), taken('Tom')], [false, true]);
+    type(match(side, 'Tess'), '');
+    assert.equal(taken('Tom'), false);
 
     opened = await openPage({ routes: routes });
     side = await openEditor(opened, 'Den');
-    assert.equal(field(side, 'Tess'), null);
+    assert.equal(match(side, 'Tess'), null);
     assert.equal(sent(opened, 'GET', 'Zooid/Sync/History').length, 0);
     assert.equal(historyFields(side).hasAttribute('inert'), true);
     assert.match(side.textContent, /Turn on Enable history sync under Settings/);

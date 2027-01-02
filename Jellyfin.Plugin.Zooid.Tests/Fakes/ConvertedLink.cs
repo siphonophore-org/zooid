@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Configuration;
 using Jellyfin.Plugin.Zooid.Models.Conversion;
+using Jellyfin.Plugin.Zooid.Services.Conversion;
 using Jellyfin.Plugin.Zooid.Models.Links;
 using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Models.Sources;
@@ -24,17 +25,16 @@ internal sealed class ConvertedLink
     /// <summary>The ID of the stream the source opens.</summary>
     public const string StreamId = "abcdef0123456789";
 
-    /// <summary>Initializes a new instance of the <see cref="ConvertedLink"/> class, for a server set to stream as Compatible.</summary>
+    /// <summary>Initializes a new instance of the <see cref="ConvertedLink"/> class, for a server whose players read AVC and AAC in MP4.</summary>
     /// <param name="use">What this server asks to have converted.</param>
     public ConvertedLink(ConversionUse use = ConversionUse.Streams)
     {
         Config = new FakeConfigManager(new PluginConfiguration
         {
             EnableContentSync = true,
-            ConversionProfile = ConversionProfile.Compatible,
             ConversionUse = use,
             Servers = { new SourceServer { Key = "a", Name = "a", Url = "http://a", IsEnabled = true, Identity = new ConnectionIdentity { Accepted = true } } }
-        });
+        }.AsCompatible());
         Handler = new StubHandler(request =>
         {
             Asked.Add(request.RequestUri!.PathAndQuery);
@@ -112,7 +112,7 @@ internal sealed class ConvertedLink
         public Task<LinkChoice> ChooseForDownloadAsync(LinkEntry link, Guid userId, IReadOnlyCollection<string>? skip, CancellationToken cancellationToken)
             => ChooseAsync(link, userId, skip, cancellationToken);
 
-        public Task<IReadOnlyList<LinkOffer>> CompareAsync(LinkEntry link, Guid userId, string format, CancellationToken cancellationToken)
+        public Task<IReadOnlyList<LinkOffer>> CompareAsync(LinkEntry link, Guid userId, ConversionWish wish, ConversionSource? original, CancellationToken cancellationToken)
             => Task.FromResult(film.Offers ?? [film.Offer("a", SourceFile.Convertible)]);
     }
 }

@@ -16,10 +16,11 @@ public sealed class FfmpegRunnerTests
     [Fact]
     public void CommandLine_KeepsPathsWhole()
     {
-        var line = FfmpegRunner.CommandLine("/media/-y \"a\" b.mkv", "/tmp/out.mp4", ["-c", "copy"]).ToList();
+        var line = FfmpegRunner.CommandLine("/media/-y \"a\" b.mkv", "/tmp/out.mp4", ["-hwaccel", "cuda"], ["-c", "copy"]).ToList();
 
         Assert.EndsWith("/media/-y \"a\" b.mkv", line[line.IndexOf("-i") + 1], StringComparison.Ordinal);
         Assert.EndsWith("/tmp/out.mp4", line[^1], StringComparison.Ordinal);
+        Assert.True(line.IndexOf("-hwaccel") < line.IndexOf("-i"));
         Assert.True(line.IndexOf("-c") > line.IndexOf("-i"));
     }
 

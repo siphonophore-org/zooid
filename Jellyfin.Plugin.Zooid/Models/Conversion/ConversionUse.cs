@@ -10,5 +10,5 @@ public enum ConversionUse
     Streams,
 
     /// <summary>Downloads and streams.</summary>
-    Both
+    All
 }

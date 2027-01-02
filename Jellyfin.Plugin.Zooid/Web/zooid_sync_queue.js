@@ -1,7 +1,7 @@
 // zooid_sync_queue.js
 // The Change queue view. Built by zooid_queue.js once the shared module is in.
 
-import { relativeText, countdownText, currentLanguage } from './configurationpage?name=zooid_shared.js';
+import { relativeText, countdownText, currentLanguage, showFacts } from './configurationpage?name=zooid_shared.js';
 
 // The statuses a row can have, in the order the Status filter lists them, each with its string key and color.
 export var QUEUE_STATUSES = [
@@ -260,21 +260,20 @@ export function createQueueModule(ctx) {
             view.querySelector('#queueFailedCount').textContent = count('Failed');
             view.querySelector('#queueFailedActions').classList.toggle('stolon-hidden', !(count('Failed') > 0 || data.InboundFailingCount > 0));
 
-            var peerRow = view.querySelector('#queuePeerRow');
-            peerRow.innerHTML = peers.map(function (p) {
+            showFacts(view.querySelector('#queuePeers'), peers.map(function (p) {
                 var paused = p.PausedUntil && new Date(p.PausedUntil) > new Date();
                 var state = paused ? t.format('QueuePeerPaused', QueueModule._when(p.PausedUntil))
                     : p.LastAttempt ? t.format('QueuePeerDelivered', QueueModule._when(p.LastAttempt)) : t.tr('QueuePeerNothingSent');
                 var sends = p.Sends === null || p.Sends === undefined ? t.tr('QueuePeerSendsAll')
                     : p.Sends.length === 0 ? t.tr('QueuePeerSendsNone')
                     : t.format('QueuePeerSends', p.Sends.map(QueueModule._kindLabel).join(', '));
-                return '<div class="zooid-health-card zooid-queue-peer-card">' +
-                    '<span class="zooid-health-label">' + ZooidShared.escapeHtml(p.Name || p.Key) + '</span>' +
-                    '<span class="zooid-health-value' + (paused ? ' zooid-paused' : '') + '">' + ZooidShared.escapeHtml(state) + '</span>' +
-                    '<div class="zooid-queue-peer-reason">' + ZooidShared.escapeHtml(sends) + '</div>' +
-                    (p.Reason ? '<div class="zooid-queue-peer-reason">' + ZooidShared.escapeHtml(p.Reason) + '</div>' : '') +
-                    '</div>';
-            }).join('');
+                return {
+                    label: p.Name || p.Key,
+                    value: paused ? { badge: { label: state, color: 'red' } } : state,
+                    meta: sends,
+                    note: p.Reason || ''
+                };
+            }));
             view.querySelector('#queuePeers').classList.toggle('stolon-hidden', peers.length === 0);
 
             var unmatchedEl = view.querySelector('#queueUnmatched');

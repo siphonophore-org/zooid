@@ -11,11 +11,13 @@ Usage:
 Only the standard library is used. Docker and the dotnet SDK must be on the path.
 """
 import datetime
+import functools
 import hashlib
 import json
 import re
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import time
@@ -547,7 +549,8 @@ def configure_server(creds, api, local, order, modes=None, **flags):
     config["Servers"] = [by_name[n] for n in order] + [s for s in entries if name_of(creds, s) not in order]
     config.update({
         "EnableContentSync": False, "EnableMetadataSync": False, "EnablePeopleSync": False, "EnableHistorySync": False, "HistorySyncFavorites": False,
-        "ConvertDownloads": False, "ConvertMaxStreams": 2, "ConversionUse": "Downloads", "SourceSizePreference": "Any", "ConversionProfile": "Original", "ConversionMusicFormat": "Original",
+        "ConvertDownloads": False, "ConvertMaxStreams": 2, "ConversionUse": "Downloads", "ConversionFallback": "Closest", "ConversionMaxHeight": 0, "ConversionMaxBitrateMbps": 0, "ConversionMaxChannels": 0,
+        "ConversionMusicFormats": [], "ConversionMusicBitrateKbps": 0, **video_profile("Original"),
         # Changes are sent once an object has gone untouched this long. The pool keeps it short.
         "HintDebounceSeconds": 5,
         "PlaysAsUserId": creds["servers"][local]["userId"],
@@ -4364,13 +4367,43 @@ def scenario_history(creds, apis):
         configure_local(creds, local, ["source-a", "source-b"])
 
 
+def add_image_subtitle(folder, name):
+    """Adds a Blu-ray subtitle to a film, one white bar from second 0.5 to 1.5. ffmpeg cannot make one, so it is written here."""
+    def part(at, kind, body):
+        return b"PG" + struct.pack(">IIBH", int(at * 90000), 0, kind, len(body)) + body
+
+    row = bytes([0, 0x80 | 40, 1, 0, 0])
+    window = part(0.5, 0x17, struct.pack(">BBHHHH", 1, 0, 8, 8, 40, 8))
+    shown = part(0.5, 0x16, struct.pack(">HHBHBBBBHBBHH", 64, 64, 0x10, 0, 0x80, 0, 0, 1, 0, 0, 0, 8, 8)) + window \
+        + part(0.5, 0x14, bytes([0, 0, 1, 235, 128, 128, 255])) + part(0.5, 0x15, struct.pack(">HBB", 0, 0, 0xC0) + (len(row) * 8 + 4).to_bytes(3, "big") + struct.pack(">HH", 40, 8) + row * 8) + part(0.5, 0x80, b"")
+    gone = part(1.5, 0x16, struct.pack(">HHBHBBBB", 64, 64, 0x10, 1, 0, 0, 0, 0)) + part(1.5, 0x17, struct.pack(">BBHHHH", 1, 0, 8, 8, 40, 8)) + part(1.5, 0x80, b"")
+    with open(os.path.join(folder, "image.sup"), "wb") as f:
+        f.write(shown + gone)
+    ffmpeg(folder, "-i", f"/out/{name}", "-i", "/out/image.sup", "-map", "0", "-map", "1", "-c", "copy", "/out/with-image.mkv")
+    os.remove(os.path.join(folder, "image.sup"))
+    os.replace(os.path.join(folder, "with-image.mkv"), os.path.join(folder, name))
+
+
+def video_profile(name):
+    """Returns the settings of a video profile the scenarios use. Each is for MP4 alone, and Original takes everything as it is."""
+    containers, video, audio, hdr = {
+        "Original": ([], [], [], []),
+        "Compatible": (["Mp4"], ["Avc"], ["Aac", "Mp3"], ["Sdr"]),
+        "Modern": (["Mp4"], ["Hevc", "Avc"], ["Ac3", "Aac", "Mp3", "Eac3"], ["Sdr", "Hdr10", "Hlg"]),
+        "Advanced": (["Mp4"], ["Av1", "Hevc", "Avc"], ["Eac3", "Ac3", "Aac", "Mp3", "Opus", "Flac"], []),
+    }[name]
+    return {"ConversionContainers": containers, "ConversionContainer": "Mp4", "ConversionVideoCodecs": video, "ConversionVideoCodec": (video or ["Hevc"])[0],
+            "ConversionAudioCodecs": audio, "ConversionAudioCodec": (audio or ["Aac"])[0], "ConversionHdr": hdr}
+
+
 class ConvertedFilm:
     """A film on source-a, in an MKV unless told otherwise, that local copies converted, for one scenario. Local is the server in the middle, and source-b a third one."""
 
     ROOTS = ("source-a", "local", "source-b")
 
-    def __init__(self, creds, apis, profile="Compatible", codec="libx264", seconds=2, needle=None, encode=(), extension="mkv"):
-        """Initializes the film's title and the profile local asks for."""
+    def __init__(self, creds, apis, profile="Compatible", codec="libx264", seconds=2, needle=None, encode=(), extension="mkv", sound="aac", image=False):
+        """Initializes the film's title and the profile local asks for. A film with sound of its own has it twice, the second time in DTS."""
+        self.sound, self.image = sound, image
         self.creds, self.apis = creds, apis
         self.a, self.local, self.b = (apis[n] for n in self.ROOTS)
         self.needle = needle or f"Convert {uuid.uuid4().hex[:6]}"
@@ -4397,7 +4430,10 @@ class ConvertedFilm:
         """Writes the film on source-a."""
         os.makedirs(self.folder("source-a"), exist_ok=True)
         ffmpeg(self.folder("source-a"), "-f", "lavfi", "-i", f"testsrc=duration={seconds or self.seconds}:size={size}:rate=10", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
-               "-t", str(seconds or self.seconds), "-c:v", self.codec, *(self.encode or ("-pix_fmt", "yuv420p")), "-c:a", "aac", f"/out/{self.title}.{self.extension}")
+               "-t", str(seconds or self.seconds), "-c:v", self.codec, *(self.encode or ("-pix_fmt", "yuv420p")),
+               *(("-c:a", "aac") if self.sound == "aac" else ("-map", "0:v", "-map", "1:a", "-map", "1:a", "-c:a:0", self.sound, "-c:a:1", "dca", "-strict", "-2")), f"/out/{self.title}.{self.extension}")
+        if self.image:
+            add_image_subtitle(self.folder("source-a"), f"{self.title}.{self.extension}")
 
     def serve(self, convert=True, **flags):
         """Sets source-a to serve its library, converted for those that ask."""
@@ -4407,7 +4443,7 @@ class ConvertedFilm:
         """Sets a server to copy from others in rank order, in a profile."""
         configure_server(self.creds, self.apis[server], server, order, modes or {n: "Pull" for n in order},
                          **{"EnableContentSync": True, "DownloadNewContentMode": "Enabled", "ReplaceExistingContentMode": "Enabled", "MinimumFreeDiskSpaceGb": 0,
-                            "FullScanIntervalHours": 0, "ConversionProfile": profile, **flags})
+                            "FullScanIntervalHours": 0, **video_profile(profile), **flags})
         if server == "source-b":
             config = plugin_config(self.b)
             for entry in config["Servers"]:
@@ -4637,7 +4673,7 @@ def scenario_engine_shares(creds, apis, extension="mkv"):
 
 
 def scenario_engine_settings(creds, apis):
-    """B's copy is in other settings than C wants. A converts for C while it may. Once it may not, the preferred size decides, and the Original profile always takes A's file."""
+    """B's copy is in other settings than C wants. A converts for C while it may. Once it may not, the fallback decides, and a server with no profile always takes A's file."""
     film = EnginePool(creds, apis, codec="libx265").begin()
 
     def take(profile, **flags):
@@ -4662,12 +4698,14 @@ def scenario_engine_settings(creds, apis):
         got = take("Advanced")
         expect(len(got) == 1 and got not in (original, copy) and film.conversions("source-a") == 2, f"in other settings, A converts its original for C ({film.conversions('source-a')})")
         film.serve(convert=False)
-        expect(take("Advanced") == original, "with A not converting and no preferred size, C takes the original from A, which ranks first")
-        expect(take("Advanced", SourceSizePreference="Smallest") == smaller, f"with Smallest, the smaller file ({sizes})")
-        expect(take("Advanced", SourceSizePreference="Biggest") == bigger, "and with Biggest, the bigger one")
+        expect(take("Advanced") == copy, "with A not converting, C takes B's copy, which is in every part what C wants")
+        expect(take("Advanced", ConversionContainers=["Mkv"], ConversionContainer="Mkv", ConversionVideoCodecs=["Hevc"], ConversionVideoCodec="Hevc") == original, "and A's original when that is the closest")
+        expect(take("Advanced", ConversionFallback="FirstAvailable") == original, "with First available, the original from A, which ranks first")
+        expect(take("Advanced", ConversionFallback="SmallestFile") == smaller, f"with Smallest file, the smaller file ({sizes})")
+        expect(take("Advanced", ConversionFallback="HighestQuality") == bigger, "and with Highest quality, the bigger one")
         film.settled(["local", "source-b"], "whichever it took, scans write nothing")
-        for size in ("Any", "Smallest", "Biggest"):
-            expect(take("Original", SourceSizePreference=size) == original, f"with the Original profile and {size}, C takes A's original")
+        for fallback in ("Closest", "FirstAvailable", "SmallestFile", "HighestQuality"):
+            expect(take("Original", ConversionFallback=fallback) == original, f"with no profile and {fallback}, C takes A's original")
         film.untouched("through every setting")
     finally:
         film.cleanup()
@@ -4677,12 +4715,12 @@ def scenario_engine_ring(creds, apis):
     """A, B, and C all sync both ways, all convert, and all hear of changes live. The film goes round converted, A is off for a while, and its file is replaced: A's original is never written, and the ring comes to rest."""
     film = EnginePool(creds, apis, codec="libx265").begin()
     flags = {"EnableContentSync": True, "DownloadNewContentMode": "Enabled", "ReplaceExistingContentMode": "Enabled", "MissingContentAction": "Delete",
-             "MinimumFreeDiskSpaceGb": 0, "FullScanIntervalHours": 0, "ConvertDownloads": True, "ConversionProfile": "Compatible", "SourceSizePreference": "Smallest"}
+             "MinimumFreeDiskSpaceGb": 0, "FullScanIntervalHours": 0, "ConvertDownloads": True, "ConversionFallback": "SmallestFile"}
     ring = list(film.ROOTS)
     try:
         for server in ring:
             others = [s for s in reversed(ring) if s != server]
-            film.take(server, others, "Compatible", {s: "Sync" for s in others}, **{k: v for k, v in flags.items() if k != "ConversionProfile"})
+            film.take(server, others, "Compatible", {s: "Sync" for s in others}, **flags)
             if server != "source-b":
                 film.reads_copies(server, "source-b")
         for server in ("source-b", "local", "source-a"):
@@ -4743,11 +4781,11 @@ def scenario_engine_chain(creds, apis):
         film.holds("source-b", "mp4", "C holds B's converted copy")
         film.listed("source-b")
         for profile in ("Original", "Compatible", "Advanced"):
-            for size in ("Any", "Smallest", "Biggest"):
-                film.take("source-a", ["source-b"], profile, ConvertDownloads=True, SourceSizePreference=size)
+            for fallback in ("Closest", "FirstAvailable", "SmallestFile", "HighestQuality"):
+                film.take("source-a", ["source-b"], profile, ConvertDownloads=True, ConversionFallback=fallback)
                 film.reads_copies("source-a", "source-b")
                 film.sync("source-a")
-                film.untouched(f"with A copying from C as {profile}, {size}")
+                film.untouched(f"with A copying from C as {profile}, {fallback}")
 
         # B loses its copy. C's, which passed through B, still says what it was made from.
         film.serve()
@@ -4788,7 +4826,7 @@ def scenario_engine_streams(creds, apis):
 
         def both(**flags):
             """Has local link the film from A, with C to stand in."""
-            configure_server(creds, local, "local", ["source-a", "source-b"], **{"EnableContentSync": True, "MinimumFreeDiskSpaceGb": 0, "FullScanIntervalHours": 0, "LinkCacheSizeGb": 0, "ConversionProfile": "Compatible", "ConversionUse": "Streams", **flags})
+            configure_server(creds, local, "local", ["source-a", "source-b"], **{"EnableContentSync": True, "MinimumFreeDiskSpaceGb": 0, "FullScanIntervalHours": 0, "LinkCacheSizeGb": 0, **video_profile("Compatible"), "ConversionUse": "Streams", **flags})
             for server in ("source-a", "source-b"):
                 set_storage(local, server, "Movies", "Link")
             film.reads_copies("local", "source-b")
@@ -4812,8 +4850,8 @@ def scenario_engine_streams(creds, apis):
         status, _, body = http(local, "GET", f"/Videos/{play.item['Id']}/stream?static=true&mediaSourceId={static['Id']}", timeout=120)
         expect(status == 200 and hashlib.sha256(body).hexdigest() in film.original[0].values(), "a player that takes the file as it is gets A's original, byte for byte")
 
-        both(ConversionProfile="Original")
-        expect(codec(play.play()) == "hevc", "with the Original profile the original plays")
+        both(**video_profile("Original"))
+        expect(codec(play.play()) == "hevc", "with no profile the original plays")
         both()
         set_linking(b, "local", False)
         source = play.play()
@@ -4903,7 +4941,7 @@ def scenario_convert_two_way(creds, apis):
     flags = {"EnableContentSync": True, "DownloadNewContentMode": "Enabled", "ReplaceExistingContentMode": "Enabled", "MissingContentAction": "Delete", "MinimumFreeDiskSpaceGb": 0, "FullScanIntervalHours": 0}
     try:
         configure_server(creds, a, "source-a", ["local"], {"local": "Sync"}, ConvertDownloads=True, **flags)
-        configure_server(creds, local, "local", ["source-a"], {"source-a": "Sync"}, ConversionProfile="Compatible", **flags)
+        configure_server(creds, local, "local", ["source-a"], {"source-a": "Sync"}, **video_profile("Compatible"), **flags)
         original = film.files("source-a")
         film.sync("local")
         film.holds("local", "mp4", "B holds the film converted")
@@ -4971,7 +5009,7 @@ def scenario_convert_settings(creds, apis):
         expect(film.files("local") == before, f"after a table reset the converted copy is taken as it is ({before} then {film.files('local')})")
         film.holds("local", "mp4", "and its row is settled")
         film.take("local", ["source-a"], "Original")
-        film.settled(["local"], "choosing Original later leaves the converted copy")
+        film.settled(["local"], "emptying the profile later leaves the converted copy")
 
         shutil.rmtree(film.folder("local"))
         rescan_until(local, "Movie", film.needle, False, "local no longer lists the copy deleted by hand")
@@ -4996,7 +5034,7 @@ def scenario_convert_matches(creds, apis):
         ann, ben = made[0][1], made[1][1]
         set_overview(a, "Movie", film.needle, "Written on A.")
         configure_server(creds, a, "source-a", ["local"], {"local": "Sync"}, ConvertDownloads=True, **both)
-        configure_server(creds, local, "local", ["source-a"], {"source-a": "Sync"}, ConversionProfile="Compatible", **both)
+        configure_server(creds, local, "local", ["source-a"], {"source-a": "Sync"}, **video_profile("Compatible"), **both)
         set_entry(a, "local", HistoryUserIds=[ann])
         set_entry(local, "source-a", HistoryMatches=[{"SourceUserId": ann, "SourceUserName": "ann", "LocalUserId": ben}])
         run_task(local, "ZooidRefreshMetadataTable")
@@ -5023,15 +5061,20 @@ def scenario_convert_matches(creds, apis):
 
 
 def scenario_convert_profiles(creds, apis):
-    """Each profile's files play as it says, from an HDR10 film, a failed file says why, and a restart of the source mid-way loses nothing."""
+    """Each profile takes an HDR10 film in HEVC or encodes it as it says, beside FLAC and DTS, a failed file says why, and a restart of the source mid-way loses nothing."""
     hdr = ("-vf", "format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc", "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc",
            "-x265-params", "log-level=error:hdr10=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400")
-    film = ConvertedFilm(creds, apis, codec="libx265", encode=hdr).setup()
+    film = ConvertedFilm(creds, apis, codec="libx265", encode=hdr, sound="flac")
+    film.make = functools.partial(film.make, size="640x360")
+    film.setup()
     local = film.local
     try:
-        for profile, video, audio, transfer in (("Compatible", "h264", "aac", "bt709"), ("Advanced", "av1", "eac3", "smpte2084"), ("Modern", "hevc", "ac3", "smpte2084")):
+        original = film.a.get("/Items?recursive=true&includeItemTypes=Movie&fields=MediaStreams&searchTerm=" + film.needle.replace(" ", "%20"))["Items"][0]["MediaStreams"]
+        expect(any(s["Codec"] == "hevc" for s in original), "the film is HEVC")
+        for profile, most, video, audio, transfer in (("Compatible", 0, "h264", ["aac", "aac"], "bt709"), ("Advanced", 0, "hevc", ["flac", "eac3"], "smpte2084"), ("Advanced", 240, "av1", ["flac", "eac3"], "smpte2084"),
+                                                      ("Modern", 240, "hevc", ["ac3", "ac3"], "smpte2084"), ("Modern", 0, "hevc", ["ac3", "ac3"], "smpte2084")):
             shutil.rmtree(film.folder("local"), ignore_errors=True)
-            film.take("local", ["source-a"], profile, DetectUpdatedFiles=True)
+            film.take("local", ["source-a"], profile, DetectUpdatedFiles=True, ConversionMaxHeight=most)
             film.sync("local")
             if not film.files("local") and film.row("local"):
                 local.post("/Zooid/Sync/Content/Items/Queue", {"SourceItemIds": [film.row("local")["SourceItemId"]]}, expect=200)
@@ -5039,9 +5082,11 @@ def scenario_convert_profiles(creds, apis):
             film.holds("local", "mp4", f"{profile} arrives")
             streams = film.probe("local") if film.files("local") else []
             picture = next((s for s in streams if s["codec_type"] == "video"), {})
-            sound = next((s for s in streams if s["codec_type"] == "audio"), {})
-            expect((picture.get("codec_name"), sound.get("codec_name"), picture.get("color_transfer")) == (video, audio, transfer),
-                   f"{profile} is {video}, {audio}, and {transfer} ({picture.get('codec_name')}, {sound.get('codec_name')}, {picture.get('color_transfer')})")
+            sound = [s["codec_name"] for s in streams if s["codec_type"] == "audio"]
+            expect((picture.get("codec_name"), sound, picture.get("color_transfer"), picture.get("height")) == (video, audio, transfer, most or 360),
+                   f"{profile} at {most or 'any'} lines is {video}, {audio}, and {transfer} ({picture.get('codec_name')}, {sound}, {picture.get('color_transfer')}, {picture.get('height')})")
+            row = film.row("local")
+            expect(row["ConversionFormat"].startswith({"Compatible": "AVC, AAC/", "Modern": "HEVC/AVC, AC3/", "Advanced": "AV1/"}[profile]) and ("240p" in row["ConversionFormat"]) == (most == 240), f"the row says which profile made it ({row['ConversionFormat']})")
             left = film.hdr_details("local") if streams else []
             expect(any("Mastering" in s or "light" in s for s in left) == (transfer != "bt709"), f"{profile} {'keeps' if transfer != 'bt709' else 'leaves out'} the HDR10 details ({left})")
 
@@ -5072,14 +5117,45 @@ def scenario_convert_profiles(creds, apis):
         film.cleanup()
 
 
+def scenario_convert_image_subtitles(creds, apis):
+    """A film with an image subtitle is converted into an MKV that still has it, under the original's own name, and the pool rests. Another server tells the two apart."""
+    film = ConvertedFilm(creds, apis, codec="libx265", image=True).setup()
+    film.take("local", ["source-a"], "Compatible", ConversionContainers=["Mp4", "Mkv"])
+    try:
+        before = film.files("source-a")
+        film.sync("local")
+        film.holds("local", "mkv", "the film arrives as an MKV")
+        streams = film.probe("local", "mkv")
+        expect([s["codec_name"] for s in streams] == ["h264", "aac", "hdmv_pgs_subtitle"], f"with its image subtitle ({[s['codec_name'] for s in streams]})")
+        row = film.row("local")
+        expect(row["ConvertedSize"] and "MP4/MKV" in row["ConversionFormat"], f"the row knows it is converted, and by what ({row['ConvertedSize']}, {row['ConversionFormat']})")
+        film.take("source-b", ["local", "source-a"])
+        film.sync("source-b")
+        expect([f[0] for f in film.files("source-b").values()] == [f[0] for f in film.files("source-a").values()], "a third server takes the original, which has the same name")
+        film.settled(["local", "source-b"], "scans write nothing")
+        film.take("source-b", ["source-a"], "Compatible")
+        shutil.rmtree(film.folder("source-b"))
+        film.b.post("/Zooid/Config/Tables/All/Reset", None, expect=None)
+        rescan_until(film.b, "Movie", film.needle, False, "the third server has no copy")
+        film.sync("source-b")
+        if not film.files("source-b"):
+            film.b.post("/Zooid/Sync/Content/Items/Queue", {"SourceItemIds": [film.row("source-b")["SourceItemId"]]}, expect=200)
+            film.sync("source-b")
+        film.holds("source-b", "mp4", "a server that takes MP4 alone gets an MP4")
+        expect(before == film.files("source-a"), "the original is untouched")
+    finally:
+        film.cleanup()
+
+
 class ConvertedPlay:
     """A film linked on local whose source converts it while it plays, read the way a browser does."""
 
     PROFILE = {"MaxStreamingBitrate": 120000000, "DirectPlayProfiles": [], "CodecProfiles": [], "ContainerProfiles": [], "SubtitleProfiles": [{"Format": "vtt", "Method": "External"}],
                "TranscodingProfiles": [{"Container": "mp4", "Type": "Video", "VideoCodec": "h264,hevc,av1", "AudioCodec": "aac,ac3,eac3,opus,flac", "Protocol": "hls", "Context": "Streaming", "MinSegments": 1, "BreakOnNonKeyFrames": False}]}
 
-    def __init__(self, creds, apis, profile="Compatible", extension="mkv", seconds=60, needle=None):
+    def __init__(self, creds, apis, profile="Compatible", extension="mkv", seconds=60, needle=None, image=False):
         """Initializes the film's title and the profile local plays in."""
+        self.image = image
         self.creds, self.a, self.local = creds, apis["source-a"], apis["local"]
         self.needle = needle or f"Play {uuid.uuid4().hex[:6]}"
         self.title, self.profile, self.extension, self.seconds = f"{self.needle} (2024)", profile, extension, seconds
@@ -5098,10 +5174,14 @@ class ConvertedPlay:
         os.makedirs(self.source_folder, exist_ok=True)
         # The red in the first columns is the second it was filmed at, times four, so any picture says where it is from.
         picture = f"nullsrc=s=320x180:r=24:d={self.seconds},geq=lum='16+4*floor(T)':cb=128:cr=128"
-        codec = ("-c:v", "libx264") if self.profile == "Modern" else ("-c:v", "libx265", "-x265-params", "log-level=error")
+        # No profile takes MPEG-2 or DTS, and only Compatible does not take HEVC.
+        compatible = self.profile == "Compatible"
+        codec = ("-c:v", "libx265", "-x265-params", "log-level=error") if compatible else ("-c:v", "mpeg2video", "-q:v", "2")
         sound = f"aevalsrc='0.4*sin(2*PI*(200+10*floor(t))*t)':s=48000:d={self.seconds}"
         ffmpeg(self.source_folder, "-f", "lavfi", "-i", picture, "-f", "lavfi", "-i", sound, "-map", "0:v", "-map", "1:a", "-map", "1:a", *codec, "-pix_fmt", "yuv420p",
-               "-c:a:0", "ac3", "-c:a:1", "aac", "-metadata:s:a:0", "language=eng", "-metadata:s:a:1", "language=ger", f"/out/{self.title}.{self.extension}")
+               "-c:a:0", "ac3", "-c:a:1", "aac" if compatible else "dca", "-strict", "-2", "-metadata:s:a:0", "language=eng", "-metadata:s:a:1", "language=ger", f"/out/{self.title}.{self.extension}")
+        if self.image:
+            add_image_subtitle(self.source_folder, f"{self.title}.{self.extension}")
         rescan_until(self.a, "Movie", self.needle, True, "source-a lists the film")
         run_task(self.local, "ZooidUpdateTables")
         run_task(self.local, "ZooidDownloadContent")
@@ -5113,19 +5193,21 @@ class ConvertedPlay:
     def take(self, use="Streams", profile=None, **flags):
         """Sets what local has converted, and keeps the library as links."""
         configure_server(self.creds, self.local, "local", ["source-a"], **{"EnableContentSync": True, "DownloadNewContentMode": "Enabled", "ReplaceExistingContentMode": "Enabled", "MinimumFreeDiskSpaceGb": 0,
-                         "FullScanIntervalHours": 0, "LinkCacheSizeGb": 0, "ConversionProfile": profile or self.profile, "ConversionUse": use, **flags})
+                         "FullScanIntervalHours": 0, "LinkCacheSizeGb": 0, **video_profile(profile or self.profile), "ConversionUse": use, **flags})
         set_storage(self.local, "source-a", "Movies", "Link")
 
     def user(self):
         """Returns the user who plays on local."""
         return self.creds["servers"]["local"]["userId"]
 
-    def play(self, api=None, user=None, audio=None):
+    def play(self, api=None, user=None, audio=None, subtitle=None):
         """Presses play and returns the one source offered."""
         api = api or self.local
         body = {"DeviceProfile": self.PROFILE, "EnableDirectPlay": False, "EnableDirectStream": True, "EnableTranscoding": True}
         if audio is not None:
             body.update({"AudioStreamIndex": audio, "MediaSourceId": self.item["Id"]})
+        if subtitle is not None:
+            body.update({"SubtitleStreamIndex": subtitle, "MediaSourceId": self.item["Id"]})
         sources = api.post(f"/Items/{self.item['Id']}/PlaybackInfo?userId={user or self.user()}", body, expect=200)[1]["MediaSources"]
         assert len(sources) == 1, f"one version is offered ({[s['Id'] for s in sources]})"
         return sources[0]
@@ -5188,6 +5270,26 @@ class ConvertedPlay:
         run_task(self.local, "ZooidUpdateTables")
 
 
+def scenario_convert_streams_image(creds, apis):
+    """A converted stream lists the film's image subtitle. Picking it plays the original with the subtitle in the picture, and leaving it off converts again."""
+    film = ConvertedPlay(creds, apis, image=True).setup()
+    try:
+        def codec(source):
+            return next(s["Codec"] for s in source["MediaStreams"] if s["Type"] == "Video")
+
+        source = film.play()
+        image = [s for s in source["MediaStreams"] if s["Type"] == "Subtitle"]
+        expect(codec(source) == "h264" and len(image) == 1 and image[0]["DeliveryMethod"] == "Encode", f"the converted stream lists it ({codec(source)}, {[(s['Codec'], s.get('DeliveryMethod')) for s in image]})")
+        picked = film.play(subtitle=image[0]["Index"])
+        expect(codec(picked) == "hevc" and f"SubtitleStreamIndex={image[0]['Index']}" in picked["TranscodingUrl"], f"picking it plays the original ({codec(picked)})")
+        plain = film.watch(film.play(), 0)[1]
+        shown = film.watch(film.play(subtitle=image[0]["Index"]), 0)
+        expect(shown[0]["video"]["codec_name"] in ("h264", "hevc"), f"and it plays ({shown[0]['video']['codec_name']}, {shown[1]} against {plain})")
+        expect(codec(film.play(subtitle=-1)) == "h264", "with no subtitle the converted stream plays again")
+    finally:
+        film.cleanup()
+
+
 def scenario_convert_streams(creds, apis, profile, video, sounds, extension="mkv"):
     """A link plays converted by its source, at the right place wherever the viewer jumps, and the link itself never changes."""
     film = ConvertedPlay(creds, apis, profile, extension).setup()
@@ -5225,6 +5327,28 @@ def scenario_convert_streams(creds, apis, profile, video, sounds, extension="mkv
         expect(before == after and row["Status"] == "Synced" and row["SourceSize"] == os.path.getsize(os.path.join(film.source_folder, f"{film.title}.{extension}")), f"the link, its row, and its size stay the original's ({before[1:]}, {after[1:]}, {row['Status']})")
     finally:
         film.cleanup()
+
+
+def scenario_convert_without_its_hardware(creds, apis):
+    """A source is set to hardware it does not have. Downloads and streams still arrive converted, from the software encoder."""
+    a = apis["source-a"]
+    before = a.get("/System/Configuration/encoding")
+    a.post("/System/Configuration/encoding", {**before, "HardwareAccelerationType": "nvenc", "EnableHardwareEncoding": True}, expect=204)
+    try:
+        scenario_convert_streams(creds, apis, "Compatible", "h264", ("aac", "aac"))
+        film = ConvertedFilm(creds, apis, codec="libx265").setup()
+        try:
+            film.take("local", ["source-a"], "Compatible")
+            film.sync("local")
+            film.holds("local", "mp4", "the film arrives converted")
+            expect(film.probe("local", "mp4")[0]["codec_name"] == "h264", "in the wanted codec")
+        finally:
+            film.cleanup()
+        logs = run(["docker", "exec", "zooid-it-source-a", "sh", "-c", "cat /config/log/log_*.log"], capture=True, check=False).stdout
+        expect("for a stream again in software" in logs, "the stream tried the hardware first")
+        expect(re.search(r"Converting \S.* again in software", logs.replace("for a stream again in software", "")), "and so did the download")
+    finally:
+        a.post("/System/Configuration/encoding", before, expect=204)
 
 
 def scenario_convert_streams_limits(creds, apis):
@@ -5267,7 +5391,7 @@ def scenario_convert_streams_limits(creds, apis):
 
         film.take("Downloads")
         expect(codec(film.play()) == "hevc", "with Convert set to Downloads, the original plays")
-        film.take("Both")
+        film.take("All")
         expect(codec(film.play()) == "h264", "with Downloads and streams, it is converted again")
         configure_server(creds, a, "source-a", [], ConvertDownloads=False)
         set_linking(a, "local", True)
@@ -5306,15 +5430,18 @@ SCENARIOS = [
     ("converted: the source's switch, a table reset, and a hand deletion", scenario_convert_settings),
     ("converted: metadata and history match a converted copy", scenario_convert_matches),
     ("converted: every profile, a restart, and a damaged file", scenario_convert_profiles),
+    ("converted: an image subtitle stays, in an MKV", scenario_convert_image_subtitles),
     ("engine: a copy in the wanted settings is shared, and an outdated one never", scenario_engine_shares),
     ("engine: the same when both files share one name and id", lambda c, a: scenario_engine_shares(c, a, "mp4")),
-    ("engine: other settings, the preferred size, and the Original profile", scenario_engine_settings),
+    ("engine: other settings, each fallback, and no profile", scenario_engine_settings),
     ("engine: a ring where every server converts comes to rest", scenario_engine_ring),
     ("engine: a copy that passed through two servers never reaches its source", scenario_engine_chain),
     ("engine: a link plays another server's converted copy", scenario_engine_streams),
     ("converted streams: Compatible plays and seeks", lambda c, a: scenario_convert_streams(c, a, "Compatible", "h264", ("aac", "aac"))),
     ("converted streams: Modern plays and seeks from a transport stream", lambda c, a: scenario_convert_streams(c, a, "Modern", "hevc", ("ac3", "ac3"), "ts")),
     ("converted streams: Advanced plays and seeks", lambda c, a: scenario_convert_streams(c, a, "Advanced", "av1", ("ac3", "eac3"))),
+    ("converted streams: picking an image subtitle plays the original", scenario_convert_streams_image),
+    ("converted streams: a source set to hardware it lacks converts in software", scenario_convert_without_its_hardware),
     ("converted streams: limits, two viewers, settings, and a restart", scenario_convert_streams_limits),
     ("metadata, images, and people carry over by type", scenario_metadata_by_type),
     ("people sync carries bios and images", scenario_people_sync),

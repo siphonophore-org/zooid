@@ -751,7 +751,7 @@ Lists the copies this server downloaded from other servers, each with the server
 {
   "Copies": [
     { "Path": "/media/Movies/Only C (2020)/Only C (2020).mkv", "OriginServerId": "c2d3e4f5g6h7j2k3m4n5p6q7r2s3t4u5", "Converted": false, "ItemId": "0f1e2d3c4b5a69788796a5b4c3d2e1f0", "Size": 8123456789 },
-    { "Path": "/media/Movies/Film (2021)/Film (2021).mp4", "OriginServerId": "c2d3e4f5g6h7j2k3m4n5p6q7r2s3t4u5", "Converted": true, "OriginalPath": "/media/Movies/Film (2021)/Film (2021).mkv", "ItemId": "1a2b3c4d5e6f708192a3b4c5d6e7f809", "Size": 2123456789, "Conversion": { "OriginalSize": 9123456789, "Format": "Hevc Ac3 Mp4 KeepSimple 0p 0 Mbps 0 ch" } }
+    { "Path": "/media/Movies/Film (2021)/Film (2021).mp4", "OriginServerId": "c2d3e4f5g6h7j2k3m4n5p6q7r2s3t4u5", "Converted": true, "OriginalPath": "/media/Movies/Film (2021)/Film (2021).mkv", "ItemId": "1a2b3c4d5e6f708192a3b4c5d6e7f809", "Size": 2123456789, "Conversion": { "OriginalSize": 9123456789, "Format": "HEVC/AVC, AAC/AC3, MP4/MKV, SDR/HDR10" } }
   ],
   "Load": { "Streams": 1, "Conversions": 0, "StreamMbps": 40 },
   "ReaderRating": "Medium"
@@ -760,7 +760,7 @@ Lists the copies this server downloaded from other servers, each with the server
 
 `Converted` marks a converted copy, which a peer never takes for the original. `OriginalPath` is where its original would sit here, and is left out for any other file and for a copy this server took already converted.
 
-`Conversion` says how a converted copy was made: the size of its original and the settings. It travels on with the file, and is left out when it is not known or the file changed since. `Load` is how busy this server is: the link streams it sends, the files it converts, and the Mbps it allows each viewer of the caller, where 0 is no limit. `ReaderRating` is how this server rates the caller. All of these are optional.
+`Conversion` says how a converted copy was made: the size of its original and the profile. It travels on with the file, and is left out when it is not known or the file changed since. `Load` is how busy this server is: the link streams it sends, the files it converts, and the Mbps it allows each viewer of the caller, where 0 is no limit. `ReaderRating` is how this server rates the caller. All of these are optional.
 
 | Status | Meaning |
 | :--- | :--- |
@@ -885,29 +885,37 @@ Asks for an item's file in a format. The caller's **Sync content** calls it befo
 
 ```json
 {
-  "KeepVideo": false,
-  "VideoCodec": "Hevc",
+  "Containers": ["Mp4", "Mkv"],
   "Container": "Mp4",
-  "Hdr": "KeepSimple",
-  "AudioCodec": "Ac3",
+  "VideoCodecs": ["Hevc", "Avc"],
+  "VideoCodec": "Hevc",
+  "Hdr": ["Sdr", "Hdr10"],
+  "AudioCodecs": ["Aac", "Ac3"],
+  "AudioCodec": "Aac",
   "MaxBitrateMbps": 20,
   "MaxHeight": 1080,
   "MaxChannels": 0,
-  "MusicFormat": "Original",
+  "MusicFormats": ["Aac", "Mp3"],
+  "MusicFormat": "Aac",
   "MusicBitrateKbps": 256
 }
 ```
 
+Each list names what is taken as it is, and an empty one takes everything. The field named in the singular is what anything else is converted to.
+
 | Field | Values |
 | :--- | :--- |
-| `KeepVideo` | `true` leaves videos as they are and converts only music |
-| `VideoCodec` | `Avc`, `Hevc`, or `Av1` |
+| `Containers` | `Mp4`, `Mkv`, `Webm`, `Mov`, `Ts`, and `Avi` |
 | `Container` | `Mp4` or `Mkv` |
-| `Hdr` | `ToneMap`, `KeepSimple`, or `KeepAll` |
+| `VideoCodecs` | `Avc`, `Hevc`, `Av1`, `Vp9`, `Mpeg2`, and `Vc1` |
+| `VideoCodec` | `Avc`, `Hevc`, or `Av1` |
+| `Hdr` | `Sdr`, `Hdr10`, `Hlg`, and `Dv` |
+| `AudioCodecs` | `Aac`, `Ac3`, `Eac3`, `Opus`, `Flac`, `Mp3`, `Dts`, and `Truehd` |
 | `AudioCodec` | `Aac`, `Ac3`, `Eac3`, `Opus`, or `Flac` |
 | `MaxBitrateMbps`, `MaxHeight`, `MaxChannels` | A limit, or 0 for none |
-| `MusicFormat` | `Original`, `Aac`, `Mp3`, `Opus`, or `Flac` |
-| `MusicBitrateKbps` | 64 to 512 |
+| `MusicFormats` | `Aac`, `Mp3`, `Opus`, `Flac`, `Alac`, and `Vorbis` |
+| `MusicFormat` | `Aac`, `Mp3`, `Opus`, or `Flac` |
+| `MusicBitrateKbps` | 64 to 512, or 0 for no limit |
 
 ```json
 { "State": "Ready", "Id": "0123456789abcdef0123456789abcdef", "Size": 1482039210, "SourceSize": 24820392100, "Extension": ".mp4", "Progress": 1 }
@@ -1820,6 +1828,7 @@ Lists a page of Content rows for the Content tool and the **Storage** page. `pen
   "SourceSizeFormatted": "1.4 GB",
   "ConvertedSize": null,
   "ConvertedSizeFormatted": null,
+  "ConversionFormat": null,
   "SourceCreateDate": "2026-09-30T10:00:00.0000000Z",
   "Status": "Synced",
   "PendingType": null,
@@ -1839,7 +1848,7 @@ Lists a page of Content rows for the Content tool and the **Storage** page. `pen
 }
 ```
 
-`StorageMode` is `Copy`, `Link`, `Promoting`, or `Unkeeping`. `Kept` names why a copy in a Link library is permanent, `Pick`, `Hand`, or `Own`.
+`StorageMode` is `Copy`, `Link`, `Promoting`, or `Unkeeping`. `Kept` names why a copy in a Link library is permanent, `Pick`, `Hand`, or `Own`. `ConversionFormat` is the profile a converted copy was made with, such as `HEVC/AVC, AAC/AC3, MP4/MKV, SDR/HDR10, 1080p`. What the rest becomes comes first in each list, and `ANY` stands for a list with nothing picked.
 
 | Status | Meaning |
 | :--- | :--- |

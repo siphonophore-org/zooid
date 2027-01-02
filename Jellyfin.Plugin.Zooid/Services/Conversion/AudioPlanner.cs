@@ -18,6 +18,9 @@ public static class AudioPlanner
     /// <summary>The bitrate a lossy track is counted at when its own is not known.</summary>
     private const long UnknownTrackBitrate = 640_000;
 
+    /// <summary>The bits a second of converted music when no limit is set.</summary>
+    private const long MusicBitrate = 256_000;
+
     /// <summary>Says whether a track holds every bit of its master.</summary>
     /// <param name="stream">The track.</param>
     /// <returns><c>true</c> for a lossless track.</returns>
@@ -33,24 +36,15 @@ public static class AudioPlanner
     /// <summary>Decides what happens to one track of a video.</summary>
     /// <param name="stream">The track in the source.</param>
     /// <param name="wish">The format asked for.</param>
+    /// <param name="mp4">Whether the track goes into MP4, which holds only some codecs.</param>
     /// <returns>The encoder, channels, and bits a second, with no encoder for a track that is kept.</returns>
-    public static (string? Encoder, int Channels, long Bitrate) ForTrack(MediaStream stream, ConversionWish wish)
+    public static (string? Encoder, int Channels, long Bitrate) ForTrack(MediaStream stream, ConversionWish wish, bool mp4)
     {
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentNullException.ThrowIfNull(wish);
-        var codec = stream.Codec ?? string.Empty;
         var held = stream.Channels ?? 0;
-        var fits = wish.MaxChannels <= 0 || held <= wish.MaxChannels;
         var lossless = IsLossless(stream);
-        var keeps = wish.AudioCodec switch
-        {
-            ConversionAudioCodec.Ac3 => Is(codec, "ac3"),
-            ConversionAudioCodec.Eac3 => Is(codec, "eac3", "ac3"),
-            ConversionAudioCodec.Opus => Is(codec, "opus"),
-            ConversionAudioCodec.Flac => Is(codec, "flac") || (!lossless && (wish.Container == ConversionContainer.Mkv || Is(codec, "aac", "mp3", "ac3", "eac3", "opus"))),
-            _ => Is(codec, "aac", "mp3")
-        };
-        if (keeps && fits)
+        if (TrackFits(stream, wish) && (!mp4 || Mp4Holds(stream)))
         {
             return (null, held, stream.BitRate ?? (lossless ? 0 : UnknownTrackBitrate));
         }
@@ -73,6 +67,47 @@ public static class AudioPlanner
         return (encoder, channels, BitrateOf(encoder, channels <= 0 ? Math.Min(6, most) : channels));
     }
 
+    /// <summary>Says whether a track of a video is in a codec that is taken, with no more channels than asked for.</summary>
+    /// <param name="stream">The track.</param>
+    /// <param name="wish">The format asked for.</param>
+    /// <returns><c>true</c> when it is.</returns>
+    public static bool TrackFits(MediaStream stream, ConversionWish wish)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        ArgumentNullException.ThrowIfNull(wish);
+        return (wish.MaxChannels <= 0 || (stream.Channels ?? 0) <= wish.MaxChannels) && CodecTaken(stream, wish);
+    }
+
+    /// <summary>Says whether a track of a video is in a codec that is taken. FLAC is for lossless sound, so lossy sound stays in any codec when the rest becomes FLAC.</summary>
+    internal static bool CodecTaken(MediaStream stream, ConversionWish wish)
+    {
+        var codec = stream.Codec ?? string.Empty;
+        return wish.AudioCodecs.Count == 0
+            || wish.AudioCodecs.Any(c => c == ConversionAudioCodec.Dts ? Is(codec, "dts", "dca") : Is(codec, c.ToString()))
+            || (wish.AudioCodec == ConversionAudioCodec.Flac && !IsLossless(stream));
+    }
+
+    /// <summary>Says whether MP4 holds a track in a way players read.</summary>
+    /// <param name="stream">The track.</param>
+    /// <returns><c>true</c> when it does.</returns>
+    public static bool Mp4Holds(MediaStream stream)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        return Is(stream.Codec ?? string.Empty, "aac", "mp3", "ac3", "eac3", "opus", "flac", "alac");
+    }
+
+    /// <summary>Says whether a song is in a format that is taken, and under the bitrate asked for. Lossless music has no limit.</summary>
+    /// <param name="track">The song's track.</param>
+    /// <param name="wish">The format asked for.</param>
+    /// <returns>Whether the format fits, and whether the bitrate does.</returns>
+    public static (bool Format, bool Bitrate) MusicFits(MediaStream track, ConversionWish wish)
+    {
+        ArgumentNullException.ThrowIfNull(track);
+        ArgumentNullException.ThrowIfNull(wish);
+        return (wish.MusicFormats.Count == 0 || wish.MusicFormats.Any(f => Is(track.Codec ?? string.Empty, f.ToString())),
+            wish.MusicBitrateKbps <= 0 || IsLossless(track) || track.BitRate is not > 0 || track.BitRate <= wish.MusicBitrateKbps * 1100L);
+    }
+
     /// <summary>Plans a music file or audiobook.</summary>
     /// <param name="source">The file.</param>
     /// <param name="wish">The format asked for.</param>
@@ -82,20 +117,20 @@ public static class AudioPlanner
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(wish);
         var track = source.Streams.FirstOrDefault(s => s.Type == MediaStreamType.Audio && !s.IsExternal);
-        if (track is null || wish.MusicFormat == ConversionMusicFormat.Original)
+        if (track is null || MusicFits(track, wish) is (true, true))
         {
             return null;
         }
 
         var codec = track.Codec ?? string.Empty;
         var extension = System.IO.Path.GetExtension(source.Path);
-        var limit = wish.MusicBitrateKbps * 1000L;
+        var limit = wish.MusicBitrateKbps > 0 ? wish.MusicBitrateKbps * 1000L : MusicBitrate;
         var lossless = IsLossless(track);
         string encoder;
         string target;
         if (wish.MusicFormat == ConversionMusicFormat.Flac)
         {
-            if (!lossless || Is(codec, "flac"))
+            if (!lossless)
             {
                 return null;
             }
@@ -104,13 +139,6 @@ public static class AudioPlanner
         }
         else
         {
-            // Changing one lossy format into another only loses sound, so a file nearly everything plays is kept when it is small enough.
-            var plays = Is(codec, "aac", "mp3") || (wish.MusicFormat == ConversionMusicFormat.Opus && Is(codec, "opus"));
-            if (plays && (track.BitRate is not > 0 || track.BitRate <= limit * 11 / 10))
-            {
-                return null;
-            }
-
             (encoder, target) = wish.MusicFormat switch
             {
                 ConversionMusicFormat.Mp3 => ("libmp3lame", ".mp3"),
@@ -121,6 +149,11 @@ public static class AudioPlanner
             // An audiobook in an M4B keeps its chapters and its kind only as an M4B.
             if (Is(extension, ".m4b"))
             {
+                if (Is(codec, "aac") && MusicFits(track, wish).Bitrate)
+                {
+                    return null;
+                }
+
                 (encoder, target) = ("aac", ".m4b");
             }
         }

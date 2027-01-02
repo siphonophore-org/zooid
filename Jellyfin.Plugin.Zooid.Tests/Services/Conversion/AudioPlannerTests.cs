@@ -13,10 +13,10 @@ public sealed class AudioPlannerTests
     private static MediaStream Track(string codec, int channels = 2, int? bitrate = null, string? profile = null)
         => new() { Type = MediaStreamType.Audio, Index = 0, Codec = codec, Channels = channels, BitRate = bitrate, Profile = profile };
 
-    private static ConversionPlan? Music(ConversionMusicFormat format, string extension, MediaStream track, int kbps = 256, bool cover = false)
+    private static ConversionPlan? Music(ConversionMusicFormat format, string extension, MediaStream track, int kbps = 256, bool cover = false, params ConversionMusicFormat[] others)
         => AudioPlanner.ForMusic(
             new ConversionSource(Guid.NewGuid(), "/music/Song" + extension, true, cover ? [track, new MediaStream { Type = MediaStreamType.EmbeddedImage, Index = 1, Codec = "mjpeg" }] : [track], 1000, TimeSpan.FromMinutes(3)),
-            new ConversionWish { MusicFormat = format, MusicBitrateKbps = kbps });
+            new ConversionWish { MusicFormats = [format, .. others], MusicFormat = format, MusicBitrateKbps = kbps });
 
     /// <summary>
     /// A codec that holds every bit of its master is told from one that does not.
@@ -42,17 +42,33 @@ public sealed class AudioPlannerTests
     [InlineData("aac", 2, ConversionAudioCodec.Aac, 0, null, 2)]
     [InlineData("aac", 6, ConversionAudioCodec.Aac, 2, "aac", 2)]
     [InlineData("truehd", 8, ConversionAudioCodec.Ac3, 0, "ac3", 6)]
-    [InlineData("ac3", 6, ConversionAudioCodec.Eac3, 0, null, 6)]
+    [InlineData("ac3", 6, ConversionAudioCodec.Eac3, 0, "eac3", 6)]
     [InlineData("dts", 6, ConversionAudioCodec.Opus, 0, "libopus", 6)]
     [InlineData("truehd", 8, ConversionAudioCodec.Flac, 0, "flac", 8)]
     [InlineData("dts", 6, ConversionAudioCodec.Flac, 0, "aac", 6)]
     [InlineData("eac3", 6, ConversionAudioCodec.Flac, 0, null, 6)]
     public void ForTrack_KeepsOrEncodes(string codec, int held, ConversionAudioCodec wanted, int most, string? encoder, int channels)
     {
-        var plan = AudioPlanner.ForTrack(Track(codec, held), new ConversionWish { AudioCodec = wanted, MaxChannels = most });
+        var plan = AudioPlanner.ForTrack(Track(codec, held), new ConversionWish { AudioCodecs = [wanted], AudioCodec = wanted, MaxChannels = most }, mp4: true);
 
         Assert.Equal(encoder, plan.Encoder);
         Assert.Equal(channels, plan.Channels);
+    }
+
+    /// <summary>
+    /// A profile takes more codecs than the one it converts to, and limits the channels.
+    /// True: a track in any of them stays while it fits, and is converted once it has too many channels.
+    /// False: good sound would be encoded again, or a limit would be passed over.
+    /// </summary>
+    [Fact]
+    public void ForTrack_TakenCodec_IsKept()
+    {
+        var wish = new ConversionWish { AudioCodecs = [ConversionAudioCodec.Ac3, ConversionAudioCodec.Aac, ConversionAudioCodec.Flac], AudioCodec = ConversionAudioCodec.Ac3, MaxChannels = 2 };
+
+        Assert.Null(AudioPlanner.ForTrack(Track("aac"), wish, true).Encoder);
+        Assert.Null(AudioPlanner.ForTrack(Track("flac"), wish, true).Encoder);
+        Assert.Equal(("ac3", 2), (AudioPlanner.ForTrack(Track("aac", 6), wish, true).Encoder, AudioPlanner.ForTrack(Track("aac", 6), wish, true).Channels));
+        Assert.Equal("ac3", AudioPlanner.ForTrack(Track("opus"), wish, true).Encoder);
     }
 
     /// <summary>
@@ -75,14 +91,49 @@ public sealed class AudioPlannerTests
     /// False: it would only lose sound, or grow.
     /// </summary>
     [Theory]
-    [InlineData(ConversionMusicFormat.Original, "flac", 900_000)]
     [InlineData(ConversionMusicFormat.Flac, "flac", 900_000)]
     [InlineData(ConversionMusicFormat.Flac, "mp3", 320_000)]
-    [InlineData(ConversionMusicFormat.Aac, "mp3", 256_000)]
-    [InlineData(ConversionMusicFormat.Mp3, "aac", 128_000)]
+    [InlineData(ConversionMusicFormat.Aac, "aac", 256_000)]
+    [InlineData(ConversionMusicFormat.Mp3, "mp3", 128_000)]
     [InlineData(ConversionMusicFormat.Opus, "opus", 128_000)]
     public void ForMusic_NothingGained_IsKept(ConversionMusicFormat format, string codec, int bitrate)
         => Assert.Null(Music(format, "." + codec, Track(codec, bitrate: bitrate)));
+
+    /// <summary>
+    /// A profile takes AAC alone, then AAC and MP3, then everything, and songs and an audiobook are offered.
+    /// True: a format that is not picked is converted however small, a picked one stays, and an AAC book stays whatever is picked.
+    /// False: a library meant to be in one format would be mixed, or good files would lose sound for nothing.
+    /// </summary>
+    [Fact]
+    public void ForMusic_OnlyPickedFormatsStay()
+    {
+        var mp3 = Track("mp3", bitrate: 128_000);
+
+        Assert.Equal(".m4a", Music(ConversionMusicFormat.Aac, ".mp3", mp3)!.Extension);
+        Assert.Null(Music(ConversionMusicFormat.Aac, ".mp3", mp3, others: ConversionMusicFormat.Mp3));
+        Assert.Null(Music(ConversionMusicFormat.Aac, ".flac", Track("flac", bitrate: 900_000), 128, others: ConversionMusicFormat.Flac));
+        Assert.Null(Music(ConversionMusicFormat.Mp3, ".m4b", Track("aac", bitrate: 64_000)));
+        var any = new ConversionWish { MusicBitrateKbps = 128 };
+        ConversionPlan? Any(MediaStream track) => AudioPlanner.ForMusic(new ConversionSource(Guid.NewGuid(), "/music/Song.ogg", true, [track], 1000, TimeSpan.FromMinutes(3)), any);
+        Assert.Null(Any(Track("vorbis", bitrate: 120_000)));
+        Assert.Equal(".m4a", Any(Track("vorbis", bitrate: 320_000))!.Extension);
+    }
+
+    /// <summary>
+    /// DTS and TrueHD are picked, and the file goes into an MP4 or an MKV.
+    /// True: the track stays in an MKV, and is converted for an MP4, which holds neither well.
+    /// False: a receiver would lose the sound it was picked for, or players would open an MP4 with no sound.
+    /// </summary>
+    [Theory]
+    [InlineData("dts")]
+    [InlineData("truehd")]
+    public void ForTrack_Mp4HoldsOnlySome(string codec)
+    {
+        var wish = new ConversionWish { AudioCodecs = [ConversionAudioCodec.Aac, ConversionAudioCodec.Dts, ConversionAudioCodec.Truehd] };
+
+        Assert.Null(AudioPlanner.ForTrack(Track(codec, 6), wish, mp4: false).Encoder);
+        Assert.Equal("aac", AudioPlanner.ForTrack(Track(codec, 6), wish, mp4: true).Encoder);
+    }
 
     /// <summary>
     /// A song over the bitrate asked for is encoded again, and its cover goes along where the format can hold one.

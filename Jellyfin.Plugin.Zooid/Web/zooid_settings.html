@@ -47,11 +47,8 @@
                                 <div class="fieldDescription checkboxFieldDescription" data-str="HelpUseOtherSpeedsDuring">Use other speeds during set hours.</div>
                             </div>
 
-                            <div class="zooid-form-table zooid-form-table3 zooid-bandwidth" id="bandwidthTable">
-                                <div class="zooid-form-row zooid-form-head"><span></span><span data-str="Normal">Normal</span><span class="zooid-schedule-cell" data-str="ColumnScheduled">Scheduled</span></div>
-                                <div class="zooid-form-row"><span class="zooid-form-label"><span data-str="DownloadManager">Downloads</span><span class="zooid-form-hint" data-str="HintSharedDownloadHere">Shared by every download to here</span></span><span class="zooid-form-cell"><input is="emby-input" type="number" id="txtMaxDownloadSpeed" min="0" class="zooid-form-input" /><span class="zooid-unit" data-str="UnitMbps">Mbps</span></span><span class="zooid-form-cell zooid-schedule-cell"><input is="emby-input" type="number" id="txtScheduledDownloadSpeed" min="0" class="zooid-form-input" /><span class="zooid-unit" data-str="UnitMbps">Mbps</span></span></div>
-                                <div class="zooid-form-row zooid-schedule-row" id="scheduleHours"><span class="zooid-form-label"><span data-str="LabelHours">Hours</span><span class="zooid-form-hint" data-str="HintUsesServersClock">Uses the server's clock. 22:00 to 06:00 runs overnight. Equal times run all day.</span></span><span class="zooid-form-cell"><span class="zooid-hours-slot"></span><span class="zooid-unit zooid-unit-spacer" aria-hidden="true" data-str="UnitMbps">Mbps</span></span><span class="zooid-form-cell"><span class="zooid-hours-slot"></span><span class="zooid-unit zooid-unit-spacer" aria-hidden="true" data-str="UnitMbps">Mbps</span></span></div>
-                            </div>
+                            <div id="bandwidthTable"></div>
+                            <div id="scheduleHoursHelp" class="fieldDescription" data-str="HintUsesServersClock">Uses the server's clock. 22:00 to 06:00 runs overnight. Equal times run all day.</div>
                         </div>
                     </div>
 
@@ -74,12 +71,7 @@
                             </div>
 
                             <h3 class="stolon-subsection-title" data-str="HeaderChangeRetries">Change retries</h3>
-                            <div class="zooid-form-table zooid-form-table3">
-                                <div class="zooid-form-row zooid-form-head"><span data-str="ColumnSetting">Setting</span><span data-str="ColumnNoAnswer">No answer</span><span data-str="ColumnRefused">Refused</span></div>
-                                <div class="zooid-form-row"><span class="zooid-form-label"><span data-str="LabelFirstWait">First wait</span><span class="zooid-form-hint" data-str="HintNoAnswerDoubles">No answer doubles each try</span></span><span class="zooid-form-cell"><input is="emby-input" type="number" id="txtHintRetrySeconds" min="5" max="3600" class="zooid-form-input" /><span class="zooid-unit" data-str="UnitSec">sec</span></span><span class="zooid-form-cell"><input is="emby-input" type="number" id="txtHintRefusedRetryMinutes" min="1" max="1440" class="zooid-form-input" /><span class="zooid-unit" data-str="UnitMin">min</span></span></div>
-                                <div class="zooid-form-row"><span class="zooid-form-label" data-str="LabelLongestWait">Longest wait</span><span class="zooid-form-cell"><input is="emby-input" type="number" id="txtHintRetryMaxMinutes" min="1" max="1440" class="zooid-form-input" /><span class="zooid-unit" data-str="UnitMin">min</span></span><span class="zooid-form-cell zooid-form-none" data-str="StorageType.Fixed">Fixed</span></div>
-                                <div class="zooid-form-row"><span class="zooid-form-label"><span data-str="LabelMaxTries">Max tries</span><span class="zooid-form-hint" data-str="Hint0RetriesForever">0 retries forever</span></span><span class="zooid-form-cell"><input is="emby-input" type="number" id="txtHintMaxRetries" min="0" max="1000" class="zooid-form-input" /><span class="zooid-unit"></span></span><span class="zooid-form-cell"><input is="emby-input" type="number" id="txtHintRefusedMaxRetries" min="0" max="1000" class="zooid-form-input" /><span class="zooid-unit"></span></span></div>
-                            </div>
+                            <div id="retryTable"></div>
                             </div>
 
                             <div class="inputContainer">
@@ -169,13 +161,7 @@
 
                                 <h3 class="stolon-subsection-title" data-str="HeaderApprovals">Approvals</h3>
                                 <div class="zooid-settings-group">
-                                    <div class="zooid-form-table">
-                                        <div class="zooid-form-row zooid-form-head"><span data-str="ColumnChange">Change</span><span data-str="ColumnAction">Action</span></div>
-                                        <div class="zooid-form-row"><span class="zooid-form-label"><span data-str="LabelNewFiles">New files</span><span class="zooid-form-hint" data-str="HintMissingHere">Missing here</span></span><span class="zooid-form-cell"><select is="emby-select" id="selDownloadNewContentMode" class="emby-select-withcolor emby-select zooid-form-select"><option value="Enabled" data-str="OptionEnabled">Enabled</option><option value="RequireApproval" data-str="OptionRequireApproval">Require approval</option><option value="Disabled" data-str="Disabled">Disabled</option></select></span></div>
-                                        <div class="zooid-form-row"><span class="zooid-form-label"><span data-str="LabelChangedFiles">Changed files</span><span class="zooid-form-hint" data-str="HintDifferSource">Differ from the source</span></span><span class="zooid-form-cell"><select is="emby-select" id="selReplaceExistingContentMode" class="emby-select-withcolor emby-select zooid-form-select"><option value="Enabled" data-str="OptionEnabled">Enabled</option><option value="RequireApproval" data-str="OptionRequireApproval">Require approval</option><option value="Disabled" data-str="Disabled">Disabled</option></select></span></div>
-                                        <div class="zooid-form-row"><span class="zooid-form-label"><span data-str="LabelRemovedFiles">Removed files</span><span class="zooid-form-hint" data-str="HintGoneSource">Gone from the source</span></span><span class="zooid-form-cell"><select is="emby-select" id="selMissingContent" class="emby-select-withcolor emby-select zooid-form-select"><option value="Keep" data-str="OptionKeep">Keep</option><option value="Delete" data-str="Delete">Delete</option><option value="DeleteAfterApproval" data-str="OptionDeleteAfterApproval">Delete after approval</option><option value="Ignore" data-str="ButtonIgnore">Ignore</option></select></span></div>
-                                        <div class="zooid-role-note" data-str="HelpIgnoreKeepsFilesHides">Ignore keeps the files and hides emptied folders. Uncertain deletions always wait for approval.</div>
-                                    </div>
+                                    <div id="approvalTable"></div>
 
                                     <div class="checkboxContainer checkboxContainer-withDescription">
                                         <label class="emby-checkbox-label">
@@ -186,11 +172,7 @@
                                     </div>
 
                                     <div id="recyclingBinSettings" class="stolon-indent stolon-hidden">
-                                        <div class="inputContainer">
-                                            <label for="txtRecyclingBinPath" data-str="LabelRecyclingBinPath">Recycling bin path</label>
-                                            <input is="emby-input" type="text" id="txtRecyclingBinPath" />
-                                            <div class="fieldDescription" data-str="HelpSetsFolderBin">Sets the folder for the bin.</div>
-                                        </div>
+                                        <div id="pathRecyclingBinPath"></div>
 
                                         <div class="inputContainer">
                                             <label for="txtRecyclingBinRetentionDays" data-str="LabelKeepDays">Keep for (days)</label>
@@ -217,134 +199,12 @@
                                         <div class="fieldDescription" data-str="HelpSetsHowManyFiles">Sets how many files download at the same time. 1 to 10.</div>
                                     </div>
 
-                                    <div class="inputContainer">
-                                        <label for="txtTempDownloadPath" data-str="LabelTemporaryFolder">Temporary folder</label>
-                                        <input is="emby-input" type="text" id="txtTempDownloadPath" placeholder="Default" data-str-placeholder="Default" />
-                                        <div class="fieldDescription" data-str="HelpSetsWhereDownloadsWait">Where downloads wait before moving into place. Empty uses Jellyfin's cache folder.</div>
-                                    </div>
+                                    <div id="pathTempDownloadPath"></div>
 
                                     <div class="inputContainer">
                                         <label for="txtMinFreeDiskSpace" data-str="LabelMinimumFreeSpace">Minimum free space (GB)</label>
                                         <input is="emby-input" type="number" id="txtMinFreeDiskSpace" min="0" max="1000" />
                                         <div class="fieldDescription" data-str="HelpKeepsMuchSpaceFree">Space to keep free on a library's disk. A file that would leave less is not downloaded.</div>
-                                    </div>
-
-                                    <!-- Converted files -->
-                                    <h3 class="stolon-subsection-title" data-str="HeaderConvertedFiles">Converted files</h3>
-                                    <div class="fieldDescription" data-str="HelpConvertedFiles">Asks a source to convert what it sends. Files already here stay as they are.</div>
-                                    <div id="conversionStatus" class="stolon-callout-info stolon-hidden"></div>
-                                    <div id="conversionFields" class="zooid-inactive" inert>
-                                    <div class="selectContainer">
-                                        <label for="selConversionProfile" data-str="MediaInfoProfile">Profile</label>
-                                        <select is="emby-select" id="selConversionProfile">
-                                            <option value="Original" data-str="Original">Original</option>
-                                            <option value="Compatible" data-str="OptionProfileCompatible">Compatible</option>
-                                            <option value="Modern" data-str="OptionProfileModern">Modern</option>
-                                            <option value="Advanced" data-str="OptionProfileAdvanced">Advanced</option>
-                                            <option value="Custom" data-str="Custom">Custom</option>
-                                        </select>
-                                        <div class="fieldDescription" id="conversionProfileHelp"></div>
-                                    </div>
-                                    <div id="conversionLimits">
-                                    <div class="selectContainer">
-                                        <label for="selConversionUse" data-str="LabelConversionUse">Convert</label>
-                                        <select is="emby-select" id="selConversionUse">
-                                            <option value="Downloads" data-str="DownloadManager">Downloads</option>
-                                            <option value="Streams" data-str="OptionConvertStreams">Streams</option>
-                                            <option value="Both" data-str="OptionConvertBoth">Downloads and streams</option>
-                                        </select>
-                                        <div class="fieldDescription" data-str="HelpConversionUse">Streams are videos played through links. Music links always play the original.</div>
-                                    </div>
-                                    <div class="selectContainer">
-                                        <label for="selSourceSizePreference" data-str="LabelSourceSizePreference">Preferred size</label>
-                                        <select is="emby-select" id="selSourceSizePreference">
-                                            <option value="Any" data-str="OptionSizeAny">Don't care</option>
-                                            <option value="Biggest" data-str="OptionSizeBiggest">Biggest</option>
-                                            <option value="Smallest" data-str="VersionRuleSmallest">Smallest</option>
-                                        </select>
-                                        <div class="fieldDescription" data-str="HelpSourceSizePreference">Which file to take when no server has or makes this format.</div>
-                                    </div>
-                                    <div id="conversionCustom">
-                                    <div class="selectContainer">
-                                        <label for="selConversionVideoCodec" data-str="LabelVideoCodec">Video codec</label>
-                                        <select is="emby-select" id="selConversionVideoCodec">
-                                            <option value="Avc">AVC</option>
-                                            <option value="Hevc">HEVC</option>
-                                            <option value="Av1">AV1</option>
-                                        </select>
-                                    </div>
-                                    <div class="selectContainer">
-                                        <label for="selConversionContainer" data-str="MediaInfoContainer">Container</label>
-                                        <select is="emby-select" id="selConversionContainer">
-                                            <option value="Mp4">MP4</option>
-                                            <option value="Mkv">MKV</option>
-                                        </select>
-                                        <div class="fieldDescription" data-str="HelpContainer">MP4 plays on more devices. MKV also keeps image subtitles and fonts.</div>
-                                    </div>
-                                    <div class="selectContainer">
-                                        <label for="selConversionHdr">HDR</label>
-                                        <select is="emby-select" id="selConversionHdr">
-                                            <option value="ToneMap" data-str="OptionToneMap">Turn into SDR</option>
-                                            <option value="KeepSimple" data-str="OptionKeepSimpleHdr">Keep HDR10 and HLG</option>
-                                            <option value="KeepAll" data-str="OptionKeepAllHdr">Keep all HDR</option>
-                                        </select>
-                                        <div class="fieldDescription" data-str="HelpHdr">AVC video always becomes SDR.</div>
-                                    </div>
-                                    <div class="selectContainer">
-                                        <label for="selConversionAudioCodec" data-str="LabelAudioCodec">Audio codec</label>
-                                        <select is="emby-select" id="selConversionAudioCodec">
-                                            <option value="Aac">AAC</option>
-                                            <option value="Ac3">AC3</option>
-                                            <option value="Eac3">EAC3</option>
-                                            <option value="Opus">Opus</option>
-                                            <option value="Flac">FLAC</option>
-                                        </select>
-                                        <div class="fieldDescription" data-str="HelpAudioCodec">FLAC converts lossless audio only.</div>
-                                    </div>
-                                    <div class="selectContainer">
-                                        <label for="selConversionMaxChannels" data-str="LabelAudioChannels">Audio channels</label>
-                                        <select is="emby-select" id="selConversionMaxChannels">
-                                            <option value="0" data-str="OptionKeepAllChannels">Keep all</option>
-                                            <option value="2" data-str="LabelSelectStereo">Stereo</option>
-                                            <option value="6">5.1</option>
-                                            <option value="8">7.1</option>
-                                        </select>
-                                    </div>
-                                    </div>
-                                    <div class="selectContainer">
-                                        <label for="selConversionMaxHeight" data-str="LabelMaximumResolution">Maximum resolution</label>
-                                        <select is="emby-select" id="selConversionMaxHeight">
-                                            <option value="0" data-str="OptionNoLimit">No limit</option>
-                                            <option value="2160">2160p</option>
-                                            <option value="1440">1440p</option>
-                                            <option value="1080">1080p</option>
-                                            <option value="720">720p</option>
-                                            <option value="480">480p</option>
-                                        </select>
-                                        <div class="fieldDescription" data-str="HelpMaximumResolution">Larger pictures are scaled down to it.</div>
-                                    </div>
-                                    <div class="inputContainer">
-                                        <label for="txtConversionMaxBitrateMbps" data-str="LabelMaximumBitrate">Maximum bitrate (Mbps)</label>
-                                        <input is="emby-input" type="number" id="txtConversionMaxBitrateMbps" min="0" max="1000" />
-                                        <div class="fieldDescription" data-str="HelpMaximumBitrate">Videos above it are converted down to it. 0 is no limit.</div>
-                                    </div>
-                                    </div>
-                                    <div class="selectContainer">
-                                        <label for="selConversionMusicFormat" data-str="LabelMusicFormat">Music format</label>
-                                        <select is="emby-select" id="selConversionMusicFormat">
-                                            <option value="Original" data-str="Original">Original</option>
-                                            <option value="Aac">AAC</option>
-                                            <option value="Mp3">MP3</option>
-                                            <option value="Opus">Opus</option>
-                                            <option value="Flac">FLAC</option>
-                                        </select>
-                                        <div class="fieldDescription" data-str="HelpMusicFormat">Also applies to audiobooks. FLAC converts lossless music only.</div>
-                                    </div>
-                                    <div class="inputContainer" id="conversionMusicBitrateRow">
-                                        <label for="txtConversionMusicBitrateKbps" data-str="LabelMusicBitrate">Music bitrate (kbps)</label>
-                                        <input is="emby-input" type="number" id="txtConversionMusicBitrateKbps" min="64" max="512" />
-                                        <div class="fieldDescription" data-str="HelpMusicBitrate">Sets the bitrate of converted music. 64 to 512.</div>
-                                    </div>
                                     </div>
 
                                     <h3 class="stolon-subsection-title" data-str="ChartLinks">Links</h3>
@@ -374,12 +234,7 @@
                                         <div class="fieldDescription" data-str="HelpLinkCompatibility">Plays links for clients that send no token, such as Kodi and Android. Cached only plays a link once it is in the link cache. Enabled also streams from a source that allows it.</div>
                                     </div>
 
-                                    <div class="zooid-form-table">
-                                        <div class="zooid-form-row zooid-form-head"><span data-str="HeaderLinkStreams">Link streams</span><span data-str="ColumnAtOnce">At once</span></div>
-                                        <div class="zooid-form-row"><span class="zooid-form-label"><span data-str="LabelAllServers">All servers</span><span class="zooid-form-hint" data-str="HintLinksServerStreams">Links this server streams at once, in all</span></span><span class="zooid-form-cell"><input is="emby-input" type="number" id="txtLinkMaxStreamsTotal" min="0" max="1000" class="zooid-form-input" /></span></div>
-                                        <div id="linkTakeRows"></div>
-                                    </div>
-                                    <div class="fieldDescription" data-str="HelpStreamsFilmHighestRanked">Streams from the highest ranked idle server, or the best of rank and work when all are busy. 0 is no limit.</div>
+                                    <div id="linkStreamTable"></div>
 
                                     <h3 class="stolon-subsection-title" data-str="HeaderLinkCache">Link cache</h3>
                                     <div class="fieldDescription" data-str="HelpKeepsLocalCopiesPlayed">Keeps played links and upcoming episodes here, so they play while the source is down.</div>
@@ -404,11 +259,7 @@
                                         <div class="fieldDescription" data-str="HelpSetsShareAvailableSpace">Sets the share of the available space the cache may use. 1 to 100.</div>
                                     </div>
                                     <div id="linkCacheOptions">
-                                    <div class="inputContainer">
-                                        <label for="txtLinkCachePath" data-str="LabelCacheLocation">Cache location</label>
-                                        <input is="emby-input" type="text" id="txtLinkCachePath" placeholder="Default" data-str-placeholder="Default" />
-                                        <div class="fieldDescription" data-str="HelpKeepsFilesZooidLinks">Where cached files are kept. Empty uses Jellyfin's cache folder.</div>
-                                    </div>
+                                    <div id="pathLinkCachePath"></div>
                                     <div class="inputContainer">
                                         <label for="txtLinkCacheRetentionDays" data-str="LabelCacheRetentionDays">Cache retention (days)</label>
                                         <input is="emby-input" type="number" id="txtLinkCacheRetentionDays" min="0" max="3650" />
@@ -471,17 +322,33 @@
                                 </div>
                             </div>
 
+                            <div id="linkCacheActions" class="stolon-button-row">
+                                <button is="emby-button" type="button" id="btnClearLinkCache" class="raised stolon-button stolon-destructive stolon-fill">
+                                    <span data-str="ButtonDeleteCachedFiles">Delete cached files</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Conversion -->
+
+                    <div class="stolon-collapsible-section">
+                        <button type="button" class="stolon-collapsible-header stolon-collapsed" aria-expanded="false" data-target="conversionSettingsContent">
+                            <span class="stolon-collapsible-tile" aria-hidden="true"><span class="material-icons">transform</span></span>
+                            <span class="stolon-collapsible-title" data-str="HeaderConversion">Conversion</span>
+                            <span class="stolon-collapsible-icon">&#9660;</span>
+                        </button>
+                        <div id="conversionSettingsContent" class="stolon-collapsible-content stolon-collapsed">
+
                             <!-- Converting for other servers, which needs no content sync here -->
-                            <h3 class="stolon-subsection-title" data-str="HeaderConvertForOthers">Converting for other servers</h3>
-                            <div class="zooid-settings-group">
-                                <div class="checkboxContainer checkboxContainer-withDescription">
-                                    <label class="emby-checkbox-label">
-                                        <input type="checkbox" is="emby-checkbox" id="chkConvertDownloads" />
-                                        <span class="checkboxLabel" data-str="LabelConvertFiles">Convert files for other servers</span>
-                                    </label>
-                                    <div class="fieldDescription checkboxFieldDescription" data-str="HelpConvertFiles">Converts downloads and streams for servers that ask. This can use the whole processor.</div>
-                                </div>
-                                <div id="convertDownloadsOptions">
+                            <div class="checkboxContainer checkboxContainer-withDescription">
+                                <label class="emby-checkbox-label">
+                                    <input type="checkbox" is="emby-checkbox" id="chkConvertDownloads" />
+                                    <span class="checkboxLabel" data-str="LabelConvertFiles">Convert files for other servers</span>
+                                </label>
+                                <div class="fieldDescription checkboxFieldDescription" data-str="HelpConvertFiles">Converts downloads and streams for servers that ask. Uses the hardware encoder set in Jellyfin, or the processor.</div>
+                            </div>
+                            <div id="convertDownloadsOptions">
                                 <div class="inputContainer">
                                     <label for="txtConvertMaxStreams" data-str="LabelConvertMaxStreams">Converted streams at once</label>
                                     <input is="emby-input" type="number" id="txtConvertMaxStreams" min="0" max="20" />
@@ -492,13 +359,130 @@
                                     <input is="emby-input" type="number" id="txtConvertedStorageGb" min="1" max="100000" />
                                     <div class="fieldDescription" data-str="HelpConvertedStorage">Sets the most space for files waiting to be downloaded. Conversion pauses while it is full.</div>
                                 </div>
-                                </div>
                             </div>
 
-                            <div id="linkCacheActions" class="stolon-button-row">
-                                <button is="emby-button" type="button" id="btnClearLinkCache" class="raised stolon-button stolon-destructive stolon-fill">
-                                    <span data-str="ButtonDeleteCachedFiles">Delete cached files</span>
-                                </button>
+                            <!-- What this server asks its sources for -->
+                            <h3 class="stolon-subsection-title" data-str="HeaderConvertedFiles">Converted files</h3>
+                            <div class="fieldDescription" data-str="HelpConvertedFiles">Asks a source to convert what it sends. Files already here stay as they are.</div>
+                            <div id="conversionStatus" class="stolon-callout-info stolon-hidden"></div>
+                            <div id="conversionFields" class="zooid-inactive" inert>
+                                <div class="inputContainer">
+                                    <div class="inputLabel" data-str="LabelConversionUse">Convert</div>
+                                    <div class="stolon-pill-group" id="conversionUse" role="group" aria-label="Convert" data-str-label="LabelConversionUse">
+                                        <button type="button" class="stolon-pill" data-value="Downloads" data-str="DownloadManager">Downloads</button>
+                                        <button type="button" class="stolon-pill" data-value="Streams" data-str="OptionConvertStreams">Streams</button>
+                                        <button type="button" class="stolon-pill" data-value="All" data-str="All">All</button>
+                                    </div>
+                                    <div class="fieldDescription" data-str="HelpConversionUse">Streams are videos played through links. Music links always play the original.</div>
+                                </div>
+                                <div class="inputContainer">
+                                    <div class="inputLabel" data-str="LabelConversionFallback">Fallback</div>
+                                    <div id="conversionFallback"></div>
+                                    <div class="fieldDescription" data-str="HelpFallback">Used when no server has or makes your format.</div>
+                                </div>
+
+                                <h3 class="stolon-subsection-title" data-str="LabelVideoProfile">Video profile</h3>
+                                <div class="fieldDescription" data-str="HelpVideoProfile">Pick what your players can play. Anything else is converted, and a list with nothing picked allows everything.</div>
+                                <div class="stolon-field-row">
+                                    <div class="stolon-field">
+                                        <div class="inputLabel" data-str="LabelContainers">Containers</div>
+                                        <div id="listContainers"></div>
+                                    </div>
+                                    <div class="stolon-field" id="rowContainers">
+                                        <label for="selConversionContainer" data-str="LabelConvertTo">Convert others to</label>
+                                        <select is="emby-select" id="selConversionContainer">
+                                            <option value="Mp4">MP4</option>
+                                            <option value="Mkv">MKV</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="fieldDescription" data-str="HelpContainers">MP4 cannot hold image subtitles. Pick MKV too to keep them.</div>
+                                <div class="stolon-field-row">
+                                    <div class="stolon-field">
+                                        <div class="inputLabel" data-str="LabelVideoCodecs">Video codecs</div>
+                                        <div id="listVideoCodecs"></div>
+                                    </div>
+                                    <div class="stolon-field" id="rowVideoCodecs">
+                                        <label for="selConversionVideoCodec" data-str="LabelConvertTo">Convert others to</label>
+                                        <select is="emby-select" id="selConversionVideoCodec">
+                                            <option value="Avc">AVC</option>
+                                            <option value="Hevc">HEVC</option>
+                                            <option value="Av1">AV1</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="inputContainer">
+                                    <div class="inputLabel">HDR</div>
+                                    <div id="listHdr"></div>
+                                    <div class="fieldDescription" data-str="HelpHdr">Dolby Vision becomes the HDR10 or HLG under it when that is picked. Any other HDR, and all video converted to AVC, becomes SDR.</div>
+                                </div>
+                                <div class="stolon-field-row">
+                                    <div class="stolon-field">
+                                        <div class="inputLabel" data-str="LabelAudioCodecs">Audio codecs</div>
+                                        <div id="listAudioCodecs"></div>
+                                    </div>
+                                    <div class="stolon-field" id="rowAudioCodecs">
+                                        <label for="selConversionAudioCodec" data-str="LabelConvertTo">Convert others to</label>
+                                        <select is="emby-select" id="selConversionAudioCodec">
+                                            <option value="Aac">AAC</option>
+                                            <option value="Ac3">AC3</option>
+                                            <option value="Eac3">EAC3</option>
+                                            <option value="Opus">Opus</option>
+                                            <option value="Flac">FLAC</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="stolon-field-row">
+                                    <div class="stolon-field">
+                                        <label for="selConversionMaxHeight" data-str="LabelMaximumResolution">Maximum resolution</label>
+                                        <select is="emby-select" id="selConversionMaxHeight">
+                                            <option value="0" data-str="OptionNoLimit">No limit</option>
+                                            <option value="2160">2160p</option>
+                                            <option value="1440">1440p</option>
+                                            <option value="1080">1080p</option>
+                                            <option value="720">720p</option>
+                                            <option value="480">480p</option>
+                                        </select>
+                                    </div>
+                                    <div class="stolon-field">
+                                        <label for="txtConversionMaxBitrateMbps" data-str="LabelMaximumBitrate">Maximum bitrate (Mbps)</label>
+                                        <input is="emby-input" type="number" id="txtConversionMaxBitrateMbps" min="0" max="1000" />
+                                    </div>
+                                    <div class="stolon-field">
+                                        <label for="selConversionMaxChannels" data-str="LabelMaximumChannels">Maximum audio channels</label>
+                                        <select is="emby-select" id="selConversionMaxChannels">
+                                            <option value="0" data-str="OptionNoLimit">No limit</option>
+                                            <option value="2" data-str="LabelSelectStereo">Stereo</option>
+                                            <option value="6">5.1</option>
+                                            <option value="8">7.1</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="fieldDescription" data-str="HelpVideoLimits">Anything above a limit is converted down to it. 0 is no limit.</div>
+
+                                <h3 class="stolon-subsection-title" data-str="LabelAudioProfile">Audio profile</h3>
+                                <div class="fieldDescription" data-str="HelpAudioProfile">Applies to music and audiobooks. The sound of a video follows the video profile.</div>
+                                <div class="stolon-field-row">
+                                    <div class="stolon-field">
+                                        <div class="inputLabel" data-str="LabelMusicFormats">Formats</div>
+                                        <div id="listMusicFormats"></div>
+                                    </div>
+                                    <div class="stolon-field" id="rowMusicFormats">
+                                        <label for="selConversionMusicFormat" data-str="LabelConvertTo">Convert others to</label>
+                                        <select is="emby-select" id="selConversionMusicFormat">
+                                            <option value="Aac">AAC</option>
+                                            <option value="Mp3">MP3</option>
+                                            <option value="Opus">Opus</option>
+                                            <option value="Flac">FLAC</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="fieldDescription" data-str="HelpMusicFormats">FLAC converts lossless music only. An audiobook in M4B stays M4B.</div>
+                                <div class="inputContainer">
+                                    <label for="txtConversionMusicBitrateKbps" data-str="LabelMusicBitrate">Maximum bitrate (kbps)</label>
+                                    <input is="emby-input" type="number" id="txtConversionMusicBitrateKbps" min="0" max="512" />
+                                    <div class="fieldDescription" data-str="HelpMusicBitrate">Lossy music above it is converted down to it. 64 to 512, or 0 for no limit.</div>
+                                </div>
                             </div>
                         </div>
                     </div>

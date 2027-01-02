@@ -1,14 +1,17 @@
 namespace Jellyfin.Plugin.Zooid.Models.Conversion;
 
-/// <summary>What happens to HDR video.</summary>
+/// <summary>A range of color and brightness a video can have.</summary>
 public enum ConversionHdr
 {
-    /// <summary>All HDR becomes SDR.</summary>
-    ToneMap = 0,
+    /// <summary>No HDR. Anything can become SDR, so it is always taken.</summary>
+    Sdr = 0,
 
-    /// <summary>HDR10 and HLG stay, and anything else becomes its HDR10 or HLG base, or SDR when it has none.</summary>
-    KeepSimple = 1,
+    /// <summary>HDR10, and HDR10+, which plays as HDR10 everywhere.</summary>
+    Hdr10 = 1,
 
-    /// <summary>Every kind of HDR the codec can hold stays.</summary>
-    KeepAll = 2
+    /// <summary>HLG.</summary>
+    Hlg = 2,
+
+    /// <summary>Dolby Vision, with or without another base.</summary>
+    Dv = 3
 }

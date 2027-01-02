@@ -103,7 +103,7 @@ var config = {
     EnablePeopleSync: true, PeopleSyncPrecedence: 'Rank', PeopleSyncImages: true, PeopleSyncProvider: true, LastPeopleSyncTime: ago(46),
     EnableHistorySync: true, HistorySyncFavorites: true, LastHistorySyncTime: ago(46),
     RefreshParallelism: 8, FullScanIntervalHours: 24, HintDebounceSeconds: 60, HintRetrySeconds: 30, HintRetryMaxMinutes: 60, HintMaxRetries: 0, HintRefusedRetryMinutes: 15, HintRefusedMaxRetries: 0,
-    ConversionProfile: 'Modern', ConversionUse: 'Both', SourceSizePreference: 'Any', ConvertMaxStreams: 2, ConversionMaxHeight: 1080, ConversionMaxBitrateMbps: 20, ConversionMusicFormat: 'Aac', ConversionMusicBitrateKbps: 256, ConvertDownloads: true, ConvertedStorageGb: 100,
+    ConversionUse: 'All', ConversionFallback: 'Closest', ConversionContainers: ['Mp4', 'Mkv'], ConversionContainer: 'Mp4', ConversionVideoCodecs: ['Avc', 'Hevc'], ConversionVideoCodec: 'Hevc', ConversionHdr: ['Sdr', 'Hdr10', 'Hlg'], ConversionAudioCodecs: ['Aac', 'Ac3', 'Eac3'], ConversionAudioCodec: 'Aac', ConversionMaxChannels: 6, ConversionMusicFormats: ['Aac'], ConvertMaxStreams: 2, ConversionMaxHeight: 1080, ConversionMaxBitrateMbps: 20, ConversionMusicFormat: 'Aac', ConversionMusicBitrateKbps: 256, ConvertDownloads: true, ConvertedStorageGb: 100,
     DeepImageVerification: false, MirrorSyncedCollections: true, LastRunFailures: []
 };
 
@@ -167,7 +167,7 @@ function contentRow(n, path, libs, status, extra) {
 var CONTENT = [
     contentRow(1, '/data/movies/Harbor Lights (2022)/Harbor Lights (2022).mkv', ['Movies', 'Movies'], 'Queued', { SourceSizeFormatted: '6.8 GB' }),
     contentRow(2, '/data/shows/The Lighthouse Keepers/Season 01/The Lighthouse Keepers S01E04.mkv', ['Shows', 'TV Shows'], 'Synced', { StorageMode: 'Link', Cached: true }),
-    contentRow(3, '/data/movies/Paper Planets (2020)/Paper Planets (2020).mkv', ['Movies', 'Movies'], 'Synced'),
+    contentRow(3, '/data/movies/Paper Planets (2020)/Paper Planets (2020).mkv', ['Movies', 'Movies'], 'Synced', { ConvertedSize: 1.9e9, ConvertedSizeFormatted: '1.8 GB', ConversionFormat: 'HEVC/AVC, AAC/AC3/EAC3, MP4/MKV, SDR/HDR10/HLG, 1080p, 20 Mbps, 6 ch' }),
     contentRow(4, '/data/family/The Brave Little Kite (2018)/The Brave Little Kite (2018).mp4', ['Family Movies', 'Kids'], 'Errored', { ErrorMessage: 'Not enough free space on /media/kids.' })
 ];
 

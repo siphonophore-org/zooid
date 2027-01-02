@@ -35,10 +35,11 @@ public interface ILinkAccess
     /// </summary>
     /// <param name="link">The link.</param>
     /// <param name="userId">The user here.</param>
-    /// <param name="format">The wanted format, as <see cref="Conversion.ConversionProfiles.FormatText"/> writes it.</param>
+    /// <param name="wish">The wanted format.</param>
+    /// <param name="original">What is inside the link's original, or null when that is not known.</param>
     /// <param name="cancellationToken">Cancels the asking.</param>
     /// <returns>What the servers that answered would stream, best first.</returns>
-    Task<IReadOnlyList<Models.Links.LinkOffer>> CompareAsync(LinkEntry link, Guid userId, string format, CancellationToken cancellationToken)
+    Task<IReadOnlyList<Models.Links.LinkOffer>> CompareAsync(LinkEntry link, Guid userId, Models.Conversion.ConversionWish wish, Conversion.ConversionSource? original, CancellationToken cancellationToken)
         => Task.FromResult<IReadOnlyList<Models.Links.LinkOffer>>(Array.Empty<Models.Links.LinkOffer>());
 
     /// <summary>

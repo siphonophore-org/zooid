@@ -69,7 +69,7 @@ public sealed class LinkConvertedSource : IMediaSourceProvider
                 converted[i].Index = sounds[i].Index;
             }
 
-            // Text subtitles and files beside the link are read on their own. Picture subtitles are inside the original only.
+            // Text subtitles and files beside the link are read on their own. Image subtitles are inside the original only, which plays when one is picked.
             tracks.AddRange(held.Where(s => s.IsExternal || (s.Type == MediaStreamType.Subtitle && s.IsTextSubtitleStream)));
         }
 

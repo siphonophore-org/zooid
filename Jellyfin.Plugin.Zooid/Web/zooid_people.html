@@ -33,18 +33,7 @@
                 </div>
 
                 <!-- Health dashboard -->
-                <div class="zooid-health-dashboard">
-                    <div class="zooid-health-row">
-                        <div class="zooid-health-card">
-                            <span class="zooid-health-label" data-str="LabelLastSync">Last sync</span>
-                            <span class="zooid-health-value" id="peopleHealthLastSync" data-str="Never">Never</span>
-                        </div>
-                        <div class="zooid-health-card">
-                            <span class="zooid-health-label" data-str="LabelPeopleTracked">People tracked</span>
-                            <span class="zooid-health-value" id="peopleHealthPersonCount">0</span>
-                        </div>
-                    </div>
-                </div>
+                <div id="peopleHealthFacts"></div>
 
                 <!-- Action buttons -->
                 <div class="stolon-button-row">
@@ -74,25 +63,12 @@
                             <button type="button" class="stolon-row-btn stolon-dialog-close" title="Close" data-str-title="ButtonClose" aria-label="Close" data-str-label="ButtonClose"><span class="material-icons" aria-hidden="true">close</span></button>
                         </div>
                         <div class="stolon-sidecar-body">
-                            <div class="zooid-modal-top-row">
-                                <span id="peopleSyncModalStatusBadge" class="stolon-table-status-badge"></span>
-                                <span id="peopleSyncModalServerMapping" class="zooid-modal-server-mapping"></span>
-                            </div>
-                            <div class="zooid-modal-info-grid">
-                                <div class="zooid-modal-info-item">
-                                    <div class="zooid-modal-info-label" data-str="LabelLastSync">Last sync</div>
-                                    <div id="peopleSyncModalLastSync" class="zooid-modal-info-value">-</div>
-                                </div>
-                                <div class="zooid-modal-info-item">
-                                    <div class="zooid-modal-info-label" data-str="ColumnLastEdited">Last edited</div>
-                                    <div id="peopleSyncModalVersion" class="zooid-modal-info-value">-</div>
-                                </div>
-                            </div>
+                            <div id="peopleSyncModalFacts"></div>
                             <div id="peopleSyncModalErrorSection" class="stolon-modal-field stolon-hidden">
                                 <div class="stolon-modal-field-label" data-str="HeaderError">Error</div>
                                 <div id="peopleSyncModalError" class="stolon-error-message"></div>
                             </div>
-                            <div id="peopleSyncModalChangesSummary" class="zooid-modal-changes-summary"></div>
+                            <div id="peopleSyncModalChangesSummary" class="stolon-tags stolon-gap-below-wide"></div>
 
                             <!-- Comparison table -->
                             <div id="peopleSyncModalCompare"></div>

@@ -4,7 +4,7 @@
 
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { createSyncContext, loadScript } from './support.mjs';
+import { createSyncContext, loadScript, flush } from './support.mjs';
 
 globalThis.setTimeout = function () { return 1; };
 globalThis.clearTimeout = function () {};
@@ -13,7 +13,7 @@ var env;
 var module;
 
 beforeEach(async function () {
-    env = await createSyncContext(['metadataSyncModalChangesSummary', 'metadataSyncModalCompare']);
+    env = await createSyncContext(['metadataSyncModalChangesSummary', 'metadataSyncModalCompare', 'metadataSyncModalTitle', 'metadataSyncModalErrorSection', 'metadataSyncModalError', 'metadataSyncModalFacts', 'metadataSyncModalPaths', 'metadataHealthFacts']);
     var mod = await loadScript('zooid_sync_metadata.js');
     module = mod.createMetadataSyncTableModule(env.ctx, env.kit);
     module.currentConfig = {};
@@ -110,4 +110,25 @@ test('buildChangesSummary leaves out the categories that are turned off', functi
     module.currentConfig = { MetadataSyncMetadata: false, MetadataSyncGenres: false, MetadataSyncTags: false, MetadataSyncStudios: false, MetadataSyncImages: false };
     module.buildChangesSummary({});
     assert.equal(env.view.querySelector('#metadataSyncModalChangesSummary').innerHTML, '');
+});
+
+test('the details show the status in its color, the route, when it was edited, and both files', async function () {
+    var opened = 0;
+    module._sidecar = { open: function () { opened++; } };
+    env.responses.push({ Id: 1, ItemName: 'Film', Status: 'Queued', SourceLibraryName: 'Movies', LocalLibraryName: 'Films', SourcePath: '/a/film.mkv', LocalPath: '/b/film.mkv' });
+    env.responses.push({ Timestamp: new Date().toISOString(), IsThisServer: true });
+    module.showItemDetail(1);
+    await flush();
+    assert.equal(opened, 1);
+    var facts = env.view.querySelector('#metadataSyncModalFacts');
+    assert.ok(facts.querySelector('.stolon-table-status-badge').classList.contains('stolon-Queued'));
+    assert.match(facts.textContent, /Movies → Films/);
+    assert.match(facts.textContent, /Just now here/);
+    assert.match(env.view.querySelector('#metadataSyncModalPaths').textContent, /\/a\/film\.mkv.*\/b\/film\.mkv/);
+});
+
+test('the facts under the counts show the last sync and the mapped libraries', async function () {
+    env.responses.push({ LastMetadataSyncTime: null, Servers: [] });
+    await module.loadHealthStats();
+    assert.match(env.view.querySelector('#metadataHealthFacts').textContent, /Never/);
 });

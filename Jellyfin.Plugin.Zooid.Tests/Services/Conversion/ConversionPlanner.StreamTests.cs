@@ -22,8 +22,9 @@ public sealed partial class ConversionPlannerTests
     public void PlanStream_PictureFits_StreamsTheOriginal()
     {
         Assert.Null(Stream(Compatible, Video("h264"), Sound("truehd", 8)));
+        Assert.Null(Stream(Modern, Video("h264"), Sound("aac")));
         Assert.Null(Stream(Modern, Video("hevc", bits: 10, transfer: "smpte2084", dvProfile: 8, compatibility: 1), Sound("dts")));
-        Assert.Null(Stream(new ConversionWish { KeepVideo = true }, Video("vc1")));
+        Assert.Null(Stream(new ConversionWish { MusicBitrateKbps = 128 }, Video("vc1")));
         Assert.Null(Stream(Compatible, Sound("aac")));
     }
 
@@ -42,7 +43,7 @@ public sealed partial class ConversionPlannerTests
     [InlineData(ConversionVideoCodec.Av1, "libsvtav1 -preset 11", "av1", "HDR10")]
     public void PlanStream_DescribesWhatItMakes(ConversionVideoCodec codec, string encoder, string made, string range)
     {
-        var wish = new ConversionWish { VideoCodec = codec, AudioCodec = ConversionAudioCodec.Aac, Hdr = ConversionHdr.KeepAll, MaxHeight = 1080 };
+        var wish = new ConversionWish { VideoCodec = codec, AudioCodec = ConversionAudioCodec.Aac, MaxHeight = 1080 };
 
         var plan = Stream(wish, Video("hevc", 2160, "smpte2084", bits: 10), Sound("truehd", 8), Sound("aac", 2, 2))!;
 
@@ -62,7 +63,7 @@ public sealed partial class ConversionPlannerTests
     /// </summary>
     [Fact]
     public void PlanStream_DolbyVisionAlone_IsToneMapped()
-        => Assert.Equal("SDR", Stream(new ConversionWish { VideoCodec = ConversionVideoCodec.Hevc, Hdr = ConversionHdr.KeepAll, MaxHeight = 1080 }, Video("hevc", 2160, "smpte2084", 5, 0, 10))!.Streams[0].VideoRangeType.ToString());
+        => Assert.Equal("SDR", Stream(new ConversionWish { VideoCodec = ConversionVideoCodec.Hevc, MaxHeight = 1080 }, Video("hevc", 2160, "smpte2084", 5, 0, 10))!.Streams[0].VideoRangeType.ToString());
 
     /// <summary>
     /// A film whose size says nothing about its picture is streamed, with no bitrate limit.

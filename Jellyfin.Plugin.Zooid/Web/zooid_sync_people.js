@@ -2,6 +2,8 @@
 // The People sync table and its detail modal. Built by zooid_sync_page.js from the page context
 // and the table kit in zooid_sync_table.js.
 
+import { showFacts, countFact } from './configurationpage?name=zooid_shared.js';
+
 // createPeopleSyncTableModule
 // Builds the People tool: its table, status counts, health figures, and detail modal.
 //
@@ -20,11 +22,8 @@ export function createPeopleSyncTableModule(ctx, kit) {
     var createSyncTableModule = kit.createSyncTableModule;
     var renderRowInfo = kit.renderRowInfo;
     var renderChangeBadges = kit.renderChangeBadges;
-    var setHealthLastSync = kit.setHealthLastSync;
-    var setHealthCount = kit.setHealthCount;
     var parseJsonSafe = kit.parseJsonSafe;
     var formatImageDisplay = kit.formatImageDisplay;
-    var showObjectVersion = kit.showObjectVersion;
     var t = ZooidShared.t;
 
     // statusText
@@ -104,8 +103,7 @@ export function createPeopleSyncTableModule(ctx, kit) {
         loadHealth: function() {
             return ZooidShared.apiRequest('Sync/People/Status', 'GET').then(function(status) {
                 if (!status) return;
-                setHealthLastSync('peopleHealthLastSync', status.LastSyncTime);
-                setHealthCount('peopleHealthPersonCount', status.PersonCount || 0);
+                kit.showHealth('peopleHealthFacts', status.LastSyncTime, [{ label: t.tr('LabelPeopleTracked'), value: countFact(status.PersonCount || 0) }]);
             });
         },
         statusRequest: function(item, status) {
@@ -133,17 +131,12 @@ export function createPeopleSyncTableModule(ctx, kit) {
 
                     view.querySelector('#peopleSyncModalTitle').textContent = detail.PersonName || t.tr('Unknown');
 
-                    var statusBadge = view.querySelector('#peopleSyncModalStatusBadge');
-                    statusBadge.textContent = statusText(detail.Status);
-                    statusBadge.className = 'stolon-table-status-badge ' + (detail.Status || 'unknown');
-
-                    if (detail.LastSyncTime) {
-                        view.querySelector('#peopleSyncModalLastSync').textContent =
-                            ZooidShared.formatRelativeTime(new Date(detail.LastSyncTime));
-                    } else {
-                        view.querySelector('#peopleSyncModalLastSync').textContent = '-';
-                    }
-                    showObjectVersion('peopleSyncModalVersion', { kind: 'People', name: detail.PersonName });
+                    var sourceServerName = ZooidShared.serverNameFor(self.currentConfig, detail.ServerKey);
+                    var localServerName = ZooidShared.localServerName || t.tr('ServerLocal');
+                    showFacts(view.querySelector('#peopleSyncModalFacts'), kit.rowFacts(statusText(detail.Status), detail.Status || 'Unknown', sourceServerName, localServerName).concat([
+                        kit.lastSyncFact(detail.LastSyncTime),
+                        { label: t.tr('ColumnLastEdited'), value: kit.objectVersion({ kind: 'People', name: detail.PersonName }) }
+                    ]));
 
                     var errorSection = view.querySelector('#peopleSyncModalErrorSection');
                     if (detail.Status === 'Errored' && detail.ErrorMessage) {
@@ -152,10 +145,6 @@ export function createPeopleSyncTableModule(ctx, kit) {
                     } else {
                         errorSection.classList.add('stolon-hidden');
                     }
-
-                    var sourceServerName = ZooidShared.serverNameFor(self.currentConfig, detail.ServerKey);
-                    var localServerName = ZooidShared.localServerName || t.tr('ServerLocal');
-                    view.querySelector('#peopleSyncModalServerMapping').textContent = sourceServerName + ' \u2192 ' + localServerName;
 
                     var summaryHtml = '';
                     summaryHtml += ZooidShared.badge(detail.HasMetadataChanges ? 'orange' : 'green', t.format(detail.HasMetadataChanges ? 'BadgeCategoryChanges' : 'BadgeCategorySynced', t.tr('LabelMetadata')));

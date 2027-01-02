@@ -8,6 +8,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Zooid.Utilities;
+using MediaBrowser.Common.Configuration;
+using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Controller.MediaEncoding;
 using MediaBrowser.Model.Dlna;
 using MediaBrowser.Model.Dto;
@@ -26,18 +28,25 @@ public sealed class FfmpegRunner : IConversionRunner
     private const int ErrorLines = 8;
 
     private readonly IMediaEncoder _encoder;
+    private readonly IServerConfigurationManager _serverConfig;
     private readonly ILogger<FfmpegRunner> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="FfmpegRunner"/> class.</summary>
     /// <param name="encoder">Knows where ffmpeg is and reads files with ffprobe.</param>
+    /// <param name="serverConfig">Holds Jellyfin's playback settings, which name the video hardware.</param>
     /// <param name="logger">Writes what ffmpeg could not do.</param>
-    public FfmpegRunner(IMediaEncoder encoder, ILogger<FfmpegRunner> logger)
+    public FfmpegRunner(IMediaEncoder encoder, IServerConfigurationManager serverConfig, ILogger<FfmpegRunner> logger)
     {
         ArgumentNullException.ThrowIfNull(encoder);
+        ArgumentNullException.ThrowIfNull(serverConfig);
         ArgumentNullException.ThrowIfNull(logger);
         _encoder = encoder;
+        _serverConfig = serverConfig;
         _logger = logger;
     }
+
+    /// <inheritdoc />
+    public HardwareVideo? Hardware => HardwareVideo.From(_serverConfig.GetEncodingOptions(), _encoder.SupportsEncoder, OperatingSystem.IsWindows());
 
     /// <inheritdoc />
     public async Task<ConversionSource> ProbeAsync(Guid itemId, string path, bool isAudio, CancellationToken cancellationToken)
@@ -55,13 +64,17 @@ public sealed class FfmpegRunner : IConversionRunner
     /// <summary>Builds the whole command line around a plan's arguments.</summary>
     /// <param name="input">The file to read.</param>
     /// <param name="output">The file to write.</param>
+    /// <param name="before">The plan's arguments before the input.</param>
     /// <param name="arguments">The plan's arguments.</param>
     /// <returns>Every argument, in order.</returns>
-    public static IReadOnlyList<string> CommandLine(string input, string output, IReadOnlyList<string> arguments)
+    public static IReadOnlyList<string> CommandLine(string input, string output, IReadOnlyList<string> before, IReadOnlyList<string> arguments)
     {
+        ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(arguments);
         var all = new List<string>();
-        all.Put("-nostdin", "-y", "-hide_banner", "-loglevel", "error", "-progress", "pipe:1", "-fflags", "+genpts", "-i", "file:" + input);
+        all.Put("-nostdin", "-y", "-hide_banner", "-loglevel", "error", "-progress", "pipe:1");
+        all.AddRange(before);
+        all.Put("-fflags", "+genpts", "-i", "file:" + input);
         all.AddRange(arguments);
         all.Put("-max_muxing_queue_size", "4096", "file:" + output);
         return all;
@@ -77,8 +90,8 @@ public sealed class FfmpegRunner : IConversionRunner
                 : null;
 
     /// <inheritdoc />
-    public Task ConvertAsync(string input, string output, IReadOnlyList<string> arguments, IProgress<TimeSpan>? progress, CancellationToken cancellationToken)
-        => RunAsync(CommandLine(input, output, arguments), true, progress, cancellationToken);
+    public Task ConvertAsync(string input, string output, IReadOnlyList<string> before, IReadOnlyList<string> arguments, IProgress<TimeSpan>? progress, CancellationToken cancellationToken)
+        => RunAsync(CommandLine(input, output, before, arguments), true, progress, cancellationToken);
 
     /// <inheritdoc />
     public Task RunAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken)

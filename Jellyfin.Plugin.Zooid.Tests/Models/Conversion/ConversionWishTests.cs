@@ -7,9 +7,9 @@ namespace Jellyfin.Plugin.Zooid.Tests.Models.Conversion;
 public sealed class ConversionWishTests
 {
     /// <summary>
-    /// A wish arrives with numbers out of range, or a choice this version does not know.
-    /// True: numbers are brought into range, and an unknown choice is refused.
-    /// False: another server could ask for an encode that never ends.
+    /// A wish arrives with numbers out of range, a choice this version does not know, or one it cannot convert to.
+    /// True: numbers are brought into range, and such a choice is refused.
+    /// False: another server could ask for an encode that never ends, or one ffmpeg has no encoder for.
     /// </summary>
     [Fact]
     public void Checked_LimitsNumbersAndRefusesUnknownChoices()
@@ -18,7 +18,28 @@ public sealed class ConversionWishTests
 
         Assert.Equal((1000, 240, 8, 512), (safe.MaxBitrateMbps, safe.MaxHeight, safe.MaxChannels, safe.MusicBitrateKbps));
         Assert.Null(new ConversionWish { VideoCodec = (ConversionVideoCodec)99 }.Checked());
-        Assert.Null(new ConversionWish { MusicFormat = (ConversionMusicFormat)99 }.Checked());
+        Assert.Null(new ConversionWish { VideoCodecs = [(ConversionVideoCodec)99] }.Checked());
+        Assert.Null(new ConversionWish { AudioCodecs = [(ConversionAudioCodec)99] }.Checked());
+        Assert.Null(new ConversionWish { Container = ConversionContainer.Avi }.Checked());
+        Assert.Null(new ConversionWish { VideoCodec = ConversionVideoCodec.Vp9 }.Checked());
+        Assert.Null(new ConversionWish { AudioCodec = ConversionAudioCodec.Dts }.Checked());
+        Assert.Null(new ConversionWish { MusicFormat = ConversionMusicFormat.Alac }.Checked());
+        Assert.Empty(new ConversionWish { VideoCodecs = null! }.Checked()!.VideoCodecs);
+    }
+
+    /// <summary>
+    /// A list leaves out what the rest is converted to, and another list is empty.
+    /// True: what is made is always taken, and an empty list still takes everything.
+    /// False: a converted file would not fit its own profile and be converted for good.
+    /// </summary>
+    [Fact]
+    public void Checked_WhatIsMadeIsTaken()
+    {
+        var wish = new ConversionWish { VideoCodecs = [ConversionVideoCodec.Vp9], VideoCodec = ConversionVideoCodec.Av1, Hdr = [ConversionHdr.Hlg] }.Checked()!;
+
+        Assert.Equal([ConversionVideoCodec.Av1, ConversionVideoCodec.Vp9], wish.VideoCodecs);
+        Assert.Equal([ConversionHdr.Sdr, ConversionHdr.Hlg], wish.Hdr);
+        Assert.Empty(wish.Containers);
     }
 
     /// <summary>
@@ -29,8 +50,15 @@ public sealed class ConversionWishTests
     [Fact]
     public void Key_DiffersWithEachChoice()
     {
-        Assert.Equal(new ConversionWish { MaxHeight = 720 }.Key(), new ConversionWish { MaxHeight = 720 }.Key());
-        Assert.NotEqual(new ConversionWish { MaxHeight = 720 }.Key(), new ConversionWish { MaxHeight = 1080 }.Key());
-        Assert.NotEqual(new ConversionWish().Key(), new ConversionWish { Hdr = ConversionHdr.KeepAll }.Key());
+        var wishes = new[]
+        {
+            new ConversionWish(), new ConversionWish { MaxHeight = 720 }, new ConversionWish { MaxHeight = 1080 }, new ConversionWish { Hdr = [ConversionHdr.Sdr] },
+            new ConversionWish { VideoCodecs = [ConversionVideoCodec.Hevc] }, new ConversionWish { Containers = [ConversionContainer.Mkv] }, new ConversionWish { MusicFormats = [ConversionMusicFormat.Opus] }
+        };
+
+        Assert.Equal(wishes.Length, System.Linq.Enumerable.Count(System.Linq.Enumerable.Distinct(System.Linq.Enumerable.Select(wishes, w => w.Key()))));
+        Assert.Equal(
+            new ConversionWish { AudioCodecs = [ConversionAudioCodec.Ac3, ConversionAudioCodec.Eac3] }.Checked()!.Key(),
+            new ConversionWish { AudioCodecs = [ConversionAudioCodec.Eac3, ConversionAudioCodec.Ac3, ConversionAudioCodec.Aac, ConversionAudioCodec.Ac3] }.Checked()!.Key());
     }
 }

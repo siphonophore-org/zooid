@@ -4,7 +4,7 @@
 
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { createSyncContext, loadScript } from './support.mjs';
+import { createSyncContext, loadScript, flush } from './support.mjs';
 
 globalThis.setTimeout = function () { return 1; };
 globalThis.clearTimeout = function () {};
@@ -13,7 +13,7 @@ var env;
 var module;
 
 beforeEach(async function () {
-    env = await createSyncContext([]);
+    env = await createSyncContext(['peopleSyncModalTitle', 'peopleSyncModalErrorSection', 'peopleSyncModalError', 'peopleSyncModalFacts', 'peopleSyncModalChangesSummary', 'peopleSyncModalCompare', 'peopleHealthFacts']);
     var mod = await loadScript('zooid_sync_people.js');
     module = mod.createPeopleSyncTableModule(env.ctx, env.kit);
 });
@@ -59,4 +59,23 @@ test('compareEntries says when neither side has images', function () {
     var after = entries.slice(entries.findIndex(function (e) { return e.section === 'Images'; }) + 1);
     assert.equal(after.length, 1);
     assert.ok(after[0].note);
+});
+
+test('the details show the status in its color and when the person was edited', async function () {
+    var opened = 0;
+    module._sidecar = { open: function () { opened++; } };
+    env.responses.push({ Id: 1, PersonName: 'Ann', Status: 'Synced' });
+    env.responses.push({ Timestamp: new Date().toISOString(), IsThisServer: true });
+    module.showPersonDetail({ Id: 1 });
+    await flush();
+    assert.equal(opened, 1);
+    var facts = env.view.querySelector('#peopleSyncModalFacts');
+    assert.ok(facts.querySelector('.stolon-table-status-badge').classList.contains('stolon-Synced'));
+    assert.match(facts.textContent, /Just now here/);
+});
+
+test('the facts under the counts show how many people are tracked', async function () {
+    env.responses.push({ PersonCount: 12 });
+    await module.loadHealthStats();
+    assert.match(env.view.querySelector('#peopleHealthFacts').textContent, /12/);
 });

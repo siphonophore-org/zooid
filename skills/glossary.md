@@ -75,10 +75,11 @@ The agreed name for every concept in this plugin. The UI, the docs, messages, an
 | Converted files | The settings a server asks its sources for a format with, for downloads, streams, or both | `ConversionWish` | Transcoded downloads |
 | Converted stream | A linked video its source converts while it plays, which is never saved as a file | `LinkConversion` | Transcode, remote transcoding |
 | Converting for other servers | The source's switch that converts files for the servers that ask | `ConvertDownloads` | Transcoding |
-| Profile | A named format for converted copies: **Original**, **Compatible**, **Modern**, **Advanced**, or **Custom** | `ConversionProfile` | Preset, quality |
-| Conversion record | How a converted copy was made: its original's size and the settings | `ConversionRecord` | History, metadata |
+| Video profile | What the players here play in a video: containers, codecs, HDR, and limits. Anything else is converted | `ConversionWish` | Preset, quality |
+| Audio profile | The same for music and audiobooks | `ConversionWish` | Music format |
+| Conversion record | How a converted copy was made: its original's size and the profile | `ConversionRecord` | History, metadata |
 | Work | The streams a server sends and the files it converts | `PeerLoad` | Load, workload in docs |
-| Preferred size | Which file is taken when no server has or makes the format | `SourceSizePreference` | Quality |
+| Fallback | Which file is taken when no server has or makes the format: **Closest**, **Highest quality**, **Smallest file**, or **First available** | `ConversionFallback` | Preferred size, quality |
 | No room | A title that fits no path of its split, which waits until one has room | | Full, blocked |
 
 ## Syncing

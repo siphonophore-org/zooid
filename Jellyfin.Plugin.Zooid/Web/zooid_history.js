@@ -124,8 +124,10 @@ export default function (view) {
             el('historyWatchedCount').textContent = status.Watched || 0;
             el('historyInProgressCount').textContent = status.InProgress || 0;
             el('historyErroredCount').textContent = status.Errored || 0;
-            el('historyMatchCount').textContent = (status.Matches || []).length;
-            el('historyLastSync').textContent = status.LastSyncTime ? shared.formatRelativeTime(new Date(status.LastSyncTime)) : tr('Never');
+            zooidModule.showFacts(el('historyFacts'), [
+                { label: tr('LabelLastSync'), value: status.LastSyncTime ? shared.formatRelativeTime(new Date(status.LastSyncTime)) : tr('Never') },
+                { label: tr('HeaderMatchedUsers'), value: zooidModule.countFact((status.Matches || []).length) }
+            ]);
             var problems = el('historyProblems');
             problems.textContent = '';
             (status.Matches || []).filter(function (match) { return match.Problem; }).forEach(function (match) {

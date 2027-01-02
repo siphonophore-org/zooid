@@ -186,37 +186,46 @@ public class PluginConfiguration : BasePluginConfiguration
     public ConversionUse ConversionUse { get; set; } = ConversionUse.Downloads;
 
     /// <summary>Gets or sets which file is taken when no server has or makes the wanted format.</summary>
-    public Models.Sources.SizePreference SourceSizePreference { get; set; } = Models.Sources.SizePreference.Any;
+    public Models.Sources.SourceFallback ConversionFallback { get; set; } = Models.Sources.SourceFallback.Closest;
 
-    /// <summary>Gets or sets the format videos are asked for in. A source that converts nothing sends its own files.</summary>
-    public ConversionProfile ConversionProfile { get; set; } = ConversionProfile.Original;
+    /// <summary>Gets or sets the containers videos may have. An empty list takes every one, as in each list below.</summary>
+    public List<ConversionContainer> ConversionContainers { get; set; } = new();
 
-    /// <summary>Gets or sets the video codec of a custom profile.</summary>
-    public ConversionVideoCodec ConversionVideoCodec { get; set; } = ConversionVideoCodec.Hevc;
-
-    /// <summary>Gets or sets the container of a custom profile.</summary>
+    /// <summary>Gets or sets the container any other becomes, MP4 or MKV.</summary>
     public ConversionContainer ConversionContainer { get; set; } = ConversionContainer.Mp4;
 
-    /// <summary>Gets or sets what a custom profile does with HDR.</summary>
-    public ConversionHdr ConversionHdr { get; set; } = ConversionHdr.KeepSimple;
+    /// <summary>Gets or sets the video codecs videos may have.</summary>
+    public List<ConversionVideoCodec> ConversionVideoCodecs { get; set; } = new();
 
-    /// <summary>Gets or sets the audio codec of a custom profile.</summary>
+    /// <summary>Gets or sets the video codec any other becomes, AVC, HEVC, or AV1.</summary>
+    public ConversionVideoCodec ConversionVideoCodec { get; set; } = ConversionVideoCodec.Hevc;
+
+    /// <summary>Gets or sets the kinds of HDR videos may have. Any other becomes SDR.</summary>
+    public List<ConversionHdr> ConversionHdr { get; set; } = new();
+
+    /// <summary>Gets or sets the audio codecs videos may have.</summary>
+    public List<ConversionAudioCodec> ConversionAudioCodecs { get; set; } = new();
+
+    /// <summary>Gets or sets the audio codec any other becomes.</summary>
     public ConversionAudioCodec ConversionAudioCodec { get; set; } = ConversionAudioCodec.Aac;
 
-    /// <summary>Gets or sets the most audio channels of a custom profile, clamped 0 to 8. 0 keeps them all.</summary>
+    /// <summary>Gets or sets the most audio channels videos may have, clamped 0 to 8. 0 is no limit.</summary>
     public int ConversionMaxChannels { get; set; }
 
-    /// <summary>Gets or sets the most Mbps a converted video may use, clamped 0 to 1,000. 0 is no limit.</summary>
+    /// <summary>Gets or sets the most Mbps videos may use, clamped 0 to 1,000. 0 is no limit.</summary>
     public int ConversionMaxBitrateMbps { get; set; }
 
-    /// <summary>Gets or sets the most lines a converted video may have, clamped 0 to 4,320. 0 is no limit.</summary>
+    /// <summary>Gets or sets the most lines videos may have, clamped 0 to 4,320. 0 is no limit.</summary>
     public int ConversionMaxHeight { get; set; }
 
-    /// <summary>Gets or sets the format music is asked for in.</summary>
-    public ConversionMusicFormat ConversionMusicFormat { get; set; } = ConversionMusicFormat.Original;
+    /// <summary>Gets or sets the formats music may have.</summary>
+    public List<ConversionMusicFormat> ConversionMusicFormats { get; set; } = new();
 
-    /// <summary>Gets or sets the kbps of converted music, clamped 64 to 512.</summary>
-    public int ConversionMusicBitrateKbps { get; set; } = 256;
+    /// <summary>Gets or sets the format any other music becomes.</summary>
+    public ConversionMusicFormat ConversionMusicFormat { get; set; } = ConversionMusicFormat.Aac;
+
+    /// <summary>Gets or sets the most kbps lossy music may use, 64 to 512. 0 is no limit.</summary>
+    public int ConversionMusicBitrateKbps { get; set; }
 
     /// <summary>
     /// Gets or sets the most all downloads to this server together may use, in Mbps. 0 is no limit.
@@ -561,10 +570,15 @@ public class PluginConfiguration : BasePluginConfiguration
         MaxDownloadSpeed = Math.Max(0, MaxDownloadSpeed);
         ConvertMaxStreams = Math.Clamp(ConvertMaxStreams, 0, 20);
         ConvertedStorageGb = Math.Clamp(ConvertedStorageGb, 1, 100_000);
+        ConversionContainers = Known(ConversionContainers);
+        ConversionVideoCodecs = Known(ConversionVideoCodecs);
+        ConversionHdr = Known(ConversionHdr);
+        ConversionAudioCodecs = Known(ConversionAudioCodecs);
+        ConversionMusicFormats = Known(ConversionMusicFormats);
         ConversionMaxChannels = Math.Clamp(ConversionMaxChannels, 0, 8);
         ConversionMaxBitrateMbps = Math.Clamp(ConversionMaxBitrateMbps, 0, 1000);
         ConversionMaxHeight = ConversionMaxHeight <= 0 ? 0 : Math.Clamp(ConversionMaxHeight, 240, 4320);
-        ConversionMusicBitrateKbps = Math.Clamp(ConversionMusicBitrateKbps, 64, 512);
+        ConversionMusicBitrateKbps = ConversionMusicBitrateKbps <= 0 ? 0 : Math.Clamp(ConversionMusicBitrateKbps, 64, 512);
 
         LinkCacheSizeGb = Math.Clamp(LinkCacheSizeGb, 0, 1_000_000);
 
@@ -667,4 +681,8 @@ public class PluginConfiguration : BasePluginConfiguration
     /// It is a list because Jellyfin's XML serialization does not round trip a dictionary.
     /// </summary>
     public List<SyncRunFailure> LastRunFailures { get; set; } = new();
+
+    /// <summary>Keeps the choices of a list this version knows, once each.</summary>
+    private static List<T> Known<T>(List<T>? choices)
+        where T : struct, Enum => (choices ?? new List<T>()).Where(Enum.IsDefined).Distinct().ToList();
 }

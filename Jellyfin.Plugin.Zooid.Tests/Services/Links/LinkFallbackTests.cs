@@ -13,6 +13,7 @@ using Jellyfin.Plugin.Zooid.Models.Conversion;
 using Jellyfin.Plugin.Zooid.Models.Peer;
 using Jellyfin.Plugin.Zooid.Services.Clients;
 using Jellyfin.Plugin.Zooid.Services.Configuration;
+using Jellyfin.Plugin.Zooid.Services.Conversion;
 using Jellyfin.Plugin.Zooid.Services.Links;
 using Jellyfin.Plugin.Zooid.Tests.Fakes;
 using MediaBrowser.Model.Entities;
@@ -525,6 +526,9 @@ public class LinkFallbackTests
         Assert.Contains("the most it streams at once", ReasonText.English(refused.Refusal), StringComparison.Ordinal);
     }
 
+    private static readonly ConversionWish Hevc = new() { VideoCodecs = [ConversionVideoCodec.Hevc], VideoCodec = ConversionVideoCodec.Hevc };
+    private static readonly string HevcText = ConversionProfiles.FormatText(Hevc, false)!;
+
     private static HttpResponseMessage Holds(string format, long madeFrom = 1000, int load = 0, long size = 300) => Json(new LinkStreamCheckResponse
     {
         Allowed = false,
@@ -546,7 +550,7 @@ public class LinkFallbackTests
     private static async Task<string> Compare(Peers peers)
     {
         var access = Access(peers, peers.Keys.Select(k => Server(k, "/src/" + k)).ToArray());
-        return string.Join(' ', (await access.CompareAsync(Link, Guid.NewGuid(), "HEVC", CancellationToken.None)).Select(o => o.Route.ServerKey + (o.Copy is null ? string.Empty : "*")));
+        return string.Join(' ', (await access.CompareAsync(Link, Guid.NewGuid(), Hevc, null, CancellationToken.None)).Select(o => o.Route.ServerKey + (o.Copy is null ? string.Empty : "*")));
     }
 
     /// <summary>
@@ -557,8 +561,37 @@ public class LinkFallbackTests
     [Fact]
     public async Task Compare_WantedCopyThenConvertingThenRest()
     {
-        Assert.Equal("c* a d*", await Compare(new Peers { ["a"] = _ => Converts("aaaa"), ["d"] = _ => Holds("AV1"), ["c"] = _ => Holds("HEVC") }));
+        Assert.Equal("c* a d*", await Compare(new Peers { ["a"] = _ => Converts("aaaa"), ["d"] = _ => Holds("AV1"), ["c"] = _ => Holds(HevcText) }));
         Assert.Equal("b a d*", await Compare(new Peers { ["a"] = _ => Converts("aaaa", 3), ["b"] = _ => Converts("bbbb"), ["d"] = _ => Holds("AV1") }));
+    }
+
+    /// <summary>
+    /// A has the original and does not convert, and C and D hold copies in other formats. HEVC is wanted, and the original is in HEVC, in AVC, or unknown.
+    /// True: the file with the fewest parts outside the format comes first, and an unknown original last.
+    /// False: a viewer would get a stream the player has to convert while a fitting one is there.
+    /// </summary>
+    [Theory]
+    [InlineData("hevc", "a d* c*")]
+    [InlineData("h264", "d* a c*")]
+    [InlineData(null, "d* c* a")]
+    public async Task Compare_NoWantedFormat_ClosestFirst(string? codec, string order)
+    {
+        static HttpResponseMessage Copy(string video, string extension) => Json(new LinkStreamCheckResponse
+        {
+            Allowed = false,
+            Copy = new LinkCopyOffer
+            {
+                ItemId = new string('c', 32), Size = 300, Extension = extension, RunTimeTicks = TimeSpan.TicksPerHour, Conversion = new ConversionRecord(1000, "other"),
+                Streams = [new() { Type = MediaStreamType.Video, Codec = video }, new() { Type = MediaStreamType.Audio, Index = 1, Codec = "aac" }]
+            }
+        });
+        var peers = new Peers { ["a"] = _ => Allowed("aaaa", 1000), ["c"] = _ => Copy("h264", ".mkv"), ["d"] = _ => Copy("hevc", ".mkv") };
+        var wish = new ConversionWish { Containers = [ConversionContainer.Mkv], Container = ConversionContainer.Mkv, VideoCodecs = [ConversionVideoCodec.Hevc], VideoCodec = ConversionVideoCodec.Hevc };
+        var original = codec is null ? null : new ConversionSource(Guid.NewGuid(), "/src/a/Film.mkv", false, [new() { Type = MediaStreamType.Video, Codec = codec }], 1000, TimeSpan.Zero);
+
+        var offers = await Access(peers, peers.Keys.Select(k => Server(k, "/src/" + k)).ToArray()).CompareAsync(Link, Guid.NewGuid(), wish, original, CancellationToken.None);
+
+        Assert.Equal(order, string.Join(' ', offers.Select(o => o.Route.ServerKey + (o.Copy is null ? string.Empty : "*"))));
     }
 
     /// <summary>
@@ -569,7 +602,7 @@ public class LinkFallbackTests
     [Fact]
     public async Task Compare_OnlyTheVeryOriginalCounts()
     {
-        Assert.Equal("a", await Compare(new Peers { ["a"] = _ => Converts("aaaa"), ["c"] = _ => Holds("HEVC", madeFrom: 999) }));
+        Assert.Equal("a", await Compare(new Peers { ["a"] = _ => Converts("aaaa"), ["c"] = _ => Holds(HevcText, madeFrom: 999) }));
         Assert.Equal("a", await Compare(new Peers { ["a"] = _ => Converts("aaaa"), ["c"] = _ => Allowed("cccc", 999) }));
         Assert.Equal("a", await Compare(new Peers { ["a"] = _ => Converts("aaaa"), ["c"] = _ => throw new HttpRequestException("down") }));
     }
@@ -582,7 +615,7 @@ public class LinkFallbackTests
     [Fact]
     public async Task Choose_NeverTakesAConvertedCopy()
     {
-        var peers = new Peers { ["a"] = _ => Busy("aaaa", 2, 3), ["c"] = _ => Holds("HEVC") };
+        var peers = new Peers { ["a"] = _ => Busy("aaaa", 2, 3), ["c"] = _ => Holds(HevcText) };
 
         Assert.Equal("a", (await Access(peers, Server("a", "/src/a"), Server("c", "/src/c")).ChooseAsync(Link, Guid.NewGuid(), null, CancellationToken.None)).Route!.ServerKey);
     }

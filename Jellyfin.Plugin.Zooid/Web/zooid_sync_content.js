@@ -2,7 +2,7 @@
 // The Content sync table and the controller that opens it. Built by zooid_sync_page.js from the
 // page context and the table kit in zooid_sync_table.js.
 
-import { isLinkedRow } from './configurationpage?name=zooid_shared.js';
+import { isLinkedRow, showFacts, countFact } from './configurationpage?name=zooid_shared.js';
 
 // createContentSyncTableModule
 // Builds the Content tool: its table, status counts, health figures, detail modal, and bulk actions.
@@ -23,8 +23,6 @@ export function createContentSyncTableModule(ctx, kit) {
     var createDialogItem = ctx.createDialogItem;
     var createSyncTableModule = kit.createSyncTableModule;
     var renderRowInfo = kit.renderRowInfo;
-    var setHealthLastSync = kit.setHealthLastSync;
-    var setHealthCount = kit.setHealthCount;
     var t = ZooidShared.t;
 
     // PENDING_KEYS
@@ -151,17 +149,11 @@ export function createContentSyncTableModule(ctx, kit) {
                 ZooidShared.apiRequest('Sync/Content/PendingSize', 'GET')
             ]).then(function(results) {
                 var pendingSizeData = results[1];
-                setHealthLastSync('healthLastSync', results[0].LastSyncEndTime);
-                setHealthCount('healthLibraryCount', ZooidShared.allLibraryMappings(results[0]).length);
-
-                var pendingCountEl = view.querySelector('#healthPendingCount');
-                if (pendingSizeData && typeof pendingSizeData.TotalPendingBytes === 'number') {
-                    pendingCountEl.textContent = ZooidShared.formatSize(pendingSizeData.TotalPendingBytes);
-                    pendingCountEl.className = pendingSizeData.TotalPendingBytes > 0 ? 'zooid-health-value stolon-warning' : 'zooid-health-value';
-                } else {
-                    pendingCountEl.textContent = ZooidShared.formatSize(0);
-                    pendingCountEl.className = 'zooid-health-value';
-                }
+                var bytes = pendingSizeData && pendingSizeData.TotalPendingBytes;
+                kit.showHealth('healthFacts', results[0].LastSyncEndTime, [
+                    { label: t.tr('LabelLibrariesMapped'), value: countFact(ZooidShared.allLibraryMappings(results[0]).length) },
+                    { label: t.tr('StatusPending'), value: ZooidShared.formatSize(typeof bytes === 'number' ? bytes : 0) }
+                ]);
             });
         },
         statusRequest: function(item, status) {
@@ -309,26 +301,16 @@ export function createContentSyncTableModule(ctx, kit) {
 
                 view.querySelector('#modalTitle').textContent = ZooidShared.getFileName(item.SourcePath) || item.ItemName || t.tr('Unknown');
 
-                var statusBadge = view.querySelector('#modalStatusBadge');
-                var displayStatus = self.getDisplayStatus(item);
-                var statusClass = self.getStatusClass(item);
-                statusBadge.textContent = displayStatus;
-                statusBadge.className = 'stolon-table-status-badge ' + statusClass;
-
-                var sourceServerName = ZooidShared.serverNameFor(self.currentConfig, item.ServerKey);
-                var localServerName = ZooidShared.localServerName || t.tr('ServerLocal');
-                view.querySelector('#modalServerMapping').textContent = t.format('MappingArrow', sourceServerName, localServerName);
-
-                if (item.LastSyncTime) {
-                    var lastSync = new Date(item.LastSyncTime);
-                    view.querySelector('#modalLastSync').textContent = ZooidShared.formatRelativeTime(lastSync);
-                } else {
-                    view.querySelector('#modalLastSync').textContent = '-';
-                }
-
-                var sourceLibrary = item.SourceLibraryName || t.tr('Unknown');
-                var localLibrary = item.LocalLibraryName || t.tr('Unknown');
-                view.querySelector('#modalLibraryMapping').textContent = t.format('MappingArrow', sourceLibrary, localLibrary);
+                var missing = t.tr('Unknown');
+                var facts = kit.rowFacts(self.getDisplayStatus(item), self.getStatusClass(item),
+                    ZooidShared.serverNameFor(self.currentConfig, item.ServerKey), ZooidShared.localServerName || t.tr('ServerLocal'));
+                facts.push({ label: t.tr('TasksLibraryCategory'), value: t.format('MappingArrow', item.SourceLibraryName || missing, item.LocalLibraryName || missing) });
+                facts.push(kit.lastSyncFact(item.LastSyncTime));
+                if (item.RetryCount > 0) facts.push({ label: t.tr('LabelRetryCount'), value: t.plural(item.RetryCount, 'AttemptCountOne', 'AttemptCountMany') });
+                // A converted copy says what it was made into.
+                var here = item.Status === 'Synced';
+                if (here && item.ConversionFormat) facts.push({ label: t.tr('LabelConvertedWith'), value: item.ConversionFormat });
+                showFacts(view.querySelector('#modalFacts'), facts);
 
                 var errorSection = view.querySelector('#modalErrorSection');
                 if (item.Status === 'Errored' && item.ErrorMessage) {
@@ -336,14 +318,6 @@ export function createContentSyncTableModule(ctx, kit) {
                     errorSection.classList.remove('stolon-hidden');
                 } else {
                     errorSection.classList.add('stolon-hidden');
-                }
-
-                var retrySection = view.querySelector('#modalRetrySection');
-                if (item.RetryCount > 0) {
-                    view.querySelector('#modalRetryCount').textContent = ZooidShared.t.plural(item.RetryCount, 'AttemptCountOne', 'AttemptCountMany');
-                    retrySection.classList.remove('stolon-hidden');
-                } else {
-                    retrySection.classList.add('stolon-hidden');
                 }
 
                 var companionSection = view.querySelector('#modalCompanionFilesSection');
@@ -355,10 +329,7 @@ export function createContentSyncTableModule(ctx, kit) {
                     });
                     if (companionList.length > 0) {
                         view.querySelector('#modalCompanionFiles').innerHTML = companionList.map(function(f) {
-                            return '<div class="zooid-companion-item">' +
-                                '<span class="zooid-companion-icon material-icons" aria-hidden="true">description</span>' +
-                                '<span class="zooid-companion-name">' + ZooidShared.escapeHtml(f) + '</span>' +
-                                '</div>';
+                            return '<span class="stolon-tag">' + ZooidShared.escapeHtml(f) + '</span>';
                         }).join('');
                         companionSection.classList.remove('stolon-hidden');
                     } else {
@@ -368,32 +339,16 @@ export function createContentSyncTableModule(ctx, kit) {
                     companionSection.classList.add('stolon-hidden');
                 }
 
-                view.querySelector('#modalSourcePath').textContent = item.SourcePath || t.tr('LabelNotAvailable');
-                view.querySelector('#modalSourceSize').textContent = ZooidShared.formatSize(item.SourceSize);
-
-                var localPathEl = view.querySelector('#modalLocalPath');
-                var localPathNoteEl = view.querySelector('#modalLocalPathNote');
-                var localSizeRowEl = view.querySelector('#modalLocalSizeRow');
-                var localSizeEl = view.querySelector('#modalLocalSize');
-                var localExists = item.Status === 'Synced';
-
-                if (item.LocalPath) {
-                    localPathEl.textContent = item.LocalPath;
-                    if (localExists) {
-                        localPathNoteEl.textContent = '';
-                        localPathNoteEl.classList.add('stolon-hidden');
-                        localSizeEl.textContent = ZooidShared.formatSize(item.LocalSize || item.SourceSize);
-                        localSizeRowEl.classList.remove('stolon-hidden');
-                    } else {
-                        localPathNoteEl.textContent = t.tr('HelpLocalPathPending');
-                        localPathNoteEl.classList.remove('stolon-hidden');
-                        localSizeRowEl.classList.add('stolon-hidden');
+                showFacts(view.querySelector('#modalPaths'), [
+                    { label: t.tr('LabelSourcePath'), value: item.SourcePath, mono: true, meta: ZooidShared.formatSize(item.SourceSize) },
+                    {
+                        label: t.tr('LabelLocalPath'),
+                        value: item.LocalPath,
+                        mono: true,
+                        meta: item.LocalPath && here ? ZooidShared.formatSize(item.ConvertedSize || item.SourceSize) : '',
+                        note: item.LocalPath && !here ? t.tr('HelpLocalPathPending') : ''
                     }
-                } else {
-                    localPathEl.textContent = t.tr('LabelNotAvailable');
-                    localPathNoteEl.classList.add('stolon-hidden');
-                    localSizeRowEl.classList.add('stolon-hidden');
-                }
+                ], true);
 
                 var btnQueue = view.querySelector('#btnModalQueue');
                 var btnMarkSynced = view.querySelector('#btnModalMarkSynced');

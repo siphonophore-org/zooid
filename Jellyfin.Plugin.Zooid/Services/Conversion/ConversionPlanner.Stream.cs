@@ -16,32 +16,26 @@ public static partial class ConversionPlanner
     /// </summary>
     /// <param name="source">The file.</param>
     /// <param name="wish">The format asked for.</param>
+    /// <param name="hardware">The video hardware of this server, or null to encode in software.</param>
     /// <returns>The plan, or null when the original is streamed.</returns>
-    public static StreamPlan? PlanStream(ConversionSource source, ConversionWish wish)
+    public static StreamPlan? PlanStream(ConversionSource source, ConversionWish wish, HardwareVideo? hardware = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(wish);
         var streams = source.Streams.Where(s => !s.IsExternal).ToList();
-        if (source.IsAudio || wish.KeepVideo || source.RunTime <= TimeSpan.Zero || streams.FirstOrDefault(s => s.Type == MediaStreamType.Video) is not { } video)
+        if (source.IsAudio || !wish.WantsVideo() || source.RunTime <= TimeSpan.Zero || streams.FirstOrDefault(s => s.Type == MediaStreamType.Video) is not { } video)
         {
             return null;
         }
 
-        var sounds = streams.Where(s => s.Type == MediaStreamType.Audio).Select(s => (Stream: s, Plan: ForTrack(s, wish))).ToList();
+        var sounds = streams.Where(s => s.Type == MediaStreamType.Audio).Select(s => (Stream: s, Plan: ForTrack(s, wish, true))).ToList();
         var need = NeedOf(source, video, streams, sounds.Sum(t => t.Plan.Bitrate), wish);
         if (!need.Encodes)
         {
             return null;
         }
 
-        var picture = new List<string> { "-map", "0:" + Text(video.Index) };
-        picture.AddRange(Encode(video, wish, need, dolbyVision: false, live: true));
-        if (wish.VideoCodec == ConversionVideoCodec.Hevc)
-        {
-            picture.Put("-tag:v", "hvc1");
-        }
-
-        var tracks = new List<IReadOnlyList<string>> { picture };
+        var tracks = new List<IReadOnlyList<string>> { Track(Encode(video, wish, need, dolbyVision: false, live: true)) };
         var made = new List<MediaStream> { Picture(video, wish, need) };
         foreach (var (stream, plan) in sounds)
         {
@@ -51,7 +45,23 @@ public static partial class ConversionPlanner
             made.Add(Sound(stream, plan));
         }
 
-        return new StreamPlan(tracks, made);
+        var encoder = HardwareEncoder(video, wish, need.ToneMap, hardware);
+        return new StreamPlan(tracks, made)
+        {
+            Hardware = encoder is null ? null : new HardwareAttempt(HardwareInput(video, hardware!), Track(HardwareEncode(video, wish, need, encoder, hardware!, live: true)))
+        };
+
+        List<string> Track(List<string> encode)
+        {
+            var track = new List<string> { "-map", "0:" + Text(video.Index) };
+            track.AddRange(encode);
+            if (wish.VideoCodec == ConversionVideoCodec.Hevc)
+            {
+                track.Put("-tag:v", "hvc1");
+            }
+
+            return track;
+        }
     }
 
     /// <summary>Describes the picture a stream ends up with, which decides how the server that plays it hands it on.</summary>
